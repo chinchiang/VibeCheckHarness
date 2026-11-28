@@ -4,6 +4,18 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 修正：檢查脈絡建不起來時蓋掉 schema 錯誤（2026-11-28）
+
+錯誤型別輸入掃描（主 bundle 35 種文件的 2,660 個欄位位置，各換成 `null`、`7`、`"zz"`、`["zz"]`、`{"zz": 1}`，共 13,143 個案例）找到的問題。schema、範例、錯誤碼清單與 `rule_version` 都不變；合格的輸入結果不變。
+
+- **問題**：key registry 的 `entries[*].person_id`／`fingerprint` 寫成陣列或物件、`roles` 寫成數字，或 toolkit 設定的 `automation_accounts[*]` 寫成陣列或物件時，`Ctx.__init__` 拿這些值當集合成員或字典的鍵而丟例外；`run_all` 直接結束，schema 群組還沒執行。輸出只有一行 `E-INTERNAL context: cannot build the check context: TypeError: unhashable type: 'list'`，不指出檔案與欄位，其餘 24 組檢查也都沒執行。
+- **根因修正**（`vchlib.context`）：`by_fp`、`services`、`persons`、`automation`、`runs` 只收能當鍵的值（陣列與物件略過）；`roles` 不是陣列時當作沒有角色，`roles_of` 同樣處理；`automation_accounts` 不是陣列時只剩必備的三個帳號。這些輸入現在回報 `E-SCHEMA`（指到檔案與欄位），後面的群組照常執行。數字、`null` 這類能當鍵的錯誤值維持原本的行為（例如缺 `run_id` 的 run 仍以 `None` 編入索引，`run None` 的檢查照舊回報）。
+- **保底**（`vchlib.checks.run_all`）：脈絡仍然建不起來時，先對載入時的原始文件執行 schema 群組，再回報 `E-INTERNAL context`；訊息結尾加上 `(the semantic checks did not run)`。
+- **回歸測試**：`tests/test_context_guard.py`（24 項；在修正前的 `b03d2ab` 上 21 項失敗）；突變清單 `tests/mutations/context_guard.json`（19 項）。
+- **比對證據**：6 份 bundle 的 `run_all` 結果與修正前逐位元組相同；key-registry、toolkit-config、run 三種文件的 1,738 個錯誤型別案例中有 10 個不同——7 個由「只有 `E-INTERNAL context`」變成有 `E-SCHEMA` 與語意錯誤碼，3 個是 `roles` 相關的案例少了 `person references` 群組的 `E-INTERNAL`、多了 `E-PERSON-ROLE`；沒有任何案例由「有錯誤」變成「沒有錯誤」。
+- **沒有處理**：這 7 個案例在後面的群組仍各有 `E-INTERNAL`（`key registry`、`Ed25519 signatures` 或 `toolkit, tools, retention` 群組），與掃描中其他「schema 已指出原因、語意檢查另外丟例外」的 2,098 個案例同類；audit 事件的 `payload` 沒有規定型別（11 個案例）也沒有處理。
+- **連帶更新**：`checks.py` 由 355 行變成 365 行（findings E8 與 `test_split_checks` 的數字）；`docs/schemas/README.md` 錯誤碼表的測試檔欄位重新產生。
+
 ## 型別豁免清單清空：`vchlib.verdict` 與 `vchlib.derive`（2026-11-28）
 
 CONTRIBUTING 第 3 類（純重構）。驗證器行為、schema、範例與 `rule_version` 都不變。**24 個型別錯誤全部以放寬標註或等價改寫解決，沒有新增 `type: ignore`，另拿掉一行變成多餘的。**
