@@ -4,6 +4,18 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 稽核事件 `payload` 的欄位宣告型別；隔離跟進 `if`／`then`（2026-11-29，使用者決定）
+
+CONTRIBUTING 規格凍結第 3 類：錯誤型別輸入掃描核實成立的缺口，使用者在 2026-11-29 選定「隔離跟進 `if`／`then`，並替 payload 欄位定型別」（其他選項：只跟進 `if`／`then`；不動 schema、在語意檢查端逐一防護；不處理）。**這是 schema 變更：稽核檔的 payload 欄位寫錯 JSON 型別，以前可能通過，現在是 `E-SCHEMA`＋`E-INPUT-SHAPE`。** 範例、錯誤碼清單與 `rule_version` 都不變；合格的輸入結果不變。
+
+- **問題**：`audit-event` schema 的 `payload` 只規定「是物件」；少數欄位的型別寫在 `allOf` 的 `if`／`then`（依 `event_type`）裡，其餘完全沒有型別。掃描中 audit 事件的 468 個案例：19 個在 `payload` 裡的錯誤型別讓語意檢查丟 `E-INTERNAL`（8 個有 `E-SCHEMA`，但隔離走訪不跟進 `if`／`then`；11 個連 `E-SCHEMA` 都沒有，例如 `gate`、`job_id`、`verdict_id` 寫成陣列，被拿去當字典的鍵）；另有 96 個案例完全沒有任何錯誤（沒有檢查讀的欄位寫成任何型別都通過）。
+- **schema**（`docs/schemas/audit-event.schema.json`）：`payload.properties` 依欄位名稱宣告 JSON 型別（範例與 validator 用到的 58 個名稱）。只有型別，沒有 `required`、`pattern` 或 `additionalProperties`：哪些事件必須有哪些欄位、允許哪些值，仍由原本的 `allOf` 與語意檢查決定，沒列出的欄位照樣允許。`note`、`testcase_sha256`、`artifact_sha256`、`result_sha256` 沒有值時可以是 `null`（既有測試與流程這樣寫）；`results` 是整數（工具呼叫的結果筆數）或陣列（`ownership_check` 的逐目標清單）；`baseline_run_id` 的型別維持在 `run_created` 的條件裡。
+- **隔離**（`vchlib.checks`）：走訪跟進「看得懂的 `if`」的 `then`——條件只由 `required` 與各屬性的 `const`／`enum` 組成時才判定，其他寫法一律不跟進；`else` 不跟進。同一個位置被兩條規則拒絕時只列一次。
+- **調整的既有測試**（1 項）：`test_lite_single_host.py::test_a_single_host_anchor_keeps_the_same_format` 把副簽寫成 `null`，現在整份稽核檔被隔離；`run_all` 的期待值改為 `E-INPUT-SHAPE`＋`E-SCHEMA`，`E-AUDIT-ANCHOR-SIG` 改用 `conftest.unquarantined` 直接對 audit 群組驗證，斷言沒有放寬。
+- **回歸測試**：`tests/test_audit_payload_types.py`（69 項；其中能在修正前的 `9599e06` 上執行的 53 項有 39 項失敗）；突變清單 `tests/mutations/audit_payload_types.json`（32 項：12 項換回程式、20 項換回 schema 的型別）。沒有放寬過頭的測試：5 份合格 bundle 的稽核檔零 `E-INPUT-SHAPE`、可為 `null` 的欄位仍拒絕其他型別、沒列出的欄位仍允許。
+- **比對證據**：6 份 bundle 的 `run_all` 結果與修正前逐位元組相同。audit 事件的 468 個掃描案例：帶 `E-INTERNAL` 的由 20 個降為 1 個（剩 `ts` 寫成不是時間的字串）；完全沒有錯誤的由 96 個降為 21 個（都是型別正確但內容不合的值，例如字串欄位寫 `"zz"`）；沒有任何案例由「有錯誤」變成「沒有錯誤」，沒有新增 `E-INTERNAL`，沒被隔離的案例錯誤碼完全相同。
+- **連帶更新**：`docs/08` 對 `E-INPUT-SHAPE` 的說明；`checks.py` 由 421 行變成 438 行（findings E8 與 `test_split_checks` 的數字）；錯誤碼表重新產生。
+
 ## 隔離延伸到所有深度：型別錯誤的文件不再交給語意檢查（2026-11-29）
 
 錯誤型別輸入掃描（13,143 個案例）裡「schema 已指出原因，語意檢查另外丟 `E-INTERNAL`」的那一類。schema、範例、錯誤碼清單與 `rule_version` 都不變；合格的輸入結果不變。

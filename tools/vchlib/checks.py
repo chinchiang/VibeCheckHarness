@@ -322,18 +322,35 @@ def _shape_ok(value, schema, root, schemas, depth=0):
     return None
 
 
+def _condition_holds(value, cond) -> bool:
+    """True only for the one `if` form the walk can decide: required names, and properties that each give a const or an
+    enum (audit-event: the payload rules of an event type). Any other condition is not followed."""
+    if not isinstance(cond, dict) or not isinstance(value, dict) or set(cond) - {"properties", "required"}:
+        return False
+    props = cond.get("properties") or {}
+    if not props or any(set(sub) - {"const", "enum"} or not sub for sub in props.values()):
+        return False
+    if any(name not in value for name in cond.get("required") or []):
+        return False
+    return all(name not in value or value[name] in (sub["enum"] if "enum" in sub else [sub["const"]])
+               for name, sub in props.items())
+
+
 def _shape_problems(value, schema, root, schemas, path, out, depth=0):
     """Append (path, value) for every place under `value` whose JSON type the schema decidably rejects. Only what the
-    schema decides is followed (properties, additionalProperties, patternProperties, items, prefixItems, allOf, and
-    the one anyOf / oneOf alternative that has the value's type); anything else is left to the schema group."""
+    schema decides is followed (properties, additionalProperties, patternProperties, items, prefixItems, allOf, the `then` of
+    a decidable `if`, and the one anyOf / oneOf alternative that has the value's type); anything else is left to the schema group."""
     schema, root = _resolve(schema, root, schemas)
     if schema is None or depth > 40 or len(out) >= 5:
         return
     if _shape_ok(value, schema, root, schemas) is False:
-        out.append((path, value))
+        if all(p != path for p, _ in out):            # a place two rules reject is one problem
+            out.append((path, value))
         return
     for sub in schema.get("allOf") or []:
         _shape_problems(value, sub, root, schemas, path, out, depth + 1)
+    if _condition_holds(value, schema.get("if")) and "then" in schema:
+        _shape_problems(value, schema["then"], root, schemas, path, out, depth + 1)
     for key in ("anyOf", "oneOf"):
         fits = [alt for alt in schema.get(key) or [] if _shape_ok(value, alt, root, schemas) is True]
         if len(fits) == 1:
