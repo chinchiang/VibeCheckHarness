@@ -109,7 +109,7 @@ def g_engagement(R: Report, c: Ctx):
     dc = e.get("data_class")
     R.check(dc in ("P", "C"), "E-ENG-DATA-CLASS", w, f"data_class {dc!r} must be P or C")
     for cls, keys in (e.get("allowed_models") or {}).items():
-        for k in keys:
+        for k in keys if isinstance(keys, list) else []:
             m = c.model(k)
             if not R.check(m is not None, "E-MODEL-UNKNOWN", w, f"allowed_models.{cls}: unknown model {k!r}"):
                 continue
@@ -122,7 +122,7 @@ def g_engagement(R: Report, c: Ctx):
     bud = e.get("budgets") or {}
     total = bud.get("run_total") or {}
     for ph, caps in bud.items():
-        if ph == "families":
+        if ph == "families" or not isinstance(caps, dict):
             continue
         for k, val in caps.items():
             R.check(val is not None, "E-ENG-BUDGET", w, f"budgets.{ph}.{k} must be set (no default for cost caps)")

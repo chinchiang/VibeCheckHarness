@@ -98,7 +98,7 @@ def _evidence_sites(c: Ctx, cluster: dict) -> tuple[list[tuple[str, int, int]], 
         for e in f.get("evidence") or []:
             if not isinstance(e, dict):
                 continue
-            if e.get("kind") == "code_snippet" and isinstance(e.get("line_start"), int):
+            if e.get("kind") == "code_snippet" and isinstance(e.get("line_start"), int) and isinstance(e.get("file"), str):
                 end = e.get("line_end") if isinstance(e.get("line_end"), int) else e["line_start"]
                 sites.append((e.get("file"), e["line_start"], end))
             elif e.get("kind") == "inventory_fact" and isinstance(e.get("fact_ref"), str):

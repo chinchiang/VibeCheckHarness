@@ -50,7 +50,7 @@ def is_datetime(value) -> bool:
 def zone(name: str) -> ZoneInfo:
     try:
         return ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError) as exc:
+    except (ZoneInfoNotFoundError, ValueError, TypeError) as exc:     # TypeError: the name is not a string
         raise TimeError(f"unknown time zone {name!r} (on Windows: pip install tzdata)") from exc
 
 

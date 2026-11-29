@@ -69,6 +69,9 @@ MUTATION_SCOPE = "mutation scope"                                # trace prefix 
 
 
 def hi(a: str, b: str) -> str:
+    for cls in (a, b):
+        if cls not in ORDER:
+            raise ValueError(f"unknown safety class {cls!r}")
     return a if ORDER.index(a) >= ORDER.index(b) else b
 
 

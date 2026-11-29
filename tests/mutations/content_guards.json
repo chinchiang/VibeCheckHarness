@@ -1,0 +1,103 @@
+{
+ "tests": "tests/test_content_guards.py",
+ "mutations": [
+  {
+   "name": "evidence without a file is a site",
+   "file": "tools/vchlib/checks_trace.py",
+   "old": " and isinstance(e.get(\"line_start\"), int) and isinstance(e.get(\"file\"), str):",
+   "new": " and isinstance(e.get(\"line_start\"), int):",
+   "k": "without_a_file"
+  },
+  {
+   "name": "control ids are sorted as they are",
+   "file": "tools/vchlib/checks_runs.py",
+   "old": "sorted(got_ids, key=repr) == sorted(want_ids, key=repr)",
+   "new": "sorted(got_ids) == sorted(want_ids)",
+   "k": "wrong_content and control"
+  },
+  {
+   "name": "an unknown safety class is not named",
+   "file": "tools/vchlib/safety.py",
+   "old": "    for cls in (a, b):\n        if cls not in ORDER:\n            raise ValueError(f\"unknown safety class {cls!r}\")\n",
+   "new": "",
+   "k": "unknown_safety_class_is_named"
+  },
+  {
+   "name": "only the first class is checked",
+   "file": "tools/vchlib/safety.py",
+   "old": "    for cls in (a, b):\n        if cls not in ORDER:",
+   "new": "    for cls in (a,):\n        if cls not in ORDER:",
+   "k": "unknown_safety_class_is_named"
+  },
+  {
+   "name": "an unknown safety class is not caught",
+   "file": "tools/vchlib/checks_testcases.py",
+   "old": "            except ValueError as exc:                 # a base_class or a proposal outside S0..S3 (the schema reports it)\n                R.error(\"E-TC-SAFETY\", w, f\"cannot compute safety class: {exc}\")\n                continue\n",
+   "new": "",
+   "k": "wrong_content and unknown"
+  },
+  {
+   "name": "an unparsable first time is parsed",
+   "file": "tools/vchlib/checks_gates.py",
+   "old": "if first and timeutil.is_datetime(first.get(\"ts\")) else None",
+   "new": "if first and isinstance(first.get(\"ts\"), str) else None",
+   "k": "first_time or (wrong_content and audit)"
+  },
+  {
+   "name": "a threshold that is not an object is read for its buckets",
+   "file": "tools/vchlib/checks_calibration.py",
+   "old": "list(((th if isinstance(th, dict) else {}).get(\"by_bucket\") or {}).values())",
+   "new": "list(((th or {}).get(\"by_bucket\") or {}).values())",
+   "k": "threshold"
+  },
+  {
+   "name": "a threshold that is not an object is checked",
+   "file": "tools/vchlib/checks_calibration.py",
+   "old": "        if not isinstance(th, dict):                  # a threshold that is not an object: the schema reports it\n            continue\n",
+   "new": "",
+   "k": "threshold"
+  },
+  {
+   "name": "an allowed_models class that is not a list is iterated",
+   "file": "tools/vchlib/checks_engagement.py",
+   "old": "for k in keys if isinstance(keys, list) else []:",
+   "new": "for k in keys:",
+   "k": "allowed_models"
+  },
+  {
+   "name": "a list of allowed models is skipped",
+   "file": "tools/vchlib/checks_engagement.py",
+   "old": "for k in keys if isinstance(keys, list) else []:",
+   "new": "for k in []:",
+   "k": "allowed_models"
+  },
+  {
+   "name": "a budget phase that is not an object is iterated",
+   "file": "tools/vchlib/checks_engagement.py",
+   "old": "        if ph == \"families\" or not isinstance(caps, dict):",
+   "new": "        if ph == \"families\":",
+   "k": "budget_phase"
+  },
+  {
+   "name": "every budget phase is skipped",
+   "file": "tools/vchlib/checks_engagement.py",
+   "old": "        if ph == \"families\" or not isinstance(caps, dict):",
+   "new": "        if ph == \"families\" or isinstance(caps, dict):",
+   "k": "budget_phase"
+  },
+  {
+   "name": "a component without a name is lowered",
+   "file": "tools/vchlib/checks_config.py",
+   "old": "for k, v in comps.items() if isinstance(k, str)}",
+   "new": "for k, v in comps.items()}",
+   "k": "wrong_content and license"
+  },
+  {
+   "name": "a zone name that is not a string is not a time error",
+   "file": "tools/vchlib/timeutil.py",
+   "old": "except (ZoneInfoNotFoundError, ValueError, TypeError) as exc:",
+   "new": "except (ZoneInfoNotFoundError, ValueError) as exc:",
+   "k": "zone"
+  }
+ ]
+}

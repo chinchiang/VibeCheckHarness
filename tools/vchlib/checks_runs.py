@@ -397,7 +397,8 @@ def result_controls(R: Report, c: Ctx, x: Doc, tc: dict):
     ctl = derive.control_results(tc, tr)
     want_ids = [cid for cid, _, _ in ctl]
     got_ids = [y.get("control_id") for y in tr.get("controls") or [] if isinstance(y, dict)]
-    R.check(sorted(got_ids) == sorted(want_ids) and len(set(got_ids)) == len(got_ids), "E-RESULT-CONTROLS", w,  # type: ignore[type-var]  # the values are strings in a schema-valid document; mypy sees Any | None
+    # key=repr: a control without a control_id (None) sorts next to the strings instead of raising
+    R.check(sorted(got_ids, key=repr) == sorted(want_ids, key=repr) and len(set(got_ids)) == len(got_ids), "E-RESULT-CONTROLS", w,
             f"controls {got_ids} must cover exactly the testcase controls {want_ids}")
     not_pass = [cid for cid, _, o in ctl if o != "PASS"]
     if not_pass:
