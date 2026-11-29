@@ -18,10 +18,11 @@ import pathlib
 
 import pytest
 
-from conftest import doc
+from conftest import doc, unquarantined
 from vchlib import checks_engagement, report
 from vchlib.bundle import load_variant
 from vchlib.checks import run_all
+from vchlib.checks_audit import g_audit
 from vchlib.context import Ctx
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -140,7 +141,10 @@ def test_a_single_host_anchor_keeps_the_same_format(lite):
     assert "E-AUDIT-ANCHOR-SIG" not in run_all(lite).codes()
     log = next(d for d in lite.docs if d.kind == "audit-event").data
     next(e for e in log if e["event_type"] == "audit_anchor")["payload"]["z3_countersignature"] = None
-    assert "E-AUDIT-ANCHOR-SIG" in run_all(lite).codes()
+    # a null countersignature is a wrong JSON type: run_all quarantines the log (E-INPUT-SHAPE) and the schema names
+    # the field; the anchor check itself still rejects it when it is given the log
+    assert {"E-INPUT-SHAPE", "E-SCHEMA"} <= run_all(lite).codes()
+    assert any(i.code == "E-AUDIT-ANCHOR-SIG" for i in unquarantined(lite, g_audit))
 
 
 # ================================================================ the specification

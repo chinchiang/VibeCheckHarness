@@ -1,0 +1,229 @@
+{
+ "tests": "tests/test_audit_payload_types.py",
+ "mutations": [
+  {
+   "name": "the then of a condition is not followed",
+   "file": "tools/vchlib/checks.py",
+   "old": "    if _condition_holds(value, schema.get(\"if\")) and \"then\" in schema:\n        _shape_problems(value, schema[\"then\"], root, schemas, path, out, depth + 1)\n",
+   "new": "",
+   "k": "follows_then or wrong_typed"
+  },
+  {
+   "name": "then is followed whatever the condition",
+   "file": "tools/vchlib/checks.py",
+   "old": "    if _condition_holds(value, schema.get(\"if\")) and \"then\" in schema:",
+   "new": "    if \"then\" in schema:",
+   "k": "follows_then"
+  },
+  {
+   "name": "a condition with another keyword is followed",
+   "file": "tools/vchlib/checks.py",
+   "old": "or set(cond) - {\"properties\", \"required\"}:",
+   "new": "or False:",
+   "k": "conditions_the_walk"
+  },
+  {
+   "name": "a value that is not an object meets a condition",
+   "file": "tools/vchlib/checks.py",
+   "old": "if not isinstance(cond, dict) or not isinstance(value, dict) or set(cond)",
+   "new": "if not isinstance(cond, dict) or set(cond)",
+   "k": "conditions_the_walk"
+  },
+  {
+   "name": "a condition without properties holds",
+   "file": "tools/vchlib/checks.py",
+   "old": "    if not props or any(set(sub) - {\"const\", \"enum\"} or not sub for sub in props.values()):",
+   "new": "    if any(set(sub) - {\"const\", \"enum\"} or not sub for sub in props.values()):",
+   "k": "conditions_the_walk"
+  },
+  {
+   "name": "a property condition with another keyword is evaluated",
+   "file": "tools/vchlib/checks.py",
+   "old": "any(set(sub) - {\"const\", \"enum\"} or not sub for sub in props.values())",
+   "new": "any(not sub for sub in props.values())",
+   "k": "conditions_the_walk"
+  },
+  {
+   "name": "an empty property condition is evaluated",
+   "file": "tools/vchlib/checks.py",
+   "old": "any(set(sub) - {\"const\", \"enum\"} or not sub for sub in props.values())",
+   "new": "any(set(sub) - {\"const\", \"enum\"} for sub in props.values())",
+   "k": "conditions_the_walk"
+  },
+  {
+   "name": "required names of a condition are ignored",
+   "file": "tools/vchlib/checks.py",
+   "old": "    if any(name not in value for name in cond.get(\"required\") or []):\n        return False\n",
+   "new": "",
+   "k": "conditions_the_walk"
+  },
+  {
+   "name": "an absent optional name fails a condition",
+   "file": "tools/vchlib/checks.py",
+   "old": "    return all(name not in value or value[name] in",
+   "new": "    return all(name in value and value[name] in",
+   "k": "conditions_the_walk"
+  },
+  {
+   "name": "one matching property is enough",
+   "file": "tools/vchlib/checks.py",
+   "old": "    return all(name not in value or value[name] in",
+   "new": "    return any(name not in value or value[name] in",
+   "k": "conditions_the_walk"
+  },
+  {
+   "name": "an enum condition compares with the first value only",
+   "file": "tools/vchlib/checks.py",
+   "old": "(sub[\"enum\"] if \"enum\" in sub else [sub[\"const\"]])",
+   "new": "(sub[\"enum\"][:1] if \"enum\" in sub else [sub[\"const\"]])",
+   "k": "conditions_the_walk"
+  },
+  {
+   "name": "a place two rules reject is listed twice",
+   "file": "tools/vchlib/checks.py",
+   "old": "        if all(p != path for p, _ in out):            # a place two rules reject is one problem\n            out.append((path, value))",
+   "new": "        out.append((path, value))",
+   "k": "results_is_a_count"
+  },
+  {
+   "name": "gate has no type",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"gate\":{\"type\":\"string\"}",
+   "new": "\"gate\":{}",
+   "k": "wrong_typed"
+  },
+  {
+   "name": "gate_record_id has no type",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"gate_record_id\":{\"type\":\"string\"}",
+   "new": "\"gate_record_id\":{}",
+   "k": "wrong_typed"
+  },
+  {
+   "name": "verdict_id has no type",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"verdict_id\":{\"type\":\"string\"}",
+   "new": "\"verdict_id\":{}",
+   "k": "wrong_typed"
+  },
+  {
+   "name": "job_id has no type",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"job_id\":{\"type\":\"string\"}",
+   "new": "\"job_id\":{}",
+   "k": "wrong_typed"
+  },
+  {
+   "name": "result_id has no type",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"result_id\":{\"type\":\"string\"}",
+   "new": "\"result_id\":{}",
+   "k": "wrong_typed"
+  },
+  {
+   "name": "file has no type",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"feedback_sha256\":{\"type\":\"string\"},\"file\":{\"type\":\"string\"}",
+   "new": "\"feedback_sha256\":{\"type\":\"string\"},\"file\":{}",
+   "k": "wrong_typed"
+  },
+  {
+   "name": "adapter has no type",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"adapter\":{\"type\":\"string\"}",
+   "new": "\"adapter\":{}",
+   "k": "wrong_typed"
+  },
+  {
+   "name": "entries has no type",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"entries\":{\"type\":\"integer\"}",
+   "new": "\"entries\":{}",
+   "k": "wrong_typed"
+  },
+  {
+   "name": "verified has no type",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"verified\":{\"type\":\"boolean\"}",
+   "new": "\"verified\":{}",
+   "k": "wrong_typed"
+  },
+  {
+   "name": "signers has no type",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"signers\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}",
+   "new": "\"signers\":{}",
+   "k": "wrong_typed"
+  },
+  {
+   "name": "the items of signers have no type",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"signers\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}",
+   "new": "\"signers\":{\"type\":\"array\"}",
+   "k": "wrong_typed"
+  },
+  {
+   "name": "note does not take null",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"note\":{\"type\":[\"string\",\"null\"]}",
+   "new": "\"note\":{\"type\":\"string\"}",
+   "k": "may_have_no_value"
+  },
+  {
+   "name": "testcase_sha256 does not take null",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"testcase_sha256\":{\"type\":[\"string\",\"null\"]}",
+   "new": "\"testcase_sha256\":{\"type\":\"string\"}",
+   "k": "may_have_no_value"
+  },
+  {
+   "name": "artifact_sha256 does not take null",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"artifact_sha256\":{\"type\":[\"string\",\"null\"]}",
+   "new": "\"artifact_sha256\":{\"type\":\"string\"}",
+   "k": "may_have_no_value"
+  },
+  {
+   "name": "result_sha256 does not take null",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"result_sha256\":{\"type\":[\"string\",\"null\"]}",
+   "new": "\"result_sha256\":{\"type\":\"string\"}",
+   "k": "may_have_no_value"
+  },
+  {
+   "name": "note has no type",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"note\":{\"type\":[\"string\",\"null\"]}",
+   "new": "\"note\":{}",
+   "k": "nullable_field_still"
+  },
+  {
+   "name": "results is not a count",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"results\":{\"anyOf\":[{\"type\":\"integer\"},",
+   "new": "\"results\":{\"anyOf\":[{\"type\":\"string\"},",
+   "k": "results_is_a_count or example_logs"
+  },
+  {
+   "name": "results is not a list",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "{\"type\":\"integer\"},{\"type\":\"array\"}]}",
+   "new": "{\"type\":\"integer\"},{\"type\":\"string\"}]}",
+   "k": "results_is_a_count or example_logs"
+  },
+  {
+   "name": "sarif_results has no type",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"sarif_results\":{\"type\":\"array\",\"items\":",
+   "new": "\"sarif_results\":{\"items\":",
+   "k": "wrong_typed"
+  },
+  {
+   "name": "rule_id of a sarif result has no type",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"rule_id\":{\"type\":\"string\"}",
+   "new": "\"rule_id\":{}",
+   "k": "wrong_typed"
+  }
+ ]
+}

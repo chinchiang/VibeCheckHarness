@@ -716,7 +716,7 @@ class ToolAdapter(ABC):
 
 - 優先順序照 §5.2：`assurance_profile` 只寫在委任設定（G0a 驗章），ROE 不能改。
 - 「run 紀錄」以下各列是 run 產生的紀錄或產物，不是部署時的設定檔；列在這裡，是因為它們的新欄位是其他元件的輸入，或由 validator 交叉檢查。
-- v0.3 的 validator 另有兩個不屬於單一欄位的錯誤碼：`E-INPUT-SHAPE`（檔案的形狀不對：整體該是物件卻是陣列，或任何深度的欄位 JSON 型別不合 schema，例如該是字串卻是陣列、不允許 `null` 的欄位寫了 `null`；該檔只報一次，並從語意檢查中隔離，其他檔案照常檢查；`E-SCHEMA` 仍逐欄指出位置）；`E-SCHEMA-FORMAT`（schema 用到 validator 沒有檢查器的 `format`；目前只有 `date-time`、`date`、`uri` 有檢查器）。
+- v0.3 的 validator 另有兩個不屬於單一欄位的錯誤碼：`E-INPUT-SHAPE`（檔案的形狀不對：整體該是物件卻是陣列，或任何深度的欄位 JSON 型別不合 schema，例如該是字串卻是陣列、不允許 `null` 的欄位寫了 `null`；包含 schema 以 `if`／`then` 依事件類型規定的欄位，例如稽核事件的 `payload`；該檔只報一次，並從語意檢查中隔離，其他檔案照常檢查；`E-SCHEMA` 仍逐欄指出位置）；`E-SCHEMA-FORMAT`（schema 用到 validator 沒有檢查器的 `format`；目前只有 `date-time`、`date`、`uri` 有檢查器）。
 
 ## 6. 錯誤、重試與冪等
 
