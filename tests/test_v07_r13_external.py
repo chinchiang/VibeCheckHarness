@@ -24,13 +24,13 @@ import struct
 
 import pytest
 
-from conftest import EXAMPLE_ICC, apps_map, doc, hp_rule, rederive
+from conftest import EXAMPLE_ICC, apps_map, doc, hp_rule, rederive, unquarantined
 from test_v07_r11_anchor import renumber
 from vchlib import adjudicate as adj
 from vchlib import calibration, checks_audit, checks_calibration, checks_integrity, report
 from vchlib.bundle import load_variant
 from vchlib.canonical import jcs
-from vchlib.checks import run_all
+from vchlib.checks import g_engagement, run_all
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MRUN, MAUDIT = "run.example.json", "audit-event.run-2026-09-23-001.example.jsonl"
@@ -250,10 +250,17 @@ def test_a_cloud_model_turned_self_hosted_needs_no_assumption(b):
     assert errors(b, "E-ENG-PRICING") == []                              # the changed registry is E-ENG-CONFIG-PIN, not pricing
 
 
-@pytest.mark.parametrize("price", [0, -1, None])
+@pytest.mark.parametrize("price", [0, -1])
 def test_a_price_bound_must_be_positive(b, price):
     doc(b, "engagement.yaml").data["budgets"]["price_assumptions"]["gpt_flagship"]["output_usd_per_mtok"] = price
     assert any("output_usd_per_mtok must be a positive unit price" in m for m in msgs(b, "E-ENG-PRICING"))
+
+
+def test_a_price_bound_of_the_wrong_type(b):
+    """A null price is a wrong JSON type: run_all quarantines the engagement (E-INPUT-SHAPE); the check behind it still rejects it."""
+    doc(b, "engagement.yaml").data["budgets"]["price_assumptions"]["gpt_flagship"]["output_usd_per_mtok"] = None
+    assert errors(b, "E-INPUT-SHAPE") and errors(b, "E-SCHEMA")
+    assert any(i.code == "E-ENG-PRICING" and "output_usd_per_mtok must be a positive unit price" in i.msg for i in unquarantined(b, g_engagement))
 
 
 def test_a_price_assumption_names_a_model(b):

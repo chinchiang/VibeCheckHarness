@@ -80,7 +80,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 
 ### 檢查項目（24 組）
 
-1. **schema 與範例**：每個 schema 是合法 2020-12、`$id`＝檔名；每個範例（含 `docs/examples/*.yaml`）通過 schema，`date-time` 必須帶時區、`uri` 必須是有 scheme 與主機的絕對 URI；schema 用到沒有檢查器的 `format` → `E-SCHEMA-FORMAT`（啟動即失敗，不會默默略過）；除 `common` 外每個 schema 都有範例；YAML 以嚴格載入器讀取（重複鍵、anchor、tag → `E-YAML-STRICT`）；無對應 schema 的 YAML → `E-KIND`；頂層形狀錯誤（該是 mapping 卻是 list、該是 list 卻是整數…）→ 每個檔案一個 `E-INPUT-SHAPE`，該文件不進語意檢查，驗證程式不會丟出 traceback。
+1. **schema 與範例**：每個 schema 是合法 2020-12、`$id`＝檔名；每個範例（含 `docs/examples/*.yaml`）通過 schema，`date-time` 必須帶時區、`uri` 必須是有 scheme 與主機的絕對 URI；schema 用到沒有檢查器的 `format` → `E-SCHEMA-FORMAT`（啟動即失敗，不會默默略過）；除 `common` 外每個 schema 都有範例；YAML 以嚴格載入器讀取（重複鍵、anchor、tag → `E-YAML-STRICT`）；無對應 schema 的 YAML → `E-KIND`；形狀錯誤（頂層該是 mapping 卻是 list；或任何深度的值 JSON 型別不合 schema：該是字串卻是陣列、不允許 `null` 卻寫了 `null`…）→ 每個檔案一個 `E-INPUT-SHAPE`（最多列出 5 處），該文件不進語意檢查，驗證程式不會丟出 traceback；型別由 schema 的 `type`、`enum`／`const` 判定，判定不了的寫法（例如多個 `anyOf` 分支都相符）與整數欄位寫 `3.0` 只報 `E-SCHEMA`、不隔離。
 2. **RFC 8785 JCS**：自寫的 `canonical.jcs` 對 RFC 8785 測試向量，並對每份文件與參考套件 `rfc8785==0.1.4` 比對。
 3. **衍生值**：片段 hash、關卡項目 hash、artifact hash、報告清單 hash、票權重、分數、合格票等由 `vchlib.derive` 重算；稽核雜湊鏈由原始行重算。
 4. **金鑰登錄**：根公鑰指紋＝toolkit 釘選值、根簽章有效、`version ≥ min_version`（防回滾）、`registry_id`＝toolkit `location`＝engagement／ROE `key_registry_ref`、指紋＝公鑰計算值、撤銷欄位一致、自動化帳號不得持有金鑰。
@@ -508,13 +508,13 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-DATETIME` | 時間欄位不是可解析的 RFC 3339 時間戳記 | `test_validator` |
 | `E-DERIVED` | 所有由 validator 推導的欄位（hash、分數、計數、鏡像欄位等，`expectations.expectations`）必須等於推導值；訊息列出欄位路徑、實際值、預期值與推導依據 | `test_v03_manifest`、`test_adjudicate`、`test_v06_r7_calibration` 等 13 份 |
 | `E-ID-DUP` | 同一種文件（run、verdict、cluster、finding、testcase、testresult、threat、gate-record、report-manifest、slice）的 ID 不能重複；commander-plan 的 `plan_id` 也是；一個 run 只有一份 inventory、seed-threats、redaction-map、report-manifest（report-manifest 為審查 r10 補上），每個 viewpoint 一份 DFD（查找取檔名排序的第一份，第二份會默默決定哪一份被檢查） | `test_v07_r9_examples`、`test_v05_round6_group6`、`test_v05_bl27_w4` 等 4 份 |
-| `E-INPUT-SHAPE` | （同一條規則也涵蓋 `E-SCHEMA-FORMAT`）見第 1 組；每份文件各自受保護：一份文件的意外錯誤只產生一個 `E-INTERNAL`，同組其他文件照常檢查；審查 r7 第 5 組：推導值（`E-DERIVED`）與 inventory／invariants／baseline 的追溯檢查也逐份文件保護 | `test_bl66_pipeline`、`test_v03_robustness`、`test_context_guard` |
-| `E-INTERNAL` | 檢查時發生意外例外；只影響那一份文件（記下例外類型與位置，該文件其餘的推導與檢查略過），同組其他文件照常檢查 | `test_v03_robustness`、`test_validator`、`test_context_guard` 等 8 份 |
+| `E-INPUT-SHAPE` | （同一條規則也涵蓋 `E-SCHEMA-FORMAT`）見第 1 組；每份文件各自受保護：一份文件的意外錯誤只產生一個 `E-INTERNAL`，同組其他文件照常檢查；審查 r7 第 5 組：推導值（`E-DERIVED`）與 inventory／invariants／baseline 的追溯檢查也逐份文件保護 | `test_bl66_pipeline`、`test_deep_quarantine`、`test_v03_robustness` 等 9 份 |
+| `E-INTERNAL` | 檢查時發生意外例外；只影響那一份文件（記下例外類型與位置，該文件其餘的推導與檢查略過），同組其他文件照常檢查 | `test_v03_robustness`、`test_validator`、`test_context_guard` 等 9 份 |
 | `E-JCS` | `canonical.jcs` 與參考套件都必須符合 RFC 8785 測試向量；每份文件都要能被兩者正規化，且結果相同 | `test_bl66_config`、`test_v07_r12_external2` |
 | `E-JSON-STRICT` | JSON／JSONL 以嚴格模式載入：重複鍵、非有限數字、超出範圍的整數等一律拒絕；被拒的稽核檔不再做後續的鏈與錨點檢查（不連鎖報錯） | `test_review_fixes`、`test_v02_hardening`、`test_v05_round6_lowprio` |
 | `E-KIND` | 每份文件的種類必須有對應的 schema | `test_bl66_config` |
 | `E-LOAD` | 已知種類的文件因嚴格 YAML／JSON 以外的原因無法載入 | `test_bl66_config` |
-| `E-SCHEMA` | 文件不符合其 JSON Schema（訊息列出位置與 schema 的錯誤說明） | `test_review_fixes`、`test_v03_manifest`、`test_v03_scope` 等 33 份 |
+| `E-SCHEMA` | 文件不符合其 JSON Schema（訊息列出位置與 schema 的錯誤說明） | `test_review_fixes`、`test_v03_manifest`、`test_v03_scope` 等 35 份 |
 | `E-SCHEMA-FORMAT` | （同一條規則也涵蓋 `E-INPUT-SHAPE`）見第 1 組；每份文件各自受保護：一份文件的意外錯誤只產生一個 `E-INTERNAL`，同組其他文件照常檢查；審查 r7 第 5 組：推導值（`E-DERIVED`）與 inventory／invariants／baseline 的追溯檢查也逐份文件保護 | `test_v03_scope` |
 | `E-SCHEMA-ID` | schema 的 `$id` 必須等於檔名 | `test_bl66_config` |
 | `E-SCHEMA-META` | schema 必須通過 2020-12 meta-schema 檢查，且 `$schema` 是 2020-12 | `test_bl66_config` |

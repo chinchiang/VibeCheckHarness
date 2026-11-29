@@ -4,6 +4,20 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 隔離延伸到所有深度：型別錯誤的文件不再交給語意檢查（2026-11-29）
+
+錯誤型別輸入掃描（13,143 個案例）裡「schema 已指出原因，語意檢查另外丟 `E-INTERNAL`」的那一類。schema、範例、錯誤碼清單與 `rule_version` 都不變；合格的輸入結果不變。
+
+- **問題**：輸入形狀隔離（quarantine，`E-INPUT-SHAPE`）只檢查文件最外層欄位的 JSON 型別。深層欄位型別錯誤的文件（例如 key registry 的 `entries[0].roles: 7`、run 的 `jobs.<id>: "zz"`）照樣交給語意檢查，語意檢查拿到意料之外的型別而丟例外，輸出除了 `E-SCHEMA` 還多一行看不懂的 `E-INTERNAL`。掃描中有 2,098 個這樣的案例；被最外層隔離擋下的 1,892 個案例沒有任何一個出現 `E-INTERNAL`。
+- **做法**（只改 `vchlib.checks` 的 `input_shape_problems` 與輔助函式）：沿著 schema 的 `properties`、`patternProperties`、`additionalProperties`、`items`／`prefixItems`、`allOf`、`$ref`（含同檔的 `#/$defs/...` 與跨檔）往下走，任何深度的值與 schema 宣告的 JSON 型別不合，就回報 `E-INPUT-SHAPE` 並讓語意檢查跳過該文件；`E-SCHEMA` 照樣指出檔案與欄位（schema 群組看的是原始文件）。audit 事件逐筆做同樣的檢查。訊息的路徑改為 `$.entries[0].roles: int does not have the schema's type` 這種寫法（原本最外層是 `roles: int ...`），最多列 5 處。
+- **不隔離的情況維持不變**：整數欄位寫 `3.0`、只違反 `pattern`／`required`／`additionalProperties`、`enum` 中同型別的錯誤值、`anyOf`／`oneOf` 有多個或零個分支型別相符、schema 沒有宣告型別（例如 audit 事件的 `payload`）、`$ref` 解不開或走訪超過深度上限。判定不了時一律不隔離。
+- **代價**：被隔離的文件不再跑語意檢查，它本身的語意錯誤碼不會出現，引用它的其他文件會回報連帶錯誤。不允許 `null` 的欄位留空也屬於型別錯誤，會讓整份文件被隔離。
+- **調整的既有測試**（7 項、5 個檔案；都是「故意把深層欄位寫成錯誤型別並期待語意錯誤碼」）：`test_v04_round5_adjudication.py`（`idempotency_key: None`）、`test_v05_backlog_high.py`（預算欄位 `null`）、`test_v06_r7_methodology.py`（RoE 區段型別錯誤，3 個參數）、`test_v07_r13_external.py`（價格上限 `None`）、`test_v03_gates.py`（未定價模型的成本上限）。`run_all` 的期待值改為 `E-INPUT-SHAPE`＋`E-SCHEMA`；原本的語意規則改用 `conftest.unquarantined` 直接對該群組驗證，斷言沒有放寬，沒有任何規則因此測不到。
+- **回歸測試**：`tests/test_deep_quarantine.py`（50 項；其中能在修正前的 `8be69d5` 上執行的 17 項有 10 項失敗）；突變清單 `tests/mutations/deep_quarantine.json`（24 項）。
+- **比對證據**：6 份 bundle 的 `run_all` 結果與修正前逐位元組相同。完整掃描（修正前的 `8be69d5` 與修正後各跑一次）：帶 `E-INTERNAL` 的案例由 2,115 個降為 33 個；被隔離的案例由 1,892 個變成 10,188 個；沒有任何案例由「有錯誤」變成「沒有錯誤」，也沒有新增 `E-INTERNAL`；沒被隔離的案例錯誤碼完全相同；`run_all` 本身丟例外的案例維持 0；完全沒有錯誤的案例維持 174 個。
+- **沒有處理**（剩下的 33 個）：audit 事件的 `payload` 沒有規定型別（19 個）；型別正確但內容不合的值——audit 事件的 `ts` 寫成不是時間的字串（1 個）、`enum` 欄位寫成其他字串（`base_class`、`safety_class_proposed`，4 個）、該是物件的位置放了缺必要欄位的物件或其他同型別的值（8 個）；finding 的 `evidence[*].file: null`（schema 允許，1 個）。
+- **連帶更新**：`docs/08` 與 `docs/schemas/README.md` 對 `E-INPUT-SHAPE` 的說明；`checks.py` 由 365 行變成 421 行（findings E8 與 `test_split_checks` 的數字）；錯誤碼表重新產生。
+
 ## 修正：檢查脈絡建不起來時蓋掉 schema 錯誤（2026-11-28）
 
 錯誤型別輸入掃描（主 bundle 35 種文件的 2,660 個欄位位置，各換成 `null`、`7`、`"zz"`、`["zz"]`、`{"zz": 1}`，共 13,143 個案例）找到的問題。schema、範例、錯誤碼清單與 `rule_version` 都不變；合格的輸入結果不變。

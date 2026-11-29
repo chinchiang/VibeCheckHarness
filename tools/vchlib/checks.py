@@ -12,6 +12,7 @@ Signatures are real Ed25519 over RFC 8785 JCS; the example keys are TEST ONLY fi
 """
 from __future__ import annotations
 
+import re
 import traceback
 from types import SimpleNamespace
 from typing import cast
@@ -277,45 +278,100 @@ def _json_type(value, t) -> bool:
             "number": isinstance(value, (int, float)) and not isinstance(value, bool)}.get(t, True)
 
 
-def _shape_ok(value, schema, schemas, depth=0):
-    """True / False when the JSON type of `value` is decidable from `schema` (type, $ref, anyOf); None otherwise."""
-    if not isinstance(schema, dict) or depth > 10:
-        return None
-    if "$ref" in schema:
+def _json_kind(value) -> str:
+    """The JSON type of a value, with integer and number as one kind."""
+    return ("boolean" if isinstance(value, bool) else "null" if value is None else "object" if isinstance(value, dict)
+            else "array" if isinstance(value, list) else "string" if isinstance(value, str) else "number")
+
+
+def _resolve(schema, root, schemas):
+    """(`schema` with its $ref chain followed, the schema document it is in); (None, root) when a reference cannot be
+    followed. A reference without a file name ("#/$defs/job") points into the document it is written in."""
+    for _ in range(10):
+        if not isinstance(schema, dict):
+            return None, root
+        if "$ref" not in schema:
+            return schema, root
         target, _, frag = schema["$ref"].partition("#")
-        doc = schemas.get(target.removesuffix(".schema.json")) if target else None
+        if target:
+            root = schemas.get(target.removesuffix(".schema.json"))
         try:
-            node = llm_schema._pointer(doc if doc is not None else {}, frag) if target else None
+            schema = llm_schema._pointer(root, frag) if isinstance(root, dict) else None
         except (KeyError, IndexError, ValueError, TypeError):
-            node = None
-        return _shape_ok(value, node, schemas, depth + 1) if node is not None else None
+            return None, root
+    return None, root
+
+
+def _shape_ok(value, schema, root, schemas, depth=0):
+    """True / False when the JSON type of `value` is decidable from `schema` (type, $ref, anyOf); None otherwise."""
+    schema, root = _resolve(schema, root, schemas)
+    if schema is None or depth > 10:
+        return None
     if "type" in schema:
         ts_ = schema["type"] if isinstance(schema["type"], list) else [schema["type"]]
         return any(_json_type(value, t) for t in ts_)
+    if "enum" in schema or "const" in schema:
+        # no "type" keyword: the allowed values decide it (a list where the enum has strings is a wrong type)
+        allowed = schema["enum"] if isinstance(schema.get("enum"), list) else [schema.get("const")]
+        return any(_json_kind(value) == _json_kind(a) for a in allowed)
     if "anyOf" in schema:
-        res = [_shape_ok(value, alt, schemas, depth + 1) for alt in schema["anyOf"]]
+        res = [_shape_ok(value, alt, root, schemas, depth + 1) for alt in schema["anyOf"]]
         if any(r is True for r in res):
             return True
         return False if res and all(r is False for r in res) else None
     return None
 
 
+def _shape_problems(value, schema, root, schemas, path, out, depth=0):
+    """Append (path, value) for every place under `value` whose JSON type the schema decidably rejects. Only what the
+    schema decides is followed (properties, additionalProperties, patternProperties, items, prefixItems, allOf, and
+    the one anyOf / oneOf alternative that has the value's type); anything else is left to the schema group."""
+    schema, root = _resolve(schema, root, schemas)
+    if schema is None or depth > 40 or len(out) >= 5:
+        return
+    if _shape_ok(value, schema, root, schemas) is False:
+        out.append((path, value))
+        return
+    for sub in schema.get("allOf") or []:
+        _shape_problems(value, sub, root, schemas, path, out, depth + 1)
+    for key in ("anyOf", "oneOf"):
+        fits = [alt for alt in schema.get(key) or [] if _shape_ok(value, alt, root, schemas) is True]
+        if len(fits) == 1:
+            _shape_problems(value, fits[0], root, schemas, path, out, depth + 1)
+    if isinstance(value, dict):
+        props = schema.get("properties") or {}
+        patterns = schema.get("patternProperties") or {}
+        extra = schema.get("additionalProperties")
+        for k, v in value.items():
+            subs = [props[k]] if k in props else []
+            subs += [sub for pat, sub in patterns.items() if isinstance(k, str) and re.search(pat, k)]
+            if not subs and isinstance(extra, dict):
+                subs = [extra]
+            for sub in subs:
+                _shape_problems(v, sub, root, schemas, path + [k], out, depth + 1)
+    elif isinstance(value, list):
+        prefix = schema.get("prefixItems") or []
+        items = schema.get("items")
+        for i, v in enumerate(value):
+            sub = prefix[i] if i < len(prefix) else items
+            if isinstance(sub, dict):
+                _shape_problems(v, sub, root, schemas, path + [i], out, depth + 1)
+
+
 def input_shape_problems(d: Doc, schema: dict, schemas: dict) -> list[str]:
-    """D5: the document's top level (and the JSON type of each top-level field) matches its schema."""
+    """D5: the document's top level, and the JSON type of every value the schema decides, at any depth (wrong-type
+    scan 2026-11-28: a wrong type below the top-level fields reached the semantic checks, which then raised)."""
+    found: list = []
     if d.kind == "audit-event":
         if not isinstance(d.data, list) or not all(isinstance(x, dict) for x in d.data):
             return ["the audit log must be one JSON object per line"]
-        return []
-    if not isinstance(d.data, dict):
+        for i, event in enumerate(d.data):
+            _shape_problems(event, schema, schema, schemas, [i], found)
+    elif not isinstance(d.data, dict):
         return [f"top level is {type(d.data).__name__}, expected a mapping"]
-    out = []
-    props = schema.get("properties") or {}
-    extra = schema.get("additionalProperties")
-    for k, v in d.data.items():
-        sub = props.get(k, extra if isinstance(extra, dict) else None)
-        if sub is not None and _shape_ok(v, sub, schemas) is False:
-            out.append(f"{k}: {type(v).__name__} does not have the schema's type")
-    return out
+    else:
+        _shape_problems(d.data, schema, schema, schemas, [], found)
+    return [f"{derive.fmt_path(p)}: {type(v).__name__} does not have the schema's type" for p, v in found]
 
 
 def quarantine(R: Report, b: Bundle) -> Bundle:
