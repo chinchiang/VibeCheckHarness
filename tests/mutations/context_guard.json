@@ -1,0 +1,138 @@
+{
+ "tests": "tests/test_context_guard.py",
+ "mutations": [
+  {
+   "name": "fingerprint filter removed",
+   "file": "tools/vchlib/context.py",
+   "old": " for e in self.entries if _key(e.get(\"fingerprint\"))}",
+   "new": " for e in self.entries}",
+   "k": "test_context_guard"
+  },
+  {
+   "name": "fingerprint filter drops every entry",
+   "file": "tools/vchlib/context.py",
+   "old": "if _key(e.get(\"fingerprint\"))}",
+   "new": "if not _key(e.get(\"fingerprint\"))}",
+   "k": "test_context_guard"
+  },
+  {
+   "name": "person_id filter removed",
+   "file": "tools/vchlib/context.py",
+   "old": "named = [e for e in self.entries if _key(e.get(\"person_id\"))]",
+   "new": "named = self.entries",
+   "k": "test_context_guard"
+  },
+  {
+   "name": "person_id filter drops every entry",
+   "file": "tools/vchlib/context.py",
+   "old": "named = [e for e in self.entries if _key(e.get(\"person_id\"))]",
+   "new": "named: list = []",
+   "k": "test_context_guard"
+  },
+  {
+   "name": "roles of the wrong type are used as they are",
+   "file": "tools/vchlib/context.py",
+   "old": "    return [r for r in roles if _key(r)] if isinstance(roles, list) else []",
+   "new": "    return roles",
+   "k": "test_context_guard"
+  },
+  {
+   "name": "roles are always empty",
+   "file": "tools/vchlib/context.py",
+   "old": "    return [r for r in roles if _key(r)] if isinstance(roles, list) else []",
+   "new": "    return []",
+   "k": "test_context_guard"
+  },
+  {
+   "name": "automation_accounts of any type are iterated",
+   "file": "tools/vchlib/context.py",
+   "old": "(accounts if isinstance(accounts, list) else [])",
+   "new": "accounts",
+   "k": "test_context_guard"
+  },
+  {
+   "name": "automation members of any type are kept",
+   "file": "tools/vchlib/context.py",
+   "old": " if _key(a)} | REQUIRED_AUTOMATION",
+   "new": "} | REQUIRED_AUTOMATION",
+   "k": "test_context_guard"
+  },
+  {
+   "name": "configured automation accounts are dropped",
+   "file": "tools/vchlib/context.py",
+   "old": "{a for a in (accounts if isinstance(accounts, list) else []) if _key(a)} | REQUIRED_AUTOMATION",
+   "new": "set(REQUIRED_AUTOMATION)",
+   "k": "test_context_guard"
+  },
+  {
+   "name": "run_id filter removed",
+   "file": "tools/vchlib/context.py",
+   "old": "            if _key(d.data.get(\"run_id\")):\n                self.runs.setdefault(d.data.get(\"run_id\"), d.data)",
+   "new": "            self.runs.setdefault(d.data.get(\"run_id\"), d.data)",
+   "k": "test_context_guard"
+  },
+  {
+   "name": "roles_of reads roles unchecked",
+   "file": "tools/vchlib/context.py",
+   "old": "for r in _roles(e)}",
+   "new": "for r in e.get(\"roles\", [])}",
+   "k": "test_context_guard"
+  },
+  {
+   "name": "fallback does not run the schema group",
+   "file": "tools/vchlib/checks.py",
+   "old": "            fn(R, cast(Ctx, SimpleNamespace(b=view, original=b)))",
+   "new": "            pass",
+   "k": "context_cannot_be_built or fallback"
+  },
+  {
+   "name": "fallback validates the quarantined view",
+   "file": "tools/vchlib/checks.py",
+   "old": "SimpleNamespace(b=view, original=b)",
+   "new": "SimpleNamespace(b=view)",
+   "k": "context_cannot_be_built or fallback"
+  },
+  {
+   "name": "fallback swallows a failing schema group",
+   "file": "tools/vchlib/checks.py",
+   "old": "            R.error(\"E-INTERNAL\", name, f\"{type(inner).__name__}: {inner}\")",
+   "new": "            pass",
+   "k": "context_cannot_be_built or fallback"
+  },
+  {
+   "name": "fallback does not record the schema group",
+   "file": "tools/vchlib/checks.py",
+   "old": "        R.groups.append((name, R._checks, len(R.errors)))\n        R.error(\"E-INTERNAL\", \"context\"",
+   "new": "        R.error(\"E-INTERNAL\", \"context\"",
+   "k": "context_cannot_be_built or fallback"
+  },
+  {
+   "name": "fallback does not say that the checks were skipped",
+   "file": "tools/vchlib/checks.py",
+   "old": " (the semantic checks did not run)\")",
+   "new": " \")",
+   "k": "context_cannot_be_built or fallback"
+  },
+  {
+   "name": "context failure is not reported",
+   "file": "tools/vchlib/checks.py",
+   "old": "        R.error(\"E-INTERNAL\", \"context\", f\"cannot build the check context: {type(exc).__name__}: {exc} (the semantic checks did not run)\")\n",
+   "new": "        pass\n",
+   "k": "context_cannot_be_built or fallback"
+  },
+  {
+   "name": "a role that cannot be a set member is kept",
+   "file": "tools/vchlib/context.py",
+   "old": "[r for r in roles if _key(r)]",
+   "new": "roles",
+   "k": "test_context_guard"
+  },
+  {
+   "name": "a run without a run_id is not indexed",
+   "file": "tools/vchlib/context.py",
+   "old": "            if _key(d.data.get(\"run_id\")):",
+   "new": "            if isinstance(d.data.get(\"run_id\"), str):",
+   "k": "test_context_guard"
+  }
+ ]
+}

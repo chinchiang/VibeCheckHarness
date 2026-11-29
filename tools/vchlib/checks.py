@@ -13,6 +13,8 @@ Signatures are real Ed25519 over RFC 8785 JCS; the example keys are TEST ONLY fi
 from __future__ import annotations
 
 import traceback
+from types import SimpleNamespace
+from typing import cast
 
 from . import derive, evidence, llm_schema
 from .bundle import Bundle, Doc
@@ -340,7 +342,15 @@ def run_all(b: Bundle, real_run: bool = False) -> Report:
         c = Ctx(view, real_run=real_run)              # D5: inside the guard
         c.original = b
     except Exception as exc:  # noqa: BLE001 - graceful: report, stop
-        R.error("E-INTERNAL", "context", f"cannot build the check context: {type(exc).__name__}: {exc}")
+        # the schema group needs only the bundle as loaded: run it first, so that a wrong-typed field that broke the
+        # context is still reported as E-SCHEMA at its file and field
+        name, fn = GROUPS[0]
+        try:
+            fn(R, cast(Ctx, SimpleNamespace(b=view, original=b)))
+        except Exception as inner:  # noqa: BLE001 - graceful: report, stop
+            R.error("E-INTERNAL", name, f"{type(inner).__name__}: {inner}")
+        R.groups.append((name, R._checks, len(R.errors)))
+        R.error("E-INTERNAL", "context", f"cannot build the check context: {type(exc).__name__}: {exc} (the semantic checks did not run)")
         return R
     for name, fn in GROUPS:
         before_checks, before_err = R._checks, len(R.errors)
