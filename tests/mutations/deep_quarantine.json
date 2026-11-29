@@ -1,0 +1,173 @@
+{
+ "tests": "tests/test_deep_quarantine.py",
+ "mutations": [
+  {
+   "name": "properties are not followed",
+   "file": "tools/vchlib/checks.py",
+   "old": "            subs = [props[k]] if k in props else []\n",
+   "new": "            subs: list = []\n",
+   "k": "test_walk or any_depth"
+  },
+  {
+   "name": "additionalProperties are not followed",
+   "file": "tools/vchlib/checks.py",
+   "old": "            if not subs and isinstance(extra, dict):\n                subs = [extra]\n",
+   "new": "",
+   "k": "test_walk or any_depth"
+  },
+  {
+   "name": "additionalProperties also apply to declared properties",
+   "file": "tools/vchlib/checks.py",
+   "old": "            if not subs and isinstance(extra, dict):",
+   "new": "            if isinstance(extra, dict):",
+   "k": "test_walk"
+  },
+  {
+   "name": "patternProperties are not followed",
+   "file": "tools/vchlib/checks.py",
+   "old": "            subs += [sub for pat, sub in patterns.items() if isinstance(k, str) and re.search(pat, k)]\n",
+   "new": "",
+   "k": "test_walk"
+  },
+  {
+   "name": "patternProperties apply to every key",
+   "file": "tools/vchlib/checks.py",
+   "old": " if isinstance(k, str) and re.search(pat, k)]",
+   "new": " if isinstance(k, str)]",
+   "k": "test_walk"
+  },
+  {
+   "name": "items are not followed",
+   "file": "tools/vchlib/checks.py",
+   "old": "            sub = prefix[i] if i < len(prefix) else items\n",
+   "new": "            sub = prefix[i] if i < len(prefix) else None\n",
+   "k": "test_walk or any_depth"
+  },
+  {
+   "name": "prefixItems are not followed",
+   "file": "tools/vchlib/checks.py",
+   "old": "            sub = prefix[i] if i < len(prefix) else items\n",
+   "new": "            sub = items\n",
+   "k": "test_walk"
+  },
+  {
+   "name": "allOf is not followed",
+   "file": "tools/vchlib/checks.py",
+   "old": "    for sub in schema.get(\"allOf\") or []:\n        _shape_problems(value, sub, root, schemas, path, out, depth + 1)\n",
+   "new": "",
+   "k": "test_walk"
+  },
+  {
+   "name": "anyOf is not followed",
+   "file": "tools/vchlib/checks.py",
+   "old": "    for key in (\"anyOf\", \"oneOf\"):",
+   "new": "    for key in (\"oneOf\",):",
+   "k": "test_walk"
+  },
+  {
+   "name": "oneOf is not followed",
+   "file": "tools/vchlib/checks.py",
+   "old": "    for key in (\"anyOf\", \"oneOf\"):",
+   "new": "    for key in (\"anyOf\",):",
+   "k": "test_walk"
+  },
+  {
+   "name": "an ambiguous anyOf follows its first alternative",
+   "file": "tools/vchlib/checks.py",
+   "old": "        if len(fits) == 1:",
+   "new": "        if fits:",
+   "k": "test_walk"
+  },
+  {
+   "name": "a wrong type is not reported",
+   "file": "tools/vchlib/checks.py",
+   "old": "        out.append((path, value))\n        return\n",
+   "new": "        return\n",
+   "k": "test_deep_quarantine"
+  },
+  {
+   "name": "more than five places are listed",
+   "file": "tools/vchlib/checks.py",
+   "old": " or len(out) >= 5:\n",
+   "new": ":\n",
+   "k": "five_places"
+  },
+  {
+   "name": "the depth limit of the walk is gone",
+   "file": "tools/vchlib/checks.py",
+   "old": "    if schema is None or depth > 40 or len(out) >= 5:",
+   "new": "    if schema is None or len(out) >= 5:",
+   "k": "reference_cycle"
+  },
+  {
+   "name": "enum and const do not decide a type",
+   "file": "tools/vchlib/checks.py",
+   "old": "    if \"enum\" in schema or \"const\" in schema:",
+   "new": "    if False:",
+   "k": "test_walk or any_depth"
+  },
+  {
+   "name": "an enum rejects a value of the right type",
+   "file": "tools/vchlib/checks.py",
+   "old": "        return any(_json_kind(value) == _json_kind(a) for a in allowed)",
+   "new": "        return value in allowed",
+   "k": "test_walk or other_schema"
+  },
+  {
+   "name": "const is read as an enum of nothing",
+   "file": "tools/vchlib/checks.py",
+   "old": "allowed = schema[\"enum\"] if isinstance(schema.get(\"enum\"), list) else [schema.get(\"const\")]",
+   "new": "allowed = schema[\"enum\"] if isinstance(schema.get(\"enum\"), list) else []",
+   "k": "test_walk"
+  },
+  {
+   "name": "a boolean counts as a number",
+   "file": "tools/vchlib/checks.py",
+   "old": "    return (\"boolean\" if isinstance(value, bool) else \"null\" if value is None",
+   "new": "    return (\"null\" if value is None",
+   "k": "test_walk"
+  },
+  {
+   "name": "a local reference is not followed",
+   "file": "tools/vchlib/checks.py",
+   "old": "            schema = llm_schema._pointer(root, frag) if isinstance(root, dict) else None\n",
+   "new": "            schema = llm_schema._pointer(root, frag) if isinstance(root, dict) and target else None\n",
+   "k": "test_walk or any_depth"
+  },
+  {
+   "name": "a reference into another file is read in the first file",
+   "file": "tools/vchlib/checks.py",
+   "old": "        if target:\n            root = schemas.get(target.removesuffix(\".schema.json\"))\n",
+   "new": "        if target:\n            pass\n",
+   "k": "another_file or any_depth"
+  },
+  {
+   "name": "audit events are not walked",
+   "file": "tools/vchlib/checks.py",
+   "old": "        for i, event in enumerate(d.data):\n            _shape_problems(event, schema, schema, schemas, [i], found)\n",
+   "new": "",
+   "k": "any_depth"
+  },
+  {
+   "name": "documents are not walked",
+   "file": "tools/vchlib/checks.py",
+   "old": "    else:\n        _shape_problems(d.data, schema, schema, schemas, [], found)\n",
+   "new": "    else:\n        pass\n",
+   "k": "any_depth or top_level"
+  },
+  {
+   "name": "the top level of a document is not checked",
+   "file": "tools/vchlib/checks.py",
+   "old": "        return [f\"top level is {type(d.data).__name__}, expected a mapping\"]",
+   "new": "        return []",
+   "k": "top_level"
+  },
+  {
+   "name": "the place is not named",
+   "file": "tools/vchlib/checks.py",
+   "old": "    return [f\"{derive.fmt_path(p)}: {type(v).__name__} does not have the schema's type\" for p, v in found]",
+   "new": "    return [f\"{type(v).__name__} does not have the schema's type\" for p, v in found]",
+   "k": "any_depth or top_level"
+  }
+ ]
+}

@@ -41,6 +41,19 @@ def codes(bundle):
     return run_all(bundle).codes()
 
 
+def unquarantined(bundle, group):
+    """The errors of one check group run on the bundle as loaded, without the input-shape quarantine. run_all hides a
+    document with a wrong JSON type from the semantic checks (E-INPUT-SHAPE); a test of the check behind it (defence
+    in depth) calls the group directly."""
+    from vchlib.context import Ctx
+    from vchlib.report import Report
+    R = Report()
+    c = Ctx(bundle)
+    c.original = bundle
+    group(R, c)
+    return R.errors
+
+
 def proven_reads(bundle):
     """D5: the GET / HEAD endpoints the bundle's W0 inventory proves read-only (checks_roe.proven_reads); tests that compute a
     safety class or a mutation scope the way the validator does pass this."""

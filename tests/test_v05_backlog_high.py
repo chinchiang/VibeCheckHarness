@@ -10,9 +10,9 @@ import copy
 
 import pytest
 
-from conftest import codes, doc, rederive
+from conftest import codes, doc, rederive, unquarantined
 from vchlib import derive
-from vchlib.checks import run_all
+from vchlib.checks import g_runs, run_all
 
 PARENT, FOLLOWUP = "run-2026-09-23-001", "run-2026-10-07-001"
 AUDIT = "audit-event.run-2026-09-23-001.example.jsonl"
@@ -157,7 +157,9 @@ def test_lane_a_seed_manifest_is_not_applicable(b):
 
 def test_a_bare_null_is_an_error(b):
     cfg(b, "run.lane-a.example.json")["seed_manifest"] = None
-    assert any("is null" in i.msg for i in run_config_errors(b, "run.lane-a.example.json"))
+    # a null where the schema wants an object is a wrong JSON type: run_all quarantines the run (E-INPUT-SHAPE)
+    assert any("run.lane-a.example.json" in i.where for i in errors(b, "E-INPUT-SHAPE"))
+    assert any(i.code == "E-RUN-CONFIG" and "run.lane-a.example.json" in i.where and "is null" in i.msg for i in unquarantined(b, g_runs))
 
 
 def test_invariants_pending_before_g1(b):

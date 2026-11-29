@@ -12,9 +12,9 @@ import copy
 
 import pytest
 
-from conftest import codes, doc
+from conftest import codes, doc, unquarantined
 from vchlib import expectations, verdict
-from vchlib.checks import run_all
+from vchlib.checks import g_audit, run_all
 from vchlib.verdict import derived_provisional
 from vchlib.context import Ctx
 
@@ -106,10 +106,17 @@ def test_early_expired_is_an_error(b):
     assert errors(b, "E-GATE-EXPIRED-EARLY")
 
 
-@pytest.mark.parametrize("bad", [None, "run-other:W0:x", "nocolons"])
+@pytest.mark.parametrize("bad", ["run-other:W0:x", "nocolons"])
 def test_bad_idempotency_keys(b, bad):
     doc(b, AUDIT).data[3]["idempotency_key"] = bad
     assert errors(b, "E-AUDIT-IDEMPOTENCY")
+
+
+def test_idempotency_key_of_the_wrong_type(b):
+    """A null key is a wrong JSON type: run_all quarantines the log (E-INPUT-SHAPE); the check behind it still rejects it."""
+    doc(b, AUDIT).data[3]["idempotency_key"] = None
+    assert errors(b, "E-INPUT-SHAPE") and errors(b, "E-SCHEMA")
+    assert any(i.code == "E-AUDIT-IDEMPOTENCY" for i in unquarantined(b, g_audit))
 
 
 def test_duplicate_idempotency_key(b):

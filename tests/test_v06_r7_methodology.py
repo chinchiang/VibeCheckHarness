@@ -12,9 +12,9 @@ import copy
 
 import pytest
 
-from conftest import doc
+from conftest import doc, unquarantined
 from vchlib import checks_gates, safety
-from vchlib.checks import run_all
+from vchlib.checks import g_roe, run_all
 from vchlib.context import Ctx
 
 ROE = "roe.yaml"
@@ -37,7 +37,10 @@ def test_a_malformed_roe_section_does_not_hide_the_others(b, path, value, sectio
         node = node[k]
     node[path[-1]] = value
     roe["stop_conditions"]["contacts"] = []                       # an error in a later section
-    found = run_all(b).errors
+    # each of these is a wrong JSON type, so run_all quarantines roe.yaml (E-INPUT-SHAPE); the per-section guard is the
+    # defence behind it and is exercised on the unquarantined bundle
+    assert any(i.where.endswith(ROE) for i in run_all(b).errors if i.code == "E-INPUT-SHAPE")
+    found = unquarantined(b, g_roe)
     assert any(i.code == "E-INTERNAL" and section in i.where for i in found), [(i.code, i.where) for i in found if i.code == "E-INTERNAL"]
     assert any(i.code == "E-ROE-STOP" and "contacts" in i.msg for i in found)
 
