@@ -362,4 +362,4 @@ def run_start(c: Ctx, run_id) -> dt.datetime | None:
     """The receive time of the first event of a run's audit log (run_created)."""
     a = c.ix.audit_for(run_id)
     first = a.data[0] if a and a.data and isinstance(a.data[0], dict) else None
-    return timeutil.parse_dt(first["ts"]) if first and isinstance(first.get("ts"), str) else None
+    return timeutil.parse_dt(first["ts"]) if first and timeutil.is_datetime(first.get("ts")) else None

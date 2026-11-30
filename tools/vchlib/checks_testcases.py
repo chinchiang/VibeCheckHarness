@@ -58,6 +58,9 @@ def g_testcases(R: Report, c: Ctx):
             except (KeyError, TypeError) as exc:
                 R.error("E-TC-SAFETY", w, f"cannot compute safety class: missing {exc}")
                 continue
+            except ValueError as exc:                 # a base_class or a proposal outside S0..S3 (the schema reports it)
+                R.error("E-TC-SAFETY", w, f"cannot compute safety class: {exc}")
+                continue
             R.check(tc.get("safety_class_computed") == level, "E-TC-SAFETY", w,
                     f"safety_class_computed {tc.get('safety_class_computed')} != algorithm {level} ({'; '.join(trace)})")
             prop = tc.get("safety_class_proposed") or "S0"

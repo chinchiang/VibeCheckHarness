@@ -29,7 +29,7 @@ def g_licenses(R: Report, c: Ctx):
     req = c.b.requirements_txt
     if R.check(req is not None, "E-REQ", "requirements.txt", "requirements.txt missing"):
         names = [re.split(r"[<>=!~\[; ]", ln.strip())[0].lower() for ln in req.splitlines() if ln.strip() and not ln.startswith("#")]  # type: ignore[union-attr]  # R.check above returned False for None
-        lic = {k.lower(): v for k, v in comps.items()}
+        lic = {k.lower(): v for k, v in comps.items() if isinstance(k, str)}
         for n in names:
             R.check(n in lic and str(lic[n].get("usage", "")).startswith("validator"), "E-LIC-MISSING", "requirements.txt",
                     f"{n} is not listed in licenses.yaml as a validator dependency")

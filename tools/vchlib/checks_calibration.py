@@ -256,7 +256,7 @@ def preregistration_problems(cfg: dict, res: dict) -> list[str]:
             out.append(f"result.frozen_at {res.get('frozen_at')} is after the first holdout access {min(accesses).isoformat()}: "
                        "theta, the weights and the high-precision list are frozen before the holdout is read")
     ho_n = [((t.get("holdout") or {}).get("n") if isinstance(t, dict) else 0) for name, th in (res.get("thresholds") or {}).items()
-            for t in [th] + list(((th or {}).get("by_bucket") or {}).values())]
+            for t in [th] + list(((th if isinstance(th, dict) else {}).get("by_bucket") or {}).values())]
     ho_n += [h.get("holdout_n") for h in res.get("high_precision_rules") or [] if isinstance(h, dict)]
     if any(type(x) is int and x > 0 for x in ho_n) and not accesses:
         out.append("holdout statistics are reported but holdout_access_log is empty: every holdout read is logged")
@@ -526,6 +526,8 @@ def g_calibration(R: Report, c: Ctx):
                     f"near_zero/near_zero_reasons must be {near} {reasons[sk]}")
     contamination_problems(R, c, cfg, res, w)
     for name, th in (res.get("thresholds") or {}).items():
+        if not isinstance(th, dict):                  # a threshold that is not an object: the schema reports it
+            continue
         # v0.6 (review r7 3.5): theta_confirm / theta_reject are searched per CWE bucket; the pooled entry is a summary
         per = [(f"{name}/{b}", t) for b, t in (th.get("by_bucket") or {}).items()]
         if name in ("theta_confirm", "theta_reject"):

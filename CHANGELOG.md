@@ -4,6 +4,23 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 修正：型別正確但內容不合的值讓語意檢查丟例外（2026-11-29）
+
+錯誤型別輸入掃描剩下的 14 個 `E-INTERNAL` 案例。使用者在 2026-11-29 選定「在語意檢查端逐點修」（其他選項：任何 `E-SCHEMA` 錯誤都隔離該文件；只修 finding 那一個；不處理）。schema、範例、錯誤碼清單、隔離規則與 `rule_version` 都不變；合格的輸入結果不變。
+
+- **問題**：隔離只擋 JSON 型別錯誤。型別正確但內容不合的值（`enum` 欄位寫成其他字串、物件缺必要欄位或多了不認得的欄位、時間字串不是時間）仍交給語意檢查，其中 9 個程式位置拿到這種值會丟例外：schema 已指出原因，輸出卻多一行 `E-INTERNAL`，該文件或整組檢查被略過。其中 1 個案例是 **schema 允許的輸入**：finding 的 `evidence[*].file` 為 `null` 時，叢集綁定檢查在排序檔名時丟 `TypeError`。
+- **修正**（每處只加防護，合格輸入的路徑不變）：
+  - `checks_trace._evidence_sites`：沒有 `file` 的 `code_snippet` 不算證據位置（`E-FINDING-EVIDENCE` 照舊回報該筆證據）。
+  - `checks_runs.result_controls`：比對 control id 時以 `repr` 排序，缺 `control_id`（`None`）不再丟例外，照常回報 `E-RESULT-CONTROLS`。
+  - `safety.hi`：不認得的安全等級丟出寫明等級的 `ValueError`；`checks_testcases` 接住後回報 `E-TC-SAFETY`（`cannot compute safety class: unknown safety class 'zz'`）。
+  - `checks_gates.run_start`：第一筆稽核事件的 `ts` 不是有效時間時回傳 `None`（呼叫端本來就處理「沒有開始時間」）。
+  - `checks_calibration`（兩處）：不是物件的門檻略過。
+  - `checks_engagement`（兩處）：`allowed_models` 某類別不是清單、`budgets` 某階段不是物件時，只略過那一項，其餘照常檢查。
+  - `checks_config.g_licenses`：沒有名稱的元件不參與 requirements 比對。
+  - `timeutil.zone`：名稱不是字串時是 `TimeError`（RoE 時段回報 `E-ROE-WINDOW`），不是 `TypeError`。
+- **回歸測試**：`tests/test_content_guards.py`（30 項；在修正前的 `a099a5e` 上 25 項失敗）；突變清單 `tests/mutations/content_guards.json`（14 項）。防護沒有放寬過頭：同一份文件裡其他合格項目的錯誤仍然回報（`E-MODEL-UNKNOWN`、`E-ENG-BUDGET`、`E-CAL-THETA`）。
+- **比對證據**：6 份 bundle 的 `run_all` 結果與修正前逐位元組相同。全體掃描（13,143 個案例，本次實測）：帶 `E-INTERNAL` 的案例由 14 個降為 0 個；`run_all` 本身丟例外維持 0；被隔離的案例（10,470）與完全沒有錯誤的案例（99）都不變；沒有任何案例少了錯誤碼，11 個案例多了原本因例外而沒回報的錯誤碼（`E-TC-SAFETY`、`E-RESULT-CONTROLS`、`E-RESULT-INVALID`、`E-RESULT-PRECONDITION`、`E-ENG-LANE-A`、`E-ENG-PRICING`、`E-LIC-MISSING`、`E-ROE-WINDOW`）。
+
 ## 稽核事件 `payload` 的欄位宣告型別；隔離跟進 `if`／`then`（2026-11-29，使用者決定）
 
 CONTRIBUTING 規格凍結第 3 類：錯誤型別輸入掃描核實成立的缺口，使用者在 2026-11-29 選定「隔離跟進 `if`／`then`，並替 payload 欄位定型別」（其他選項：只跟進 `if`／`then`；不動 schema、在語意檢查端逐一防護；不處理）。**這是 schema 變更：稽核檔的 payload 欄位寫錯 JSON 型別，以前可能通過，現在是 `E-SCHEMA`＋`E-INPUT-SHAPE`。** 範例、錯誤碼清單與 `rule_version` 都不變；合格的輸入結果不變。
