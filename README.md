@@ -144,7 +144,7 @@
 | `technical_proof` | 技術證明 | 共享平台目標除了平台專案證明之外，部署提供的 token 或回應標頭 |
 | `db_comment` | 資料庫註解證明 | DB 目標的所有權證明：token 放在 `COMMENT ON DATABASE`，Z3 以唯讀憑證讀出 |
 | infrastructure_owner | 基礎設施擁有者 | ROE 的必要簽署角色，證明對受測環境有權限 |
-| 變體 bundle | — | 由 `tools/build_variants.py` 從主範例推導、重簽、重鏈的第二組範例（`lite`、`edge`、`suspend`），每個變體走一條主範例沒走的路徑；`docs/examples/variants/` |
+| 變體 bundle | — | 由 `tools/build_variants.py` 從主範例推導、重簽、重鏈的第二組範例（`lite`、`edge`、`suspend`、`regression`），每個變體走一條主範例沒走的路徑；`docs/examples/variants/` |
 | `rule_trace` | 裁決規則軌跡 | 裁決中依序列出的 `R<n>:說明`；validator 重算規則序列，說明文字中的 `->STATUS` 與 `name=number` 必須與重算一致（`E-VERDICT-TRACE`，[05 §4.2](docs/05-bias-calibration.md#42-裁決狀態與有序規則)） |
 | `over_cap` | 超出佇列上限 | G2／G3 佇列超過 `gate_queues.*_max_items` 的項目：不進關卡、列在報告中，不延長周轉（[02 W3](docs/02-methodology.md#w3-交叉驗證與裁決g2)） |
 | `report_only` | 只列報告 | 白箱 `UNCORROBORATED` 的叢集不轉成種子威脅、只列在報告（[02 W5](docs/02-methodology.md#w5-白箱報告dfd種子威脅)；`E-REPORT-QUEUE`） |
@@ -167,12 +167,13 @@
 ```bash
 python -m pip install -r requirements.lock      # CI 用的精確版本；requirements.txt 是版本範圍
 python tools/validate_schemas.py      # 印出 "all checks passed (..., 1 warning(s))"：W-MODEL-PLACEHOLDER（nemotron_cloud，沒有 agent 會用到），屬預期
-python -m pytest tests                 # 1925 個測試，約 8–15 分鐘
+python -m pytest tests                 # 約 2,000 個測試，本機約 20–30 分鐘
 python tools/build_evidence_ledger.py --check   # 產生的證據帳本與 JSON 一致
 python tools/build_references.py --check        # 參考文獻與文件引用一致
 python tools/check_doc_links.py                 # 文件內連結與錨點
 python tools/build_error_table.py --check       # schemas README 的錯誤碼表與 validator 一致
-python tools/build_variants.py --check          # 變體 bundle（lite、edge、suspend）是最新的且零錯誤
+python tools/build_variants.py --check          # 變體 bundle（lite、edge、suspend、regression）是最新的且零錯誤
+python tools/check_rule_version.py             # 文件裡「目前的規則版本」都等於 RULE_VERSION
 python tools/check_platform_suffixes.py --check  # 選用，需要網路：手寫的共享平台清單對照 Public Suffix List
 ```
 
