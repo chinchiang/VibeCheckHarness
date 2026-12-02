@@ -17,7 +17,7 @@
     },
     {
       "name": "lineage: one derived_from per lineage",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_models.py",
       "old": "        R.check(len(decl) == 1, \"E-MODEL-LINEAGE\", \"models.yaml\",",
       "new": "        R.check(True, \"E-MODEL-LINEAGE\", \"models.yaml\",",
       "k": "contradictory_derived_from"
@@ -38,49 +38,49 @@
     },
     {
       "name": "probabilistic: signals declare sampled",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_testcases.py",
       "old": "                R.check(tr.get(\"sampling\") == \"sampled\", \"E-TC-TRIALS\", w,",
       "new": "                R.check(tr.get(\"sampling\") != \"deterministic\", \"E-TC-TRIALS\", w,",
       "k": "declares_sampled"
     },
     {
       "name": "theta: min_clusters",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_calibration.py",
       "old": "            if not (num(cs.get(\"n\")) and cs[\"n\"] >= ts.get(\"min_clusters\", 0)):",
       "new": "            if False:",
       "k": "search_limits"
     },
     {
       "name": "theta: confirm precision floor",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_calibration.py",
       "old": "                if not (num(cs.get(\"precision\")) and cs[\"precision\"] >= floor):",
       "new": "                if False:",
       "k": "search_limits"
     },
     {
       "name": "theta: confirm holdout",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_calibration.py",
       "old": "                if t.get(\"generalised\") is True and not (num(ho.get(\"precision\")) and ho[\"precision\"] >= floor - 0.05):",
       "new": "                if False:",
       "k": "search_limits"
     },
     {
       "name": "theta: reject true-defect share",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_calibration.py",
       "old": "                if not (num(cs.get(\"precision\")) and cs[\"precision\"] <= cap + 1e-9):",
       "new": "                if False:",
       "k": "reject_limits"
     },
     {
       "name": "theta: reject Wilson upper",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_calibration.py",
       "old": "                if not (num(cs.get(\"ci_high\")) and cs[\"ci_high\"] <= ts.get(\"reject_wilson_upper_max\", 0) + 1e-9):",
       "new": "                if False:",
       "k": "reject_limits"
     },
     {
       "name": "theta: above any single vote",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_calibration.py",
       "old": "        if num(top) and val <= top:",
       "new": "        if False:",
       "k": "above_any_single_vote"
@@ -88,27 +88,27 @@
     {
       "name": "W4 author independence",
       "file": "tools/vchlib/derive.py",
-      "old": "        if preregistered(ix, tc, tr, \"oracle_can_pass\", cluster) and authors_independent(ix, tr, cluster):",
-      "new": "        if preregistered(ix, tc, tr, \"oracle_can_pass\", cluster):",
+      "old": "        if preregistered(ix, tc, tr, \"oracle_can_pass\", cluster, phase) and authors_independent(ix, tr, cluster):",
+      "new": "        if preregistered(ix, tc, tr, \"oracle_can_pass\", cluster, phase):",
       "k": "reporting_family"
     },
     {
       "name": "abstention rate",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_calibration.py",
       "old": "                                            (\"abstain_rate_gt_max\", abstain_rate(x) > nz.get(\"abstain_rate_max\", 1))) if hit]",
       "new": "                                            (\"abstain_rate_gt_max\", False)) if hit]",
       "k": "abstains_too_often"
     },
     {
       "name": "FP: two people",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_testcases.py",
       "old": "    if len({x.get(\"person_id\") for x in people}) < 2:",
       "new": "    if False:",
       "k": "single_security_reviewer"
     },
     {
       "name": "FP: reviewer did not decide at G2",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_testcases.py",
       "old": "    if not any(x.get(\"role\") == \"security_reviewer\" and x.get(\"person_id\") not in deciders for x in people):",
       "new": "    if not any(x.get(\"role\") == \"security_reviewer\" for x in people):",
       "k": "g2_approver_of_the_cluster"
@@ -116,7 +116,7 @@
     {
       "name": "rule_version",
       "file": "tools/vchlib/adjudicate.py",
-      "old": "RULE_VERSION = \"05-v0.15\"",
+      "old": "RULE_VERSION = \"05-v0.17\"",
       "new": "RULE_VERSION = \"05-v0.7\"",
       "k": "rule_version"
     }

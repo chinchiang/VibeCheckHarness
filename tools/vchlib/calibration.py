@@ -6,6 +6,8 @@ refactor PR-B0, no behaviour change).
 """
 from __future__ import annotations
 
+from typing import Any
+
 import math
 
 from .context import Ctx
@@ -88,11 +90,11 @@ def high_precision_problems(h: dict, lim: float, icc=None, corpus_split: dict | 
     `holdout_apps`) has n >= 10, a point precision >= high_precision_min - 0.05 and (r14, B6) a Clopper-Pearson lower bound
     on its n_eff >= high_precision_min - 0.05 (docs/05 §5.10)."""
     tp, fp, n = h.get("tp"), h.get("fp"), h.get("n")
-    if not all(isinstance(x, int) for x in (tp, fp, n)):
+    if not (isinstance(tp, int) and isinstance(fp, int) and isinstance(n, int)):      # spelled out: mypy narrows on it
         return ["tp, fp and n are required counts"]
     out = []
     if not all(type(x) is int and x >= 0 for x in (n, tp, fp, h.get("holdout_n"), h.get("holdout_tp"))) \
-            or h.get("holdout_tp") > h.get("holdout_n"):
+            or h.get("holdout_tp") > h.get("holdout_n"):  # type: ignore[operator]
         return [f"counts tp {tp!r} / fp {fp!r} / n {n!r} / holdout {h.get('holdout_tp')!r}/{h.get('holdout_n')!r} must be non-negative "
                 "integers with holdout_tp <= holdout_n (E-CAL-COUNT)"]       # v0.7 (review r8, external review 4)
     for split, key, cnt in (("calibration", "apps", n), ("holdout", "holdout_apps", h.get("holdout_n"))):
@@ -129,7 +131,7 @@ def high_precision_problems(h: dict, lim: float, icc=None, corpus_split: dict | 
 # r11: the policy constants of docs/05 §4.3 (near-zero rules, smoothing prior) and §5.7 (threshold search limits) live
 # here; calibration.yaml must state the same numbers (E-CAL-POLICY). v0.7 read them from the file and checked only
 # that the file agreed with itself, so wilson_lower_max: 0 and a lower theta turned LIKELY clusters CONFIRMED.
-CAL_POLICY = {
+CAL_POLICY: dict[str, Any] = {
     "smoothing_k": 10,
     "near_zero_rules": {"w_min": 0.2, "wilson_lower_max": 0.5, "n_min": 10, "abstain_rate_max": 0.3},
     "threshold_search": {"confirm_precision_floor": 0.9, "confirm_wilson_lower_floor": 0.8,
@@ -154,7 +156,7 @@ def design_effect(counts, icc) -> float:
     return 1 + (sum(m * m for m in counts) / n - 1) * icc
 
 
-def effective_n_of(apps: dict, icc) -> float:
+def effective_n_of(apps: dict | None, icc) -> float:
     """n / DE for a split's `apps` map ({app_id: clusters from that application}); 0 for an empty map."""
     counts = list((apps or {}).values())
     n = sum(m for m in counts if isinstance(m, int) and not isinstance(m, bool) and m > 0)

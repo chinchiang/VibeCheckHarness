@@ -51,7 +51,7 @@ def test_a_stale_current_statement_is_reported(tmp_path, lenient, text):
 
 @pytest.mark.parametrize("text", [
     f"（第十三輪外部審查，`{OLD}`；第十四輪內部審查，`{RULE_VERSION}`）",         # history
-    f"`rule_version` 為 `05-v0.5`（v0.4 改變了裁決）",                        # 為 + parenthetical history
+    "`rule_version` 為 `05-v0.5`（v0.4 改變了裁決）",                         # 為 + parenthetical history
     f"- 版本字串 `{OLD}` → `{RULE_VERSION}`（歷史紀錄不改）",                  # a changelog-style line
 ])
 def test_history_is_not_reported(tmp_path, lenient, text):

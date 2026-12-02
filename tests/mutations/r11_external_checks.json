@@ -3,21 +3,21 @@
   "mutations": [
     {
       "name": "reject branch reads precision as the true-defect share",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_calibration.py",
       "old": "                if not (num(cs.get(\"precision\")) and cs[\"precision\"] <= cap + 1e-9):",
       "new": "                if not (num(cs.get(\"precision\")) and 1 - cs[\"precision\"] <= cap + 1e-9):",
       "k": "without_a_true_defect or only_of_true_defects"
     },
     {
       "name": "reject branch uses the recomputed Wilson upper",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_calibration.py",
       "old": "                if not (num(cs.get(\"ci_high\")) and cs[\"ci_high\"] <= ts.get(\"reject_wilson_upper_max\", 0) + 1e-9):",
       "new": "                if not (num(cs.get(\"ci_high\")) and 1 - cs[\"ci_low\"] <= ts.get(\"reject_wilson_upper_max\", 0) + 1e-9):",
       "k": "smallest_error_free_rejection_set"
     },
     {
       "name": "reject holdout margin",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_calibration.py",
       "old": "ho[\"precision\"] <= cap + 0.05 + 1e-9):",
       "new": "ho[\"precision\"] <= 1.0):",
       "k": "high_true_defect_share"
@@ -66,28 +66,28 @@
     },
     {
       "name": "E-RESULT-G4 measures from the approval in force",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_runs.py",
       "old": "                        st = derive.g4_state(c.ix, rid, tr.get(\"testcase_id\"), at=start or ex)",
       "new": "                        st = derive.g4_state(c.ix, rid, tr.get(\"testcase_id\"))",
       "k": "legitimate_execution or withdrawn_approval or reject_after"
     },
     {
       "name": "the withdrawn warning",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_runs.py",
       "old": "R.warn(\"W-RESULT-G4-WITHDRAWN\"",
       "new": "R.warn(\"W-RESULT-G4-WITHDRAWN-X\"",
       "k": "withdrawn_approval"
     },
     {
       "name": "a job started after the withdrawal is rejected",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_runs.py",
       "old": "                        and derive.g4_state(c.ix, rid, job.get(\"testcase_id\"), at=jstart).decision == \"accept\" \\\n",
       "new": "                        and True \\\n",
       "k": "started_after_the_withdrawal"
     },
     {
       "name": "g5 link uses the shared state",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_gates.py",
       "old": "    st = derive.g4_state(c.ix, rec.get(\"run_id\"), tcid, at=opened)",
       "new": "    st = derive.g4_state(c.ix, rec.get(\"run_id\"), tcid)",
       "k": "expired_g4_round or does_not_undo_a_g5"

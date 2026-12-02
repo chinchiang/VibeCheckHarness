@@ -15,7 +15,7 @@ import math
 import pytest
 
 from conftest import apps_map, doc, hp_rule
-from vchlib import calibration, checks, derive, verdict
+from vchlib import calibration, checks_calibration, derive, verdict
 from vchlib.checks import run_all
 from vchlib.context import Ctx
 
@@ -33,12 +33,12 @@ def row(b, mk, bucket):
 # ================================================================ 3.2 likelihood-ratio weights
 def test_an_always_support_verifier_carries_no_information():
     """TPR 0.95 and TNR 0.05: it supports almost everything, so SUPPORT says nothing (v0.5: w = 2*0.95-1 = 0.9)."""
-    w = checks.lr_weights(0.95, 0.05)
+    w = checks_calibration.lr_weights(0.95, 0.05)
     assert w["support"] == pytest.approx(0.0, abs=1e-9) and w["refute"] == 0.0
 
 
 def test_the_weights_use_both_sides():
-    w = checks.lr_weights(0.8467, 0.8252)
+    w = checks_calibration.lr_weights(0.8467, 0.8252)
     assert w["support"] == pytest.approx(math.log(0.8467 / 0.1748)) and w["refute"] == pytest.approx(math.log(0.8252 / 0.1533))
 
 
@@ -63,7 +63,7 @@ def test_an_unreliable_side_zeroes_both(b):
 # ================================================================ 3.5 thresholds per bucket
 def test_thresholds_are_per_bucket(b):
     ix = derive.Index(b)
-    assert ix.thresholds("authz") == (2.5, None)
+    assert ix.thresholds("authz") == (2.1, None)
     assert ix.thresholds("llm_specific") == (None, None)           # not feasible there
     assert ix.thresholds("injection") == (None, None)              # no threshold searched for the bucket
 
@@ -76,7 +76,7 @@ def test_a_threshold_that_did_not_generalise_is_disabled(b):
 def test_the_pooled_threshold_is_not_used(b):
     th = doc(b, CAL).data["result"]["thresholds"]["theta_confirm"]
     del th["by_bucket"]["authz"]
-    assert th["value"] == 2.5 and derive.Index(b).thresholds("authz")[0] is None
+    assert th["value"] == 2.1 and derive.Index(b).thresholds("authz")[0] is None
 
 
 def test_by_bucket_is_required(b):
@@ -214,10 +214,10 @@ def test_the_analyst_compares_base_lineages(b):
 
 
 def test_a_verdict_takes_its_bucket_threshold(b):
-    """V-011-1 is in llm_specific, where no threshold was feasible: its theta_confirm is null, not authz's 2.5."""
+    """V-011-1 is in llm_specific, where no threshold was feasible: its theta_confirm is null, not authz's 2.1."""
     v = doc(b, "verdict.k-011-w3.example.json").data
-    assert v["theta_confirm"] is None and doc(b, "verdict.k-014-w3.example.json").data["theta_confirm"] == 2.5
-    v["theta_confirm"] = 2.5
+    assert v["theta_confirm"] is None and doc(b, "verdict.k-014-w3.example.json").data["theta_confirm"] == 2.1
+    v["theta_confirm"] = 2.1
     assert any("verdict.k-011-w3" in i.where and "theta_confirm" in i.msg for i in errors(b, "E-DERIVED"))
 
 

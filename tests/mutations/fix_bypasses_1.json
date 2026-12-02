@@ -60,8 +60,8 @@
   {
    "name": "IPv4-compatible IPv6 is a public address again",
    "file": "tools/vchlib/safety.py",
-   "old": "    \"::/96\",               # deprecated IPv4-compatible",
-   "new": "    \"::/128\",              # deprecated IPv4-compatible",
+   "old": "    \"::/96\",               # IPv4-compatible IPv6 (deprecated, RFC 4291 section 2.5.5.1)",
+   "new": "    \"::/128\",              # IPv4-compatible IPv6 (deprecated, RFC 4291 section 2.5.5.1)",
    "k": "ipv4_compatible"
   }
  ]

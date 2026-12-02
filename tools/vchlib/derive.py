@@ -273,7 +273,7 @@ class Index:
             return t.get("value") if t.get("feasible") is True and t.get("generalised") is True else None
         return value("theta_confirm"), value("theta_reject")
 
-    def approved_requirement_ids(self) -> set[str]:
+    def approved_requirement_ids(self) -> set[str | None]:
         """Requirements approved at G1 (D10): invariants whose signoff is ACCEPTED by the G1 record named in
         invariants.yaml and whose decision there is accept; baseline items when that G1 record is APPROVED
         and the file-level signoff is ACCEPTED. REJECTED / NEEDS_INFO items are not testable."""
@@ -317,7 +317,7 @@ def independent_families(ix: Index, cluster: dict) -> list[str]:
     one source: a fine-tune of the reporter's base inherits its blind spots. Of each base lineage the first family in
     sorted order is kept, so len() is the number of independent base lineages; the verifier pool, the Result Analyst
     and diversity (R8) judge independence on the same roots."""
-    fams = {}
+    fams: dict = {}
     for fid in cluster.get("member_finding_ids") or []:
         f = ix.finding(fid)
         rep = (f or {}).get("reporter") or {}
@@ -341,8 +341,8 @@ def rubric_inputs(ix: Index, cluster: dict) -> dict:
     which the rubric treats as internet), and rubric_severity never lets an unresolved input lower the score.
     v0.7 (review r8 F5): v0.4-v0.6 documented the rubric but routed G2 on the reviewers' self-reported finding.severity."""
     rid, loc = cluster.get("run_id"), cluster.get("canonical_location") or {}
-    inv = ix.first("inventory", run_id=rid)
-    inv = inv.data if inv else {}
+    inv_doc = ix.first("inventory", run_id=rid)
+    inv = inv_doc.data if inv_doc else {}
     dfd = ix.first("dfd", run_id=rid, viewpoint="merged")
     els = [e for e in (dfd.data.get("elements") if dfd else []) or [] if isinstance(e, dict)]
     by_id = {e.get("element_id"): e for e in els}
@@ -357,7 +357,7 @@ def rubric_inputs(ix: Index, cluster: dict) -> dict:
     procs = {e.get("element_id") for e in els if e.get("type") == "process"
              and any(r in refs or any(r.startswith(x + ":") for x in refs) for r in e.get("evidence_refs") or [])}
     # 2. the data stores those processes read or write -> inventory tables -> G1 data classification
-    tables = set()
+    tables: set[Any] = set()
     sym = str(loc.get("symbol") or "")
     if cluster.get("origin") != "black_box" and sym.startswith("public."):
         tables.add(sym.split(".", 1)[1])
@@ -457,7 +457,7 @@ def oracle_types(tc: dict) -> set[str]:
     return {t for t in types if isinstance(t, str)} if isinstance(types, list) else set()
 
 
-def control_results(tc: dict, tr: dict) -> list[tuple[str, str, str | None]]:
+def control_results(tc: dict, tr: dict) -> list[tuple[str | None, str | None, str | None]]:
     """[(control_id, kind, outcome or None)] for every control of the testcase, in testcase order."""
     got = {x.get("control_id"): x.get("outcome") for x in tr.get("controls") or [] if isinstance(x, dict)}
     return [(c.get("control_id"), c.get("kind"), got.get(c.get("control_id")))
@@ -487,7 +487,9 @@ LLM_TAXONOMY_SCHEMES = ("owasp-llm", "owasp-asi")             # a threat in thes
 def llm_threat(ix: Index | None, tc: dict) -> bool:
     """v0.7 (review r8, external review 2): the testcase's threat targets an LLM component: its taxonomy is an LLM one
     (owasp-llm / owasp-asi, any version), or its source cluster is in the llm_specific bucket."""
-    th = ix.first("threat", threat_id=tc.get("threat_id")) if ix is not None and isinstance(tc.get("threat_id"), str) else None
+    if ix is None or not isinstance(tc.get("threat_id"), str):
+        return False
+    th = ix.first("threat", threat_id=tc.get("threat_id"))
     if th is None:
         return False
     schemes = {str(x.get("scheme") or "").split("@")[0] for x in th.data.get("taxonomy") or [] if isinstance(x, dict)}
@@ -601,7 +603,7 @@ def g4_state(ix: "Index", run_id, testcase_id, at=None) -> G4State:
     return state
 
 
-def g4_final_states(ix: "Index", run_id) -> dict[str, G4State]:
+def g4_final_states(ix: "Index", run_id) -> dict[str | None, G4State]:
     """testcase_id -> its G4 state at the end of the log, for every testcase any signed G4 record decides."""
     ids = []
     for rec in ix.gate_records(run_id, "G4"):
@@ -644,17 +646,28 @@ def g4_approved(ix: "Index", tr: dict) -> bool:
 CODE_ORACLE_KINDS = ("local_rls", "fake_model")
 
 
-def g2_accepted(ix: "Index", cluster: dict) -> bool:
-    """The latest non-EXPIRED G2 record of the cluster's run that decides the cluster accepts it (verdict.g2_latest reads the
-    same records); r14 (05-v0.15): the human review that lets an LLM-written W4 oracle count as pre-registered."""
+# D3 (05-v0.17, user decision): verdict versions written before G3 cannot rest on a G3 oracle approval
+PRE_ORACLE_REVIEW_PHASES = ("W3_adjudicate", "G2_apply", "W4_readjudicate")
+
+
+def w4_oracle_approved(ix: "Index", tc: dict, tr: dict, phase: str | None = None) -> bool:
+    """D3 (2026-11-22 review, 05-v0.17, user decision): a person approved the oracle of this LLM-written W4 test. The run's
+    latest non-EXPIRED G3 record that names the testcase in `oracle_approvals` accepts it, and the approval pins the
+    testcase as it is now (testcase_sha256 = approval hash of the w4-testcase), so an oracle edited after the review is
+    not approved. `phase` is the verdict version being derived: one written before G3 (PRE_ORACLE_REVIEW_PHASES) cannot
+    use the approval; None means "as of now".
+    05-v0.15 / 05-v0.16 took the cluster's G2 `accept` for this. G2 comes before W4: the person accepted the cluster when
+    the test did not exist yet, so nobody had read the oracle that then confirmed the cluster (CONFIRMED_EXECUTABLE)."""
+    if phase in PRE_ORACLE_REVIEW_PHASES:
+        return False
     dec = None
-    for x in ix.gate_records(cluster.get("run_id"), "G2"):
+    for x in ix.gate_records(tr.get("run_id"), "G3"):
         if x.data.get("outcome") == "EXPIRED":
             continue
-        for d in x.data.get("decisions") or []:
-            if isinstance(d, dict) and d.get("item_id") == cluster.get("cluster_id"):
-                dec = d.get("decision")
-    return dec == "accept"
+        for d in x.data.get("oracle_approvals") or []:
+            if isinstance(d, dict) and d.get("testcase_id") == tc.get("testcase_id"):
+                dec = d
+    return dec is not None and dec.get("decision") == "accept" and dec.get("testcase_sha256") == approval_hash(tc)
 
 
 def oracle_preregistered_by_code(tc: dict) -> bool:
@@ -662,13 +675,13 @@ def oracle_preregistered_by_code(tc: dict) -> bool:
     return tc.get("kind") in CODE_ORACLE_KINDS
 
 
-def preregistered(ix: "Index", tc: dict, tr: dict, control_kind: str, cluster: dict | None = None) -> bool:
+def preregistered(ix: "Index", tc: dict, tr: dict, control_kind: str, cluster: dict | None = None, phase: str | None = None) -> bool:
     """docs/05 §4.2 (v0.3): the oracle's interpretation was fixed before the test ran.
     B4: the testcase has an accepting G4 decision. W4: every requirement_id is approved at G1 and
     r14 (05-v0.15, internal review C3, user decision): the oracle was generated by the harness from the G1-approved
     structure (kind local_rls / fake_model) and BOTH oracle controls PASSed (oracle_can_pass and oracle_can_fail), or the
-    oracle was written by an LLM, the cluster's latest G2 decision accepts it (a person reviewed the item) and the control
-    of `control_kind` PASSed. 05-v0.3-05-v0.14 accepted any W4 test on G1-approved requirements with a PASSed
+    oracle was written by an LLM, a person approved that oracle at G3 (w4_oracle_approved, D3 / 05-v0.17; 05-v0.15 and
+    05-v0.16 took the cluster's G2 accept, given before the test existed) and the control of `control_kind` PASSed. 05-v0.3-05-v0.14 accepted any W4 test on G1-approved requirements with a PASSed
     oracle_can_pass control: G1 signs the requirement, not the test, so an LLM-written oracle confirmed a cluster with
     no human ever reading the oracle (the only route to CONFIRMED before calibration)."""
     if tr.get("phase") == "B4":
@@ -679,17 +692,18 @@ def preregistered(ix: "Index", tc: dict, tr: dict, control_kind: str, cluster: d
             return False
         if oracle_preregistered_by_code(tc):
             return controls_of_kind_pass(tc, tr, "oracle_can_pass") is True and controls_of_kind_pass(tc, tr, "oracle_can_fail") is True
-        return cluster is not None and g2_accepted(ix, cluster) and controls_of_kind_pass(tc, tr, control_kind) is True
+        # D3 (05-v0.17): the oracle itself was approved at G3, not the cluster at G2
+        return w4_oracle_approved(ix, tc, tr, phase) and controls_of_kind_pass(tc, tr, control_kind) is True
     return False
 
 
-def result_oracle_unreviewed(ix: "Index", tc: dict, tr: dict, cluster: dict) -> bool:
+def result_oracle_unreviewed(ix: "Index", tc: dict, tr: dict, cluster: dict, phase: str | None = None) -> bool:
     """r14 (05-v0.15): a W4 result whose oracle an LLM wrote and no G2 decision has accepted; its FAIL stays E_fail_u and
     the verdict is annotated `oracle_unreviewed`."""
-    return tr.get("phase") == "W4" and not oracle_preregistered_by_code(tc) and not g2_accepted(ix, cluster)
+    return tr.get("phase") == "W4" and not oracle_preregistered_by_code(tc) and not w4_oracle_approved(ix, tc, tr, phase)
 
 
-TEST_AUTHOR_ROLES = {"W4": ("test_generator", "test_critic"), "B4": ("test_designer", "test_implementer", "test_critic")}
+TEST_AUTHOR_ROLES: dict[str | None, tuple[str, ...]] = {"W4": ("test_generator", "test_critic"), "B4": ("test_designer", "test_implementer", "test_critic")}
 
 
 def test_author_families(ix: "Index", tr: dict) -> tuple[set, set]:
@@ -750,17 +764,25 @@ def analyst_check(ix: "Index", tr: dict, cluster: dict) -> tuple[bool, str | Non
     return False, "eligible analyst does not agree with the interpretation"
 
 
-def classify_result(ix: Index, tr: dict, cluster: dict) -> tuple[str, str]:
+ANALYST_DISAGREES = "analyst_disagrees"      # D4 (05-v0.16): marker in a classify_result reason; verdict.analyst_disagrees reads it
+
+
+def classify_result(ix: Index, tr: dict, cluster: dict, phase: str | None = None) -> tuple[str, str]:
     """Return (class, reason) for one testresult linked to `cluster` (docs/05 §4.2, v0.3).
 
     1. outcome not PASS / FAIL (ERROR, SKIPPED, STOPPED, INVALID) -> E_inc.
     2. FAIL: fail_k_min and the replay rules, else E_inc; a violation reported only by HUMAN /
-       LLM_GRADER oracles is E_inc; a pre-registered interpretation (G4 for B4; G1-signed
-       requirements and a PASSed oracle_can_pass control for W4) -> E_proof without any LLM;
-       else an eligible cross-family Result Analyst that agrees -> E_proof; else E_fail_u.
-    3. PASS: every reachability control PASSed, probabilistic k=0 and n' >= 30, a deterministic
+       LLM_GRADER oracles is E_inc; a pre-registered interpretation (`preregistered`: G4 for B4;
+       for W4, G1-approved requirements plus either a harness-generated oracle with both oracle
+       controls PASSed or a G2-accepted cluster) -> E_proof without any LLM; an LLM-written W4
+       oracle not yet accepted at G2 -> E_fail_u; else an eligible cross-family Result Analyst
+       that agrees -> E_proof; else E_fail_u.
+    3. PASS: every reachability control PASSed, probabilistic k=0 and n' >= pass_min_effective
+       (30, or 60 for a high-risk threat), a deterministic
        oracle, and a pre-registered interpretation (oracle_can_fail for W4) or an eligible analyst
-       -> E_pass; else E_inc.
+       -> E_pass with a PASSed oracle_can_fail control, E_pass_weak without one (D6); else E_inc.
+    4. An eligible Result Analyst that disagrees (D4): a pre-registered result keeps its class and
+       the reason carries ANALYST_DISAGREES; a result that is not pre-registered is E_inc.
     """
     tc_doc = ix.testcase_for(tr)
     tc = tc_doc.data if tc_doc else {}
@@ -775,22 +797,25 @@ def classify_result(ix: Index, tr: dict, cluster: dict) -> tuple[str, str]:
     if tr.get("phase") == "W4" and tr.get("observations_source") != "harness":   # v0.7 (review r8, external review 6)
         return "E_inc", "observations read from the SUT's own process can be forged; only harness-sourced observations are evidence"
     eligible, disagreement = analyst_check(ix, tr, cluster)
-    if disagreement:
-        # v0.7 (review r10): an eligible Result Analyst that disagrees with the interpretation makes the result
-        # inconclusive, pre-registered or not (docs/05 §4.2); v0.7 r9 let the pre-registration win over it
-        return "E_inc", disagreement
+    # D4 (05-v0.16, user decision): an eligible Result Analyst that disagrees no longer vetoes a pre-registered result.
+    # The analyst reads the target's own output and can be steered into disagreeing with a G4-approved, replayed
+    # deterministic FAIL; a person fixed that interpretation before the test ran, so the class stands and the reason
+    # carries ANALYST_DISAGREES (the verdict is annotated `analyst_disagrees`, B6 human review). Without a
+    # pre-registration the disagreement still makes the result E_inc. Review r10 (05-v0.9) made it E_inc in both cases
+    # only because the code then differed from the text of docs/05
+    noted = f"; {ANALYST_DISAGREES}: {disagreement}" if disagreement else ""
     if outcome == "FAIL":
         ok, why = fail_reproduced(tc, tr, probabilistic)
         if not ok:
             return "E_inc", why
         if not (set(tr.get("fail_oracles") or []) & DETERMINISTIC_ORACLES):
             return "E_inc", "violation judged only by a non-deterministic oracle"
-        if preregistered(ix, tc, tr, "oracle_can_pass", cluster) and authors_independent(ix, tr, cluster):
-            return "E_proof", "reproduced FAIL, deterministic oracle, pre-registered interpretation"
+        if preregistered(ix, tc, tr, "oracle_can_pass", cluster, phase) and authors_independent(ix, tr, cluster):
+            return "E_proof", "reproduced FAIL, deterministic oracle, pre-registered interpretation" + noted
         # r14 (05-v0.15, C3): an LLM-written W4 oracle that G2 has not accepted is not proof, with or without an analyst
         # (an analyst LLM confirming an LLM's oracle is still no human review); it is a signal capped at LIKELY (R6)
-        if result_oracle_unreviewed(ix, tc, tr, cluster):
-            return "E_fail_u", "reproduced FAIL, LLM-written W4 oracle not yet accepted at G2 (oracle_unreviewed)"
+        if result_oracle_unreviewed(ix, tc, tr, cluster, phase):
+            return "E_fail_u", "reproduced FAIL, LLM-written W4 oracle not yet approved at G3 (oracle_unreviewed)"
         if eligible:
             return "E_proof", "reproduced FAIL, cross-family analyst"
         if disagreement:
@@ -806,10 +831,14 @@ def classify_result(ix: Index, tr: dict, cluster: dict) -> tuple[str, str]:
         return "E_inc", "no deterministic oracle"
     # r11: a pre-registered PASS needs independent authors, as a pre-registered FAIL does (E_proof); v0.7 let the
     # reporting family's own test, written and interpreted by itself, downgrade another family's confirmation (R11)
-    if preregistered(ix, tc, tr, "oracle_can_fail", cluster) and authors_independent(ix, tr, cluster):
-        return "E_pass", "qualified PASS, pre-registered interpretation"
+    # D6 (05-v0.16, user decision): a qualified PASS whose oracle was never shown to fail (no PASSed oracle_can_fail
+    # control) is E_pass_weak: an oracle that reads the target's own log passes when the vulnerable path wrote none
+    cls = "E_pass" if positive_control_value(tc, tr) is True else "E_pass_weak"
+    weak = "" if cls == "E_pass" else " without a positive control"
+    if preregistered(ix, tc, tr, "oracle_can_fail", cluster, phase) and authors_independent(ix, tr, cluster):
+        return cls, f"qualified PASS{weak}, pre-registered interpretation" + noted
     if eligible:
-        return "E_pass", "qualified PASS, cross-family analyst"
+        return cls, f"qualified PASS{weak}, cross-family analyst"
     return "E_inc", disagreement or "no pre-registered interpretation, independent authors or eligible analyst"
 
 
@@ -827,7 +856,8 @@ def pinned_job_end(ix: Index, tr: dict) -> dict | None:
         return None
     e, p = ends[0], ends[0].get("payload") or {}
     anchored = max((i + 1 for i, x in enumerate(evs) if x.get("event_type") == "audit_anchor"), default=0)
-    ok = (type(e.get("seq")) is int and e.get("seq") < anchored and p.get("outcome") == tr.get("outcome")
+    seq = e.get("seq")
+    ok = (type(seq) is int and seq < anchored and p.get("outcome") == tr.get("outcome")
           and all(p.get(k) == v for k, v in execution_pins(tc.data, tr).items()))
     return e if ok else None
 
@@ -847,7 +877,8 @@ def execution_anchored(ix: Index, tr: dict) -> bool:
         return False
     e = ends[0]
     anchored = max((i + 1 for i, x in enumerate(evs) if x.get("event_type") == "audit_anchor"), default=0)
-    return type(e.get("seq")) is int and e.get("seq") < anchored and (e.get("payload") or {}).get("outcome") == tr.get("outcome")
+    seq = e.get("seq")
+    return type(seq) is int and seq < anchored and (e.get("payload") or {}).get("outcome") == tr.get("outcome")
 
 
 def job_end_of(e, tr: dict) -> bool:

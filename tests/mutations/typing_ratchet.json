@@ -1,0 +1,201 @@
+{
+ "tests": "tests/test_typing_ratchet.py",
+ "mutations": [
+  {
+   "name": "everything is excluded",
+   "file": "pyproject.toml",
+   "old": "ignore_missing_imports = true\nwarn_unused_ignores = true\n",
+   "new": "ignore_missing_imports = true\nwarn_unused_ignores = true\nexclude = [\"tools/vchlib\"]\n",
+   "k": "exempt_list_does_not_grow"
+  },
+  {
+   "name": "a type fix is reverted",
+   "file": "tools/vchlib/context.py",
+   "old": "        self.runs: dict = {}\n",
+   "new": "        self.runs = {}\n",
+   "k": "checked_modules_pass"
+  },
+  {
+   "name": "a checked module gets a type error",
+   "file": "tools/vchlib/timeutil.py",
+   "old": "from __future__ import annotations\n",
+   "new": "from __future__ import annotations\n_BROKEN: int = \"not an int\"\n",
+   "k": "checked_modules_pass"
+  },
+  {
+   "name": "CI does not run mypy",
+   "file": ".github/workflows/validate.yml",
+   "old": "      - name: Type check (a ratchet; pyproject.toml [tool.mypy])\n        run: python -m mypy\n",
+   "new": "",
+   "k": "ci_runs_the_type_check"
+  },
+  {
+   "name": "mypy is not pinned",
+   "file": "requirements-dev.txt",
+   "old": "\nmypy==2.3.1 \\\n",
+   "new": "\nmypyx==2.3.1 \\\n",
+   "k": "ci_runs_the_type_check"
+  },
+  {
+   "name": "an ignore in checks.py is removed",
+   "file": "tools/vchlib/checks.py",
+   "old": "\"advisory iff Lane A\")  # type: ignore[union-attr]",
+   "new": "\"advisory iff Lane A\")",
+   "k": "checked_modules_pass"
+  },
+  {
+   "name": "the Ctx annotation is removed",
+   "file": "tools/vchlib/context.py",
+   "old": "    original: Bundle\n",
+   "new": "",
+   "k": "checked_modules_pass"
+  },
+  {
+   "name": "E7 says fixed",
+   "file": "docs/evidence/findings-2026-11-22.md",
+   "old": "| ⚠️ 改為棘輪：修掉 5 個小模組的 10 個錯誤",
+   "new": "| ✅ 改為棘輪：修掉 5 個小模組的 10 個錯誤",
+   "k": "findings_record_says"
+  },
+  {
+   "name": "E7 calls the ignores fixed",
+   "file": "docs/evidence/findings-2026-11-22.md",
+   "old": "，它們是被標記的已知缺口，不是已修正 |",
+   "new": " |",
+   "k": "findings_record_says"
+  },
+  {
+   "name": "the legend still says unhandled",
+   "file": "docs/evidence/findings-2026-11-22.md",
+   "old": "❌ 不處理（設計取捨）。2026-11-26 盤點",
+   "new": "❌ 未處理。2026-11-26 盤點",
+   "k": "preamble_describes"
+  },
+  {
+   "name": "the legend has no paused mark",
+   "file": "docs/evidence/findings-2026-11-22.md",
+   "old": "⏸ 暫緩；❌ 不處理",
+   "new": "❌ 不處理",
+   "k": "preamble_describes"
+  },
+  {
+   "name": "the tally is wrong",
+   "file": "docs/evidence/findings-2026-11-22.md",
+   "old": "41 項中 ✅ 16、⚠️ 23、",
+   "new": "41 項中 ✅ 17、⚠️ 22、",
+   "k": "preamble_describes"
+  },
+  {
+   "name": "section 2.1 says nothing was handled",
+   "file": "docs/evidence/findings-2026-11-22.md",
+   "old": "（影響最大；都只部分處理）",
+   "new": "（影響最大，全部未處理）",
+   "k": "preamble_describes"
+  },
+  {
+   "name": "the preamble date goes back",
+   "file": "docs/evidence/findings-2026-11-22.md",
+   "old": "狀態欄更新到 2026-11-28、",
+   "new": "狀態欄更新到 2026-11-23、",
+   "k": "preamble_describes"
+  },
+  {
+   "name": "the spelled-out isinstance check is folded back",
+   "file": "tools/vchlib/calibration.py",
+   "old": "    if not (isinstance(tp, int) and isinstance(fp, int) and isinstance(n, int)):",
+   "new": "    if not all(isinstance(x, int) for x in (tp, fp, n)):",
+   "k": "checked_modules_pass"
+  },
+  {
+   "name": "effective_n_of no longer accepts None",
+   "file": "tools/vchlib/calibration.py",
+   "old": "def effective_n_of(apps: dict | None, icc) -> float:",
+   "new": "def effective_n_of(apps: dict, icc) -> float:",
+   "k": "checked_modules_pass"
+  },
+  {
+   "name": "the val annotation is removed",
+   "file": "tools/vchlib/expectations.py",
+   "old": "        val: Any = MISSING\n",
+   "new": "        val = MISSING\n",
+   "k": "checked_modules_pass"
+  },
+  {
+   "name": "a module is exempted again",
+   "file": "pyproject.toml",
+   "old": "ignore_missing_imports = true\nwarn_unused_ignores = true\n",
+   "new": "ignore_missing_imports = true\nwarn_unused_ignores = true\n\n[[tool.mypy.overrides]]\nmodule = [\"vchlib.derive\"]\nignore_errors = true\n",
+   "k": "exempt_list_does_not_grow"
+  },
+  {
+   "name": "an error code is switched off for a module",
+   "file": "pyproject.toml",
+   "old": "ignore_missing_imports = true\nwarn_unused_ignores = true\n",
+   "new": "ignore_missing_imports = true\nwarn_unused_ignores = true\n\n[[tool.mypy.overrides]]\nmodule = [\"vchlib.verdict\"]\ndisable_error_code = [\"union-attr\"]\n",
+   "k": "exempt_list_does_not_grow"
+  },
+  {
+   "name": "an error code is switched off everywhere",
+   "file": "pyproject.toml",
+   "old": "ignore_missing_imports = true\nwarn_unused_ignores = true\n",
+   "new": "ignore_missing_imports = true\nwarn_unused_ignores = true\ndisable_error_code = [\"union-attr\"]\n",
+   "k": "exempt_list_does_not_grow"
+  },
+  {
+   "name": "the note against ignore_errors is removed",
+   "file": "pyproject.toml",
+   "old": "Do not add an ignore_errors override:",
+   "new": "An ignore_errors override is fine:",
+   "k": "exempt_list_does_not_grow"
+  },
+  {
+   "name": "the seq check in verdict.py is folded back",
+   "file": "tools/vchlib/verdict.py",
+   "old": "        if not (type(seq) is int and seq < anchored):",
+   "new": "        if not (type(e.get(\"seq\")) is int and e.get(\"seq\") < anchored):",
+   "k": "checked_modules_pass"
+  },
+  {
+   "name": "the seq check in derive.py is folded back",
+   "file": "tools/vchlib/derive.py",
+   "old": "    return type(seq) is int and seq < anchored and (e.get(\"payload\") or {}).get(\"outcome\") == tr.get(\"outcome\")",
+   "new": "    return type(e.get(\"seq\")) is int and e.get(\"seq\") < anchored and (e.get(\"payload\") or {}).get(\"outcome\") == tr.get(\"outcome\")",
+   "k": "checked_modules_pass"
+  },
+  {
+   "name": "members_at_vote no longer accepts None",
+   "file": "tools/vchlib/verdict.py",
+   "old": "def members_at_vote(ix: \"Index | None\", v: dict, cluster: dict)",
+   "new": "def members_at_vote(ix: \"Index\", v: dict, cluster: dict)",
+   "k": "checked_modules_pass"
+  },
+  {
+   "name": "control_results claims string fields again",
+   "file": "tools/vchlib/derive.py",
+   "old": "-> list[tuple[str | None, str | None, str | None]]:",
+   "new": "-> list[tuple[str, str, str | None]]:",
+   "k": "checked_modules_pass"
+  },
+  {
+   "name": "E7 no longer says the list is empty",
+   "file": "docs/evidence/findings-2026-11-22.md",
+   "old": "豁免清單已清空，現在全部 35 個模組",
+   "new": "現在全部 35 個模組",
+   "k": "findings_record_says"
+  },
+  {
+   "name": "E7 forgets a module that left",
+   "file": "docs/evidence/findings-2026-11-22.md",
+   "old": "`verdict`（10 個）與 `derive`（14 個）。",
+   "new": "`verdict`（10 個）。",
+   "k": "findings_record_says"
+  },
+  {
+   "name": "E7 miscounts the checked modules",
+   "file": "docs/evidence/findings-2026-11-22.md",
+   "old": "現在全部 35 個模組都必須通過",
+   "new": "現在全部 33 個模組都必須通過",
+   "k": "findings_record_says"
+  }
+ ]
+}

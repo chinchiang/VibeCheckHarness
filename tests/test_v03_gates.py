@@ -2,13 +2,14 @@
 """v0.3 gates and profiles: approver registries (B8), run/gate ownership (D8), threat review records (D9), G1-approved
 requirements (D10), assurance profiles and separation of duties (E1), shared platforms (E2), whoami (E3), scripted
 relay (E4), provider data handling (B13), cost caps with unpriced models (B14). Positive and negative cases."""
-import copy
 
-import pytest
 
-from conftest import codes, doc
+from conftest import codes, doc, unquarantined
 from vchlib import safety
-from vchlib.checks import Report, gate_sod, platform_of, run_all
+from vchlib.checks import g_engagement, run_all
+from vchlib.checks_gates import gate_sod
+from vchlib.checks_roe import platform_of
+from vchlib.report import Report
 from vchlib.context import Ctx
 
 ENG, ROE = "engagement.yaml", "roe.yaml"
@@ -256,4 +257,5 @@ def test_unpriced_models_need_an_explicit_cost_cap(b):
     assert all(m.get("pricing") is None for m in doc(b, "models.yaml").data.values() if isinstance(m, dict))
     doc(b, ENG).data["budgets"]["W"]["max_cost_usd"] = None
     got = codes(b)
-    assert "E-SCHEMA" in got and "E-ENG-BUDGET" in got
+    assert "E-SCHEMA" in got and "E-INPUT-SHAPE" in got           # a null cap is a wrong JSON type: the engagement is quarantined
+    assert any(i.code == "E-ENG-BUDGET" for i in unquarantined(b, g_engagement))

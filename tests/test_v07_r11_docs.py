@@ -9,7 +9,7 @@ Each test failed on the PR3 head and passes with this PR (tests/mutations/r11_do
 import pathlib
 import re
 
-from vchlib import checks
+from vchlib import checks, report
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -62,7 +62,7 @@ def test_07_and_08_assume_the_same_engineers():
 
 
 def test_readme_and_overview_point_at_the_r11_record():
-    assert "第十四輪審查（2026-10-30）後" in text("README.md")          # r12, then r13, moved the status line on
+    assert "第十四輪審查（2026-10-30）與 2026-11-22 內部審查後" in text("README.md")   # r12, r13, then the 2026-11-22 review, moved the status line on
     assert "review-2026-10-28-r11.md" in text("README.md")
     assert "review-2026-10-28-r11.md" in text("docs/00-overview.md")
     assert (ROOT / "docs/evidence/review-2026-10-28-r11.md").is_file()
@@ -77,7 +77,7 @@ def test_the_glossary_has_the_r11_terms():
 
 def test_the_glossary_lists_every_final_status():
     row = [ln for ln in text("README.md").splitlines() if ln.startswith("| 裁決狀態 |")][0]
-    for status in checks.FINAL_STATUSES:
+    for status in report.FINAL_STATUSES:
         assert f"`{status}`" in row, status
 
 

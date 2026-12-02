@@ -1,0 +1,208 @@
+{
+ "tests": "tests/test_split_checks.py",
+ "mutations": [
+  {
+   "name": "a group leaves its place in the order",
+   "file": "tools/vchlib/checks.py",
+   "old": "    (\"licenses and requirements\", g_licenses),\n    (\"crosswalk\", g_crosswalk),",
+   "new": "    (\"crosswalk\", g_crosswalk),\n    (\"licenses and requirements\", g_licenses),",
+   "k": "order_are_unchanged"
+  },
+  {
+   "name": "checks re-exports Report",
+   "file": "tools/vchlib/checks.py",
+   "old": "__all__ = [\"run_all\", \"GROUPS\", \"content_hash\"]",
+   "new": "__all__ = [\"Report\", \"run_all\", \"GROUPS\", \"content_hash\"]",
+   "k": "no_re_exports"
+  },
+  {
+   "name": "the base imports a check group",
+   "file": "tools/vchlib/report.py",
+   "old": "from . import timeutil\n",
+   "new": "from . import timeutil\n\n\ndef _late():\n    from . import checks_config  # noqa: F401\n    return checks_config\n\n\n",
+   "k": "imports_no_check_group"
+  },
+  {
+   "name": "derive imports the report module",
+   "file": "tools/vchlib/derive.py",
+   "old": "from . import timeutil\n",
+   "new": "from . import timeutil\nfrom . import report  # noqa: F401\n",
+   "k": "below_the_checker"
+  },
+  {
+   "name": "a caller goes back to checks.Report",
+   "file": "tests/test_zdr_and_cname.py",
+   "old": "            assert checks_engagement.zdr_problems(report.Report(), e, p, k) == []",
+   "new": "            assert checks_engagement.zdr_problems(checks.Report(), e, p, k) == []",
+   "k": "no_re_exports"
+  },
+  {
+   "name": "calibration leaves its place in the order",
+   "file": "tools/vchlib/checks.py",
+   "old": "    (\"calibration\", g_calibration),\n    (\"licenses and requirements\", g_licenses),",
+   "new": "    (\"licenses and requirements\", g_licenses),\n    (\"calibration\", g_calibration),",
+   "k": "order_are_unchanged"
+  },
+  {
+   "name": "an integrity group changes place",
+   "file": "tools/vchlib/checks.py",
+   "old": "    (\"key registry\", g_key_registry),\n    (\"Ed25519 signatures\", g_signatures),",
+   "new": "    (\"Ed25519 signatures\", g_signatures),\n    (\"key registry\", g_key_registry),",
+   "k": "order_are_unchanged"
+  },
+  {
+   "name": "the integrity module imports the facade",
+   "file": "tools/vchlib/checks_integrity.py",
+   "old": "def g_persons(R: Report, c: Ctx):\n",
+   "new": "def g_persons(R: Report, c: Ctx):\n    from . import checks_config  # noqa: F401\n",
+   "k": "imports_no_check_group"
+  },
+  {
+   "name": "the engagement and models groups change place",
+   "file": "tools/vchlib/checks.py",
+   "old": "    (\"engagement\", g_engagement),\n    (\"ROE and legal review L-1..L-6\", g_roe),\n    (\"models, agents, family diversity\", g_models),",
+   "new": "    (\"models, agents, family diversity\", g_models),\n    (\"ROE and legal review L-1..L-6\", g_roe),\n    (\"engagement\", g_engagement),",
+   "k": "order_are_unchanged"
+  },
+  {
+   "name": "the models module imports the engagement module",
+   "file": "tools/vchlib/checks_models.py",
+   "old": "def g_models(R: Report, c: Ctx):\n",
+   "new": "def g_models(R: Report, c: Ctx):\n    from . import checks_engagement  # noqa: F401\n",
+   "k": "imports_no_check_group"
+  },
+  {
+   "name": "the facade redefines an engagement accessor",
+   "file": "tools/vchlib/checks.py",
+   "old": "# ============================================================== 21 DFD, report, selftest, checkpoint\n",
+   "new": "# ============================================================== 21 DFD, report, selftest, checkpoint\ndef profile(c: Ctx) -> str:\n    return c.engagement.get(\"assurance_profile\") or \"team\"\n\n\n",
+   "k": "imports_no_check_group"
+  },
+  {
+   "name": "the signatures and ROE groups change place",
+   "file": "tools/vchlib/checks.py",
+   "old": "    (\"Ed25519 signatures\", g_signatures),\n    (\"person references\", g_persons),\n    (\"engagement\", g_engagement),\n    (\"ROE and legal review L-1..L-6\", g_roe),",
+   "new": "    (\"ROE and legal review L-1..L-6\", g_roe),\n    (\"person references\", g_persons),\n    (\"engagement\", g_engagement),\n    (\"Ed25519 signatures\", g_signatures),",
+   "k": "order_are_unchanged"
+  },
+  {
+   "name": "the signatures module imports the ROE module",
+   "file": "tools/vchlib/checks_signatures.py",
+   "old": "def g_signatures(R: Report, c: Ctx):\n",
+   "new": "def g_signatures(R: Report, c: Ctx):\n    from . import checks_roe  # noqa: F401\n",
+   "k": "imports_no_check_group"
+  },
+  {
+   "name": "the facade redefines the receive clock",
+   "file": "tools/vchlib/checks.py",
+   "old": "# ============================================================== 21 DFD, report, selftest, checkpoint\n",
+   "new": "# ============================================================== 21 DFD, report, selftest, checkpoint\ndef decision_time(c: Ctx, rec: dict):\n    return c.ix.decision_time(rec)\n\n\n",
+   "k": "imports_no_check_group"
+  },
+  {
+   "name": "the gates group changes place",
+   "file": "tools/vchlib/checks.py",
+   "old": "    (\"gates\", g_gates),\n    (\"run state, jobs, test results\", g_runs),",
+   "new": "    (\"run state, jobs, test results\", g_runs),\n    (\"gates\", g_gates),",
+   "k": "order_are_unchanged"
+  },
+  {
+   "name": "the gates module imports the ROE module",
+   "file": "tools/vchlib/checks_gates.py",
+   "old": "def g_gates(R: Report, c: Ctx):\n",
+   "new": "def g_gates(R: Report, c: Ctx):\n    from . import checks_roe  # noqa: F401\n",
+   "k": "imports_no_check_group"
+  },
+  {
+   "name": "the facade redefines run_start",
+   "file": "tools/vchlib/checks.py",
+   "old": "# ============================================================== 21 DFD, report, selftest, checkpoint\n",
+   "new": "# ============================================================== 21 DFD, report, selftest, checkpoint\ndef run_start(c: Ctx, run_id):\n    return None\n\n\n",
+   "k": "imports_no_check_group"
+  },
+  {
+   "name": "the runs and testcases groups change place",
+   "file": "tools/vchlib/checks.py",
+   "old": "    (\"run state, jobs, test results\", g_runs),\n    (\"testcases vs ROE (docs/04 §5)\", g_testcases),",
+   "new": "    (\"testcases vs ROE (docs/04 §5)\", g_testcases),\n    (\"run state, jobs, test results\", g_runs),",
+   "k": "order_are_unchanged"
+  },
+  {
+   "name": "the testcases module imports the runs module",
+   "file": "tools/vchlib/checks_testcases.py",
+   "old": "def g_testcases(R: Report, c: Ctx):\n",
+   "new": "def g_testcases(R: Report, c: Ctx):\n    from . import checks_runs  # noqa: F401\n",
+   "k": "imports_no_check_group"
+  },
+  {
+   "name": "the facade redefines a run constant",
+   "file": "tools/vchlib/checks.py",
+   "old": "# ============================================================== 21 DFD, report, selftest, checkpoint\n",
+   "new": "# ============================================================== 21 DFD, report, selftest, checkpoint\nJOB_RAN_STATES = (\"EXECUTED\",)\n",
+   "k": "imports_no_check_group"
+  },
+  {
+   "name": "the audit group changes place",
+   "file": "tools/vchlib/checks.py",
+   "old": "    (\"traceability\", g_trace),\n    (\"audit log\", g_audit),",
+   "new": "    (\"audit log\", g_audit),\n    (\"traceability\", g_trace),",
+   "k": "order_are_unchanged"
+  },
+  {
+   "name": "a check module reads the audit module",
+   "file": "tools/vchlib/checks_runs.py",
+   "old": "def g_runs(R: Report, c: Ctx):\n",
+   "new": "def g_runs(R: Report, c: Ctx):\n    from . import checks_audit  # noqa: F401\n",
+   "k": "imports_no_check_group"
+  },
+  {
+   "name": "the facade redefines an audit table",
+   "file": "tools/vchlib/checks.py",
+   "old": "# ============================================================== 21 DFD, report, selftest, checkpoint\n",
+   "new": "# ============================================================== 21 DFD, report, selftest, checkpoint\nRUN_TRANSITIONS = {}\n",
+   "k": "imports_no_check_group"
+  },
+  {
+   "name": "the verdict and trace groups change place",
+   "file": "tools/vchlib/checks.py",
+   "old": "    (\"verdict recomputation (docs/05 §4.2)\", g_verdicts),\n    (\"traceability\", g_trace),",
+   "new": "    (\"traceability\", g_trace),\n    (\"verdict recomputation (docs/05 §4.2)\", g_verdicts),",
+   "k": "order_are_unchanged"
+  },
+  {
+   "name": "the trace module reads the W4 module (a cycle)",
+   "file": "tools/vchlib/checks_trace.py",
+   "old": "def g_trace(R: Report, c: Ctx):\n",
+   "new": "def g_trace(R: Report, c: Ctx):\n    from . import checks_w4  # noqa: F401\n",
+   "k": "imports_no_check_group"
+  },
+  {
+   "name": "the facade redefines inventory_of_run",
+   "file": "tools/vchlib/checks.py",
+   "old": "# ============================================================== 21 DFD, report, selftest, checkpoint\n",
+   "new": "# ============================================================== 21 DFD, report, selftest, checkpoint\ndef inventory_of_run(c: Ctx, run_id):\n    return None\n\n\n",
+   "k": "imports_no_check_group"
+  },
+  {
+   "name": "E8 is open again",
+   "file": "docs/evidence/findings-2026-11-22.md",
+   "old": "| ✅ 已處理（使用者決定處理，推翻原本「不做」的判斷；",
+   "new": "| ⚠️ 進行中（使用者決定處理，推翻原本「不做」的判斷；",
+   "k": "findings_file_records_the_split"
+  },
+  {
+   "name": "E8 states a line count the facade does not have",
+   "file": "docs/evidence/findings-2026-11-22.md",
+   "old": "減為 438 行",
+   "new": "減為 300 行",
+   "k": "findings_file_records_the_split"
+  },
+  {
+   "name": "the facade grows without the record changing",
+   "file": "tools/vchlib/checks.py",
+   "old": "# ============================================================== 21 DFD, report, selftest, checkpoint\n",
+   "new": "# ============================================================== 21 DFD, report, selftest, checkpoint\n# a line nobody recorded\n",
+   "k": "findings_file_records_the_split"
+  }
+ ]
+}

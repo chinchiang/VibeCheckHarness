@@ -3,7 +3,7 @@
   "mutations": [
     {
       "name": "F2a job never finished",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_audit.py",
       "old": "        R.check(isinstance(job, dict) and job.get(\"status\") in JOB_RAN_STATES, \"E-JOB-AUDIT\", where,",
       "new": "        R.check(True, \"E-JOB-AUDIT\", where,",
       "k": "never_ran"
@@ -17,35 +17,35 @@
     },
     {
       "name": "F2b one result per job",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_audit.py",
       "old": "        R.check(len(trs) == 1, \"E-JOB-AUDIT\", where,",
       "new": "        R.check(True, \"E-JOB-AUDIT\", where,",
       "k": "second_result"
     },
     {
       "name": "F2b unanchored end",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_audit.py",
       "old": "                R.check(False, \"E-JOB-AUDIT\", where,\n                        f\"testresult {tr.get('result_id')}: its sandbox_job_end",
       "new": "                R.check(True, \"E-JOB-AUDIT\", where,\n                        f\"testresult {tr.get('result_id')}: its sandbox_job_end",
       "k": "unanchored_job_end"
     },
     {
       "name": "F5 severity derived",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_trace.py",
       "old": "    R.check(k.get(\"severity\") == want, \"E-CLUSTER-SEVERITY\", w,",
       "new": "    R.check(True, \"E-CLUSTER-SEVERITY\", w,",
       "k": "cluster_severity_is_the_rubric"
     },
     {
       "name": "F5 routing on W3 status",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_trace.py",
       "old": "                w3_status, sev = w3_status_of.get(k), derive.rubric_severity(c.ix, cl)",
       "new": "                w3_status, sev = w_status_of.get(k), derive.rubric_severity(c.ix, cl)",
       "k": "w4_readjudicated_still_needs"
     },
     {
       "name": "F5 routing on rubric",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_trace.py",
       "old": "                if w3_status == \"DISPUTED\" or (w3_status == \"UNCORROBORATED\" and sev in HIGH_SEVERITIES) or no_elig:",
       "new": "                if w3_status == \"DISPUTED\" or (w3_status == \"UNCORROBORATED\" and {f.data.get(\"severity\") for f in c.docs(\"finding\") if f.data.get(\"finding_id\") in (cl.get(\"member_finding_ids\") or [])} & set(HIGH_SEVERITIES)) or no_elig:",
       "k": "self_reported_severity"
@@ -66,14 +66,14 @@
     },
     {
       "name": "ext1 cap required",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_testcases.py",
       "old": "            R.check(not signals or per is not None, \"E-TC-RATE\", w,",
       "new": "            R.check(True, \"E-TC-RATE\", w,",
       "k": "declares_its_per_trial_cap"
     },
     {
       "name": "ext1 cap within job",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_testcases.py",
       "old": "            R.check(per is None or (type(per) is int and 1 <= per <= trl.get(\"max_requests\", 0)), \"E-TC-RATE\", w,",
       "new": "            R.check(True, \"E-TC-RATE\", w,",
       "k": "within_the_job_cap"
@@ -87,7 +87,7 @@
     },
     {
       "name": "ext2 deterministic contradiction",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_testcases.py",
       "old": "                R.check(tr.get(\"sampling\") == \"sampled\", \"E-TC-TRIALS\", w,",
       "new": "                R.check(True, \"E-TC-TRIALS\", w,",
       "k": "deterministic_cannot_be_declared"
@@ -108,35 +108,35 @@
     },
     {
       "name": "ext3 cycle",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_models.py",
       "old": "    for cyc in c.ix.lineage_cycles():",
       "new": "    for cyc in []:",
       "k": "lineage_cycle"
     },
     {
       "name": "ext3 derived_from exists",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_models.py",
       "old": "            R.check(m[\"derived_from\"] in lineages and m[\"derived_from\"] != m.get(\"lineage\"), \"E-MODEL-LINEAGE\"",
       "new": "            R.check(True, \"E-MODEL-LINEAGE\"",
       "k": "names_a_registry_lineage"
     },
     {
       "name": "ext4 holdout counts",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_calibration.py",
       "old": "            if not (count_problems(R, hw, h.get(\"holdout_tp\"), h.get(\"holdout_n\"), \"holdout_tp\")",
       "new": "            if not (True",
       "k": "holdout_tp_cannot"
     },
     {
       "name": "ext4 correct <= n",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_calibration.py",
       "old": "        if not all(count_problems(R, f\"{w} weights {mk}/{row.get('cwe_bucket')} {sk}\", x.get(\"correct\"), x.get(\"n\"), \"correct\")",
       "new": "        if not all(True",
       "k": "correct_cannot_exceed"
     },
     {
       "name": "ext4 theta range",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_calibration.py",
       "old": "            R.check(val is None or (isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val) and val >= THETA_MIN),",
       "new": "            R.check(True,",
       "k": "positive_finite_score"
@@ -150,91 +150,91 @@
     },
     {
       "name": "F1 B needs VERIFIED G0b",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_audit.py",
       "old": "            R.check(last_before(\"G0b\", t) == \"VERIFIED\", \"E-GATE-ORDER\", where,",
       "new": "            R.check(True, \"E-GATE-ORDER\", where,",
       "k": "failed_g0b_stops or verified_g0b or later_failed_g0b"
     },
     {
       "name": "F3 first-decision order",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_audit.py",
       "old": "            R.check(prev is None or first[g] > first[prev], \"E-GATE-ORDER\", w,",
       "new": "            R.check(True, \"E-GATE-ORDER\", w,",
       "k": "g4_cannot_precede_g3"
     },
     {
       "name": "F3 W4 after G2",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_audit.py",
       "old": "        R.check(\"G2\" not in first or min(w4_events) > first[\"G2\"], \"E-GATE-ORDER\", w,",
       "new": "        R.check(True, \"E-GATE-ORDER\", w,",
       "k": "w4_runs_after_g2"
     },
     {
       "name": "F4 claim",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_audit.py",
       "old": "            R.check(bool(claims) and min(claims) < min(gated), \"E-RUN-CLAIM\", w,",
       "new": "            R.check(True, \"E-RUN-CLAIM\", w,",
       "k": "claimed_by_a_human or claim_precedes"
     },
     {
       "name": "H3 same-run G3",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_runs.py",
       "old": "                    R.check(th in accepted, \"E-RUN-G3\", w,",
       "new": "                    R.check(True, \"E-RUN-G3\", w,",
       "k": "needs_this_runs_g3"
     },
     {
       "name": "H3 review owner",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_gates.py",
       "old": "                        owner = (x.get(\"carried_from\") or {}).get(\"gate_record_id\") or rec.get(\"gate_record_id\")",
       "new": "                        owner = rec.get(\"gate_record_id\")",
       "k": "carried_g3_keeps or examples_are_clean"
     },
     {
       "name": "H2 regression",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_runs.py",
       "old": "            if kind in (\"followup\", \"regression\"):",
       "new": "            if kind == \"followup\":",
       "k": "regression_run_carries"
     },
     {
       "name": "M2 spot check independence",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_audit.py",
       "old": "    R.check(who not in approvers and who not in initiators, \"E-SPOT-CHECK\", where,",
       "new": "    R.check(True, \"E-SPOT-CHECK\", where,",
       "k": "approver_cannot_spot_check"
     },
     {
       "name": "M2 spot check role",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_audit.py",
       "old": "    R.check(actor.get(\"kind\") == \"human\" and \"security_reviewer\" in c.roles_of(who), \"E-SPOT-CHECK\", where,",
       "new": "    R.check(True, \"E-SPOT-CHECK\", where,",
       "k": "only_a_security_reviewer"
     },
     {
       "name": "M2 spot check item",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_audit.py",
       "old": "    if not R.check(rec is not None and rec.get(\"gate\", \"\").lower() == kind",
       "new": "    if not R.check(True",
       "k": "names_a_gate_record"
     },
     {
       "name": "M6 fork",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_runs.py",
       "old": "                    R.check(not run.get(\"verdicts\") and not run.get(\"cluster_ids\") and not run.get(\"lane_a_advisories\"), \"E-RUN-LANE-A\", w,",
       "new": "                    R.check(True, \"E-RUN-LANE-A\", w,",
       "k": "fork_pr_gets_no_llm_review"
     },
     {
       "name": "M6 origin required",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_runs.py",
       "old": "                R.check(run.get(\"pr_origin\") in (\"same_repo\", \"fork\"), \"E-RUN-LANE-A\", w,",
       "new": "                R.check(True, \"E-RUN-LANE-A\", w,",
       "k": "declares_its_origin"
     },
     {
       "name": "M6 advisories source",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_runs.py",
       "old": "                R.check(not bad, \"E-RUN-LANE-A\", w, f\"lane_a_advisories {bad} are not clusters of a same-repo Lane A run\")",
       "new": "                R.check(True, \"E-RUN-LANE-A\", w, f\"lane_a_advisories {bad} are not clusters of a same-repo Lane A run\")",
       "k": "advisories_come_from"

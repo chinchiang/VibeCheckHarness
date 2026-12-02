@@ -41,6 +41,27 @@ def codes(bundle):
     return run_all(bundle).codes()
 
 
+def unquarantined(bundle, group):
+    """The errors of one check group run on the bundle as loaded, without the input-shape quarantine. run_all hides a
+    document with a wrong JSON type from the semantic checks (E-INPUT-SHAPE); a test of the check behind it (defence
+    in depth) calls the group directly."""
+    from vchlib.context import Ctx
+    from vchlib.report import Report
+    R = Report()
+    c = Ctx(bundle)
+    c.original = bundle
+    group(R, c)
+    return R.errors
+
+
+def proven_reads(bundle):
+    """D5: the GET / HEAD endpoints the bundle's W0 inventory proves read-only (checks_roe.proven_reads); tests that compute a
+    safety class or a mutation scope the way the validator does pass this."""
+    from vchlib import checks_roe
+    from vchlib.context import Ctx
+    return checks_roe.proven_reads(Ctx(bundle))
+
+
 # r14 (05-v0.15): the example corpus names 16 calibration and 13 holdout P applications; split statistics and high-precision
 # rows name their applications (`apps`), so tests spread their counts over these ids
 EXAMPLE_ICC = 0.06                      # the example's clustering.icc (rho_observed 0.06 above the 0.05 floor)
@@ -59,12 +80,12 @@ def apps_map(n, split="calibration", k=None, ids=None):
 
 def split_stats(tp, n, split="calibration", k=None, icc=EXAMPLE_ICC, recall=0.3, ids=None):
     """A consistent split statistic (precision and Wilson bounds recomputed on the design-effect-adjusted n_eff)."""
-    from vchlib import calibration, checks
+    from vchlib import calibration, checks_calibration
     apps = apps_map(n, split, k, ids) if n else {}
     ne = calibration.effective_n_of(apps, icc)
     p = tp / n if n else 0.0
-    return {"precision": round(p, 4), "recall": recall, "ci_low": round(checks.wilson_lower(p * ne, ne), 4),
-            "ci_high": round(checks.wilson_upper(p * ne, ne), 4), "n": n, "tp": tp, "apps": apps}
+    return {"precision": round(p, 4), "recall": recall, "ci_low": round(checks_calibration.wilson_lower(p * ne, ne), 4),
+            "ci_high": round(checks_calibration.wilson_upper(p * ne, ne), 4), "n": n, "tp": tp, "apps": apps}
 
 
 def hp_rule(n, tp, holdout_n=30, holdout_tp=30, k=None, h_k=None, icc=EXAMPLE_ICC, ids=None, h_ids=None, **fields):

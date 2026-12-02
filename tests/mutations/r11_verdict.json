@@ -3,35 +3,35 @@
   "mutations": [
     {
       "name": "policy constants are pinned",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_calibration.py",
       "old": "    for msg in policy_problems(cfg):\n        R.error(\"E-CAL-POLICY\", w, msg)",
       "new": "    for msg in []:\n        R.error(\"E-CAL-POLICY\", w, msg)",
       "k": "policy_constant or review_probe"
     },
     {
       "name": "smoothing_k is part of the policy",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_calibration.py",
       "old": "    if cfg.get(\"smoothing_k\") != CAL_POLICY[\"smoothing_k\"]:",
       "new": "    if False:",
       "k": "policy_constant and smoothing"
     },
     {
       "name": "split statistics are recomputed",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_calibration.py",
       "old": "                out += split_problems(label, \"calibration\", cs, icc, splits) + split_problems(label, \"holdout\", ho, icc, splits)",
       "new": "                pass",
       "k": "raw_counts or wilson_bound or tp_above_n"
     },
     {
       "name": "tp is a count",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_calibration.py",
       "old": "    if not (type(tp) is int and type(n) is int and 0 <= tp <= n):",
       "new": "    if not (type(tp) is int and type(n) is int):",
       "k": "tp_above_n"
     },
     {
       "name": "every weighted model is canary-checked",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_calibration.py",
       "old": "    for mk in sorted(weighted - checked):",
       "new": "    for mk in []:",
       "k": "canary_result"
@@ -52,7 +52,7 @@
     },
     {
       "name": "no_eligible_verifier clusters go to G2",
-      "file": "tools/vchlib/checks.py",
+      "file": "tools/vchlib/checks_trace.py",
       "old": "                no_elig = w3_status not in (None, \"REJECTED\") and derived_no_eligible_verifier(c, cl)",
       "new": "                no_elig = False",
       "k": "needs_a_g2_decision"
@@ -60,8 +60,8 @@
     {
       "name": "a pre-registered PASS needs independent authors",
       "file": "tools/vchlib/derive.py",
-      "old": "    if preregistered(ix, tc, tr, \"oracle_can_fail\", cluster) and authors_independent(ix, tr, cluster):",
-      "new": "    if preregistered(ix, tc, tr, \"oracle_can_fail\", cluster):",
+      "old": "    if preregistered(ix, tc, tr, \"oracle_can_fail\", cluster, phase) and authors_independent(ix, tr, cluster):",
+      "new": "    if preregistered(ix, tc, tr, \"oracle_can_fail\", cluster, phase):",
       "k": "reporting_family_is_inconclusive"
     },
     {
@@ -81,7 +81,7 @@
     {
       "name": "the rule version is bumped",
       "file": "tools/vchlib/adjudicate.py",
-      "old": "RULE_VERSION = \"05-v0.15\"",
+      "old": "RULE_VERSION = \"05-v0.17\"",
       "new": "RULE_VERSION = \"05-v0.9\"",
       "k": "rule_version_is_05_v0_10"
     },

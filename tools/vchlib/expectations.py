@@ -43,7 +43,7 @@ def expectations(b: Bundle, for_writer: bool = False, problems: list | None = No
     def guard(d):
         try:
             yield
-        except Exception as exc:  # noqa: BLE001 - reported as E-INTERNAL for this document by checks.g_derived
+        except Exception as exc:  # noqa: BLE001 - reported as E-INTERNAL for this document by checks_integrity.g_derived
             if problems is None:
                 raise
             problems.append((d.path, exc))
@@ -275,7 +275,7 @@ def _run_expectations(ix: Index, d: Doc, exp, slice_by_run, for_writer=False):
     for field, kind in (("toolkit_config_ref", "toolkit-config"), ("key_registry_ref", "key-registry"), ("engagement_ref", "engagement")):
         if b.data(kind) is not None:
             exp(d, [field], content_hash(b.data(kind)), f"content hash of {kind}")
-    # B11: configuration files named by the run manifest (the kind is checked in checks.g_runs, E-RUN-CONFIG)
+    # B11: configuration files named by the run manifest (the kind is checked in checks_runs.g_runs, E-RUN-CONFIG)
     for key in CONFIG_KINDS:
         ref = (r.get("config_refs") or {}).get(key)
         if isinstance(ref, dict) and isinstance(ref.get("path"), str):
@@ -308,8 +308,9 @@ def _run_expectations(ix: Index, d: Doc, exp, slice_by_run, for_writer=False):
 
     g3 = ix.gate_records(rid, "G3")
     exp(d, ["threat_model_ref"], artifact_sha(g3[-1].data) if g3 else None, "G3 artifact")
-    tcs = {tid: ix.first("testcase", testcase_id=tid) for tid in r.get("testcase_ids", [])}
-    if all(tcs.values()):
+    found = {tid: ix.first("testcase", testcase_id=tid) for tid in r.get("testcase_ids", [])}
+    tcs = {tid: doc for tid, doc in found.items() if doc is not None}
+    if len(tcs) == len(found):                       # every testcase of the run is in the bundle
         exp(d, ["artifact_hashes"], {k: approval_hash(v.data) for k, v in tcs.items()}, "approval hash of each testcase")
         exp(d, ["testplan_ref"], set_digest([{"id": k, "sha256": approval_hash(v.data)} for k, v in tcs.items()]) if tcs else None,
             "set digest of the run's testcases (= G4 artifact)")
@@ -340,7 +341,7 @@ def _run_expectations(ix: Index, d: Doc, exp, slice_by_run, for_writer=False):
         "clusters of this run with a verdict carrying w4_became_disputed")
     audit = ix.audit_for(rid)
     if audit and for_writer:
-        # writer-only: the reader side checks the anchors against the raw lines in checks.g_audit
+        # writer-only: the reader side checks the anchors against the raw lines in checks_audit.g_audit
         # (E-AUDIT-ANCHOR / -MISMATCH / -TRUNCATED / -TAIL), so a tampered log is reported as such
         lines = read_jsonl_lines(audit.text or "")
         exp(d, ["audit_anchors"],
@@ -354,7 +355,7 @@ def _report_expectations(ix: Index, d: Doc, exp):
     audit = ix.audit_for(rid)
     for i, a in enumerate(d.data.get("artifacts", [])):
         kind, ref = a.get("kind"), a.get("ref")
-        val = MISSING
+        val: Any = MISSING
         if kind in ("threat_model", "test_plan", "gate_record"):
             rec = ix.first("gate-record", gate_record_id=ref)
             if rec:
@@ -367,7 +368,7 @@ def _report_expectations(ix: Index, d: Doc, exp):
             val = content_hash(x.data) if x else MISSING
         elif kind == "audit_log":
             # v0.7 (review r10 manifest): the report_published of this manifest's report_id (v0.7 r9 took the first event of
-            # the run). A manifest without its event is E-AUDIT-REPORT (checks.report_events), not a derivation
+            # the run). A manifest without its event is E-AUDIT-REPORT (checks_audit.report_events), not a derivation
             pub = [e for e in (audit.data if audit else []) if isinstance(e, dict) and e.get("event_type") == "report_published"
                    and (e.get("payload") or {}).get("report_id") == d.data.get("report_id")]
             val = pub[0].get("prev_hash") if pub else MISSING

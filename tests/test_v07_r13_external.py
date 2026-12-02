@@ -24,13 +24,13 @@ import struct
 
 import pytest
 
-from conftest import EXAMPLE_ICC, apps_map, doc, hp_rule, rederive
+from conftest import EXAMPLE_ICC, apps_map, doc, hp_rule, rederive, unquarantined
 from test_v07_r11_anchor import renumber
 from vchlib import adjudicate as adj
-from vchlib import calibration, checks
+from vchlib import calibration, checks_audit, checks_calibration, checks_integrity, report
 from vchlib.bundle import load_variant
 from vchlib.canonical import jcs
-from vchlib.checks import run_all
+from vchlib.checks import g_engagement, run_all
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MRUN, MAUDIT = "run.example.json", "audit-event.run-2026-09-23-001.example.jsonl"
@@ -105,8 +105,8 @@ def doc_transitions():
 
 def test_the_transition_table_in_the_docs_is_the_validators():
     table = doc_transitions()
-    assert table and table == {k: tuple(v) for k, v in checks.RUN_TRANSITIONS.items()}
-    assert all(not checks.RUN_TRANSITIONS[s] for s in checks.TERMINAL_RUN_STATES)
+    assert table and table == {k: tuple(v) for k, v in checks_audit.RUN_TRANSITIONS.items()}
+    assert all(not checks_audit.RUN_TRANSITIONS[s] for s in report.TERMINAL_RUN_STATES)
 
 
 # ================================================================ 2. the white-box phase follows G1, W1 first
@@ -155,8 +155,8 @@ def test_a_lane_a_run_has_no_g1_and_still_validates(b):
 
 def test_the_phase_prerequisites_are_documented():
     s = text("docs/02-methodology.md")
-    assert "**W 階段的前置條件**" in s and "`checks.G1_GATED_NODES`" in s
-    assert checks.G1_GATED_NODES == ("W1", "W2", "W3", "W4", "W5") and checks.AFTER_W1_NODES == ("W2", "W3", "W4", "W5")
+    assert "**W 階段的前置條件**" in s and "`checks_audit.G1_GATED_NODES`" in s
+    assert checks_audit.G1_GATED_NODES == ("W1", "W2", "W3", "W4", "W5") and checks_audit.AFTER_W1_NODES == ("W2", "W3", "W4", "W5")
 
 
 # ================================================================ 3. JCS numbers at and above 2^53
@@ -174,7 +174,7 @@ def test_integer_valued_doubles_print_their_shortest_digits(value, expected):
 
 
 def test_the_vectors_cover_the_boundary():
-    assert any(1000000000000000100.0 in v for v, _ in checks.JCS_VECTORS if isinstance(v, list))
+    assert any(1000000000000000100.0 in v for v, _ in checks_integrity.JCS_VECTORS if isinstance(v, list))
 
 
 def test_random_doubles_agree_with_the_reference():
@@ -250,10 +250,17 @@ def test_a_cloud_model_turned_self_hosted_needs_no_assumption(b):
     assert errors(b, "E-ENG-PRICING") == []                              # the changed registry is E-ENG-CONFIG-PIN, not pricing
 
 
-@pytest.mark.parametrize("price", [0, -1, None])
+@pytest.mark.parametrize("price", [0, -1])
 def test_a_price_bound_must_be_positive(b, price):
     doc(b, "engagement.yaml").data["budgets"]["price_assumptions"]["gpt_flagship"]["output_usd_per_mtok"] = price
     assert any("output_usd_per_mtok must be a positive unit price" in m for m in msgs(b, "E-ENG-PRICING"))
+
+
+def test_a_price_bound_of_the_wrong_type(b):
+    """A null price is a wrong JSON type: run_all quarantines the engagement (E-INPUT-SHAPE); the check behind it still rejects it."""
+    doc(b, "engagement.yaml").data["budgets"]["price_assumptions"]["gpt_flagship"]["output_usd_per_mtok"] = None
+    assert errors(b, "E-INPUT-SHAPE") and errors(b, "E-SCHEMA")
+    assert any(i.code == "E-ENG-PRICING" and "output_usd_per_mtok must be a positive unit price" in i.msg for i in unquarantined(b, g_engagement))
 
 
 def test_a_price_assumption_names_a_model(b):
@@ -274,37 +281,37 @@ def test_hosting_is_required_by_the_schema(b):
 
 # ================================================================ 8. calibration intervals and the applications behind them
 def test_effective_n_is_the_design_effect_adjusted_count():
-    assert abs(checks.effective_n(64, 16) - 64 / 1.15) < 1e-9 and checks.effective_n(40, 40) == 40 and checks.effective_n(0, 0) == 0
+    assert abs(checks_calibration.effective_n(64, 16) - 64 / 1.15) < 1e-9 and checks_calibration.effective_n(40, 40) == 40 and checks_calibration.effective_n(0, 0) == 0
 
 
 def test_a_feasible_threshold_needs_ten_applications(b):
     cal = doc(b, "calibration.yaml").data
     cal["result"]["thresholds"]["theta_confirm"]["calibration"]["apps"] = apps_map(64, k=9)      # r14: apps are named
-    assert any("theta_confirm" in label and "clustering.min_apps 10" in m for label, m in checks.theta_problems(cal))
+    assert any("theta_confirm" in label and "clustering.min_apps 10" in m for label, m in checks_calibration.theta_problems(cal))
 
 
 def test_the_bounds_shrink_with_fewer_applications(b):
     cal = doc(b, "calibration.yaml").data
     cs = cal["result"]["thresholds"]["theta_confirm"]["calibration"]
     cs["apps"] = apps_map(64, k=12)                                       # 64 clusters from 12 apps (5-6 each): n_eff shrinks
-    problems = [m for _, m in checks.split_problems("theta_confirm", "calibration", cs, EXAMPLE_ICC)]
+    problems = [m for _, m in checks_calibration.split_problems("theta_confirm", "calibration", cs, EXAMPLE_ICC)]
     assert any("calibration.ci_low" in m and f"n_eff {calibration.effective_n_of(cs['apps'], EXAMPLE_ICC):.2f}" in m for m in problems)
 
 
 def test_the_example_bounds_are_recomputed_on_n_eff(b):
-    assert checks.theta_problems(doc(b, "calibration.yaml").data) == []
+    assert checks_calibration.theta_problems(doc(b, "calibration.yaml").data) == []
     cal = doc(b, "calibration.yaml").data
     cs = cal["result"]["thresholds"]["theta_confirm"]["calibration"]
     ne = calibration.effective_n_of(cs["apps"], EXAMPLE_ICC)                  # r14: the apps' own counts, icc 0.06
-    assert len(cs["apps"]) == 16 and cs["ci_low"] == round(checks.wilson_lower(59 / 64 * ne, ne), 4)
+    assert len(cs["apps"]) == 16 and cs["ci_low"] == round(checks_calibration.wilson_lower(59 / 64 * ne, ne), 4)
 
 
 def test_the_clustering_policy_is_pinned(b):
     cal = doc(b, "calibration.yaml").data
     cal["config"]["clustering"]["icc"] = 0.0
-    assert any("clustering.icc" in p for p in checks.policy_problems(cal["config"]))
+    assert any("clustering.icc" in p for p in checks_calibration.policy_problems(cal["config"]))
     cal["config"]["clustering"] = {"min_apps": 3, "icc": 0.05}
-    assert any("clustering.min_apps" in p for p in checks.policy_problems(cal["config"]))
+    assert any("clustering.min_apps" in p for p in checks_calibration.policy_problems(cal["config"]))
     assert calibration.CAL_POLICY["clustering"] == {"min_apps": 10, "icc": 0.05}
 
 
@@ -330,8 +337,8 @@ def test_clopper_pearson_still_matches_the_binomial_tail_on_integers():
 
 
 def test_the_rule_version_is_05_v0_14(b):
-    assert adj.RULE_VERSION == "05-v0.15"
-    assert {d.data.get("rule_version") for d in b.docs if d.kind in ("verdict", "run")} == {"05-v0.15"}
+    assert adj.RULE_VERSION == "05-v0.17"
+    assert {d.data.get("rule_version") for d in b.docs if d.kind in ("verdict", "run")} == {"05-v0.17"}
 
 
 # ================================================================ 5, 6, 9. the specification

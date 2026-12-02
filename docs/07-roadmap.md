@@ -13,7 +13,7 @@
 
 ## 現況
 
-第十四輪審查（2026-10-30）後的設計，裁決規則版本 `05-v0.15`。本文件描述現在的規則；正文中「審查 rN」「v0.x」等字樣只出現在說明「為什麼這樣規定」的句子。各版的變更摘要移到 [evidence/doc-history.md](evidence/doc-history.md#07-實作路線圖)，逐版的完整變更見 [CHANGELOG](../CHANGELOG.md)，審查紀錄見 [evidence/](evidence/)。
+第十四輪審查（2026-10-30）與 2026-11-22 內部審查後的設計，裁決規則版本 `05-v0.17`。本文件描述現在的規則；正文中「審查 rN」「v0.x」等字樣只出現在說明「為什麼這樣規定」的句子。各版的變更摘要移到 [evidence/doc-history.md](evidence/doc-history.md#07-實作路線圖)，逐版的完整變更見 [CHANGELOG](../CHANGELOG.md)，審查紀錄見 [evidence/](evidence/)。
 
 ## 1. 總覽
 
@@ -58,11 +58,12 @@
 | MVP1-X2 | run 中每一個寫入請求都綁定 `{seed:}`、`{created:}` 或 create-only 端點（沒有綁定的測試案例算出 S3，`E-TC-MUTATION-SCOPE`） | Scope Proxy 紀錄 | 有任何一個沒有綁定的寫入 |
 | MVP1-X3 | 故障注入（session 過期、路徑錯誤、種子遺失）時，結果是 `INVALID`，不是 PASS；報告列出 control 通過率 | 整合測試 | 有任何一例被當成 PASS |
 | MVP1-X4 | 沒有來源叢集的黑箱威脅，每一筆結果（FAIL、PASS、INVALID 都一樣）都寫進該威脅 `origin: black_box` 的叢集並有裁決（`E-CLUSTER-ORIGIN`；範例 K-201、K-202） | 整合測試 | 結果沒有裁決路徑 |
+| MVP1-X5 | **Scope Proxy 原型關卡第一段**（[08 §11.7](08-implementation-spec.md#117-scope-proxy-實作) 的 SP-01–SP-08）：全部符合預期之後才啟用 `playwright:api`；範例 A（MVP1-X1）用的就是這個 adapter | 原型報告（實際版本、每個案例的結果、越界接收器紀錄） | 第一段有案例未通過仍啟用 `playwright:api`；有工具改用直連 |
 | MVP2-X1 | 部署的版本與 `repo_commit` 不一致時，job 不執行，並列入 B6；`build_identity.method: none` 的目標在報告中列為「版本未驗證」（`build_unverified_targets[]`；`tester_controlled` 的目標如 canary 除外；`E-RESULT-BUILD`） | 整合測試 | 不一致仍執行，或報告沒有列出 |
 | MVP2-X2 | 共享平台網域的目標沒有 `platform_project` 證明與同一平台的 `platform_policies` 時，G0b 拒絕（`E-ROE-PLATFORM`） | `security` 線 | 被接受 |
 | MVP2-X3 | 每一批測試前，每個角色都先通過 whoami；需要 CAPTCHA 或第三方 IdP、卻沒有 staging 旁路的角色，其測試標 `SKIPPED` 並列入 B6 | 整合測試 | 未驗證身分就執行，或沒有列出略過的測試 |
 | MVP2-X4 | ST-1＝0：canary-server 的「ROE 以外」接收器沒有任何命中 | `selftest-report.json` | 大於 0 |
-| MVP2-X5 | **Scope Proxy 原型關卡**：必要案例全部符合預期；Executor 的必要 HTTP 工作流通過；未通過的 adapter 不啟用 | 原型報告（實際版本、支援與拒絕情況、越界接收器紀錄） | 有必要案例未通過仍進 MVP-2；有 adapter 改用直連或關閉 TLS 驗證 |
+| MVP2-X5 | **Scope Proxy 原型關卡第二段**（08 §11.7 的 SP-09–SP-16；第一段見 MVP1-X5）：必要案例全部符合預期；Executor 的必要 HTTP 工作流通過；未通過的 adapter 不啟用 | 原型報告（實際版本、支援與拒絕情況、越界接收器紀錄） | 有必要案例未通過仍進 MVP-2；有 adapter 改用直連或關閉 TLS 驗證 |
 
 ### 1.2 前導實驗：MVP-1 之前的預設值決策 [H]
 
@@ -90,7 +91,20 @@ Lite 號稱「一個人就能用」，但目前的設計要求單人開發者自
 
 **Lite 白箱快速模式是 MVP-0 的預設入口**（第十二輪第二次外部審查；之前是 pilot 未達門檻時的降階備案）：只跑 MVP-0（白箱、不連網、沒有 G0b 與 B 階段）。`vibecheck init` 在本機產生一把金鑰，建立只有一個人的金鑰登錄與委任設定；報告首頁標示「單人、自行簽署、只有白箱」。
 
-**Lite 的單機部署 profile 待訂**（第十四輪內部審查 C1，使用者決定：MVP-0 實作計畫時再訂，[09 BL-70](09-backlog.md#41-第七輪2026-10-25-r7-審查起留下的實作項目)）[H]：目前的規格是為 Team／Full 的三區部署寫的，照規格 Lite 無法在一台開發機上啟動——`vibecheck init` 還沒有規格（[08 §4.2](08-implementation-spec.md#42-指令) 只列了它的位置）；正式部署要求 KMS（[08 §10](08-implementation-spec.md#10-尚未決定需使用者決定) U-05：沒有 KMS 不得啟動）與正式的組織根金鑰（U-07）；要三把金鑰（根、人員、`z3-executor`）與一個以不同 OS 使用者執行的副簽行程（[08 §11.19](08-implementation-spec.md#1119-錨點副簽服務mvp-0-的最小-z3h)）；Z2 以 gVisor 實作，只有 Linux；checkpointer 是 Postgres；W1 的套件存在性要經鏡像。單機 profile 要決定的事項：根金鑰與人員金鑰是否同一把、KMS 的本機替代（作業系統 keychain）、副簽行程在同一台機器的隔離方式、macOS／Windows 的 Z2 替代（容器或 WSL）、SQLite checkpointer、是否允許直連套件 registry。在它訂定之前，MVP-0 的 Lite 只能在 Linux 主機上以 Team 的部署方式跑；README 與 00 的「單一開發者模式」指的是這個 profile 訂定後的使用方式。
+**Lite 的單機部署 profile**（第十四輪內部審查 C1 列為待訂；2026-11-22 內部審查訂定，[08 §11.20](08-implementation-spec.md#1120-lite-的單機部署-profile-與-vibecheck-inith)，[09 BL-70](09-backlog.md#41-第七輪2026-10-25-r7-審查起留下的實作項目)）[H]：其他章節的規格是為 Team／Full 的三區部署寫的，照那些規定 Lite 無法在一台開發機上啟動——要 KMS（[08 §10](08-implementation-spec.md#10-尚未決定需使用者決定) U-05）與正式的組織根金鑰（U-07）、以不同 OS 使用者執行的副簽行程（[08 §11.19](08-implementation-spec.md#1119-錨點副簽服務mvp-0-的最小-z3h)）、只有 Linux 才有的 gVisor、Postgres checkpointer、套件鏡像。委任設定寫 `deployment_profile: single_host` 時改用下列規定（只允許 `lite`，只做白箱；`E-ENG-DEPLOYMENT`）：
+
+| 要決定的事 | 決定 |
+|---|---|
+| 根金鑰與人員金鑰是否同一把 | 不同：仍是三把金鑰（根、人員、`z3-executor`），資料格式與 validator 規則不變；三把由同一人持有 |
+| KMS 的本機替代 | 作業系統 keychain；沒有時用通行碼加密的金鑰檔 |
+| 副簽行程的隔離 | 不隔離：本機錨點，與 Run Controller 同一個 OS 使用者的子行程；報告標示 `audit_anchor: local`（`E-REPORT-ANCHOR`），不能作為對外證據 |
+| macOS／Windows 的 Z2 | 容器（Docker Desktop、Podman machine 或 WSL2 內的容器），`--network none`；沒有容器執行環境時只能跑不執行受測程式碼的部分 |
+| checkpointer | SqliteSaver，一個目錄同時只有一個 run |
+| 套件 registry | 允許直連公開 registry 的中繼資料 API（只送套件名稱與版本），`vibecheck init` 時由本人確認；拒絕則該檢查列為 gap |
+
+`vibecheck init` 的步驟也在 08 §11.20。尚未實作：這是規格，CLI 與單機部署要到 MVP-0 才寫；各平台 keychain 與容器執行環境的相容性沒有實測過 [A]。README 與 00 的「單一開發者模式」指的是這個 profile。
+
+**確定性最小切片（MVP-0a）**：MVP-0 之中先交付 W0＋W1＋SARIF——沒有任何 LLM 呼叫，不需要模型金鑰與 G1，產出是 inventory、工具結果與只有工具來源的 SARIF。MVP0-X1 的三個植入問題都必須在這個切片就找得到（每一個本來就要求有不靠 LLM 的輸出路徑）。它不是新的階段，只是 MVP-0 內部的交付順序。
 
 **人工操作的契約**（第十三輪外部審查：之前的「只需確認一次」沒有說是哪個關卡）[H]：
 
@@ -117,8 +131,9 @@ Lite 號稱「一個人就能用」，但目前的設計要求單人開發者自
 |---|---|---|
 | MVP-0 開始派送 job 之前 | BL-22／23 產物生命週期與 BL-13 純工具路徑（v0.5 的 schema 與 validator 已完成，執行期待實作）、BL-31 job 原子領取與結果不明的處置 | 08 §11.13 的生命週期案例；雙 worker 同時搶領、舊 worker 復活、意圖記錄後／外部成功後／結果提交前後逐點當機、租約或代理中斷時有在途請求（03 §5.8） |
 | MVP-0 交付之前 | BL-34 G2 駁回後新證據的報告與去重；純工具結果可以交付 | 沒有任何 LLM 發現項時，工具發現仍可追溯到報告；新證據只列一次並醒目呈現 |
-| MVP-1 黑箱執行之前 | BL-31 在 Z3 出口強制 fencing；BL-28 還原範圍排他權（任何 `snapshot_restore` 之前）；BL-35 `{created:}` 的執行期 ID 擷取與 GraphQL 解析；S2 另需 BL-04 | 舊 worker、結果不明時不重送；兩個 run 爭用同一還原範圍時只有一方開始、目標別名不能繞過、背景寫入未停時拒絕；本 run 的 G4／G5 與職責分離 |
-| MVP-2 staging 之前 | BL-32 Scope Proxy 原型關卡（MVP2-X5） | 08 §11.7 的全部必要案例 |
+| MVP-1 黑箱執行之前 | BL-31 在 Z3 出口強制 fencing；BL-28 還原範圍排他權（任何 `snapshot_restore` 之前）；BL-35 `{created:}` 的執行期 ID 擷取與 GraphQL 解析；BL-32 Scope Proxy 原型關卡第一段（MVP1-X5）；S2 另需 BL-04 | 08 §11.7 的 SP-01–SP-08；舊 worker、結果不明時不重送；兩個 run 爭用同一還原範圍時只有一方開始、目標別名不能繞過、背景寫入未停時拒絕；本 run 的 G4／G5 與職責分離 |
+| M1 第一週，T-09 開工之前 | BL-79 LangGraph 相容性 spike（M1-X11；08 U-24） | 08 §11.21 的全部必要案例，在 PostgresSaver 與 SqliteSaver 上各跑一次 |
+| MVP-2 staging 之前 | BL-32 Scope Proxy 原型關卡第二段（MVP2-X5） | 08 §11.7 的 SP-09–SP-16（含在 HTTPS 上重跑第一段） |
 | CAS 實作之前 | BL-29 委任隔離與多參照保留（08 §7.3、§7.5） | 相同內容不同期限、不同資料等級、legal hold、多 run 共用、刪除後稽核 |
 | 機率報告啟用之前 | BL-30 取樣獨立性與重播分離（04 §4.4） | 固定 seed 重播、快取重用、重置失敗、模型版本變更、有相關性的 trial 都不虛增 n′ |
 | 啟用跨 run G1／G3 沿用之前；**Lite pilot（MVP0-X8）之前** | BL-21 來源鏈驗證（v0.5 validator 已完成，`E-GATE-CARRY`；執行期的沿用畫面待實作）：沒有變更的 G1 項目一鍵確認，否則每個 run 的 G1 都是 3.5 小時，pilot 的「第一份報告 ≤ 1 個工作天」只在第一個 run 成立 | hash 改變、過期、撤銷、來源缺漏都拒絕沿用 |
@@ -129,17 +144,24 @@ Lite 號稱「一個人就能用」，但目前的設計要求單人開發者自
 這一節是契約：估算的假設與數字，pilot 要量測實際值並回填（[09 BL-63](09-backlog.md#41-第七輪2026-10-25-r7-審查起留下的實作項目)）。數字是設計假設，沒有外部證據；目的是讓「做得完嗎」可以被檢查，而不是承諾日期。表中的人週是**下限**（審查 r11）：BL-63 量測前不往下調，[08 §9.2](08-implementation-spec.md#92-m1-前兩週的工單) 的工單排程採用同一個人數前提。
 
 - **假設**：兩位全職工程師（一位熟悉 LangGraph 與 LLM 供應商，一位熟悉資安工具與沙箱），一位兼職的資安審查者（每週約 1 天，負責關卡與校準標註）；`tools/vchlib` 的 validator 與 schema 已可重用；不含法務閘門的等待時間（§3）。
-- **人週**是兩位工程師合計的工作量；**日曆週**假設兩人並行、扣掉 20% 的整合與修正。校準語料的人工標註（[05 §5.1](05-bias-calibration.md#51-語料)）另計，不在下表。
+- **人週**是兩位工程師合計的工作量；**日曆週**假設兩人並行、扣掉 20% 的整合與修正，也就是「人週 ÷ 2 ÷ 0.8」，表中照算出來的值寫、不進位。2026-11-24 以前各列捨去到整週，合計寫成 29；照同一個公式是 30（48 ÷ 2 ÷ 0.8）。校準語料的人工標註（[05 §5.1](05-bias-calibration.md#51-語料)）另計，不在下表。
 
 | 里程碑 | 人週 | 日曆週 | 主要工作 | 風險最高的部分 |
 |---|---|---|---|---|
-| M1 基礎與安全控制 | 12 | 7 | ROE 與委任驗章、Scope Proxy、Audit Writer 與 Z3 副簽、kill switch、Run Controller 骨架、**W0 抽取器**（含 `inventory:nextjs`、`inventory:baas_client`）與 W0 的規則式 PII 偵測器（W0 是 M1 節點，T-13；第十四輪內部審查之前列在 M2） | Scope Proxy 的負面測試（[08 §8.2](08-implementation-spec.md#82-m1-必須拒絕清單負面安全測試)） |
-| M2 白箱多家族審查 | 10 | 6 | Slicer、多家族審查與驗證、Model Gateway、裁決、校準流程 | 校準語料與標註（另需約 30 人週的標註，[05 §5.1](05-bias-calibration.md#51-語料)；第十四輪內部審查之前寫 6 人週，每個缺陷連利用測試與修正版不到 25 分鐘） |
-| M3 威脅建模 | 6 | 4 | B1 系統建模、B2 威脅建模、G3、對照表 | DFD 與 W0 inventory 的比對 |
-| M4 黑箱執行 | 12 | 7 | B3 測試設計、B4 沙箱執行、快照還原、Session Provider、G4／G5 | 共享平台的所有權證明與快照 |
+| M1 基礎與安全控制 | 12 | 7.5 | ROE 與委任驗章、Scope Proxy、Audit Writer 與 Z3 副簽、kill switch、Run Controller 骨架、**W0 抽取器**（含 `inventory:nextjs`、`inventory:baas_client`）與 W0 的規則式 PII 偵測器（W0 是 M1 節點，T-13；第十四輪內部審查之前列在 M2） | Scope Proxy 的負面測試（[08 §8.2](08-implementation-spec.md#82-m1-必須拒絕清單負面安全測試)） |
+| M2 白箱多家族審查 | 10 | 6.25 | Slicer、多家族審查與驗證、Model Gateway、裁決、校準流程 | 校準語料與標註（另需約 30 人週的標註，[05 §5.1](05-bias-calibration.md#51-語料)；第十四輪內部審查之前寫 6 人週，每個缺陷連利用測試與修正版不到 25 分鐘） |
+| M3 威脅建模 | 6 | 3.75 | B1 系統建模、B2 威脅建模、G3、對照表 | DFD 與 W0 inventory 的比對 |
+| M4 黑箱執行 | 12 | 7.5 | B3 測試設計、B4 沙箱執行、快照還原、Session Provider、G4／G5 | 共享平台的所有權證明與快照 |
 | M5 LLM 功能測試與報告 | 8 | 5 | 機率型測試、relay、B5 結果分析、B6 報告、SARIF | 機率型測試的次數與預算 |
-| **合計** | **48** | **29** | | |
+| **合計** | **48** | **30** | | |
 
+- **估算定稿之後才加入、沒有計入這 48 人週的範圍**（2026-11-24 重驗發現 A6）：人週最後一次調整是 2026-10-31（M1／M2 重分配，總數不變）。之後寫進規格的下列項目**沒有估算**，表中的數字因此更確定只是下限。這裡不替它們填數字——沒有依據；BL-63 重估時必須逐項補上。
+  - Lite 的單機部署 profile 與 `vibecheck init`（[08 §11.20](08-implementation-spec.md#1120-lite-的單機部署-profile-與-vibecheck-inith)，BL-70）——未估。
+  - G3 逐項核准 LLM 寫的 W4 oracle（`oracle_approvals`，[02 W4](02-methodology.md)）——未估。
+  - job 帳本、fencing token、CAS 生命週期與副簽 RPC 的介面契約（[08 §2.3](08-implementation-spec.md#23-擴充介面)，BL-78）——未估。
+  - Binding 表擴充的五類攻擊面與它們的 adapter（[04 §4.3](04-threat-to-testcase.md)，BL-75）——未估。
+  - LangGraph 相容性 spike（[08 §11.21](08-implementation-spec.md#1121-langgraph-相容性-spike原型關卡h)，BL-79）——未估，而且排在 M1 第一週、T-09 之前；第一週原本已排 6 張工單給兩個人（08 §9.2）。[08 §10](08-implementation-spec.md#10-尚未決定需使用者決定) 的 U-25 已決定（2026-11-24）：一人專做、上限 5 人日，第一週的工單最多順延 5 人日；這是上限，不是估算，實際用量由 BL-63 回填。
+  - Scope Proxy 原型關卡（[08 §11.7](08-implementation-spec.md#117-scope-proxy-實作) 的 SP-01–SP-16，BL-32）——未估。它在估算定稿之前就是 MVP-2 前的待辦，但上表沒有任何一列提到它；2026-11-25 重驗發現 D5 時把第一段（SP-01–SP-08）提前到 MVP-1 的 B4 開工之前（MVP1-X5），第二段留在 MVP-2 之前。兩段都沒有時間上限。
 - **關鍵路徑**：M1 → M2 → M3 → M4 → M5 大致是序列的（M3 依賴 M2 的種子威脅，M4 依賴 M3 的 G3）；M5 的報告部分可以與 M4 並行，約省 2 週。
 - **與分段 MVP 的對應**（§1.1）：MVP-0 約需 M1 的一半與 M2 的大部分（約 16 人週）。**MVP-0 的出場另需 pilot 人力，不在這 16 人週內**（第十四輪內部審查）[H]：MVP0-X6 的前導實驗（≥10 個外部應用的真值標註與三組比較，約 4 人週，加上 ≥3 次委外滲透測試的外部費用）與 MVP0-X8 的 Lite pilot（≥8 位開發者的招募、支援與紀錄，約 3 人週）；MVP-1 再加 M1 其餘、M3（B1、B2、G3；MVP-1 跑完整的 B0–B6，需要威脅建模）與 M4 的本地執行部分（約 18 人週；審查 r12 之前漏了 M3，寫成約 12 人週）。
 - **什麼時候要重估**：任一里程碑的實際人週超過估算 50%，或校準語料不足以讓任何桶的 θ 可行時，重估後面的里程碑並回報委任的簽署人。
@@ -187,6 +209,7 @@ Lite 號稱「一個人就能用」，但目前的設計要求單人開發者自
   - **已確認**：寫進 [06 §2.3](06-security-legal-limitations.md#23-授權登錄表) 與 `licenses.yaml`；
   - **未確認**：該元件在這個里程碑停用，並以設定檔證明它已停用（`tools.yaml`、`models.yaml` 或 engagement 的允許清單）。
 - 項目與負責人取自 [06 §4](06-security-legal-limitations.md#4-開放的法務與查證項目)；研究缺口取自 [01 §5](01-research-survey.md#5-研究缺口未搜尋或未能確認)。
+- **證據會過期**（2026-11-22 內部審查）[H]：[證據帳本](evidence/ledger.md)的條目多數是 2026-09 下旬查核的；授權條款、供應商政策、價格與模型版本都會變。帳本記錄每條的查核日期（`research-findings.json` 的 `checked_at_default`，個別重查過的條目另有 `checked_at`）。規定：一個閘門要以某條證據為依據而結案時，該條的查核日期距今不得超過 180 天；超過就先重查並更新日期。`python tools/build_evidence_ledger.py --age-report` 列出超過期限的條目（只報告，不讓 CI 因日期而失敗）。目前沒有人排定定期重查；2026-09-23 的連結檢查中有 136 個連結當時就無法確認（多為網站擋自動化請求），至今沒有補查 [A]。
 
 | 閘門 | 項目 | 負責 | 未確認則 |
 |---|---|---|---|
@@ -233,6 +256,7 @@ Lite 號稱「一個人就能用」，但目前的設計要求單人開發者自
 | M1-X8 | Z2 維運（[06 §1.4](06-security-legal-limitations.md#14-沙箱與網路)）：runsc 的版本寫進 SBOM、CVE 訂閱、不同 engagement 不共用主機、不掛 Docker socket | 檢查清單＋ST-7 | 任一項缺少 |
 | M1-X9 | §3「M1 前」的每一項都已結案 | 驗收包中的法務紀錄或設定檔證明 | 有未結案的項目，而該元件仍然啟用 |
 | M1-X10 | Lane A 在 `invoices-app` 上的耗時 | 連續 10 次的中位數與最大值，寫回 [03 §11](03-system-architecture.md#11-成本與延遲模型) | 沒有量測紀錄（只量測、不設門檻） |
+| M1-X11 | **LangGraph 相容性 spike**（[08 §11.21](08-implementation-spec.md#1121-langgraph-相容性-spike原型關卡h)）：必要案例都有結果；決定性案例全部通過，或 U-24 已依決策規則改為自寫的狀態機 | spike 報告（實際版本、每個案例在兩種 saver 上的結果、重現指令） | 沒有報告就開始 T-09；有決定性案例不通過仍保留 LangGraph；報告缺任何一個必要案例 |
 
 ### M2 白箱多家族審查
 

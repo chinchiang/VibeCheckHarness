@@ -16,7 +16,7 @@ behaviour that must not change.
 import pytest
 
 from conftest import KEY_DIR, codes, doc
-from vchlib import checks, cli, crypto
+from vchlib import cli, crypto, report
 from vchlib.checks import run_all
 
 
@@ -32,11 +32,11 @@ class TestBaseUrlControl:
         "http://127.0.0.1/",
     ])
     def test_ordinary_urls_are_accepted(self, url):
-        assert checks.url_problem(url) is None
+        assert report.url_problem(url) is None
 
     @pytest.mark.parametrize("url", ["ftp://example.com/", "http://api.staging.example.com/", "example.com", ""])
     def test_the_existing_refusals_stay(self, url):
-        assert checks.url_problem(url) is not None
+        assert report.url_problem(url) is not None
 
 
 class TestBaseUrlBypass:
@@ -49,7 +49,7 @@ class TestBaseUrlBypass:
         "https://api.staging.example.com/a\\b",    # a backslash anywhere: the parsers disagree on where the path starts
     ])
     def test_a_backslash_is_refused(self, url):
-        assert checks.url_problem(url) is not None
+        assert report.url_problem(url) is not None
 
     @pytest.mark.parametrize("url", [
         "https://user@evil.com/",
@@ -60,7 +60,7 @@ class TestBaseUrlBypass:
         "http://user@localhost:3000/",             # the local-target exception does not allow userinfo either
     ])
     def test_userinfo_is_refused(self, url):
-        assert checks.url_problem(url) is not None
+        assert report.url_problem(url) is not None
 
     @pytest.mark.parametrize("url", ["https://good.com\\@evil.com/", "https://user@evil.com/"])
     def test_the_roe_check_reports_it_as_e_roe_url(self, b, url):

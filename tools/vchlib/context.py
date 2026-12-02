@@ -12,8 +12,23 @@ from .bundle import Bundle
 REQUIRED_AUTOMATION = {"run-controller", "scheduler", "ci-bot"}
 
 
+def _key(value) -> bool:
+    """Whether a document value can be a set member or a dict key: of the JSON types, a list and a mapping cannot."""
+    return not isinstance(value, (list, dict))
+
+
+def _roles(entry: dict) -> list:
+    """The roles of a key registry entry; anything but a list is an E-SCHEMA error and counts as no role."""
+    roles = entry.get("roles")
+    return [r for r in roles if _key(r)] if isinstance(roles, list) else []
+
+
 class Ctx:
     """Shared lookups for the checks."""
+
+    # set by checks.run_all to the bundle as loaded, before quarantine; read with getattr(c, "original", c.b), so a
+    # Ctx built directly in a test has no such attribute (annotation only: nothing is assigned here)
+    original: Bundle
 
     def __init__(self, b: Bundle, real_run: bool = False):
         self.b = b
@@ -32,18 +47,23 @@ class Ctx:
         self.calibration = b.data("calibration") or {}
         self.crosswalk = b.data("crosswalk") or {}
         self.entries = [e for e in self.registry.get("entries", []) if isinstance(e, dict)]
-        self.by_fp = {e.get("fingerprint"): e for e in self.entries}
+        # a list or a mapping where an identifier belongs is an E-SCHEMA error; such a value cannot be a key, so the
+        # lookups leave it out: building the context never raises and every group still runs
+        self.by_fp = {e.get("fingerprint"): e for e in self.entries if _key(e.get("fingerprint"))}
+        named = [e for e in self.entries if _key(e.get("person_id"))]
         # v0.5 (review 2026-10-25 T-4): a z3_executor key is a service identity, not a person: it can countersign
         # anchors but can never be an initiator, approver, human audit actor or any other person reference
-        self.services = {e.get("person_id") for e in self.entries if "z3_executor" in (e.get("roles") or [])}
-        self.persons = {e.get("person_id") for e in self.entries} - self.services
-        self.automation = set(self.toolkit.get("automation_accounts", [])) | REQUIRED_AUTOMATION
+        self.services = {e.get("person_id") for e in named if "z3_executor" in _roles(e)}
+        self.persons = {e.get("person_id") for e in named} - self.services
+        accounts = self.toolkit.get("automation_accounts", [])
+        self.automation = {a for a in (accounts if isinstance(accounts, list) else []) if _key(a)} | REQUIRED_AUTOMATION
         # v0.5 (review 2026-10-25 V-5): the first document wins, like Index.first; duplicates are E-ID-DUP
-        self.runs = {}
+        self.runs: dict = {}
         for d in self.ix.docs("run"):
-            self.runs.setdefault(d.data.get("run_id"), d.data)
+            if _key(d.data.get("run_id")):
+                self.runs.setdefault(d.data.get("run_id"), d.data)
         # run_id -> audit Doc whose text the strict loader rejected (data None)
-        self.broken_audit = {}
+        self.broken_audit: dict = {}
         for d in b.docs:
             if d.kind == "audit-event" and d.load_error:
                 m = re.search(r'"run_id"\s*:\s*"([^"]+)"', d.text or "") or re.match(r"audit-event\.(.+?)\.example\.jsonl$", d.name)
@@ -52,7 +72,7 @@ class Ctx:
         self.broken_audit_runs = set(self.broken_audit)
 
     def roles_of(self, person) -> set[str]:
-        return {r for e in self.entries if e.get("person_id") == person for r in e.get("roles", [])}
+        return {r for e in self.entries if e.get("person_id") == person for r in _roles(e)}
 
     def docs(self, kind):
         return self.ix.docs(kind)

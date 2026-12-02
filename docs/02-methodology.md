@@ -4,7 +4,7 @@
 
 ## 現況
 
-第十四輪審查（2026-10-30）後的設計，裁決規則版本 `05-v0.15`。本文件描述現在的規則；正文中「審查 rN」「v0.x」等字樣只出現在說明「為什麼這樣規定」的句子。各版的變更摘要移到 [evidence/doc-history.md](evidence/doc-history.md#02-方法論先白箱後黑箱威脅建模強制在前)，逐版的完整變更見 [CHANGELOG](../CHANGELOG.md)，審查紀錄見 [evidence/](evidence/)。
+第十四輪審查（2026-10-30）與 2026-11-22 內部審查後的設計，裁決規則版本 `05-v0.17`。本文件描述現在的規則；正文中「審查 rN」「v0.x」等字樣只出現在說明「為什麼這樣規定」的句子。各版的變更摘要移到 [evidence/doc-history.md](evidence/doc-history.md#02-方法論先白箱後黑箱威脅建模強制在前)，逐版的完整變更見 [CHANGELOG](../CHANGELOG.md)，審查紀錄見 [evidence/](evidence/)。
 
 ## 1. 總覽
 
@@ -98,7 +98,7 @@ flowchart TD
 | `COMPLETED` | 全部完成，未能測試清單中只有設計上的 `MANUAL` 項 | 是 |
 | `COMPLETED_WITH_GAPS` | 完成，但有計畫中的覆蓋沒做到（例如 G3 全部駁回、目標所有權失敗、版本識別不符、G5 駁回、執行錯誤或 `INVALID` 結果、GB 停止階段） | 是 |
 
-**合法轉移**（第十三輪外部審查；[03 §5.2](03-system-architecture.md#52-主狀態圖) 的狀態圖收斂成這張表，validator 以 `checks.RUN_TRANSITIONS` 強制，`E-RUN-STATUS`）[H]：每筆 `run_status_changed` 的 `from → to` 必須是下表的一列；終止狀態沒有任何出口（之前只檢查 `from` 接得上上一筆，`RUNNING → ABORTED → RUNNING` 再接著跑黑箱也過）。工作事件（`sandbox_job_start`、`tool_invocation_start`）只能發生在 `RUNNING`；`gate_decision` 只能發生在 `RUNNING` 或 `WAITING_GATE`。
+**合法轉移**（第十三輪外部審查；[03 §5.2](03-system-architecture.md#52-主狀態圖) 的狀態圖收斂成這張表，validator 以 `checks_audit.RUN_TRANSITIONS` 強制，`E-RUN-STATUS`）[H]：每筆 `run_status_changed` 的 `from → to` 必須是下表的一列；終止狀態沒有任何出口（之前只檢查 `from` 接得上上一筆，`RUNNING → ABORTED → RUNNING` 再接著跑黑箱也過）。工作事件（`sandbox_job_start`、`tool_invocation_start`）只能發生在 `RUNNING`；`gate_decision` 只能發生在 `RUNNING` 或 `WAITING_GATE`。
 
 | 來源 | 可轉到 |
 |---|---|
@@ -108,7 +108,7 @@ flowchart TD
 | `STOPPED` | `RUNNING`、`COMPLETED_WITH_GAPS`、`FAILED` |
 | `ABORTED`、`FAILED`、`COMPLETED`、`COMPLETED_WITH_GAPS` | （終止，無出口） |
 
-**W 階段的前置條件**（第十三輪外部審查；validator 以 `checks.G1_GATED_NODES`、`AFTER_W1_NODES` 強制，`E-GATE-ORDER`）[H]：`W1`～`W5` 節點的每個事件之前都要有 `APPROVED` 的 G1 決定（G1 的「進入 W1」）；`W2`～`W5` 的事件都晚於 W1 的第一個事件（W1 靜態分析先跑；CMD-2 加派回 W2 仍晚於 W1）；W4 另需 G2 決定（既有）。例外：`run_kind: lane_a` 沒有 G1（§1.5）。之前只檢查關卡彼此的先後與 W4，W1 在 G1 之前掃描、W3 在 G1 之前裁決都過。
+**W 階段的前置條件**（第十三輪外部審查；validator 以 `checks_audit.G1_GATED_NODES`、`AFTER_W1_NODES` 強制，`E-GATE-ORDER`）[H]：`W1`～`W5` 節點的每個事件之前都要有 `APPROVED` 的 G1 決定（G1 的「進入 W1」）；`W2`～`W5` 的事件都晚於 W1 的第一個事件（W1 靜態分析先跑；CMD-2 加派回 W2 仍晚於 W1）；W4 另需 G2 決定（既有）。例外：`run_kind: lane_a` 沒有 G1（§1.5）。之前只檢查關卡彼此的先後與 W4，W1 在 G1 之前掃描、W3 在 G1 之前裁決都過。
 
 **各關卡結果的處理**（[H]，依共同設計決定 D2）：
 
@@ -166,12 +166,12 @@ flowchart TD
 | G3 與 G4 同一次審查 | 可以 | 只在測試計畫只有 S0／S1 job 時 | 同 `team` |
 | 多輪 LLM relay | 只有 `scripted` | 只有 `scripted` | `scripted` 或 `adaptive` |
 | 法務審查聲明（06 L-5） | 兼任者可以自己聲明：警告 `W-L5-LITE`，報告首頁寫明「法務審查聲明為自行簽署」 | 聲明者不能是 `test_lead`（`E-L5`） | 同 `team` |
-| 報告首頁 | 標示「單人模式，未經職責分離，也未經獨立抽查」（Lite 沒有第二個人，ASI09 抽查不適用，`E-SPOT-CHECK`），並附聲明全文；有 `W-L5-LITE` 時另標示法務審查聲明為自行簽署。審查 r11：report-manifest 的 `evidential: self_attested`（Team／Full 為 `separated`，`E-REPORT`）——一人持有所有金鑰與主機，簽章、錨點與收件時間只供自查；誤報只能以 `wont_fix`／`needs_info` 自簽抑制（報告標示「自行抑制」），不能記錄 `false_positive`（[08 §11.16](08-implementation-spec.md#1116-sarif-輸出與報告回饋)） | — | — |
+| 報告首頁 | 標示「單人模式，未經職責分離，也未經獨立抽查」（Lite 沒有第二個人，ASI09 抽查不適用，`E-SPOT-CHECK`），並附聲明全文；有 `W-L5-LITE` 時另標示法務審查聲明為自行簽署。審查 r11：report-manifest 的 `evidential: self_attested`（Team／Full 為 `separated`，`E-REPORT`）；單機 profile（`deployment_profile: single_host`，[08 §11.20](08-implementation-spec.md#1120-lite-的單機部署-profile-與-vibecheck-inith)）另有 `audit_anchor: local`，首頁標示「稽核鏈為本機錨點，不能作為對外證據」（`E-REPORT-ANCHOR`）——一人持有所有金鑰與主機，簽章、錨點與收件時間只供自查；誤報只能以 `wont_fix`／`needs_info` 自簽抑制（報告標示「自行抑制」），不能記錄 `false_positive`（[08 §11.16](08-implementation-spec.md#1116-sarif-輸出與報告回饋)）。**確認的標示**：Lite 的 `CONFIRMED_EXECUTABLE` 在報告中一律寫成「自我核准的可執行證明」，首頁說明它的意思——存取矩陣（G1）與測試的 oracle（G4）都由同一個人核准，而這個人不一定讀得懂程式碼；規則保證的是「測試照核准的內容執行、結果可重播」，不保證核准的內容是對的。Team／Full 不加這個字樣 | — | — |
 | G2 的決定 | 只有 `accept`／`needs_info`：一個不讀程式碼的使用者不該做對投票與 SARIF 而言是最終決定的 `reject`（R10），而 Lite 沒有 S2 證明能推翻；爭議留在報告裡（`E-GATE-OUTCOME`） | `reject` 由資安審查者決定 | 同 `team` |
 
 - **兼任者**在金鑰登錄中仍須具備每個兼任的角色；兼任只免除「必須是不同的人」，不免除角色登錄與簽章。
 - **各等級實際需要的人**[H]：規則是逐份紀錄的職責分離（`E-GATE-SOD`、`E-ROE-SOD`、`E-G5-G4`、`E-G5-TWO-PERSON`），所以真正的限制是 **`security_reviewer` 的人數**，不是總人數：`lite` 1 人（兼任聲明）；`team` 至少 1 位資安審查者，ROE 的必要簽署角色由不同的人擔任（一人可以兼任測試負責人＋資安審查者等多個角色，只要同一份紀錄裡的角色不是同一人）；有 S2 的 `team` 需要 2 位資安審查者（G4 核准者計入發起者，G5 核准者不得是發起者）；`full` 每個 G5 需要兩位不同的資安審查者，加上 G4 的一位，需要 **3 位**資安審查者。抽查推翻後的升級（下一點）讓 `team` 的 G5 也需要兩位：只有 2 位資安審查者的委任從此**無法再執行 S2**（不是「切換為 Full」——其他等級規則不變），報告要寫明。人數不足時，等級或 S2 不能宣告，不是「先跑再補」。
-- **抽查推翻後自動升級**：同一委任的另一個 run 中，一筆已錨定、收件時間早於本 run 開始的 `spot_check_result`（`item_kind: g5`、`outcome: overturned`）推翻了 G5 決定，本 run 起 G5 一律需要兩位不同的資安審查者（`E-G5-TWO-PERSON`，`checks.g5_escalation`；只有這一條規則改變，其他等級規則不變；[06 §1.1](06-security-legal-limitations.md#11-以-owasp-agentic-top-10-檢視工具包) ASI09）。
+- **抽查推翻後自動升級**：同一委任的另一個 run 中，一筆已錨定、收件時間早於本 run 開始的 `spot_check_result`（`item_kind: g5`、`outcome: overturned`）推翻了 G5 決定，本 run 起 G5 一律需要兩位不同的資安審查者（`E-G5-TWO-PERSON`，`checks_gates.g5_escalation`；只有這一條規則改變，其他等級規則不變；[06 §1.1](06-security-legal-limitations.md#11-以-owasp-agentic-top-10-檢視工具包) ASI09）。
 - **G3 與 G4 同一次審查** [H]：
   - 做法：G3 簽核後，`CMD4_testplan` 與 B3 立即產生測試案例並開 G4，審查者接著在同一次審查中處理。
   - 兩者仍是兩份 GateRecord，各自簽章、各自綁定產物 hash。G4 在 G3 之後才開，所以 G3 駁回的威脅不會有測試案例出現在 G4。
@@ -374,7 +374,7 @@ flowchart TD
   3. **與工具結果相互佐證**（由程式碼）[H]：Aggregator 把對應同一位置與 CWE 桶的 SARIF 結果分成兩級：
      - **強佐證**（`tool_corroboration`）：該結果的 `(adapter, rule_id, tool_version)` 列在 `calibration.yaml` 的 `result.high_precision_rules`，桶等於叢集的桶，且 `precision_lower95` ≥ `result.thresholds.high_precision_min.value`（預設 0.90；設在校準檔，不在 `toolkit.yaml`）。`rule_id` 與 `tool_version` 取自該結果所屬稽核事件（`tool_invocation_end`）的 `payload.sarif_results[]` 與 `payload.tool_version`。校準之前這份清單是空的，所以沒有強佐證。
      - **弱訊號**（`tool_signal`）：其他所有 SARIF 結果，以及 W4／B5 的 `E_fail_u`。弱 SARIF 與 `E_fail_u` 各只算**一個**獨立來源（`independent_sources`），不能單獨確認。
-  4. **規則式裁決**（Aggregator 是程式碼，不是 LLM），依 [05 §4.2](05-bias-calibration.md#42-裁決狀態與有序規則) 的有序規則 R0–R16：`CONFIRMED_CORROBORATED`／`LIKELY`／`UNCORROBORATED`／`DISPUTED`／`REJECTED`（`regression` run 的帶入叢集另有 `FIXED`）。裁決的 `rule_version` 是 `05-v0.15`；各版改了什麼見 05 §4.2 的「規則版本」。沒有經校準的投票支撐的裁決標為 `provisional`（暫定）：沒有 `calibration_version`、`theta_confirm` 為 null，或所有合格驗證模型在該桶的權重都是 0（定義見 05 §4.2）；報告照樣標示（[08 §11.11](08-implementation-spec.md#1111-校準前的預設)）。
+  4. **規則式裁決**（Aggregator 是程式碼，不是 LLM），依 [05 §4.2](05-bias-calibration.md#42-裁決狀態與有序規則) 的有序規則 R0–R16：`CONFIRMED_CORROBORATED`／`LIKELY`／`UNCORROBORATED`／`DISPUTED`／`REJECTED`（`regression` run 的帶入叢集另有 `FIXED`）。裁決的 `rule_version` 是 `05-v0.17`；各版改了什麼見 05 §4.2 的「規則版本」。沒有經校準的投票支撐的裁決標為 `provisional`（暫定）：沒有 `calibration_version`、`theta_confirm` 為 null，或所有合格驗證模型在該桶的權重都是 0（定義見 05 §4.2）；報告照樣標示（[08 §11.11](08-implementation-spec.md#1111-校準前的預設)）。
   5. **CMD-2 加派** [H]：
      - 對 `DISPUTED` 與 `UNCORROBORATED` 叢集加派審查者或驗證者，**最多 2 輪**（`E-PLAN-ROUNDS`）。
      - Commander 收到的是程式碼建立的型別化視圖：叢集 ID、狀態、CWE 桶、嚴重度、家族、票數。視圖不含發現項的推理，也不含 repo 的文字。
@@ -431,8 +431,8 @@ flowchart TD
       - 所有對照都 PASS；
       - 解讀是**事先登記**的：測試的 `requirement_ids` 不是空的、全部經 G1 核准，而且 oracle 由 harness 從 G1 核准的結構產生（`kind` 為 `local_rls`——來自 `access_matrix`，或 `fake_model`——來自 `llm_tools`），且 `oracle_can_pass` 與 `oracle_can_fail` 對照都 PASS（第十四輪內部審查，`05-v0.15`，使用者決定）。
       - 理由：這個 FAIL 代表什麼，在結果出來之前已經由人簽核的結構決定；兩種對照證明 oracle 既不是永遠失敗、也不是永遠通過。
-    - **LLM 撰寫的測試**（`unit`／`property`）：G1 簽的是需求、不是測試，Test Critic 也是 LLM，所以它的 FAIL 沒有人核准過。分類為 `E_fail_u`（弱工具訊號，最高 `LIKELY`），裁決加註 `oracle_unreviewed`；叢集經 G2 逐項 `accept` 後，之後的裁決版本才把它算事先登記。Result Analyst 不能代替這一步（也是 LLM）。
-    - **解讀未事先登記、且 oracle 由程式產生時**（例如 `local_rls` 的某個對照沒有 PASS）：由 **Result Analyst 池**中的一位確認 → `E_proof`。池中每個家族一位；選家族與血統都不在叢集中的那一位；有個資時只用自架模型。沒有合格的分析者 → `E_fail_u`（弱工具訊號）。
+    - **LLM 撰寫的測試**（`unit`／`property`）：G1 簽的是需求、不是測試，Test Critic 也是 LLM，所以它的 FAIL 沒有人核准過。分類為 `E_fail_u`（弱工具訊號，最高 `LIKELY`），裁決加註 `oracle_unreviewed`。W4 之後由人逐項讀過它的 oracle 並核准，才算事先登記：核准記在 G3 紀錄的 `oracle_approvals`（`testcase_id`、核准當下測試案例的雜湊、`accept`／`reject`），隨紀錄簽章，只對 G3 之後的裁決版本（`B5_readjudicate`）生效；測試案例在核准後有任何變更，核准就不成立（`E-GATE-ORACLE`）。G2 的接受不算：G2 在 W4 之前，當時測試還不存在。沒有 G3 的 run（只做白箱）裡，這類 FAIL 維持最高 `LIKELY`。Result Analyst 不能代替這一步（也是 LLM）。
+    - **解讀未事先登記、且 oracle 由程式產生時**（例如 `requirement_ids` 中有未經 G1 核准的項目，或測試沒有宣告 `oracle_can_fail` 對照；任一個宣告的對照沒有 PASS 時結果是 `INVALID`／`E_inc`，不會走到這裡）：由 **Result Analyst 池**中的一位確認 → `E_proof`。池中每個家族一位；選家族與血統都不在叢集中的那一位；有個資時只用自架模型。沒有合格的分析者 → `E_fail_u`（弱工具訊號）。
     - 只有 `LLM_GRADER` 或 `HUMAN` 判定違反 → `E_inc`。
     - G2 已 `REJECTED` 的叢集：之後出現的 `E_fail_u` 只註記 `post_g2_conflict`，維持 `REJECTED`；之後出現的可執行證明（`E_proof`）→ `CONFIRMED_EXECUTABLE`，加註 `post_g2_conflict`（05 R10，v0.4）；v0.6 起只限 G4 核准、重播命中的 B4 證明，W4 證明不推翻人工駁回，只加註。兩者都列入 W5 報告與 B6 的人工複核清單。
     - 重新裁決後才轉為 `DISPUTED` 的叢集**不重開 G2**；它們照常成為種子威脅，並在種子清單中標為「W4 後轉為爭議」，由人在 G3 處理 [H]。
@@ -456,7 +456,7 @@ flowchart TD
   - 每個元素都記錄出處（`provenance`：`deterministic`／`g1_declared`／`llm_proposed`）；信任邊界有種類（`tenant`／`auth`／`network`／`process`／`third_party`／`browser`）；也允許瀏覽器直接到 BaaS 的資料流（[08 §11.5](08-implementation-spec.md#115-dfd-元素出處)）。
 
   LLM 只**提議**標籤與邊界，由人在 G3 確認。pytm 也是從明確的模型產生 DFD，不是推論出來的 [V：該條只有日期與數字被更正，此部分成立][E:threat_modeling-11]。
-- **種子威脅**：除了 `REJECTED` 以外的叢集（`CONFIRMED_CORROBORATED`、`LIKELY`、`UNCORROBORATED`、`DISPUTED`，以及 W4 已升級的 `CONFIRMED_EXECUTABLE`；`regression` run 的 `FIXED` 叢集也是，審查 r12）都轉成 B2 的種子威脅，帶 `source_cluster_id` 與 `source_finding_ids`。`FIXED` 成為種子，是為了讓 B 階段的黑箱重播能推翻「已修正」：重播命中 → 依 R0 為 `CONFIRMED_EXECUTABLE`；`E-PIPELINE` 只放過 `REJECTED`，所以 `FIXED` 不轉種子時 validator 會報錯。
+- **種子威脅**：除了 `REJECTED` 以外的叢集（`CONFIRMED_CORROBORATED`、`LIKELY`、`UNCORROBORATED`、`DISPUTED`，以及 W4 已升級的 `CONFIRMED_EXECUTABLE`；`regression` run 的 `FIXED` 叢集也是，審查 r12）都轉成 B2 的種子威脅，帶 `source_cluster_id` 與 `source_finding_ids`。`FIXED` 成為種子，是為了讓 B 階段的黑箱重播能推翻「已修正」：重播命中 → 依 R1 為 `CONFIRMED_EXECUTABLE`；`E-PIPELINE` 只放過 `REJECTED`，所以 `FIXED` 不轉種子時 validator 會報錯。
   - **規則**：每個種子威脅**必須出現在 B2 威脅模型中**；之後要嘛有 ≥1 個 B3 測試案例，要嘛有 **G3 駁回紀錄（理由必填）**。被 G3 駁回的叢集保留其白箱狀態，B6 列為「未做黑箱驗證（G3 駁回：理由）」。
   - **只列報告的叢集**（v0.4 剪枝）[H]：v0.3 讓每個非 `REJECTED` 叢集都成為種子威脅，而每個種子威脅都要有測試或 G3 駁回理由，所以 LLM 的誤報會直接變成 G3 的人工負擔。v0.4 起，同時符合下列條件的叢集**不轉成種子威脅**，只列在白箱報告的「低優先、未驗證」清單（report-manifest `report_only_clusters`；validator 檢查每項是白箱叢集、最新裁決為 `UNCORROBORATED`、沒有對應的種子威脅，`E-REPORT-QUEUE`；下列的嚴重度與風險由工具包計算，validator 不檢查）：
     - 裁決是 `UNCORROBORATED`（獨立來源 ≤ 1）；
@@ -651,7 +651,7 @@ flowchart TD
   - 池中每個家族一位：`result_analyst_a`（`claude_sonnet`）、`result_analyst_b`（`gpt_flagship`）、`result_analyst`（`nemotron_self`）。
   - 從中選一位家族與血統都不在叢集中的。黑箱起源的叢集沒有回報家族，所以每一位都合格。
   - 回應中偵測到個資時，只用自架模型（`result_analyst`）。
-  - 它只在解讀未事先登記時決定分類（沒有合格者 → `E_fail_u`，弱工具訊號，05 R6）；其他情況只撰寫結果說明，不影響分類。
+  - 它只在解讀未事先登記時決定分類（沒有合格者 → `E_fail_u`，弱工具訊號，05 R6）；其他情況只撰寫結果說明。合格分析者的 `agrees` 為 false 時：解讀已事先登記的結果分類不變，裁決加註 `analyst_disagrees` 並列入 B6 人工複核；解讀未事先登記的結果是 `E_inc`（05 §4.2；`derive.classify_result`）。分析者讀的是受測應用的輸出，不能讓它否決事先登記的確定性證明。
   - 分析者記在測試結果的 `interpreted_by`，結論記在 `interpretation`（`agrees`、`rationale`；兩者同時有或同時為 `null`，`E-RESULT-ANALYST`）。分析者必須是 `agents.yaml` 中角色為 `result_analyst` 的 agent（`E-RESULT-ANALYST-ROLE`）；合格分析者不同意解讀 → `E_inc`。
 - **黑箱起源的叢集** [H]：
   - B2 產生、沒有 `source_cluster_id` 的威脅（不是來自白箱），其測試案例的**每一筆**測試結果（FAIL、PASS、INVALID 都一樣）都寫到該威脅的 `origin: black_box` 叢集（`E-CLUSTER-ORIGIN`）。

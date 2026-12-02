@@ -19,7 +19,7 @@ import pytest
 
 from conftest import doc
 from vchlib import adjudicate as adj
-from vchlib import checks, context, derive, verdict
+from vchlib import checks_calibration, checks_integrity, context, derive, report, verdict
 from vchlib.checks import run_all
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -66,10 +66,10 @@ def test_the_validator_runs_without_the_reference_jcs_library():
 
 
 def test_without_the_reference_the_own_jcs_still_meets_the_rfc_vectors(monkeypatch):
-    monkeypatch.setattr(checks, "JCS_VECTORS", [({"a": 1}, '{"b":1}')])          # a wrong vector must still be caught
+    monkeypatch.setattr(checks_integrity, "JCS_VECTORS", [({"a": 1}, '{"b":1}')])          # a wrong vector must still be caught
     monkeypatch.setitem(sys.modules, "rfc8785", None)
-    R = checks.Report()
-    checks.g_jcs(R, context.Ctx(__import__("vchlib.bundle", fromlist=["x"]).load_bundle(ROOT)))
+    R = report.Report()
+    checks_integrity.g_jcs(R, context.Ctx(__import__("vchlib.bundle", fromlist=["x"]).load_bundle(ROOT)))
     assert any(i.code == "E-JCS" and "canonical.py" in i.where for i in R.errors)
     assert any(i.code == "W-JCS-REFERENCE-MISSING" for i in R.warnings)
 
@@ -173,18 +173,18 @@ def test_independent_sources_and_diversity_use_the_same_key(b, monkeypatch):
 def test_the_calibration_policy_pins_the_split_rule(b, keys):
     cal = doc(b, "calibration.yaml").data
     cal["config"]["independence"] = {"unit": "lineage", "lineage_split": []}
-    assert any("independence.unit" in p for p in checks.policy_problems(cal["config"]))
+    assert any("independence.unit" in p for p in checks_calibration.policy_problems(cal["config"]))
 
 
 def test_a_split_without_evidence_is_rejected(b):
     cal = doc(b, "calibration.yaml").data
     cal["config"]["independence"] = {"unit": "family", "lineage_split": evidence(upper=0.7)}
-    assert any("lineage_split" in p for p in checks.policy_problems(cal["config"]))
+    assert any("lineage_split" in p for p in checks_calibration.policy_problems(cal["config"]))
 
 
 def test_the_rule_version_is_05_v0_13(b):
-    assert adj.RULE_VERSION == "05-v0.15"
-    assert {d.data.get("rule_version") for d in b.docs if d.kind in ("verdict", "run")} == {"05-v0.15"}
+    assert adj.RULE_VERSION == "05-v0.17"
+    assert {d.data.get("rule_version") for d in b.docs if d.kind in ("verdict", "run")} == {"05-v0.17"}
 
 
 # ================================================================ D / E. positioning, MVP-0 entry, freeze

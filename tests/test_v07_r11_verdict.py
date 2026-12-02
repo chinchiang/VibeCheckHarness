@@ -17,7 +17,7 @@ import pytest
 
 from conftest import doc, rederive
 from vchlib import adjudicate as adj
-from vchlib import checks, crypto, derive, verdict
+from vchlib import checks_calibration, crypto, derive, report, verdict
 from vchlib.canonical import content_hash
 from vchlib.checks import run_all
 from vchlib.context import Ctx
@@ -36,7 +36,7 @@ def pin_calibration(b, keys):
 
 
 def test_the_examples_are_clean_and_the_rule_version_is_05_v0_10(b):
-    assert adj.RULE_VERSION == "05-v0.15" and run_all(b).errors == []
+    assert adj.RULE_VERSION == "05-v0.17" and run_all(b).errors == []
 
 
 # ================================================================ calibration policy
@@ -85,7 +85,7 @@ def test_tp_above_n_is_not_a_count(b, keys):
 
 
 def test_wilson_upper_matches_the_known_value():
-    assert round(checks.wilson_upper(0, 60), 4) == 0.0602          # docs/05 §5.7: 0 of 60 rejected -> upper about 0.060 and checks.wilson_upper(0, 0) == 0.0
+    assert round(checks_calibration.wilson_upper(0, 60), 4) == 0.0602          # docs/05 §5.7: 0 of 60 rejected -> upper about 0.060 and checks_calibration.wilson_upper(0, 0) == 0.0
 
 
 def test_every_weighted_model_needs_a_canary_result(b, keys):
@@ -174,7 +174,7 @@ def test_a_preregistered_pass_by_the_reporting_family_is_inconclusive(b, monkeyp
     independent, as a W4 test written and critiqued by the reporting family is: E_inc, as the FAIL side already was."""
     ix = derive.Index(b)
     tr, cl = doc(b, "testresult.llm-pass.example.json").data, doc(b, "cluster.k-011.example.json").data
-    assert derive.classify_result(ix, tr, cl)[0] == "E_pass"
+    assert derive.classify_result(ix, tr, cl)[0] == "E_pass_weak"          # 05-v0.16 (D6): no oracle_can_fail control
     monkeypatch.setattr(derive, "authors_independent", lambda ix_, tr_, cl_: False)
     monkeypatch.setattr(derive, "analyst_check", lambda ix_, tr_, cl_: (False, None))     # no eligible analyst either
     cls, why = derive.classify_result(ix, tr, cl)
@@ -211,7 +211,7 @@ def test_regression_fixed_is_derived_from_the_parent_verdict_and_the_pass(b):
 
 
 def test_fixed_is_a_final_status_and_never_provisional():
-    assert "FIXED" in checks.FINAL_STATUSES
+    assert "FIXED" in report.FINAL_STATUSES
     out = adj.adjudicate(adj.Inputs(regression_fixed=True))
     assert out.row in (1, 2, 3, 4, 5, 10, 14)
 
@@ -219,5 +219,5 @@ def test_fixed_is_a_final_status_and_never_provisional():
 def test_r14_never_fires_without_regression_fixed():
     import itertools
     for ev, sup, ref, g2 in itertools.product([set(), {"E_pass"}, {"E_proof"}], [False, True], [False, True], [False, True]):
-        out = adj.adjudicate(adj.Inputs(evidence=ev, weighted_support=sup, weighted_refute=ref, g2_rejected=g2, pass_positive=True))
+        out = adj.adjudicate(adj.Inputs(evidence=ev, weighted_support=sup, weighted_refute=ref, g2_rejected=g2))
         assert out.status != "FIXED" and "R14" not in out.rules

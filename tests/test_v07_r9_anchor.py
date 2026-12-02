@@ -24,10 +24,9 @@ import copy
 import hashlib
 import json
 
-import pytest
 
 from conftest import doc, rederive
-from vchlib import checks, context, derive, expectations, verdict
+from vchlib import checks, checks_audit, checks_verdicts, context, derive, expectations, report, verdict
 from vchlib.bundle import Doc, reload_json
 from vchlib.canonical import content_hash
 from vchlib.checks import run_all
@@ -120,7 +119,7 @@ def roll_back_to_g4(b):
     refix_nokey(b)
     c = context.Ctx(b)
     heads = verdict.verdict_heads(c, run["verdicts"])
-    rm["verdict_counts"] = {s: sum(1 for v in heads if v.get("status") == s) for s in checks.FINAL_STATUSES}
+    rm["verdict_counts"] = {s: sum(1 for v in heads if v.get("status") == s) for s in report.FINAL_STATUSES}
     rm["metrics"] = checks.report_metrics(c, RUN)
     refix_nokey(b)
 
@@ -134,11 +133,11 @@ def test_rolling_a_completed_run_back_to_an_earlier_anchor_leaves_a_counter_gap(
 
 
 def test_anchor_counter_problems():
-    assert checks.anchor_counter_problems([(1, "2026-09-23T10:00:00Z", "a"), (2, "2026-09-24T10:00:00Z", "b")]) == []
-    assert checks.anchor_counter_problems([(1, "2026-09-23T10:00:00Z", "a"), (3, "2026-09-24T10:00:00Z", "b")])          # gap
-    assert checks.anchor_counter_problems([(1, "2026-09-23T10:00:00Z", "a"), (1, "2026-09-24T10:00:00Z", "b")])          # twice
-    assert checks.anchor_counter_problems([(2, "2026-09-23T10:00:00Z", "a"), (1, "2026-09-24T10:00:00Z", "b")])          # order
-    assert checks.anchor_counter_problems([(1, "2026-09-23T10:00:00Z", "a"), ("2", "2026-09-24T10:00:00Z", "b")])        # type
+    assert checks_audit.anchor_counter_problems([(1, "2026-09-23T10:00:00Z", "a"), (2, "2026-09-24T10:00:00Z", "b")]) == []
+    assert checks_audit.anchor_counter_problems([(1, "2026-09-23T10:00:00Z", "a"), (3, "2026-09-24T10:00:00Z", "b")])          # gap
+    assert checks_audit.anchor_counter_problems([(1, "2026-09-23T10:00:00Z", "a"), (1, "2026-09-24T10:00:00Z", "b")])          # twice
+    assert checks_audit.anchor_counter_problems([(2, "2026-09-23T10:00:00Z", "a"), (1, "2026-09-24T10:00:00Z", "b")])          # order
+    assert checks_audit.anchor_counter_problems([(1, "2026-09-23T10:00:00Z", "a"), ("2", "2026-09-24T10:00:00Z", "b")])        # type
 
 
 def test_the_counter_is_inside_the_countersignature(b):
@@ -176,7 +175,7 @@ def add_k301_verdict(b):
     # r13: the follow-up run has no W1 events, so a W3 event there is E-GATE-ORDER; the B-phase run writes it at B5
     ev = tail_event(b, FAUDIT, "verdict_changed", "B5", {"verdict_id": "V-301-1"}, "verdict-V-301-1")
     refix_nokey(b)
-    c = context.Ctx(checks.quarantine(checks.Report(), b))
+    c = context.Ctx(checks.quarantine(report.Report(), b))
     dv = verdict.derive_verdict(c, v)                                               # v.cluster_id is K-301
     out = dv.outcome
     v.update({"status": out.status, "status_cap": out.status_cap, "advisory": out.advisory,
@@ -187,7 +186,7 @@ def add_k301_verdict(b):
               "tool_signal": dv.tool_signal,
               "diversity_degraded": dv.diversity_degraded,
               "no_eligible_verifier": dv.no_eligible_verifier,
-              "provisional": dv.provisional, "rule_version": checks.adj.RULE_VERSION})
+              "provisional": dv.provisional, "rule_version": checks_verdicts.adj.RULE_VERSION})
     refix_nokey(b)
     ev["payload"].update({"status": v["status"], "verdict_sha256": content_hash(v)})
     assert rechain(b, FAUDIT)

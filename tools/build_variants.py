@@ -24,7 +24,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
 import sign_examples as S  # noqa: E402
-from vchlib import crypto, seal, timeutil, yamlstrict  # noqa: E402
+from vchlib import crypto, seal, yamlstrict  # noqa: E402
 from vchlib.bundle import VARIANTS as VARIANTS_DIR, Bundle, Doc, dump_json, dump_jsonl, load_bundle  # noqa: E402
 from vchlib.checks import run_all  # noqa: E402
 
@@ -161,11 +161,11 @@ def v_lite(b: Bundle, keys) -> None:
 
 def _refresh_report(b: Bundle, rid: str) -> None:
     """The report manifest's counts and metrics after the run's verdicts changed (the validator recomputes them)."""
-    from vchlib import checks, context, verdict
+    from vchlib import checks, context, report, verdict
     rm = next(d for d in b.docs if d.kind == "report-manifest" and d.data.get("run_id") == rid).data
     c = context.Ctx(b)
     heads = verdict.verdict_heads(c, c.runs[rid]["verdicts"])
-    rm["verdict_counts"] = {s: sum(1 for v in heads if v.get("status") == s) for s in checks.FINAL_STATUSES}
+    rm["verdict_counts"] = {s: sum(1 for v in heads if v.get("status") == s) for s in report.FINAL_STATUSES}
     rm["metrics"] = checks.report_metrics(c, rid)
 
 
@@ -246,7 +246,7 @@ def v_suspend(b: Bundle, keys) -> None:
     - nobody decides G4 within its 72 h timeout: the Gate Service writes an unsigned EXPIRED record and the run is
       SUSPENDED (docs/02 §1.4), resumable from its checkpoint; there is no run_end anchor, because the run has not ended;
     - the ASI09 spot check recorded in this run overturns the initial run's G5 decision (item_kind g5), so every run of
-      the engagement that starts after it needs two security reviewers at G5 (checks.g5_escalation)."""
+      the engagement that starts after it needs two security reviewers at G5 (checks_gates.g5_escalation)."""
     log = doc(b, "audit-event.run-2026-10-07-001.example.jsonl")
     sc = next(e for e in log.data if e["event_type"] == "spot_check_result")
     # heidi approved GR-G5-0001 and erin initiated its run, so neither may check it: grace becomes a security reviewer
