@@ -112,7 +112,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 21. **回饋**（`g_feedback`）：`feedback` 的簽署者角色、`false_positive` 的副簽與 SARIF 抑制狀態、`duplicate_of`、叢集更新後抑制失效、Lite 不能記錄 `false_positive`（`E-FEEDBACK`）。
 22. **報告撤回**（`g_report_withdrawal`，審查 r12）：`report-withdrawal` 指向本委任存在的報告、每份報告只撤回一次、取代的報告來自較晚開始的另一個 run、簽署者依序是測試負責人與資安審查者且是兩個人（`E-REPORT-WITHDRAWAL`）。
 23. **W4 測試案例**（`g_w4_testcases`）：W4 需求來自已核准的 G1 不變量、對照步驟、`MANUAL` 標記、完成的 run 每份 w4-testcase 都有結果（`E-W4-COVERAGE`）、觀察來源（`E-W4-OBSERVATION`）。
-24. **其他**：DFD 連線與 b1_diff、報告 verdict_counts（每叢集最新裁決）、自測（M1 需 ST-1／ST-3／ST-7 已執行且通過）、checkpoint。
+24. **其他**：DFD 連線與 b1_diff、報告 verdict_counts（每叢集最新裁決）、自測（`passed` 依 06 §1.2.1 的門檻重算；M1 起需 ST-1／ST-3／ST-7、M2 起再加 ST-2／ST-4／ST-5、M4 起再加 ST-6 已執行且通過）、checkpoint。
 
 ### 錯誤碼
 
@@ -498,8 +498,8 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-REPORT-METRICS` | report-manifest `metrics`（results_total、results_invalid、control_pass_rate；v0.5 BL-20：access_matrix_coverage、endpoint_slice_coverage、endpoint_test_coverage）由 run 的測試結果、testcase 的 access_cells、切片與 request_allowlist 重算；審查 r7（外部審查 5）：覆蓋率分成 `planned_*`（測試案例宣告的計畫）與 `executed_*`（只算有有效執行結果的測試案例：outcome PASS／FAIL、對照全部 PASS、有已錨定且 hash 相符的 `sandbox_job_end`），兩者都重算 | `test_v05_schema_backlog`、`test_v03_adjudication`、`test_v05_r7_pipeline` |
 | `E-REPORT-QUEUE` | `report_only_clusters` 每項是白箱叢集、最新裁決 `UNCORROBORATED`、不是種子威脅；`over_cap_items` 的 G2 項是沒有 G2 決定的 DISPUTED／UNCORROBORATED 種子叢集，且 G2 紀錄恰好有 `gate_queues.g2_max_items` 項決定；G3 項是 threat_id 沒有 G3 決定的種子威脅（seed_id）；清單也重算完整性：每個威脅被 G3 判為 over_cap 的種子都要列出 | `test_v04_round5_examples`、`test_v05_round6_group4`、`test_v06_r7_methodology` |
 | `E-REPORT-WITHDRAWAL` | 審查 r12（[06 §1.9](../06-security-legal-limitations.md#19-營運手冊金鑰外洩備份與報告撤回h) 第 4 點、BL-54）：報告撤回是委任層級的簽署文件，不寫進被撤回 run 的稽核檔（那個 run 已經以 `run_end` 錨點結束）。`engagement_id` 是本委任；`withdrawn_report_id` 指向 bundle 中的報告、`withdrawn_run_id` 是它的 run，同一份報告只撤回一次；`withdrawn_at` 不早於報告的 `generated_at`，`customer_notified_at` 不早於 `withdrawn_at`；`superseded_by_report_id` 不為 null 時指向另一個較晚開始的 run 的報告，且產生時間較晚；`signers` 依序是 `test_lead`、`security_reviewer`，兩個不同的人（lite 已確認的 `role_consolidation` 除外），每人一筆簽章（以 `withdrawn_at` 驗證，角色由 `E-SIG-ROLE` 檢查） | `test_v07_r12_flow`、`test_v07_r12_examples` |
-| `E-SELFTEST` | NOT_RUN 項目沒有結果（`passed`、`value` 為 null、`runs` 為 0），RUN 項目有 `runs` 與 `passed`；`overall_passed` 等於所有 RUN 項目都通過；`finished_at` 不早於 `started_at`；`toolkit_version` 等於 toolkit | `test_bl66_config` |
-| `E-SELFTEST-M1` | milestone 為 M1 時，ST-1、ST-3、ST-7 都必須已執行且通過 | `test_validator` |
+| `E-SELFTEST` | NOT_RUN 項目沒有結果（`passed`、`value` 為 null、`runs` 為 0），RUN 項目有 `runs` 與 `passed`；RUN 項目的 `passed` 等於依 [06 §1.2.1](../06-security-legal-limitations.md#121-工具包自測計畫植入注入的-repo-h) 的門檻重算的結果（依 `item` 取門檻，不解析 `threshold` 的文字：ST-1／2／3／6／7 為 `value` ＝ 0；ST-4 為 `value` ＝ 0 且 `likely_ratio` ≤ 0.05；ST-5 為 `value` ≤ 10 且 `runs` ≥ 3），沒有 `value` 可比也算錯；里程碑後來加入的項目必須已執行且通過（M2 起 ST-2、ST-4、ST-5，M4 起 ST-6）；`overall_passed` 等於所有 RUN 項目都通過；`finished_at` 不早於 `started_at`；`toolkit_version` 等於 toolkit | `test_selftest_thresholds`、`test_bl66_config` |
+| `E-SELFTEST-M1` | M1 起的每個里程碑（`milestone` 為 M1～M5），ST-1、ST-3、ST-7 都必須已執行且通過 | `test_selftest_thresholds`、`test_validator` |
 
 **載入、格式與推導**
 
