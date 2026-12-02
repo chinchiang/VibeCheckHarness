@@ -35,6 +35,8 @@ jobs:
         run: python tools/build_references.py --check
       - name: Error-code table matches the validator
         run: python tools/build_error_table.py --check
+      - name: Current rule-version statements match RULE_VERSION
+        run: python tools/check_rule_version.py
       - name: Variant bundles are up to date and validate cleanly
         run: python tools/build_variants.py --check
       - name: Mutation anchors still match the source
