@@ -147,7 +147,11 @@ def url_problem(url) -> str | None:
     """D3: ROE URLs must be https://; http:// only for localhost / 127.0.0.1 / [::1] (MVP-1 local targets)."""
     if not is_uri(url):
         return f"{url!r} is not an absolute URI"
+    if "\\" in url:
+        return f"{url!r} contains a backslash (parsers disagree on the host)"
     u = urlsplit(url)
+    if "@" in u.netloc:
+        return f"{url!r} contains userinfo (user@host): the host a reader sees may differ from the host connected to"
     if u.scheme.lower() == "https":
         return None
     if u.scheme.lower() == "http" and (u.hostname or "").lower() in LOCAL_HTTP_HOSTS:

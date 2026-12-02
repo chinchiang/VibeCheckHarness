@@ -14,7 +14,23 @@
 
 - `$improve-codebase-architecture`（或同類架構分析）產生的架構報告，一律存放在
   repo 根目錄的 `scratch/`，不要放在系統暫存目錄（`/tmp`、`%TEMP%`），因為關機後會被清除。
+- `/handoff` 產生的交接檔（handoff file），同樣一律存放在 repo 根目錄的 `scratch/`，
+  理由相同。
 - `scratch/` 已列入 `.gitignore`，內容不進版控。
+
+## Agent skills
+
+### Issue tracker
+
+使用 GitHub Issues 追蹤工作；操作方式見 `docs/agents/issue-tracker.md`。
+
+### Triage labels
+
+分類時使用預設標籤對應；見 `docs/agents/triage-labels.md`。
+
+### Domain docs
+
+使用單一領域（single-context）配置；閱讀規則見 `docs/agents/domain.md`。
 
 ## Interactive Next-Step Workflow
 

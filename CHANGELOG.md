@@ -16,6 +16,11 @@ CONTRIBUTING 規格凍結第 2 類（核實成立的缺陷，附重現方式）�
   - M1 的項目（ST-1、3、7）在 M1 起的每個里程碑都必須已執行且通過 → `E-SELFTEST-M1`（訊息改為寫出實際的里程碑）；M2 起的 ST-2、4、5 與 M4 起的 ST-6 → `E-SELFTEST`。
 - **回歸測試**：`tests/test_selftest_thresholds.py`（113 項；能在修正前的 `c62915e` 上執行的 95 項有 59 項失敗）；突變清單 `tests/mutations/selftest_thresholds.json`（25 項）。沒有放寬或收緊過頭：每個里程碑「全部通過」的報告都被接受；尚未要求的項目可以是 `NOT_RUN`；失敗且如實寫 `passed: false` 的項目不會被當成不一致。
 - **連帶更新**：schema 的說明文字、06 §1.2.1、README 的第 24 組與 `E-SELFTEST`／`E-SELFTEST-M1` 兩列；`checks.py` 由 438 行變成 469 行（findings E8 與 `test_split_checks` 的數字）。
+## PR #82 審查修正
+
+- `--real-run` 的 TEST ONLY 金鑰比對改以解碼後位元組識別：相同公鑰使用不同 Base64 padding bits 時，根金鑰與登錄項目仍須拒絕。`test_noncanonical_base64_of_test_key_is_refused` 先重現兩種繞過，再驗證修正；突變清單 `fix_bypasses_2.json` 守住此檢查。
+- 規則版本檢查涵蓋 `05-v1.0` 等主版本格式；`test_stale_major_version_is_reported` 分別守住文件與 CHANGELOG，突變清單 `fix_doc_drift.json` 各自驗證兩個辨識位置。
+- 重產 `docs/schemas/README.md` 的錯誤碼測試索引，修正 CI 表格一致性檢查。
 
 ## 待辦清單：錯誤型別掃描留下的五個未定規格（2026-12-01）
 
@@ -433,6 +438,39 @@ CONTRIBUTING 第 2 類「內部審查核實成立的缺陷」：重述的事實�
 - 新增 `tests/test_doc_consistency.py`，14 個測試涵蓋上面每一項文件修正，能從唯一來源讀值的都讀（`RULE_VERSION`、`tools.yaml`、`toolkit.yaml`、`calibration.yaml` 與其 schema、`derive`、06 §3 的編號列、05 的章節標題）；在修正前的 `a79bc86` 上 14 個都失敗，修正後都通過。
 - 新增突變清單 `tests/mutations/doc_consistency.json`：25 個突變，逐一把每處修正換回 `a79bc86` 的原文，結果 `CAUGHT 25/25`。
 - `calibration.yaml` 的 authz 桶門檻矛盾在本輪另一節「校準門檻必須達得到」處理。
+
+## 文件漂移修正（非規格變更）
+
+依 2026-11-16 的 repo 審查 C 類（文件與程式不同步）：只改文件、一個檢查工具與它的測試；`rule_version` 維持 `05-v0.15`，驗證器行為不變。
+
+### 規則版本字串與 README 數字（`fix/doc-drift-rule-version`；`rule_version` 不變）
+- **現行版本的敘述對齊 `RULE_VERSION`**：`docs/02` 的 W3 一節（「裁決的 `rule_version` 是 `05-v0.14`」）與 `docs/08` 的三處（§2.3 的 `RULE_VERSION` 常數說明、§5.4 的 verdict 列、§11.13 run manifest 的 `rule_version` 欄）都停在 `05-v0.14`，程式早已是 `05-v0.15`；共 4 處改為 `05-v0.15`。`docs/05` 裡的 `05-v0.14` 是第十三輪的歷史標記，不動。
+- **新增持續整合檢查 `tools/check_rule_version.py`**：只檢查「現行版本」的敘述，三種寫法——`目前` 後 14 個字內接版本、`規則版本` 緊接版本、「`rule_version` 是」接版本；`CHANGELOG.md` 只看開頭的「版本規則」段；`docs/evidence/` 是依日期的審查紀錄，不掃。找到的敘述少於 8 句就失敗，避免樣式失效後空轉通過（目前找到 18 句）。「`rule_version` 為 `05-v0.5`（v0.4 改變了…）」這種歷史句用「為」，刻意不算。接入 `validate.yml`，並列入 README、CONTRIBUTING 與 PR 範本的檢查清單。
+- 測試：`tests/test_rule_version_check.py`（15 個）與突變清單 `tests/mutations/fix_doc_drift.json`（8 項），結果 `CAUGHT 8/8`。
+- **README**：變體 bundle 補上 `regression`（原本只列 `lite`、`edge`、`suspend`，兩處）；測試數 1925 改為「約 2,000 個」（`pytest --collect-only` 目前 2010 個；寫約數是因為精確數字每個新增測試都會讓它過時），耗時「約 8–15 分鐘」改為「本機約 20–30 分鐘」（實測 22～28 分鐘；持續整合最慢約 35 分鐘）。
+- 沒有檢查測試數：精確的測試數會讓每個加測試的 PR 都要改 README，不值得。
+
+## 驗證器修正（非規格變更）
+
+依 2026-11-16 的 repo 審查：審查代理回報的放行方向（fail-open）繞過，由主審查者以唯讀方式逐項重現後，才進入修正。只改驗證器與測試；schema、範例與裁決語意都不變，`rule_version` 維持 `05-v0.15`。依 CONTRIBUTING 規格凍結的第 2 類（審查核實成立的缺陷，附重現方式與先失敗後通過的回歸測試）；十六進位與八進位改為拒絕是第 3 類（使用者決定）。
+
+### 驗證器的三個放行方向繞過（`fix/validator-bypasses`；`rule_version` 不變）
+- **ROE 排除主機改比位址，不比字串**（`safety.norm_host`）：IP 寫法不同就繞過排除。`roe.schema.json` 唯一允許的 IPv6 排除寫法是帶括號的 `[::1]`，但 `host_of` 回傳去括號的 `::1`，所以照 schema 寫的 IPv6 排除永遠對不上。現在 `norm_host` 去掉括號、壓縮 IPv6、把 IPv4 映射的 IPv6 轉成 IPv4，並把十進位的短寫與整數寫法（`127.1`、`2130706433`）轉成標準點分十進位。重現：`https://127.1/` 與排除 `127.0.0.1`、`https://[::1]/` 與排除 `[::1]`、`https://[::ffff:127.0.0.1]/` 與排除 `127.0.0.1`，修正前都沒有任何 `E-ROE-*` 錯誤。
+- **十六進位與前導零的 IPv4 寫法直接拒絕**（使用者決定）：`0x7f.0.0.1`、`0177.0.0.1`、`127.0.0.01` 在不同解析器讀成不同位址，所以不比對也不正規化。`host_of`、`endpoint_host` 回傳 `None`，`host_matches` 不比對，ROE 檢查回報 `E-ROE-TARGETS`（HTTP 目標）或 `E-ROE-DB-SCOPE`（資料庫目標）。排除清單裡寫這種樣式的條目永遠不會比對成功，沒有另外加錯誤碼。
+- **`yamlstrict` 拒絕所有明確標籤**：原本只在 `implicit == (False, False)` 時擋，非特定標籤 `!` 的 `implicit` 是 `(False, True)`，所以 `a: ! "1"` 被 PyYAML 載成整數 `1`，其他解析器保留字串，簽章涵蓋的值就不一致。現在標籤不是 `None` 一律拒絕；`!!str`、`!local`、`!<tag:...>` 原本就被擋，行為不變。
+- **`safety.ip_problem` 拒絕 IPv4 相容位址**：`DENIED_NETWORKS` 加入 `::/96`，`::127.0.0.1`（即 `::7f00:1`）、`::10.0.0.1`、`::169.254.169.254` 不再被視為公開位址。`::1` 在 `local_target` 例外下仍可通過（該分支先於拒絕清單）。
+- 測試：新增 `tests/test_validator_bypass_regressions.py`，修正後共 42 個測試。先寫的 30 個在修正前 13 個失敗、17 個（對照組）通過；使用者決定十六進位與八進位改為拒絕後，那條斷言改成「被拒絕」並多加 1 個 ROE 端到端測試與參數化案例，修正後全數通過；突變檢查（見下一小節）揪出 `endpoint_host` 與 `host_matches` 沒有測試守住十六進位與八進位的拒絕，另補 7 個測試。對照組鎖住不能改壞的既有行為。`docs/schemas/README.md` 的錯誤碼表由 `build_error_table.py` 重新產生（`E-ROE-TARGETS` 的「守住的測試」多一個檔名）。
+- 驗證：完整 `pytest` 1970 項通過（約 28 分鐘）；`validate_schemas`（4858 項）與 `build_variants`、`build_error_table`、證據帳本、參考文獻的 `--check`、文件連結、突變錨點都通過。只在 WSL 的 Python 3.14 驗證；Windows 與 Python 3.11 未驗證。
+- **尚未處理**（已在下一小節處理）：`https://good.com\@evil.com/` 在 Python 的 `urlsplit` 算成主機 `evil.com`，WHATWG 類解析器算成 `good.com`；`--real-run` 不拒絕 TEST ONLY 金鑰（`docs/06` §1.6 要求正式登錄拒絕）。
+
+### 網址歧義與 TEST ONLY 金鑰（`fix/validator-bypasses`；`rule_version` 不變）
+接續上一小節留下的兩項。先寫紅燈回歸測試（31 個：18 個失敗、13 個對照組通過），再修正；使用者決定兩項都「一律拒絕」，以及 `--real-run` 以公鑰比對 TEST ONLY 金鑰。
+- **`url_problem` 拒絕反斜線與 userinfo**：網址含 `\` 或 `user@host` 一律回報（`E-ROE-URL`）。`https://good.com\@evil.com/` 在 Python 的 `urlsplit` 算成主機 `evil.com`，WHATWG 類解析器（瀏覽器）把 `\` 當 `/`，算成 `good.com`，所以對 `good.com` 的排除會失效；`https://good.com@evil.com/` 則是看起來像 `good.com`、實際連到 `evil.com`。兩個呼叫點（ROE 的 `base_url` 與另一個網址欄位）都套用。**實際 HTTP 用戶端會連到哪裡尚未實測**，所以這是消除解析歧義，不是證實可被利用。`http://user@localhost:3000/` 這類本機例外也不再放行。
+- **新增 `E-KR-TEST-ONLY`**：`--real-run` 時，組織根金鑰或任何登錄項目的公鑰等於公開的 TEST ONLY 金鑰之一，就報錯（`docs/06` §1.6）。`crypto.TEST_ONLY_PUBLIC_KEYS` 內嵌 10 把公鑰，測試鎖住它與 `tests/fixtures/TEST_ONLY_private_keys` 一致，執行期不依賴測試資料夾存在；新增或輪替測試金鑰時兩邊要一起改。**限制**：只擋這 10 把已知金鑰，不能證明登錄是正式的（仍需 U-07）；設計階段（不帶 `--real-run`）不檢查，範例 bundle 照常通過。
+- **行為契約變更（使用者決定）**：範例 bundle 的 `--real-run` 原本結束碼 0，現在是 1，且錯誤碼只剩 `E-KR-TEST-ONLY`（根金鑰加 9 筆登錄項目共 10 個），沒有 `E-MODEL-PLACEHOLDER`。`test_review_fixes.py::test_cli_real_run_flag` 與 `test_v03_robustness.py::test_readme_real_run_statement_is_current` 的斷言隨之從「結束碼 0」改為「結束碼 1、只剩 `E-KR-TEST-ONLY`」，原意（證明沒有代理可達的佔位模型）保留。`docs/schemas/README.md` 的 `--real-run` 說明（兩處）、`E-ROE-URL` 的規則文字與錯誤碼表同步更新，`docs/06` §1.6 補上實際檢查的指引。持續整合目前沒有跑 `--real-run`，不受影響。
+- 測試：新增 `tests/test_validator_url_and_real_run_regressions.py`，共 33 個（網址繞過 14、網址對照 10、金鑰對照 3、內嵌表守門 1、`--real-run` 繞過 5），修正後全數通過；錯誤碼覆蓋測試（`test_bl66_coverage`）要求新碼被某個測試完整寫出名稱，所以另有一個斷言範例的 `--real-run` 錯誤碼集合恰好是 `E-KR-TEST-ONLY`。
+- **突變驗證**：新增 `tests/mutations/fix_bypasses_1.json`（9 項：排除比對的括號、壓縮、IPv4 映射、十進位短寫與整數、十六進位與八進位拒絕〔`host_of`、`endpoint_host`、`host_matches`〕、`yamlstrict` 的 `!`、`ip_problem` 的 `::/96`）與 `fix_bypasses_2.json`（6 項：`url_problem` 的反斜線與 userinfo、`E-KR-TEST-ONLY` 的根金鑰與登錄項目檢查、只在 `--real-run` 執行、內嵌公鑰表一致），結果 `CAUGHT 15/15`。第一次是 13/15（MISSED 2：資料庫目標的 `endpoint_host`、直接呼叫 `host_matches`），所以才補 `test_validator_bypass_regressions.py` 的 7 個測試（35 → 42 個）；`E-ROE-DB-SCOPE` 的錯誤碼表「守住的測試」欄隨之更新。
+- 驗證：完整 `pytest` 2003 項通過、結束碼 0（約 22 分鐘）；`validate_schemas`（4858 項）與 `build_variants`、`build_error_table`、證據帳本、參考文獻的 `--check`、文件連結、突變錨點都通過。只在 WSL 的 Python 3.14 驗證；Windows 與 Python 3.11 未驗證。
 
 ## 架構重構（非規格變更）
 
