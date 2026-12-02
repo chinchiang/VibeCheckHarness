@@ -29,7 +29,7 @@
 ## 提交前
 
 - `python tools/sign_examples.py`：改了範例或推導規則時，重算到穩定為止（TEST ONLY 簽章）；接著 `python tools/build_variants.py` 重建變體 bundle。
-- `python tools/validate_schemas.py`、`python -m pytest tests`、`python tools/check_doc_links.py`，以及四個 generator（證據帳本、參考文獻、錯誤碼表、變體 bundle）的 `--check`，全部通過才推送。相依套件以 `requirements.lock`（CI 用的精確版本）安裝；升級套件時重產 lock（檔頭有指令）。PR 說明依 `.github/pull_request_template.md` 的檢查表填寫。
+- `python tools/validate_schemas.py`、`python -m pytest tests`、`python tools/check_doc_links.py`，以及四個 generator（證據帳本、參考文獻、錯誤碼表、變體 bundle）的 `--check`，以及 `python tools/check_rule_version.py`（文件裡「目前的規則版本」要等於 `RULE_VERSION`），全部通過才推送。相依套件以 `requirements.lock`（CI 用的精確版本）安裝；升級套件時重產 lock（檔頭有指令）。PR 說明依 `.github/pull_request_template.md` 的檢查表填寫。
 - 改變 validator 行為時，同步更新 `docs/schemas/README.md` 的錯誤碼表、相關設計文件與 `CHANGELOG.md`。
 - 升級或新增相依套件後，執行 `python tools/lock_hashes.py requirements.lock requirements-dev.txt`（需要網路）重產 hash，再執行 `python tools/lock_hashes.py --closure requirements.lock requirements-dev.txt` 確認四個 CI 環境需要的相依都有釘住（`pip freeze` 只看得到你這台機器的）；CI 以 `--require-hashes` 安裝，少一個 hash 或少釘一個相依就裝不起來。請把 hash 的 diff 當成相依套件變更來審。
 - **CI 會執行突變清單**：pull request 新增或改動的清單（以及測試檔有改動的清單）由 `mutations` job 實際執行（`tools/changed_mutation_lists.py`）；全部清單每週跑一次（`.github/workflows/mutations.yml`）。提交前仍請自己先跑過。

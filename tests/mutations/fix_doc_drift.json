@@ -1,0 +1,75 @@
+{
+ "tests": "tests/test_rule_version_check.py",
+ "mutations": [
+  {
+   "name": "a stale statement is not reported",
+   "file": "tools/check_rule_version.py",
+   "old": "for rel, n, ver, text in found if ver != expected]",
+   "new": "for rel, n, ver, text in found if False]",
+   "k": "stale_current_statement or command_line_fails"
+  },
+  {
+   "name": "the vacuous-pass guard is removed",
+   "file": "tools/check_rule_version.py",
+   "old": "    if len(found) < MIN_STATEMENTS:",
+   "new": "    if False:",
+   "k": "does_not_pass_vacuously"
+  },
+  {
+   "name": "dated review records are scanned",
+   "file": "tools/check_rule_version.py",
+   "old": "if \"evidence\" not in p.relative_to(root / \"docs\").parts]",
+   "new": "]",
+   "k": "dated_review_records"
+  },
+  {
+   "name": "the 目前 form is dropped",
+   "file": "tools/check_rule_version.py",
+   "old": "    r\"目前[^。\\n|;；]{0,14}?\" + _V,",
+   "new": "    r\"(?!)\" + _V,",
+   "k": "stale_current_statement"
+  },
+  {
+   "name": "the 規則版本 form is dropped",
+   "file": "tools/check_rule_version.py",
+   "old": "    r\"規則版本\\s*\" + _V,",
+   "new": "    r\"(?!)\" + _V,",
+   "k": "stale_current_statement"
+  },
+  {
+   "name": "the rule_version 是 form is dropped",
+   "file": "tools/check_rule_version.py",
+   "old": "    r\"rule_version`?\\s*是\\s*\" + _V,",
+   "new": "    r\"(?!)\" + _V,",
+   "k": "stale_current_statement"
+  },
+  {
+   "name": "history with 為 is treated as current",
+   "file": "tools/check_rule_version.py",
+   "old": "    r\"rule_version`?\\s*是\\s*\" + _V,",
+   "new": "    r\"rule_version`?\\s*(?:是|為)\\s*\" + _V,",
+   "k": "history_is_not_reported"
+  },
+  {
+   "name": "every CHANGELOG line is checked",
+   "file": "tools/check_rule_version.py",
+   "old": "pattern = CHANGELOG_STATEMENT if path.name == \"CHANGELOG.md\" else STATEMENT",
+   "new": "pattern = STATEMENT",
+   "k": "version_rules_paragraph"
+  },
+  {
+   "name": "current statement ignores major versions",
+   "file": "tools/check_rule_version.py",
+   "old": "_V = r\"[\\\"'`]?(05-v\\d+\\.\\d+)\"",
+   "new": "_V = r\"[\\\"'`]?(05-v0\\.\\d+)\"",
+   "k": "stale_major_version_is_reported and docs"
+  },
+  {
+   "name": "changelog ignores major versions",
+   "file": "tools/check_rule_version.py",
+   "old": "rule_version\\s+(05-v\\d+\\.\\d+)",
+   "new": "rule_version\\s+(05-v0\\.\\d+)",
+   "k": "stale_major_version_is_reported and CHANGELOG"
+  }
+ ]
+}
