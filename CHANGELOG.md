@@ -4,6 +4,12 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## PR #82 審查修正
+
+- `--real-run` 的 TEST ONLY 金鑰比對改以解碼後位元組識別：相同公鑰使用不同 Base64 padding bits 時，根金鑰與登錄項目仍須拒絕。`test_noncanonical_base64_of_test_key_is_refused` 先重現兩種繞過，再驗證修正；突變清單 `fix_bypasses_2.json` 守住此檢查。
+- 規則版本檢查涵蓋 `05-v1.0` 等主版本格式；`test_stale_major_version_is_reported` 分別守住文件與 CHANGELOG，突變清單 `fix_doc_drift.json` 各自驗證兩個辨識位置。
+- 重產 `docs/schemas/README.md` 的錯誤碼測試索引，修正 CI 表格一致性檢查。
+
 ## 待辦清單：錯誤型別掃描留下的五個未定規格（2026-12-01）
 
 只改 `docs/09-backlog.md`。規格、schema、validator 與 `rule_version` 都不變。

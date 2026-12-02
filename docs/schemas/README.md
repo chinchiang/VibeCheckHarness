@@ -294,7 +294,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-KR-ROOT-PIN` | `org_root_public_key` 的指紋必須等於 toolkit `org_root_key.fingerprint` 的釘選值 | `test_validator` |
 | `E-KR-ROOT-SIG` | 登錄必須恰好有一個由釘選根金鑰（`org_root`）做的簽章，且驗證通過 | `test_bl66_trust` |
 | `E-KR-SERVICE` | `z3_executor` 角色只能由服務身分 `z3-executor` 單獨持有；服務身分不是人員，不能出現在任何人員欄位 | `test_v05_round6_group3` |
-| `E-KR-TEST-ONLY` | 只在 `--real-run`：組織根金鑰或任何登錄項目的公鑰，等於 `tests/fixtures/TEST_ONLY_private_keys` 公開的測試金鑰之一（內嵌表 `crypto.TEST_ONLY_PUBLIC_KEYS`）時報錯；私鑰公開在 repo，任何人都能簽，不代表真人核准（`docs/06` §1.6） | `test_review_fixes`、`test_v03_robustness`、`test_validator_url_and_real_run_regressions` |
+| `E-KR-TEST-ONLY` | 只在 `--real-run`：組織根金鑰或任何登錄項目的公鑰，等於 `tests/fixtures/TEST_ONLY_private_keys` 公開的測試金鑰之一（內嵌表 `crypto.TEST_ONLY_PUBLIC_KEYS`）時報錯；私鑰公開在 repo，任何人都能簽，不代表真人核准（`docs/06` §1.6） | `test_validator_url_and_real_run_regressions`、`test_review_fixes`、`test_split_checks` 等 4 份 |
 | `E-KR-VALIDITY` | 登錄項目的 `not_before` 必須早於 `not_after` | `test_bl66_trust` |
 | `E-SIG-BACKDATED` | 委任設定或 ROE 的簽章金鑰後來以非 `compromised` 原因撤銷時，該文件第一次被驗章（G0a／G0b 紀錄的收件時間）必須早於 `revoked_at`；v0.5 對 `not_after` 也一樣（首次驗章時金鑰已到期，或從未驗章而登錄顯示已到期） | `test_v04_round5_trust`、`test_v05_round6_group3` |
 | `E-SIG-BAD` | `alg` 不是 ed25519，或 Ed25519 簽章驗證失敗 | `test_seal`、`test_v05_schema_backlog`、`test_v07_r12_flow` 等 4 份 |

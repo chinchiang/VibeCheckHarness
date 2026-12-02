@@ -18,7 +18,7 @@
   {
    "name": "--real-run does not check the org root key",
    "file": "tools/vchlib/checks_integrity.py",
-   "old": "        if isinstance(root_pk, str) and root_pk in crypto.TEST_ONLY_PUBLIC_KEYS:",
+   "old": "        if root_name is not None:",
    "new": "        if False:",
    "k": "org_root_key_is_checked or exactly_e_kr_test_only"
   },
@@ -42,6 +42,13 @@
    "old": "    \"/bw1qZLEQ9BHy7WpsvCwvgwe3BD7H1x5VU/wgrs2PU4=\": \"alice\",\n",
    "new": "",
    "k": "validator_table_equals"
+  },
+  {
+   "name": "noncanonical TEST ONLY keys bypass detection",
+   "file": "tools/vchlib/crypto.py",
+   "old": "return TEST_ONLY_PUBLIC_KEYS.get(b64(unb64(encoded)))",
+   "new": "return TEST_ONLY_PUBLIC_KEYS.get(encoded)",
+   "k": "noncanonical_base64_of_test_key_is_refused"
   }
  ]
 }

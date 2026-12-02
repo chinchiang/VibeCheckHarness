@@ -56,6 +56,20 @@
    "old": "pattern = CHANGELOG_STATEMENT if path.name == \"CHANGELOG.md\" else STATEMENT",
    "new": "pattern = STATEMENT",
    "k": "version_rules_paragraph"
+  },
+  {
+   "name": "current statement ignores major versions",
+   "file": "tools/check_rule_version.py",
+   "old": "_V = r\"[\\\"'`]?(05-v\\d+\\.\\d+)\"",
+   "new": "_V = r\"[\\\"'`]?(05-v0\\.\\d+)\"",
+   "k": "stale_major_version_is_reported and docs"
+  },
+  {
+   "name": "changelog ignores major versions",
+   "file": "tools/check_rule_version.py",
+   "old": "rule_version\\s+(05-v\\d+\\.\\d+)",
+   "new": "rule_version\\s+(05-v0\\.\\d+)",
+   "k": "stale_major_version_is_reported and CHANGELOG"
   }
  ]
 }

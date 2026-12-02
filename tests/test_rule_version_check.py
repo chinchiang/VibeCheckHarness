@@ -64,6 +64,15 @@ def test_the_current_version_is_accepted(tmp_path, lenient):
     assert (problems, count) == ([], 1)
 
 
+@pytest.mark.parametrize("rel,text", [
+    ("docs/02-x.md", "裁決規則版本 `05-v1.0`。"),
+    ("CHANGELOG.md", "**版本規則**：目前：`rule_version 05-v1.0`。"),
+])
+def test_stale_major_version_is_reported(tmp_path, lenient, rel, text):
+    problems, count = crv.check(tree(tmp_path, **{rel: text}), RULE_VERSION)
+    assert count == 1 and len(problems) == 1 and "05-v1.0" in problems[0]
+
+
 def test_only_the_version_rules_paragraph_of_the_changelog_is_checked(tmp_path, lenient):
     changelog = (f"**版本規則**：目前：設計文件 v0.5，`rule_version {OLD}`，`toolkit_version` 0.5.0。\n"
                  f"- 斷言目前規則版本的測試改為 `{OLD}`（這一行是歷史）\n")

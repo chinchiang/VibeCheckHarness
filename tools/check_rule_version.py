@@ -26,13 +26,13 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-_V = r"[\"'`]?(05-v0\.\d+)"
+_V = r"[\"'`]?(05-v\d+\.\d+)"
 STATEMENT = re.compile("|".join((
     r"目前[^。\n|;；]{0,14}?" + _V,                      # 目前為 `05-v0.15`、目前 "05-v0.15"、為目前的 `05-v0.15`
     r"規則版本\s*" + _V,                               # 裁決規則版本 `05-v0.15`
     r"rule_version`?\s*是\s*" + _V,                    # 的 `rule_version` 是 `05-v0.15`（「為」留給歷史句：`rule_version` 為 `05-v0.5`（v0.4 改變了…））
 )))
-CHANGELOG_STATEMENT = re.compile(r"目前：[^。\n]*?rule_version\s+(05-v0\.\d+)")    # CHANGELOG's 版本規則 paragraph
+CHANGELOG_STATEMENT = re.compile(r"目前：[^。\n]*?rule_version\s+(05-v\d+\.\d+)")    # CHANGELOG's 版本規則 paragraph
 MIN_STATEMENTS = 8
 
 

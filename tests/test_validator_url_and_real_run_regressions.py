@@ -101,6 +101,20 @@ class TestEmbeddedKeyTable:
 
 
 class TestRealRunBypass:
+    @pytest.mark.parametrize("root", [True, False], ids=["root", "entry"])
+    def test_noncanonical_base64_of_test_key_is_refused(self, b, root):
+        """Different Base64 pad bits can encode the same 32-byte key."""
+        reg = doc(b, "key-registry.yaml").data
+        item = reg if root else reg["entries"][0]
+        field = "org_root_public_key" if root else "public_key"
+        original = item[field]
+        alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        variant = original[:-2] + alphabet[alphabet.index(original[-2]) + 1] + "="
+        assert variant != original and crypto.unb64(variant) == crypto.unb64(original)
+        item[field] = variant
+        errors = [e for e in run_all(b, real_run=True).errors if e.code == "E-KR-TEST-ONLY"]
+        assert any(("org_root" if root else item["person_id"]) in e.msg + e.where for e in errors)
+
     def test_real_run_refuses_the_test_only_keys(self, b):
         errs = [e for e in run_all(b, real_run=True).errors if e.code.startswith("E-KR")]
         assert errs, "--real-run accepted a registry made of published TEST ONLY keys"

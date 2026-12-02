@@ -152,11 +152,12 @@ def g_key_registry(R: Report, c: Ctx):
     R.check(root_fp is not None and root_fp == pinned, "E-KR-ROOT-PIN", w, f"org_root_public_key fingerprint {root_fp} != toolkit pin {pinned}")
     if c.real_run:
         # --real-run: the published TEST ONLY private keys can sign anything; a registry that trusts one is not a real registry
-        if isinstance(root_pk, str) and root_pk in crypto.TEST_ONLY_PUBLIC_KEYS:
-            R.error("E-KR-TEST-ONLY", w, f"org_root_public_key is the published TEST ONLY key {crypto.TEST_ONLY_PUBLIC_KEYS[root_pk]!r} [--real-run]")
+        root_name = crypto.test_only_key_name(root_pk) if isinstance(root_pk, str) else None
+        if root_name is not None:
+            R.error("E-KR-TEST-ONLY", w, f"org_root_public_key is the published TEST ONLY key {root_name!r} [--real-run]")
         for e in c.entries:
             public_key = e.get("public_key")
-            name = crypto.TEST_ONLY_PUBLIC_KEYS.get(public_key) if isinstance(public_key, str) else None
+            name = crypto.test_only_key_name(public_key) if isinstance(public_key, str) else None
             if name is not None:
                 R.error("E-KR-TEST-ONLY", f"{w} {e.get('person_id')}", f"public_key is the published TEST ONLY key {name!r} [--real-run]")
     sigs = kr.get("signatures") or []

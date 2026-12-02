@@ -45,6 +45,14 @@ TEST_ONLY_PUBLIC_KEYS = {
 }
 
 
+def test_only_key_name(encoded: str) -> str | None:
+    """Identify a published key by its decoded bytes, including noncanonical Base64 encodings."""
+    try:
+        return TEST_ONLY_PUBLIC_KEYS.get(b64(unb64(encoded)))
+    except (ValueError, TypeError, UnicodeError):
+        return None
+
+
 def fingerprint(raw_public_key: bytes) -> str:
     digest = hashlib.sha256(raw_public_key).digest()
     return "ed25519:SHA256:" + base64.b64encode(digest).decode("ascii").rstrip("=")
