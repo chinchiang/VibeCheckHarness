@@ -18,6 +18,20 @@
   理由相同。
 - `scratch/` 已列入 `.gitignore`，內容不進版控。
 
+## Agent skills
+
+### Issue tracker
+
+使用 GitHub Issues 追蹤工作；操作方式見 `docs/agents/issue-tracker.md`。
+
+### Triage labels
+
+分類時使用預設標籤對應；見 `docs/agents/triage-labels.md`。
+
+### Domain docs
+
+使用單一領域（single-context）配置；閱讀規則見 `docs/agents/domain.md`。
+
 ## Interactive Next-Step Workflow
 
 After completing each user-requested task:
