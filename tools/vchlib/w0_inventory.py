@@ -12,6 +12,7 @@ import hmac
 import os
 import re
 import stat
+import sys
 from dataclasses import dataclass, field as dataclass_field
 from datetime import datetime, timezone
 from fnmatch import fnmatchcase
@@ -75,6 +76,8 @@ def _walk_error(_error: OSError) -> None:
 
 
 def _read_file(directory_fd: int, name: str) -> bytes:
+    if sys.platform == "win32":
+        raise InventoryError("盤點需要 POSIX 檔案描述元")
     # The descriptor keeps reads relative to the inspected directory. Reject
     # a replacement symlink or special file even if the preceding stat saw a regular file.
     fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
@@ -90,6 +93,8 @@ def is_snapshot_relative(path: str) -> bool:
 
 def read_snapshot_file(root: Path, path: str, expected_digest: str) -> bytes:
     """Read a file selected by inventory through a no-symlink directory walk."""
+    if sys.platform == "win32":
+        raise InventoryError("盤點需要 POSIX 檔案描述元")
     if not is_snapshot_relative(path):
         raise InventoryError("盤點來源路徑無效")
     parts = path.split("/")
@@ -111,6 +116,8 @@ def read_snapshot_file(root: Path, path: str, expected_digest: str) -> bytes:
 def _read_snapshot(
     root: Path, patterns: Sequence[str],
 ) -> tuple[list[dict[str, Any]], dict[str, str], list[dict[str, str]], list[str]]:
+    if sys.platform == "win32":
+        raise InventoryError("盤點需要 POSIX 檔案描述元")
     files: list[dict[str, Any]] = []
     texts: dict[str, str] = {}
     blind_spots: list[dict[str, str]] = []

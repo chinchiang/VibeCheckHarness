@@ -9,6 +9,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
@@ -287,6 +288,8 @@ def _checkout(approval: Approval, commit: str, snapshot: Path, cancel: Event) ->
 
 @contextmanager
 def _run_lock(directory: Path) -> Iterator[None]:
+    if sys.platform == "win32":
+        raise ScanFailure(9, "runtime_unavailable")
     import fcntl
 
     fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)

@@ -196,6 +196,34 @@
    "old": "現在全部 44 個模組都必須通過",
    "new": "現在全部 35 個模組都必須通過",
    "k": "findings_record_says"
+  },
+  {
+   "name": "snapshot file open uses POSIX flags on Windows",
+   "file": "tools/vchlib/w0_inventory.py",
+   "old": "def _read_file(directory_fd: int, name: str) -> bytes:\n    if sys.platform == \"win32\":\n        raise InventoryError(\"盤點需要 POSIX 檔案描述元\")\n",
+   "new": "def _read_file(directory_fd: int, name: str) -> bytes:\n",
+   "k": "checked_modules_pass and win32"
+  },
+  {
+   "name": "snapshot source walk uses POSIX flags on Windows",
+   "file": "tools/vchlib/w0_inventory.py",
+   "old": "    \"\"\"Read a file selected by inventory through a no-symlink directory walk.\"\"\"\n    if sys.platform == \"win32\":\n        raise InventoryError(\"盤點需要 POSIX 檔案描述元\")\n",
+   "new": "    \"\"\"Read a file selected by inventory through a no-symlink directory walk.\"\"\"\n",
+   "k": "checked_modules_pass and win32"
+  },
+  {
+   "name": "inventory directory traversal calls fwalk on Windows",
+   "file": "tools/vchlib/w0_inventory.py",
+   "old": ") -> tuple[list[dict[str, Any]], dict[str, str], list[dict[str, str]], list[str]]:\n    if sys.platform == \"win32\":\n        raise InventoryError(\"盤點需要 POSIX 檔案描述元\")\n",
+   "new": ") -> tuple[list[dict[str, Any]], dict[str, str], list[dict[str, str]], list[str]]:\n",
+   "k": "checked_modules_pass and win32"
+  },
+  {
+   "name": "scan lock uses POSIX flags and flock on Windows",
+   "file": "tools/vchlib/mvp0a.py",
+   "old": "def _run_lock(directory: Path) -> Iterator[None]:\n    if sys.platform == \"win32\":\n        raise ScanFailure(9, \"runtime_unavailable\")\n",
+   "new": "def _run_lock(directory: Path) -> Iterator[None]:\n",
+   "k": "checked_modules_pass and win32"
   }
  ]
 }
