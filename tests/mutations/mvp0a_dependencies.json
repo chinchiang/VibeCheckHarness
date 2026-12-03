@@ -1,0 +1,47 @@
+{
+  "tests": "tests/test_mvp0a_dependencies.py",
+  "mutations": [
+    {
+      "name": "missing coverage is treated as a negative",
+      "file": "tools/vchlib/w1_dependencies.py",
+      "old": "return () if package in self.coverage else None",
+      "new": "return ()",
+      "k": "outside_coverage_does_not_prove_absence"
+    },
+    {
+      "name": "a missing package source discards the advisory matches",
+      "file": "tools/vchlib/w1_dependencies.py",
+      "old": "if advisories is not None:\n        for package in sorted(resolved",
+      "new": "if advisories is not None and packages is not None:\n        for package in sorted(resolved",
+      "k": "missing_package_snapshot_preserves_transitive_advisory"
+    },
+    {
+      "name": "a lock version outside the declared range is accepted",
+      "file": "tools/vchlib/w1_dependencies.py",
+      "old": "return actual >= minimum and actual[:bound] == minimum[:bound]",
+      "new": "return True",
+      "k": "unsupported_or_unresolved_lock_inputs and mismatched_range"
+    },
+    {
+      "name": "policy-excluded package-lock is still read",
+      "file": "tools/vchlib/w1_dependencies.py",
+      "old": "        if path in excluded_files:",
+      "new": "        if False:",
+      "k": "policy_excluded_lock"
+    },
+    {
+      "name": "npm-shrinkwrap does not take precedence",
+      "file": "tools/vchlib/w1_dependencies.py",
+      "old": "if lock_problem == \"missing\":",
+      "new": "if True:",
+      "k": "npm_shrinkwrap"
+    },
+    {
+      "name": "only direct lock entries are indexed for advisory checks",
+      "file": "tools/vchlib/w1_dependencies.py",
+      "old": "                resolved.setdefault(PackageRef(name, version), locations[path])",
+      "new": "                if len(names) == 1:\n                    resolved.setdefault(PackageRef(name, version), locations[path])",
+      "k": "uncovered_advisory_version"
+    }
+  ]
+}

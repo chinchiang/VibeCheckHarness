@@ -13,6 +13,7 @@ from .checks_runs import baseline_checks, plan_checks
 from .context import Ctx
 from .report import Report, doc_guard
 from .verdict import PRE_G3_PHASES, _resolving_event, derived_no_eligible_verifier, g2_latest, sarif_ref_problem, verdict_heads
+from .w0_text import PUBLIC_ENV_PREFIXES
 
 
 # ============================================================== 14 traceability
@@ -258,7 +259,6 @@ def _inventory_doc(R: Report, c: Ctx, d: Doc):
         R.check(x.get("public_prefix") is want, "E-INVENTORY", w, f"env var {x.get('name')}: public_prefix must be {want}")
 
 
-PUBLIC_ENV_PREFIXES = ("NEXT_PUBLIC_", "VITE_", "EXPO_PUBLIC_", "PUBLIC_")
 LEVELS = {"L1": 1, "L2": 2, "L3": 3}
 
 

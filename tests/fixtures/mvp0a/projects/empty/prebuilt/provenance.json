@@ -1,0 +1,7 @@
+{
+  "kind": "synthetic-prebuilt-fixture",
+  "source": "app/page.tsx",
+  "source_sha256": "4a8188ece2ae32f45e4f69b122497c9fae0c7db3b29cb52569be323cb84d0f25",
+  "artifact": "prebuilt/client.js",
+  "artifact_sha256": "e4bb1431f165c3ba1f230dd0fb17fe256dbbe2ceb8b58c14cf2dfc6879d898c3"
+}

@@ -1986,6 +1986,8 @@ class SessionProvider(Protocol):
 - 匯出的 SARIF 以 SARIF 2.1.0 的官方 schema 驗證（07 的 M4-X7、MVP0-X3），**並**由匯出器另外檢查 §3.27.9–3.27.10 的 `kind`／`level` 規則：每個 `level` 不是 `none` 的 result，`kind` 都是 `fail`（或省略）；每個 `kind` 不是 `fail` 的 result，`level` 都是 `none` [V][E:whitebox-59]。schema 驗證抓不到這條規則，違反時匯出失敗 [H]。
 - 相依弱點、secrets、套件存在性（§11.2）以 `vibecheck-tool/...` 的 `ruleId` 輸出，`properties.vc_origin: tool`，不帶裁決狀態。
 
+**MVP-0a 工具報告**。`vchlib.sarif.export_sarif` 接收已完成的 W1 結果，即使零筆發現仍產出合法 SARIF。每筆發現使用 `kind: fail` 與工具結果的 `level`，`vc_severity` 依該層級對應。路徑以專案相對 URI 表達，訊息使用固定範本。結果以 `properties.vc_tool_result_id` 回查 `ToolResult`，以 `partialFingerprints["vibecheck/tool/v1"]` 跨 run 比對。每筆 `ToolResult.sarif_ref` 為只含該結果的 SARIF 紀錄經 JCS 序列化後的 SHA-256。完整報告與單筆紀錄的 `tool.driver.fullDescription` 都說明靜態檢查的用途及範圍，依 [06 §3 第 49 項](06-security-legal-limitations.md#3-做不到不承諾的事) 說明滲透測試及合規證明須另行取得。匯出器同時驗證完整報告與單筆紀錄，A6 負責發布。驗證使用儲存庫隨附的 OASIS 2.1.0 Errata 01 原版結構定義，並執行 `kind`／`level` 額外檢查。[固定版本與授權聲明](schemas/vendor/sarif-2.1.0-errata01/NOTICE.txt)
+
 **指紋與基準狀態**（H-B5）：
 - 叢集的 `fingerprint`＝sha256(JCS({cwe_bucket, file, symbol}))；黑箱起源的叢集用 {cwe_bucket, target_id, method, path_template}。validator 重算（`E-CLUSTER-FINGERPRINT`）。
 - `baseline_state` 對 `run.baseline_run_id` 計算（[05 §4.1](05-bias-calibration.md#41-叢集鍵clusterer確定性)）：

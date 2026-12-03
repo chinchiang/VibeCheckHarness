@@ -1,0 +1,303 @@
+# SPDX-License-Identifier: Apache-2.0
+import base64
+import hashlib
+import hmac
+import json
+import os
+import shutil
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from vchlib.w0_inventory import scan_inventory
+from vchlib.w1_toolresults import InventoryPublicationError, run_w1
+
+pytestmark = pytest.mark.skipif(not hasattr(os, "fwalk"), reason="W0 snapshot reader requires POSIX descriptors")
+
+FIXTURES = Path(__file__).parent / "fixtures/mvp0a"
+CASES = json.loads((FIXTURES / "cases.json").read_text(encoding="utf-8"))["cases"]
+HMAC_KEY = b"synthetic-w1-tests-not-a-credential"
+RUN_ID = "run-w1-fixture"
+
+
+def run(root, case, *, run_id=RUN_ID, build=True, path_blacklist=(), hmac_key=HMAC_KEY):
+    inventory = scan_inventory(
+        root, run_id=run_id, repo_commit="1234567", generated_at=datetime(2026, 12, 2, tzinfo=timezone.utc),
+        hmac_key=hmac_key, hmac_key_ref="synthetic-tests", path_blacklist=path_blacklist,
+    )
+    return run_w1(
+        root, run_id=run_id, inventory=inventory,
+        package_snapshot=FIXTURES / case["package_snapshot"] if case["package_snapshot"] else None,
+        advisory_snapshot=FIXTURES / case["advisory_snapshot"] if case["advisory_snapshot"] else None,
+        build_provenance="prebuilt/provenance.json" if build else None,
+        hmac_key=hmac_key,
+    )
+
+
+@pytest.mark.parametrize("case_id", tuple(CASES))
+def test_a1_expected_observations_are_normalized_from_real_inputs(case_id):
+    case = CASES[case_id]
+    report = run(FIXTURES / case["project"], case)
+    assert report.status == case["expected"]["status"]
+    assert [(gap.check, gap.reason) for gap in report.gaps] == [
+        (gap["check"], gap["reason"]) for gap in case["expected"]["gaps"]
+    ]
+    assert len(report.results) == len(case["expected"]["findings"])
+    for expected in case["expected"]["findings"]:
+        (result,) = [item for item in report.results if item.kind == expected["kind"]]
+        assert result.adapter == expected["check"]
+        assert result.rule_id and result.tool_version and result.run_id == RUN_ID
+        assert (result.location.file, result.location.line_start) == (expected["path"], expected["line"])
+        if "package" in expected:
+            assert (result.package.ecosystem, result.package.name, result.package.version) == (
+                expected["package"]["ecosystem"], expected["package"]["name"], expected["package"]["version"],
+            )
+        assert result.tool_result_id.startswith("sha256:") and len(result.tool_result_id) == 71
+
+
+def copy_case(tmp_path, name):
+    case = CASES[name]
+    root = tmp_path / "project"
+    shutil.copytree(FIXTURES / case["project"], root)
+    return root, case
+
+
+def edit_bundle(root, content):
+    (root / "prebuilt/client.js").write_text(content, encoding="utf-8")
+    provenance = root / "prebuilt/provenance.json"
+    document = json.loads(provenance.read_text(encoding="utf-8"))
+    document["artifact_sha256"] = hashlib.sha256(content.encode()).hexdigest()
+    provenance.write_text(json.dumps(document), encoding="utf-8")
+
+
+def jwt_role(role):
+    payload = base64.urlsafe_b64encode(json.dumps({"role": role}).encode()).decode().rstrip("=")
+    return f"e30.{payload}.synthetic"
+
+
+@pytest.mark.parametrize("role", ["anon", "service_role"])
+def test_bundle_role_classifies_allowlisted_name_without_exporting_value(tmp_path, role):
+    root, case = copy_case(tmp_path, "fixed")
+    value = jwt_role(role)
+    edit_bundle(root, f'export const NEXT_PUBLIC_SUPABASE_ANON_KEY = "{value}";\n')
+    report = run(root, case)
+
+    assert report.status == "COMPLETED"
+    assert value not in repr(asdict(report))
+    if role == "anon":
+        assert not report.results and not report.secret_evidence
+    else:
+        assert len(report.results) == len(report.secret_evidence) == 1
+        (result,) = report.results
+        assert (result.kind, result.rule_id, result.level) == (
+            "rule_public_env", "vc.public-env.service-role", "error",
+        )
+        (evidence,) = report.secret_evidence
+        assert (evidence.tool_result_id, evidence.file, evidence.line) == (
+            result.tool_result_id, "prebuilt/client.js", 1,
+        )
+        assert evidence.value_hmac == "hmac-sha256:" + hmac.digest(HMAC_KEY, value.encode(), "sha256").hex()
+
+
+def test_w1_requires_publishable_inventory_for_every_caller(tmp_path):
+    root, case = copy_case(tmp_path, "fixed")
+    edit_bundle(root, 'export const NEXT_PUBLIC_DEMO_SECRET = "zqmark";\n')
+    (root / "assetzqmarkclient.ts").touch()
+
+    with pytest.raises(InventoryPublicationError):
+        run(root, case)
+
+
+@pytest.mark.parametrize("build", [False, True])
+def test_missing_or_tampered_bundle_preserves_source_rules(tmp_path, build):
+    root, case = copy_case(tmp_path, "findings")
+    (root / "prebuilt/client.js").write_text('const SECRET = "fixture-tamper";\n', encoding="utf-8")
+    report = run(root, case, build=build)
+    assert report.status == "COMPLETED_WITH_GAPS"
+    assert [(gap.check, gap.reason) for gap in report.gaps] == [
+        ("rules:public_env", "build_unverified" if build else "build_missing"),
+    ]
+    assert {item.kind for item in report.results} == {"rule_rls", "rule_public_env", "package_existence"}
+    assert not report.secret_evidence
+
+
+def test_ids_are_stable_across_runs_and_absolute_roots(tmp_path):
+    root, case = copy_case(tmp_path, "findings")
+    actual = run(root, case, run_id="run-other-directory")
+    original = run(FIXTURES / case["project"], case)
+    assert [item.tool_result_id for item in actual.results] == [item.tool_result_id for item in original.results]
+    assert {item.run_id for item in actual.results} == {"run-other-directory"}
+    assert len(original.secret_evidence) == 1
+    assert original.secret_evidence[0].tool_result_id == next(
+        item.tool_result_id for item in original.results if item.kind == "rule_public_env"
+    )
+
+
+def test_independent_secret_has_its_own_hmac_evidence(tmp_path):
+    root, case = copy_case(tmp_path, "empty")
+    value = "VCH_TEST_ONLY_NONCREDENTIAL_SERVER"
+    (root / "server.ts").write_text(f'const SERVER_PASSWORD = "{value}";\n', encoding="utf-8")
+    report = run(root, case)
+    (secret,) = report.results
+    (evidence,) = report.secret_evidence
+    assert secret.kind == "secret" and secret.location.file == "server.ts"
+    assert evidence.tool_result_id == secret.tool_result_id
+    assert value not in repr(asdict(report))
+
+
+def test_unavailable_inventory_fails_without_tool_results(tmp_path):
+    report = run_w1(
+        tmp_path, run_id=RUN_ID, inventory=None, package_snapshot=FIXTURES / "metadata/packages.json",
+        advisory_snapshot=FIXTURES / "metadata/advisories.json", build_provenance=None, hmac_key=HMAC_KEY,
+    )
+    assert report.status == "FAILED" and not report.results
+    assert {gap.check for gap in report.gaps} == {
+        "rules:rls", "rules:public_env", "w0:secrets", "pkgcheck:exists", "sca:offline",
+    }
+
+
+def test_recorded_source_with_no_resolvable_bundle_role_leaves_gap(tmp_path):
+    root, case = copy_case(tmp_path, "fixed")
+    edit_bundle(root, 'export const NEXT_PUBLIC_SUPABASE_ANON_KEY = lookupKey();\n')
+    report = run(root, case)
+    assert report.status == "COMPLETED_WITH_GAPS"
+    assert [(gap.check, gap.reason) for gap in report.gaps] == [("rules:public_env", "build_value_unresolved")]
+    assert not report.results
+
+
+def test_redacted_literal_cannot_be_republished_as_package_name(tmp_path):
+    root, case = copy_case(tmp_path, "empty")
+    canary = "vch-sensitive-synthetic-canary"
+    (root / "server.ts").write_text(f'const SERVER_PASSWORD = "{canary}";\n', encoding="utf-8")
+    manifest = root / "package.json"
+    document = json.loads(manifest.read_text(encoding="utf-8"))
+    document["dependencies"][canary] = "1.0.0"
+    manifest.write_text(json.dumps(document), encoding="utf-8")
+
+    report = run(root, case)
+    assert report.status == "COMPLETED_WITH_GAPS"
+    assert canary not in repr(asdict(report))
+    assert any(gap.check == "pkgcheck:exists" and gap.reason == "redacted_package" for gap in report.gaps)
+
+
+def test_modified_manifest_invalidates_dependency_checks_only(tmp_path):
+    root, case = copy_case(tmp_path, "findings")
+    inventory = scan_inventory(
+        root, run_id=RUN_ID, repo_commit="1234567", generated_at=datetime(2026, 12, 2, tzinfo=timezone.utc),
+        hmac_key=HMAC_KEY, hmac_key_ref="synthetic-tests",
+    )
+    manifest = root / "package.json"
+    manifest.write_text(manifest.read_text(encoding="utf-8").replace("vch-fixture-unlisted", "post-w0-replacement"), encoding="utf-8")
+
+    report = run_w1(
+        root, run_id=RUN_ID, inventory=inventory, package_snapshot=FIXTURES / case["package_snapshot"],
+        advisory_snapshot=FIXTURES / case["advisory_snapshot"], build_provenance="prebuilt/provenance.json", hmac_key=HMAC_KEY,
+    )
+    assert report.status == "COMPLETED_WITH_GAPS"
+    assert {(gap.check, gap.reason) for gap in report.gaps} == {
+        ("pkgcheck:exists", "manifest_changed"), ("sca:offline", "manifest_changed"),
+    }
+    assert {item.kind for item in report.results} == {"rule_rls", "rule_public_env"}
+    assert "post-w0-replacement" not in repr(asdict(report))
+
+
+def test_dynamic_bundle_expression_cannot_use_only_its_literal_prefix(tmp_path):
+    root, case = copy_case(tmp_path, "fixed")
+    value = jwt_role("service_role")
+    edit_bundle(root, f'export const NEXT_PUBLIC_SUPABASE_ANON_KEY = "{value}" + suffix;\n')
+
+    report = run(root, case)
+    assert report.status == "COMPLETED_WITH_GAPS"
+    assert any(gap.reason == "build_value_unresolved" for gap in report.gaps)
+    assert not report.results
+    assert value not in repr(asdict(report))
+
+
+def test_sca_preserves_advisory_identity_and_lock_location(tmp_path):
+    root, case = copy_case(tmp_path, "fixed")
+    path = root / "package-lock.json"
+    lock = json.loads(path.read_text(encoding="utf-8"))
+    name = "node_modules/next/node_modules/vch-fixture-present"
+    lock["packages"][name] = {"version": "0.9.0"}
+    path.write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
+    line = next(i for i, content in enumerate(path.read_text().splitlines(), 1) if f'"{name}"' in content)
+
+    report = run(root, case)
+    (result,) = report.results
+    assert report.status == "COMPLETED"
+    assert (result.adapter, result.kind, result.rule_id) == ("sca:offline", "sca", "VCH-A1-SYNTHETIC-001")
+    assert (result.package.name, result.package.version) == ("vch-fixture-present", "0.9.0")
+    assert (result.location.file, result.location.line_start) == ("package-lock.json", line)
+    assert report.sources["sca:offline"].version == "a1-advisories-1"
+
+
+def test_rls_unknown_for_baas_table_preserves_report_and_adds_gap(tmp_path):
+    root, case = copy_case(tmp_path, "findings")
+    migration = root / "supabase/migrations/0001_shared_notes.sql"
+    with migration.open("a", encoding="utf-8") as stream:
+        stream.write("\nALTER TABLE public.shared_notes FORCE ROW LEVEL SECURITY;\n")
+
+    report = run(root, case)
+    assert report.status == "COMPLETED_WITH_GAPS"
+    assert any(gap.check == "rules:rls" and gap.reason == "rls_state_unknown" for gap in report.gaps)
+    (result,) = [result for result in report.results if result.kind == "rule_rls"]
+    assert result.rule_id == "vc.rls.state-unknown"
+    assert result.location.symbol == "public.shared_notes"
+
+
+def test_bundle_excluded_by_policy_leaves_only_name_based_result(tmp_path):
+    root, case = copy_case(tmp_path, "findings")
+    report = run(root, case, path_blacklist=("prebuilt/client.js",))
+
+    assert report.status == "COMPLETED_WITH_GAPS"
+    assert [(gap.check, gap.reason) for gap in report.gaps] == [("rules:public_env", "build_unverified")]
+    assert {item.kind for item in report.results} == {"rule_rls", "rule_public_env", "package_existence"}
+    assert not report.secret_evidence
+
+
+def test_redaction_key_from_a_different_scan_fails_closed(tmp_path):
+    root, case = copy_case(tmp_path, "findings")
+    inventory = scan_inventory(
+        root, run_id=RUN_ID, repo_commit="1234567", generated_at=datetime(2026, 12, 2, tzinfo=timezone.utc),
+        hmac_key=HMAC_KEY, hmac_key_ref="synthetic-tests",
+    )
+    report = run_w1(
+        root, run_id=RUN_ID, inventory=inventory, package_snapshot=FIXTURES / case["package_snapshot"],
+        advisory_snapshot=FIXTURES / case["advisory_snapshot"], build_provenance="prebuilt/provenance.json",
+        hmac_key=b"different-synthetic-fixture-hmac-key",
+    )
+    assert report.status == "FAILED" and not report.results and not report.secret_evidence
+
+
+def test_distinct_secret_spans_on_one_line_keep_distinct_results(tmp_path):
+    root, case = copy_case(tmp_path, "empty")
+    (root / "server.ts").write_text(
+        'const FIRST_SECRET = "synthetic-only-value", SECOND_SECRET = "synthetic-only-value";\n', encoding="utf-8",
+    )
+    report = run(root, case)
+    results = [item for item in report.results if item.kind == "secret"]
+    assert len(results) == 2
+    assert len({item.tool_result_id for item in results}) == 2
+    assert {item.tool_result_id for item in report.secret_evidence} == {item.tool_result_id for item in results}
+
+
+@pytest.mark.parametrize("verified_bundle", [False, True], ids=["w0", "verified_bundle"])
+def test_redacted_value_cannot_be_used_as_an_advisory_identifier(tmp_path, verified_bundle):
+    root, case = copy_case(tmp_path, "fixed")
+    if verified_bundle:
+        value = jwt_role("service_role")
+        edit_bundle(root, f'export const NEXT_PUBLIC_SUPABASE_ANON_KEY = "{value}";\n')
+    else:
+        value = "SYNTHETIC-ADVISORY-FIXTURE"
+        (root / "server.ts").write_text(f'const TEST_SECRET = "{value}";\n', encoding="utf-8")
+    snapshot = tmp_path / "advisories.json"
+    document = json.loads((FIXTURES / case["advisory_snapshot"]).read_text(encoding="utf-8"))
+    document["advisories"].append({"id": value, "name": "next", "version": "0.0.0-fixture"})
+    snapshot.write_text(json.dumps(document), encoding="utf-8")
+
+    report = run(root, {**case, "advisory_snapshot": snapshot})
+    assert not any(item.kind == "sca" for item in report.results)
+    assert any(gap.check == "sca:offline" and gap.reason == "redacted_field" for gap in report.gaps)
+    assert value not in repr(asdict(report))

@@ -1,0 +1,10 @@
+{
+  "name": "notes-rls-app",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "next": "0.0.0-fixture",
+    "@supabase/supabase-js": "0.0.0-fixture",
+    "vch-fixture-unlisted": "1.0.0"
+  }
+}

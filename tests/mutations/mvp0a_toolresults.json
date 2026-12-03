@@ -1,0 +1,82 @@
+{
+  "tests": "tests/test_mvp0a_toolresults.py",
+  "mutations": [
+    {
+      "name": "stable results are changed by each run ID",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "identifier = content_hash(identity)",
+      "new": "identifier = content_hash({**identity, \"run_id\": self.run_id})",
+      "k": "ids_are_stable"
+    },
+    {
+      "name": "service role is treated as an allowed public identifier",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "service = _supabase_public_name(name) and _service_role(value)",
+      "new": "service = False",
+      "k": "bundle_role_classifies and service_role"
+    },
+    {
+      "name": "digest mismatch is ignored",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "or usable.get(file) != \"sha256:\" + digest:",
+      "new": ":",
+      "k": "missing_or_tampered_bundle and True"
+    },
+    {
+      "name": "a redacted value can reappear in a package gap",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "if gap.package is not None and redacted.contains(gap.package):",
+      "new": "if False:",
+      "k": "redacted_literal_cannot_be_republished"
+    },
+    {
+      "name": "manifest replacement after W0 is accepted",
+      "file": "tools/vchlib/w1_dependencies.py",
+      "old": "if expected_digest is not None and sha256_ref(data) != expected_digest:",
+      "new": "if False:",
+      "k": "modified_manifest_invalidates"
+    },
+    {
+      "name": "unresolved bundle values do not affect completion status",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "if unresolved:",
+      "new": "if False:",
+      "k": "no_resolvable_bundle_role"
+    },
+    {
+      "name": "uncertain RLS state disappears from the findings",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "if not expected or table[\"rls_enabled\"] is True:",
+      "new": "if not expected or table[\"rls_enabled\"] is not False:",
+      "k": "rls_unknown_for_baas_table"
+    },
+    {
+      "name": "an unrelated HMAC key is accepted",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "or not inventory.has_redaction_key(hmac_key)):",
+      "new": "):",
+      "k": "redaction_key_from_a_different_scan"
+    },
+    {
+      "name": "same-line spans deduplicate into a single secret result",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "fingerprint = f\"{entry['col_start']}:{entry['col_end']}\"",
+      "new": "fingerprint = \"\"",
+      "k": "distinct_secret_spans"
+    },
+    {
+      "name": "verified front-end secrets are excluded from projection redaction",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "self.digests.setdefault(len(value), set()).add(digest)",
+      "new": "pass",
+      "k": "redacted_value_cannot_be_used_as_an_advisory and verified_bundle"
+    },
+    {
+      "name": "advisory identifiers bypass the redaction gate",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "if self.redacted.matches(location.file) or (adapter == _SCA and self.redacted.matches(rule_id)):",
+      "new": "if self.redacted.matches(location.file):",
+      "k": "redacted_value_cannot_be_used_as_an_advisory and w0"
+    }
+  ]
+}

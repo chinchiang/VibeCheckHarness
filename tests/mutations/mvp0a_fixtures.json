@@ -1,0 +1,82 @@
+{
+  "tests": "tests/test_mvp0a_fixtures.py",
+  "mutations": [
+    {
+      "name": "SARIF comparison expects the ToolResult package field",
+      "file": "tests/fixtures/mvp0a/README.md",
+      "old": "套件三元組在上一步比對。",
+      "new": "在 SARIF 紀錄再比對 `ToolResult.package`。",
+      "k": "readme_distinguishes_tool_result_from_sarif_fields"
+    },
+    {
+      "name": "findings input list omits the lockfile",
+      "file": "tests/fixtures/mvp0a/cases.json",
+      "old": "\"projects/findings\": [\n      \"app/page.tsx\",\n      \"package-lock.json\",",
+      "new": "\"projects/findings\": [\n      \"app/page.tsx\",",
+      "k": "case_lists_all_project_inputs and findings"
+    },
+    {
+      "name": "standalone README command loads shared conftest",
+      "file": "tests/fixtures/mvp0a/README.md",
+      "old": "python -m pytest --noconftest -q tests/test_mvp0a_fixtures.py",
+      "new": "python -m pytest -q tests/test_mvp0a_fixtures.py",
+      "k": "readme_command_skips_shared_conftest"
+    },
+    {
+      "name": "package finding expects the wrong locked version",
+      "file": "tests/fixtures/mvp0a/cases.json",
+      "old": "\"version\": \"1.0.0\"",
+      "new": "\"version\": \"2.0.0\"",
+      "k": "package_finding_identifies_the_locked_package"
+    },
+    {
+      "name": "public environment finding uses the wrong check",
+      "file": "tests/fixtures/mvp0a/cases.json",
+      "old": "\"check\": \"rules:public_env\",\n            \"subject\": \"NEXT_PUBLIC_NOTES_SERVICE_ROLE_KEY\",\n            \"path\": \"app/page.tsx\",\n            \"line\": 5\n          },\n          {\n            \"kind\": \"package_existence\"",
+      "new": "\"check\": \"rules:rls\",\n            \"subject\": \"NEXT_PUBLIC_NOTES_SERVICE_ROLE_KEY\",\n            \"path\": \"app/page.tsx\",\n            \"line\": 5\n          },\n          {\n            \"kind\": \"package_existence\"",
+      "k": "case_has_reviewable_expected_artifacts and findings"
+    },
+    {
+      "name": "empty case reuses the fixed project",
+      "file": "tests/fixtures/mvp0a/cases.json",
+      "old": "\"project\": \"projects/empty\"",
+      "new": "\"project\": \"projects/fixed\"",
+      "k": "empty_project_is_an_independent_negative_control"
+    },
+    {
+      "name": "findings case enables RLS",
+      "file": "tests/fixtures/mvp0a/projects/findings/supabase/migrations/0001_shared_notes.sql",
+      "old": ");",
+      "new": ");\nALTER TABLE public.shared_notes ENABLE ROW LEVEL SECURITY;",
+      "k": "findings_project_leaves_rls_disabled"
+    },
+    {
+      "name": "missing snapshot reported as complete",
+      "file": "tests/fixtures/mvp0a/cases.json",
+      "old": "\"status\": \"COMPLETED_WITH_GAPS\"",
+      "new": "\"status\": \"COMPLETED\"",
+      "k": "case_has_reviewable_expected_artifacts and missing"
+    },
+    {
+      "name": "nonexistent package no longer covered",
+      "file": "tests/fixtures/mvp0a/metadata/packages.json",
+      "old": "\"name\": \"vch-fixture-unlisted\"",
+      "new": "\"name\": \"vch-fixture-out-of-scope\"",
+      "k": "offline_inputs_cover_every_locked_dependency and findings"
+    },
+    {
+      "name": "fixed control omits RLS",
+      "file": "tests/fixtures/mvp0a/projects/fixed/supabase/migrations/0001_shared_notes.sql",
+      "old": "ALTER TABLE public.shared_notes ENABLE ROW LEVEL SECURITY;",
+      "new": "",
+      "k": "fixed_project_keeps_the_detection_surfaces"
+    },
+    {
+      "name": "prebuilt output changes without updating its provenance",
+      "file": "tests/fixtures/mvp0a/projects/findings/prebuilt/client.js",
+      "old": "VCH_FIXTURE_ONLY_NONCREDENTIAL_FINDINGS",
+      "new": "VCH_FIXTURE_ONLY_NONCREDENTIAL_CHANGED",
+      "k": "prebuilt_output_is_pinned_to_its_source and findings"
+    }
+  ]
+}
