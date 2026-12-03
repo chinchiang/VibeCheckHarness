@@ -155,7 +155,7 @@ def test_the_findings_file_records_the_split_as_done_with_the_numbers_the_code_h
     assert len(modules) == 14 and "14 個 `checks_*.py` 模組" in row
     assert {fn.__module__.split(".")[1] + ".py" for fn in moved} == set(modules)       # every module holds a group
     lines = len((PKG / "checks.py").read_text(encoding="utf-8").splitlines())
-    assert lines == 438 and "減為 438 行" in row
+    assert lines == 469 and "減為 469 行" in row
     ignores = sum(p.read_text(encoding="utf-8").count("# type: ignore") for p in PKG.glob("checks_*.py"))
     assert 140 <= ignores <= 165 and "約 150 行 `type: ignore`" in row, ignores
 

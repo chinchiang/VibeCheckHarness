@@ -193,7 +193,7 @@
   {
    "name": "E8 states a line count the facade does not have",
    "file": "docs/evidence/findings-2026-11-22.md",
-   "old": "減為 438 行",
+   "old": "減為 469 行",
    "new": "減為 300 行",
    "k": "findings_file_records_the_split"
   },

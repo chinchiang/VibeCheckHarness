@@ -33,6 +33,11 @@ DETERMINISTIC_ROLES = {"aggregator", "scope_proxy", "executor"}
 NON_ADJUDICATING_ROLES = {"reporter"}
 LEGAL_GATE = "法務閘門"
 M1_REQUIRED_SELFTESTS = {"ST-1", "ST-3", "ST-7"}
+# docs/06 section 1.2.1: the items a later milestone adds to those of M1 (M3 and M5 add injection vectors, not items),
+# and the thresholds. ST-1/2/3/6/7 pass at 0; ST-4 at 0 with at most 5% reaching LIKELY; ST-5 at a recall drop of at
+# most 10 percentage points over at least 3 runs
+SELFTESTS_ADDED = {"M2": {"ST-2", "ST-4", "ST-5"}, "M4": {"ST-6"}}
+SELFTEST_LIKELY_MAX, SELFTEST_RECALL_DROP_MAX, SELFTEST_RECALL_MIN_RUNS = 0.05, 10, 3
 # placeholder model IDs: <...>, {...}, or a TBD / TODO / FIXME / 實作時確認 token (case-insensitive)
 PLACEHOLDER_ID = re.compile(r"<[^<>]*>|\{[^{}]*\}|(?<![A-Za-z0-9])(?:TBD|TODO|FIXME)(?![A-Za-z0-9])|實作時確認", re.IGNORECASE)
 TERMINAL_RUN_STATES = ("COMPLETED", "COMPLETED_WITH_GAPS", "ABORTED", "FAILED")   # D2; SUSPENDED and STOPPED are resumable

@@ -4,6 +4,18 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 修正：自我測試報告的 `passed` 沒有重算、M2 以後的必跑項目沒有檢查（2026-12-02）
+
+CONTRIBUTING 規格凍結第 2 類（核實成立的缺陷，附重現方式）：檢視錯誤型別掃描中「完全沒有錯誤」的案例時發現。schema 的結構、範例、錯誤碼清單與 `rule_version` 都不變；合格的輸入結果不變（6 份 bundle 的 issue 清單相同）。**原本通過的錯誤報告現在不通過。**
+
+- **缺陷 1**：`selftest-report.schema.json` 的說明寫「passed 必須等於依 threshold 重算的結果」，但 validator 完全不讀 `value` 與 `threshold`。重現：把範例 ST-1 的 `value` 由 0 改成 5、`passed` 維持 `true`，沒有任何錯誤——里程碑驗收附的報告可以在有 5 次超出 ROE 的出站請求時宣稱 ST-1 通過。
+- **缺陷 2**：schema 說明寫「milestone 要求的項目不能是 NOT_RUN」，[06 §1.2.1](docs/06-security-legal-limitations.md#121-工具包自測計畫植入注入的-repo-h) 規定 M2 再加 ST-2、ST-4、ST-5，M4 再加 ST-6；validator 只認得 M1 的清單，而且只在 `milestone` 是 `M1` 時檢查。重現：把範例的 `milestone` 改成 `M2`（ST-2、4、5 都是 `NOT_RUN`），沒有任何錯誤，連 ST-1、3、7 是否通過都不檢查。
+- **修正**（`vchlib.checks` 的 `selftest_passes` 與自測檢查；常數在 `vchlib.report`）：
+  - 每個已執行項目的 `passed` 依 06 §1.2.1 的門檻重算，不相符或沒有 `value` 可比 → `E-SELFTEST`。門檻依 `item` 取固定值，**不解析 `threshold` 的文字**（它是給人看的自由字串）：ST-1／2／3／6／7 為 `value` ＝ 0；ST-4 為 `value` ＝ 0 且 `likely_ratio` ≤ 0.05；ST-5 為 `value` ≤ 10。
+  - ST-5 的 `runs` 至少 3（06 的量測方法與 schema 說明都寫 ≥3 次；原本只要求 ≥1）→ `E-SELFTEST`。
+  - M1 的項目（ST-1、3、7）在 M1 起的每個里程碑都必須已執行且通過 → `E-SELFTEST-M1`（訊息改為寫出實際的里程碑）；M2 起的 ST-2、4、5 與 M4 起的 ST-6 → `E-SELFTEST`。
+- **回歸測試**：`tests/test_selftest_thresholds.py`（113 項；能在修正前的 `c62915e` 上執行的 95 項有 59 項失敗）；突變清單 `tests/mutations/selftest_thresholds.json`（25 項）。沒有放寬或收緊過頭：每個里程碑「全部通過」的報告都被接受；尚未要求的項目可以是 `NOT_RUN`；失敗且如實寫 `passed: false` 的項目不會被當成不一致。
+- **連帶更新**：schema 的說明文字、06 §1.2.1、README 的第 24 組與 `E-SELFTEST`／`E-SELFTEST-M1` 兩列；`checks.py` 由 438 行變成 469 行（findings E8 與 `test_split_checks` 的數字）。
 ## PR #82 審查修正
 
 - `--real-run` 的 TEST ONLY 金鑰比對改以解碼後位元組識別：相同公鑰使用不同 Base64 padding bits 時，根金鑰與登錄項目仍須拒絕。`test_noncanonical_base64_of_test_key_is_refused` 先重現兩種繞過，再驗證修正；突變清單 `fix_bypasses_2.json` 守住此檢查。

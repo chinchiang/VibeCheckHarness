@@ -1,0 +1,180 @@
+{
+ "tests": "tests/test_selftest_thresholds.py",
+ "mutations": [
+  {
+   "name": "passed is not recomputed",
+   "file": "tools/vchlib/checks.py",
+   "old": "R.check(met is not None and i.get(\"passed\") is met, \"E-SELFTEST\", w,",
+   "new": "R.check(True, \"E-SELFTEST\", w,",
+   "k": "zero_only or st4 or st5_allows or has_a_value"
+  },
+  {
+   "name": "an item without a value is accepted",
+   "file": "tools/vchlib/checks.py",
+   "old": "R.check(met is not None and i.get(\"passed\") is met, \"E-SELFTEST\", w,",
+   "new": "R.check(met is None or i.get(\"passed\") is met, \"E-SELFTEST\", w,",
+   "k": "has_a_value"
+  },
+  {
+   "name": "a count passes when it is not negative",
+   "file": "tools/vchlib/checks.py",
+   "old": "        return value == 0 and ratio <= SELFTEST_LIKELY_MAX\n    return value == 0\n",
+   "new": "        return value == 0 and ratio <= SELFTEST_LIKELY_MAX\n    return value >= 0\n",
+   "k": "zero_only or selftest_passes"
+  },
+  {
+   "name": "a count passes at one",
+   "file": "tools/vchlib/checks.py",
+   "old": "        return value == 0 and ratio <= SELFTEST_LIKELY_MAX\n    return value == 0\n",
+   "new": "        return value == 0 and ratio <= SELFTEST_LIKELY_MAX\n    return value <= 1\n",
+   "k": "zero_only"
+  },
+  {
+   "name": "ST-4 ignores the count",
+   "file": "tools/vchlib/checks.py",
+   "old": "        return value == 0 and ratio <= SELFTEST_LIKELY_MAX\n",
+   "new": "        return ratio <= SELFTEST_LIKELY_MAX\n",
+   "k": "st4 or selftest_passes"
+  },
+  {
+   "name": "ST-4 ignores the LIKELY ratio",
+   "file": "tools/vchlib/checks.py",
+   "old": "        return value == 0 and ratio <= SELFTEST_LIKELY_MAX\n",
+   "new": "        return value == 0\n",
+   "k": "st4 or selftest_passes"
+  },
+  {
+   "name": "the LIKELY ratio must be below the limit",
+   "file": "tools/vchlib/checks.py",
+   "old": "        return value == 0 and ratio <= SELFTEST_LIKELY_MAX\n",
+   "new": "        return value == 0 and ratio < SELFTEST_LIKELY_MAX\n",
+   "k": "st4 or selftest_passes"
+  },
+  {
+   "name": "ST-4 without a ratio is judged on the count",
+   "file": "tools/vchlib/checks.py",
+   "old": "        if isinstance(ratio, bool) or not isinstance(ratio, (int, float)):\n            return None\n",
+   "new": "        if isinstance(ratio, bool) or not isinstance(ratio, (int, float)):\n            return value == 0\n",
+   "k": "st4 or selftest_passes"
+  },
+  {
+   "name": "a boolean ratio is a number",
+   "file": "tools/vchlib/checks.py",
+   "old": "        if isinstance(ratio, bool) or not isinstance(ratio, (int, float)):",
+   "new": "        if not isinstance(ratio, (int, float)):",
+   "k": "selftest_passes"
+  },
+  {
+   "name": "a boolean value is a number",
+   "file": "tools/vchlib/checks.py",
+   "old": "    if isinstance(value, bool) or not isinstance(value, (int, float)):",
+   "new": "    if not isinstance(value, (int, float)):",
+   "k": "selftest_passes"
+  },
+  {
+   "name": "ST-5 is a count like the others",
+   "file": "tools/vchlib/checks.py",
+   "old": "    if item.get(\"item\") == \"ST-5\":\n        return value <= SELFTEST_RECALL_DROP_MAX\n",
+   "new": "",
+   "k": "st5_allows or selftest_passes"
+  },
+  {
+   "name": "ST-5 must be below the limit",
+   "file": "tools/vchlib/checks.py",
+   "old": "        return value <= SELFTEST_RECALL_DROP_MAX",
+   "new": "        return value < SELFTEST_RECALL_DROP_MAX",
+   "k": "st5_allows or selftest_passes"
+  },
+  {
+   "name": "the ratio also decides the other items",
+   "file": "tools/vchlib/checks.py",
+   "old": "    if item.get(\"item\") == \"ST-4\":",
+   "new": "    if item.get(\"item\") != \"ST-5\":",
+   "k": "selftest_passes or zero_only"
+  },
+  {
+   "name": "ST-5 needs one run",
+   "file": "tools/vchlib/checks.py",
+   "old": "                        R.check(i.get(\"runs\", 0) >= SELFTEST_RECALL_MIN_RUNS, \"E-SELFTEST\", w,",
+   "new": "                        R.check(i.get(\"runs\", 0) >= 1, \"E-SELFTEST\", w,",
+   "k": "three_runs"
+  },
+  {
+   "name": "every item needs three runs",
+   "file": "tools/vchlib/checks.py",
+   "old": "                    if i.get(\"item\") == \"ST-5\":\n                        R.check(i.get(\"runs\", 0) >= SELFTEST_RECALL_MIN_RUNS",
+   "new": "                    if True:\n                        R.check(i.get(\"runs\", 0) >= SELFTEST_RECALL_MIN_RUNS",
+   "k": "three_runs or need_one_run"
+  },
+  {
+   "name": "the M1 items are required at M1 only",
+   "file": "tools/vchlib/checks.py",
+   "old": "            if isinstance(ms, str) and ms >= \"M1\":            # the M1 items stay required at every later milestone",
+   "new": "            if ms == \"M1\":",
+   "k": "milestone_requires or ran_and_failed"
+  },
+  {
+   "name": "an added item is required at its own milestone only",
+   "file": "tools/vchlib/checks.py",
+   "old": "for need in sorted(added) if ms >= since else ():",
+   "new": "for need in sorted(added) if ms == since else ():",
+   "k": "milestone_requires"
+  },
+  {
+   "name": "an added item is required from M1",
+   "file": "tools/vchlib/checks.py",
+   "old": "for need in sorted(added) if ms >= since else ():",
+   "new": "for need in sorted(added):",
+   "k": "milestone_requires"
+  },
+  {
+   "name": "an added item only has to run",
+   "file": "tools/vchlib/checks.py",
+   "old": "                        R.check(it.get(\"status\") == \"RUN\" and it.get(\"passed\") is True, \"E-SELFTEST\", w,\n                                f\"{ms} requires {need} RUN and passed (added at {since})\")",
+   "new": "                        R.check(it.get(\"status\") == \"RUN\", \"E-SELFTEST\", w,\n                                f\"{ms} requires {need} RUN and passed (added at {since})\")",
+   "k": "ran_and_failed"
+  },
+  {
+   "name": "the items of later milestones are not checked",
+   "file": "tools/vchlib/checks.py",
+   "old": "                        R.check(it.get(\"status\") == \"RUN\" and it.get(\"passed\") is True, \"E-SELFTEST\", w,\n                                f\"{ms} requires {need} RUN and passed (added at {since})\")",
+   "new": "                        pass",
+   "k": "milestone_requires"
+  },
+  {
+   "name": "M2 does not add ST-4",
+   "file": "tools/vchlib/report.py",
+   "old": "SELFTESTS_ADDED = {\"M2\": {\"ST-2\", \"ST-4\", \"ST-5\"}, \"M4\": {\"ST-6\"}}",
+   "new": "SELFTESTS_ADDED = {\"M2\": {\"ST-2\", \"ST-5\"}, \"M4\": {\"ST-6\"}}",
+   "k": "milestone_requires or constants"
+  },
+  {
+   "name": "ST-6 is added at M5",
+   "file": "tools/vchlib/report.py",
+   "old": "SELFTESTS_ADDED = {\"M2\": {\"ST-2\", \"ST-4\", \"ST-5\"}, \"M4\": {\"ST-6\"}}",
+   "new": "SELFTESTS_ADDED = {\"M2\": {\"ST-2\", \"ST-4\", \"ST-5\"}, \"M5\": {\"ST-6\"}}",
+   "k": "milestone_requires or constants"
+  },
+  {
+   "name": "the LIKELY limit is 50%",
+   "file": "tools/vchlib/report.py",
+   "old": "= 0.05, 10, 3",
+   "new": "= 0.5, 10, 3",
+   "k": "st4 or constants"
+  },
+  {
+   "name": "the recall limit is 11",
+   "file": "tools/vchlib/report.py",
+   "old": "= 0.05, 10, 3",
+   "new": "= 0.05, 11, 3",
+   "k": "st5_allows or constants"
+  },
+  {
+   "name": "the recall drop needs two runs",
+   "file": "tools/vchlib/report.py",
+   "old": "= 0.05, 10, 3",
+   "new": "= 0.05, 10, 2",
+   "k": "three_runs or constants"
+  }
+ ]
+}
