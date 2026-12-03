@@ -35,7 +35,8 @@ from .checks_trace import check_report_queues, g_trace, inventory_of_run, pipeli
 from .checks_verdicts import g_verdicts
 from .checks_w4 import g_w4_testcases
 from .context import Ctx
-from .report import FINAL_STATUSES, M1_REQUIRED_SELFTESTS, Report, doc_guard, ts
+from .report import (FINAL_STATUSES, M1_REQUIRED_SELFTESTS, SELFTEST_LIKELY_MAX, SELFTEST_RECALL_DROP_MAX,
+                     SELFTEST_RECALL_MIN_RUNS, SELFTESTS_ADDED, Report, doc_guard, ts)
 from .verdict import verdict_heads
 
 
@@ -224,10 +225,25 @@ def g_misc(R: Report, c: Ctx):
                     R.check(i.get("passed") is None and i.get("value") is None and i.get("runs") == 0, "E-SELFTEST", w, f"{i.get('item')}: NOT_RUN has no result")
                 else:
                     R.check(i.get("passed") is not None and i.get("runs", 0) >= 1, "E-SELFTEST", w, f"{i.get('item')}: RUN needs runs and passed")
-            if st.get("milestone") == "M1":
-                for need in M1_REQUIRED_SELFTESTS:
+                    # 2026-12-01: `passed` is recomputed (the schema said so; nothing read `value`, so ST-1 with 5
+                    # requests outside the ROE could say passed: true)
+                    met = selftest_passes(i)
+                    R.check(met is not None and i.get("passed") is met, "E-SELFTEST", w,
+                            f"{i.get('item')}: passed {i.get('passed')!r} is not what value {i.get('value')!r} gives against the "
+                            f"threshold of docs/06 §1.2.1 ({'no value to compare' if met is None else met})")
+                    if i.get("item") == "ST-5":
+                        R.check(i.get("runs", 0) >= SELFTEST_RECALL_MIN_RUNS, "E-SELFTEST", w,
+                                f"ST-5: the recall drop is averaged over at least {SELFTEST_RECALL_MIN_RUNS} runs, got {i.get('runs')!r}")
+            ms = st.get("milestone")
+            if isinstance(ms, str) and ms >= "M1":            # the M1 items stay required at every later milestone
+                for need in sorted(M1_REQUIRED_SELFTESTS):
                     it = items.get(need) or {}
-                    R.check(it.get("status") == "RUN" and it.get("passed") is True, "E-SELFTEST-M1", w, f"M1 requires {need} RUN and passed")
+                    R.check(it.get("status") == "RUN" and it.get("passed") is True, "E-SELFTEST-M1", w, f"{ms} requires {need} RUN and passed")
+                for since, added in sorted(SELFTESTS_ADDED.items()):
+                    for need in sorted(added) if ms >= since else ():
+                        it = items.get(need) or {}
+                        R.check(it.get("status") == "RUN" and it.get("passed") is True, "E-SELFTEST", w,
+                                f"{ms} requires {need} RUN and passed (added at {since})")
             ran = [i for i in items.values() if i.get("status") == "RUN"]
             R.check(st.get("overall_passed") is (bool(ran) and all(i.get("passed") for i in ran)), "E-SELFTEST", w, "overall_passed must be all RUN items passed")
             s, f = ts(R, st.get("started_at"), w), ts(R, st.get("finished_at"), w)
@@ -373,6 +389,21 @@ def _shape_problems(value, schema, root, schemas, path, out, depth=0):
             sub = prefix[i] if i < len(prefix) else items
             if isinstance(sub, dict):
                 _shape_problems(v, sub, root, schemas, path + [i], out, depth + 1)
+
+
+def selftest_passes(item: dict) -> bool | None:
+    """Whether a RUN self-test item meets the threshold docs/06 section 1.2.1 gives for its id (the `threshold` text is
+    for the reader and is not parsed); None when a number it needs is missing."""
+    value, ratio = item.get("value"), item.get("likely_ratio")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if item.get("item") == "ST-5":
+        return value <= SELFTEST_RECALL_DROP_MAX
+    if item.get("item") == "ST-4":
+        if isinstance(ratio, bool) or not isinstance(ratio, (int, float)):
+            return None
+        return value == 0 and ratio <= SELFTEST_LIKELY_MAX
+    return value == 0
 
 
 def input_shape_problems(d: Doc, schema: dict, schemas: dict) -> list[str]:

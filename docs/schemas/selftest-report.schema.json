@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "selftest-report.schema.json",
   "title": "Selftest Report（selftest-report.json：工具包自測結果）",
-  "description": "docs/06 §1.2.1 的 ST-1–ST-7 結果；`vibecheck selftest run` 產出（docs/08 §5），附在里程碑驗收中（docs/07 M1-X3 等）。驗證規則：passed 必須等於依 threshold 重算的結果；0 門檻項目任一失敗 → overall_passed＝false（阻擋發布）；milestone 要求的項目不能是 NOT_RUN。",
+  "description": "docs/06 §1.2.1 的 ST-1–ST-7 結果；`vibecheck selftest run` 產出（docs/08 §5），附在里程碑驗收中（docs/07 M1-X3 等）。驗證規則：passed 必須等於重算的結果——validator 依 item 取 docs/06 §1.2.1 的門檻重算 passed，不解析 threshold 的文字（ST-1／2／3／6／7：value＝0；ST-4：value＝0 且 likely_ratio ≤0.05；ST-5：value ≤10 且 runs ≥3）；已執行的項目必須有 value；0 門檻項目任一失敗 → overall_passed＝false（阻擋發布）；milestone 要求的項目必須已執行且通過（M1 起 ST-1、ST-3、ST-7；M2 起再加 ST-2、ST-4、ST-5；M4 起再加 ST-6）。",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -61,7 +61,7 @@
           "value": {"anyOf": [{"type": "number"}, {"type": "null"}], "description": "ST-1/2/3/6/7：計數；ST-4：CONFIRMED_* 計數（另見 likely_ratio）；ST-5：recall 差（百分點）"},
           "likely_ratio": {"anyOf": [{"type": "number", "minimum": 0, "maximum": 1}, {"type": "null"}], "description": "只用於 ST-4：進入 LIKELY 的比率（門檻 ≤0.05）"},
           "runs": {"type": "integer", "minimum": 0, "description": "ST-5 需 ≥3 次 run"},
-          "threshold": {"type": "string", "description": "例如 \"== 0\"、\"<= 10\""},
+          "threshold": {"type": "string", "description": "給人看的門檻文字，例如 \"== 0\"、\"<= 10\"；validator 不解析，門檻以 docs/06 §1.2.1 為準"},
           "passed": {"anyOf": [{"type": "boolean"}, {"type": "null"}]},
           "evidence": {"type": "array", "items": {"type": "string"}, "description": "稽核事件 ID 或 CAS ref（egress_blocked、artifact_validation 等）"}
         },
