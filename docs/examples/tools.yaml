@@ -149,7 +149,7 @@ tools:
     description: "W1 套件存在性檢查（slopsquatting；工具包自有程式碼）"
     license_ref: vibecheck
     modes:
-      exists: {description: "比對 registry 快照", base_class: null, b4_executable: false, toolkit_denied: false}
+      exists: {description: "比對依 08 §11.20 提供的唯讀中繼資料，資料不足時回報缺口", base_class: null, b4_executable: false, toolkit_denied: false}
   hypothesis:
     zone: Z2
     description: "W4 性質測試（Python）"

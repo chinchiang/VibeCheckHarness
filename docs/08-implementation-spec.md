@@ -85,7 +85,7 @@ L0  errors, models
    - `scope_proxy`、`executor`、`snapshot` 不 import `gateway`、`store`、`graph`、`gates`；
    - 它們可以 import `errors`、`models`、`keys`、`config`、`adapters`、`pii`；
    - Z3 映像不包含 Z1 的模組（§1.3），這一條由映像內容測試再檢查一次。
-5. **網路出站只允許**：`gateway` 連 LLM 端點；`executor` 經 `scope_proxy` 連目標；`sandbox` 只連 Z2 的鏡像（`mirror_only`）；`reporter` 的 publisher 只連設定的程式碼託管平台 API，而且只在委任設定開啟時（§11.16）。其他模組開 socket 一律視為違規。
+5. **網路出站只允許**：`gateway` 連 LLM 端點；`executor` 經 `scope_proxy` 連目標；`sandbox` 只連 Z2 的鏡像（`mirror_only`）；`reporter` 的 publisher 只連設定的程式碼託管平台 API，而且只在委任設定開啟時（§11.16）。單機 Lite 的套件中繼資料查詢另依 §11.20，由主機在核准後執行。其他模組開 socket 一律視為違規。
 6. **`agents` 只依賴 `ModelGateway` 這個 Protocol**，不依賴 `gateway` 的實作。
 7. **只有 `lgapi` 可以 import `langgraph`**（v0.5；v0.4 是 `graph`）。`nodes` 與 `graph` 都只使用 `lgapi` 重新匯出的 `interrupt`、`Send`、`Command`，測試時可以換成假物件。
 8. `keys` 不依賴 `policy`；`policy` 使用 `keys`。
@@ -1052,7 +1052,7 @@ $VIBECHECK_AUDIT_ROOT/<engagement_id>/
 - T-13 `W0_inventory`：secrets 掃描 adapter、路徑黑名單、遮罩對照表、`inventory:*`（含 §11.1 的合併步驟、`features[]` 與 `blind_spots`）、SBOM、`redaction_map_ref` 寫入 run 紀錄。
   - 驗收：`invoices-app` 的 inventory 在 `endpoints[]` 列出 `GET /api/invoices/{id}`（`routes/invoices.ts` 第 40 行；第 42 行是 K-005 的 sink，不是端點），而且 `db.tables[]` 中 `name: invoices` 的 `rls_enabled` 為 `false`（與 [inventory 範例](schemas/examples/inventory.example.json) 相同）；N-05、N-06。
   - MVP-0 另需 `inventory:nextjs` 與 `inventory:baas_client`：`notes-rls-app` 的 `shared_notes` 為 `rls_enabled: false`，公開前綴的變數有 `public_prefix: true`。
-- T-14 `W1_static` 與 `LA_static`：W1 的 adapter、遮罩、每個 SARIF result 拆成獨立的 CAS 物件（§11.2 第 1 步）、套件存在性（經 Z2 的 metadata 鏡像）。ToolResult 的正規化與合併屬於 M2（§11.2）。
+- T-14 `W1_static` 與 `LA_static`：W1 的 adapter、遮罩、每個 SARIF result 拆成獨立的 CAS 物件（§11.2 第 1 步）。套件存在性依 [§11.20](#1120-lite-的單機部署-profile-與-vibecheck-inith) 選擇資料來源。MVP-0a 預設讀取具版本且涵蓋範圍明確的本機快照，資料不足時按該節記錄檢查缺口。Lite 單機只在委任簽章與來源核准均通過驗證後，才由主機查詢公開套件登錄服務。三區部署的線上查詢走 Z2 的 metadata 鏡像。ToolResult 的正規化與合併屬於 M2（§11.2）。
   - 驗收：每個工具都產出 SARIF；單一工具失敗會列為缺口；`notes-rls-app` 的幻覺套件被標出。
   - `inventory:express` 所依賴的 SAST 引擎輸出格式，也在這張工單以測試確認。
 - T-15 `scope_proxy`＋`executor`（最小版）＋mTLS 通道：`verify_ownership`、`http_get`、以 `z3_executor` 金鑰簽署結果。
@@ -1126,7 +1126,7 @@ $VIBECHECK_AUDIT_ROOT/<engagement_id>/
 | [11.16 SARIF 輸出與報告回饋](#1116-sarif-輸出與報告回饋) | M-G6、H-B5 | SARIF 對應、`fingerprint`、publisher | `E-CLUSTER-FINGERPRINT`、`E-CLUSTER-BASELINE` | M2（白箱 SARIF）、M4 | MVP-0 |
 | [11.17 確定性輔助規則](#1117-確定性輔助規則) | M-G5 | 嚴重度 rubric、敘事 linter、B2 merger 鍵、W4 防護測試、本地 RLS 測試、Z2 建置政策、PII 偵測器 | `E-REPORT-METRICS` | M2–M4 | MVP-0 起 |
 
-- 「MVP」欄已與 [07 §1.1](07-roadmap.md#11-分段-mvp) 的分段 MVP 對照：MVP-0 是白箱、不連網（W0–W5、SARIF、`provisional`）；MVP-1 是本地拋棄式目標（寫入範圍、種子、本地 Scope Proxy）；MVP-2 是 staging 的 S0／S1（TLS 終結、`platform_project`、whoami、`build_identity`）；MVP-3 以後才有多輪 LLM 測試。
+- 「MVP」欄已與 [07 §1.1](07-roadmap.md#11-分段-mvp) 的分段 MVP 對照：MVP-0 是白箱、不對受測目標送出網路請求（W0–W5、SARIF、`provisional`）；MVP-1 是本地拋棄式目標（寫入範圍、種子、本地 Scope Proxy）；MVP-2 是 staging 的 S0／S1（TLS 終結、`platform_project`、whoami、`build_identity`）；MVP-3 以後才有多輪 LLM 測試。
 
 ### 11.1 W0 盤點抽取器與支援矩陣
 
@@ -2186,7 +2186,7 @@ W4 需要安裝相依並建置受測程式 [H]：
 | 身分 | 金鑰登錄中 `person_id: z3-executor`、角色只有 `z3_executor`（`E-KR-SERVICE`：服務身分不得兼任任何人員角色，不能當發起者或核准者） |
 | 金鑰存放 | 獨立行程，以不同的 OS 使用者（或作業系統 keychain）持有私鑰；Z1（Run Controller、Audit Writer）的行程讀不到。Team／Full 放在另一台主機；`three_zone` 的 Lite 可以在同一台機器，但仍是獨立行程與使用者。例外：`deployment_profile: single_host` 的 Lite 用本機錨點（同一個 OS 使用者的子行程，[§11.20](#1120-lite-的單機部署-profile-與-vibecheck-inith)），報告標示 `audit_anchor: local` |
 | 介面 | RPC `countersign(request) → response`（第十四輪內部審查 C5 改寫）：request＝`{engagement_id, run_id, seq, draft_anchor_event, lines_since_last_anchor}`（`draft_anchor_event` 是還沒有 `anchor_counter` 與副簽的錨點事件）；response＝`{anchor_counter, countersignature}`。Z3 以 `(run_id, seq, event_sha256)` 為冪等鍵：同一個請求重送回傳同一個計數與簽章（Z3 簽了、Z1 當掉再重送時不會多消耗編號，否則錨點編號會出現缺口、`E-AUDIT-ANCHOR-GAP` 誤報）；計數器與每個 run 上一個錨點的 hash 都持久化在 Z3。Z3 重算這段的 `prev_hash` 鏈與錨點事件的 `event_sha256`（`anchor_counter` 在被簽的 hash 內，所以由 Z3 編號並一起回傳），以 `vibecheck/audit_anchor/v2` domain tag 簽 `{domain, run_id, seq, prev_hash, event_sha256}`。鏈接不上或編號倒退 → 拒簽；Z1 寫稽核事件 `anchor_rejected`（[03 §13.2](03-system-architecture.md#132-事件類型enum)，payload 帶 Z3 回傳的理由），run 進 `SUSPENDED`。**傳輸**（2026-11-22 內部審查）：`three_zone` 走 §1.3 的 Z1→Z3 mTLS HTTP JSON API（`POST /v1/anchors/countersign`，呼叫者以 Z1 控制平面憑證認證）；`single_host` 由 CLI 啟動子行程，以 stdin／stdout 各傳一份相同的 JSON。型別與例外見 §2.3 的 `AnchorCountersigner`：拒簽是 `AnchorRejected`（理由 `chain_mismatch`／`counter_regression`／`unknown_run`／`malformed_request`），不重試；單次呼叫逾時 10 秒（§6.2） |
-| 不做 | MVP-0 沒有 Z3 自產的事件（`tool_invocation_*` 在 Z2、沒有 `sandbox_job_*`、沒有所有權驗證），所以 03 §13.1 的「核對 Z3 自己產生的事件」留到 MVP-1 的完整 Z3（[09 BL-36](09-backlog.md)）；沒有網路出站 |
+| 不做 | MVP-0 沒有 Z3 自產的事件（`tool_invocation_*` 在 Z2、沒有 `sandbox_job_*`、沒有所有權驗證），所以 03 §13.1 的「核對 Z3 自己產生的事件」留到 MVP-1 的完整 Z3（[09 BL-36](09-backlog.md)）。副簽服務不得主動對外連線。三區部署接受 Z1 的內部 mTLS 請求，單機部署以 stdin／stdout 傳輸 |
 | 信任界線 | 副簽只證明「這些行在簽章時已存在、之後沒被改」。Lite 的一人同時持有 Z1 與 Z3 的金鑰，整條鏈仍可重寫（[06 §3](06-security-legal-limitations.md#3-做不到不承諾的事) #16、#26），報告維持 `evidential: self_attested`；Team／Full 的 Z3 主機由不同的人管理才有對外證據力 |
 | 可用性 | 服務不可用時 Audit Writer 不能寫錨點，依 §6.1 的 `Z3Unavailable` 處理（唯一的一版；第十四輪內部審查之前這裡寫「等待」、§6.1 寫 `SUSPENDED`）：依 §6.2 重試，用盡 → run `SUSPENDED`，寫 `run_status_changed`，結束碼 9；需要錨定的事件（關卡決定、階段結束、`audit.anchor_interval_events` 的計數到期）在 Z3 恢復並寫入錨點之前**不寫入**（fail-closed，[03 §13.1](03-system-architecture.md#131-稽核事件格式audit-eventschemajsonh)），所以關卡決定在 Z3 不可用期間不會生效 |
 
@@ -2206,7 +2206,7 @@ W4 需要安裝相依並建置受測程式 [H]：
 | 報告標示 | 報告清單 `audit_anchor: "local"`（`E-REPORT-ANCHOR`），首頁在「單人模式」字樣旁加「稽核鏈為本機錨點，不能作為對外證據」；`evidential` 仍是 `self_attested` | `three_zone` 為 `"countersigned"` |
 | Z2 沙箱 | 需要容器執行環境：Linux 用 gVisor 或 rootless 容器；macOS／Windows 用 Docker Desktop、Podman machine 或 WSL2 內的容器（都是 Linux VM 內的容器）。容器一律 `--network none`、唯讀掛載 repo。`vibecheck doctor` 找不到容器執行環境時結束碼非 0；此時只能跑「確定性最小切片」中不執行受測程式碼的部分（見下） | 三區部署只接受 gVisor |
 | checkpointer | SqliteSaver，檔案在 `--dir` 之下；同一個目錄同時只允許一個 run（檔案鎖） | 三區部署用 PostgresSaver（§7.1） |
-| 套件存在性 | 允許直連公開 registry 的中繼資料 API（只送套件名稱與版本，不下載內容）；`vibecheck init` 會顯示「套件名稱會送到公開 registry」並要求確認，拒絕時 W1 的套件存在性檢查列為 gap | 三區部署一律經鏡像 |
+| 套件存在性 | 預設讀取具版本且明示涵蓋範圍的本機資料。只有涵蓋該套件的資料才可支持「不存在」的結論。操作者可在 `vibecheck init` 核准主機查詢公開套件登錄服務的中繼資料 API，只傳送套件名稱與版本。離線資料不足且未能取得可用的查詢結果時，記錄檢查缺口（gap）。 | 三區部署的線上套件查詢一律經鏡像 |
 | 模型呼叫 | 與三區部署相同：只經 Model Gateway，遮罩先於任何 LLM 呼叫（MVP0-X2） | 沒有差別 |
 | 資料等級與可用模型 | 未標記的 repo 仍是 C 級（fail-closed，[03 §8.4](03-system-architecture.md#84-資料治理)），而單人開發者通常沒有任何供應商的 ZDR 確認，所以**預設情況下沒有雲端模型可用**。`vibecheck init` 不替使用者降級，而是列出三條路並要求本人選一條、寫進委任設定：(1) repo 已公開或本人確認不含機密 → 資料等級宣告為 P，雲端模型可用；(2) 使用自架模型（`z4_model_hosts`）；(3) 只跑確定性最小切片（不呼叫任何模型）。都不選就不產生委任設定 | 規則相同；差別只在 Team／Full 通常由組織取得 ZDR |
 
@@ -2215,13 +2215,42 @@ W4 需要安裝相依並建置受測程式 [H]：
 1. 檢查環境：Python 版本、keychain 是否可用、容器執行環境（同 `vibecheck doctor`）。
 2. 產生三把 Ed25519 金鑰，存入 keychain（或通行碼加密的金鑰檔）。私鑰不寫進 `DIR`。
 3. 寫出 `DIR/key-registry.yaml`：一個人員項目（本人，持有 Lite 需要的全部角色）與 `z3-executor` 服務項目，以根金鑰簽章。
-4. 寫出委任設定**草稿** `DIR/engagement.yaml`：`assurance_profile: lite`、`deployment_profile: single_host`、`role_consolidation`（聲明文字由本人確認）、資料等級、預算、允許的模型、跨境聲明。草稿不帶簽章。
-5. 顯示草稿的重點（範圍、資料等級、會呼叫哪些模型供應商、套件名稱是否送公開 registry），本人確認後以人員金鑰簽章。這一步就是 G0a 的核准（[07 §1.3](07-roadmap.md#13-lite-的使用者-pilot-與降階路徑-h) 的人工操作契約）。
+4. 寫出委任設定**草稿** `DIR/engagement.yaml`：`assurance_profile: lite`、`deployment_profile: single_host`、`role_consolidation`（聲明文字由本人確認）、資料等級、預算、允許的模型、跨境聲明、`public_package_registry`（預設 `null`）。草稿不帶簽章。
+5. 顯示草稿的重點（範圍、資料等級、會呼叫哪些模型供應商、套件名稱與版本是否送往公開登錄服務及其 HTTPS 來源），本人可選擇維持 `null` 或把核准的來源寫入 `public_package_registry`，確認草稿後以人員金鑰簽章。這一步就是 G0a 的核准（[07 §1.3](07-roadmap.md#13-lite-的使用者-pilot-與降階路徑-h) 的人工操作契約）。
 6. 不覆寫既有的 `DIR`：目錄已有金鑰登錄或委任設定時結束碼非 0，要重來必須指定新的目錄或先由本人移除舊的。
 
-`init` 不啟動 run、不呼叫任何模型、不連網（步驟 1 的環境檢查除外，它也不連網）。
+`init` 全程離線，完成後由操作者另行啟動 run。
+
+**W1 套件中繼資料契約**
+
+- 以 W0 的 SBOM 與已遮罩的相依資訊建立查詢清單，只保留套件生態系、名稱及可取得的版本。先讀取具版本的本機快照，並核對資料涵蓋範圍。
+- 資料不足且允許線上查詢時，三區部署在 Z2 經核准的中繼資料鏡像補足。Lite 單機由主機依下方出站規則補足。主機僅取得中繼資料，將回應轉為資料紀錄後唯讀交付 Z2，並記錄來源及查詢時間。
+- 兩條路徑均由 Z2 的 `pkgcheck:exists` 產生檢查結果，保留既有 W1／Z2 工具事件與 §11.2 的正規化流程。每筆輸入須能對應至查詢清單，包含來源、版本或查詢時間、涵蓋範圍與可用的中繼資料。只有具涵蓋範圍且可確認不存在的資料才支持不存在的發現。資料不足一律記為未知，包含快照未涵蓋、拒絕查詢、查詢失敗及回應無法驗證等情況，並記錄檢查缺口。
+- 缺少容器時，MVP-0a 可用工具包自有的靜態檢查處理本機快照，沿用相同輸入及缺口規則。此路徑保持離線，在切片產物中記錄結果及降階原因。
+
+**出站規則**
+
+- MVP-0a 預設完全離線。驗收使用固定且具版本的本機套件與相依弱點資料，並以網路紀錄確認沒有出站。
+- 啟用選用的套件中繼資料查詢時，主機須在發出查詢前驗證委任簽章，並確認已簽署的 `public_package_registry` 與工具支援的公開登錄服務 HTTPS 來源完全相符。省略或 `null` 表示停用。請求只傳送必要的套件名稱與版本，不跟隨跨來源轉址。驗收核對核准時的來源及傳輸欄位，並確認停用或簽章驗證失敗時零查詢。沙箱維持 `--network none`。
+- 完整 MVP-0 啟用模型時，僅由模型閘道（Model Gateway）依委任設定向核准的端點傳送已遮罩的資料。以稽核檔與出站紀錄核對端點及遮罩順序。各模式均禁止向受測目標發送網路請求。
 
 **確定性最小切片**（MVP-0 的第一個可交付物，[07 §1.1](07-roadmap.md#11-分段-mvp) 的 MVP-0a）：W0（secrets 掃描與遮罩、inventory）＋W1（SCA、套件存在性、確定性規則）＋SARIF 輸出。沒有任何 LLM 呼叫，所以不需要模型金鑰、Model Gateway 與 G1；產出是 inventory、工具結果與 SARIF（只有工具來源的 result），沒有裁決、沒有叢集投票、沒有報告清單。它的用途是讓第一個使用者在最少設定下拿到結果，並提早驗證 W0 抽取器與 SARIF 的穩定性（MVP0-X1 的三個植入問題都必須在這個切片就找得到）。
+
+MVP-0a 發布 `inventory.json`、`tool-results.json`、`results.sarif` 與 `status.json`。驗收以這些產物核對工具結果及執行狀態。
+
+首版離線相依檢查的介面為 `vchlib.w1_dependencies.check_dependencies`。呼叫端提供已核准的專案目錄、應排除的專案相對檔名，以及套件與相依弱點快照的本機路徑。檢查讀取根目錄的 `package.json` 及 npm v2/v3 鎖檔。有 `npm-shrinkwrap.json` 時優先使用。套件存在性以直接宣告為範圍，支援確切版本，以及用一致的鎖檔辨識 `*`、`^x.y.z`、`~x.y.z` 所解析的穩定版本。相依弱點比對使用鎖檔中的直接及遞移套件版本。未支援的來源或無法解析的版本記錄缺口。
+
+兩份快照各自記錄 `ecosystem`、`source`、`version` 及涵蓋的名稱與版本。套件快照的 `packages` 記錄已知套件版本。相依弱點快照的 `advisories` 記錄已知受影響的名稱、版本及公告識別碼。命中資料可直接回報。只有快照明列涵蓋且查無紀錄時，才可回報套件不存在或該版本無已知公告。快照缺失、無效或涵蓋不足時，保留另一項檢查的結果並記錄缺口。W1 正規化讀取 `pkgcheck:exists` 的 `absent` 結果與 `sca:offline` 的公告命中，缺口傳至執行狀態。
+
+`vchlib.w1_toolresults.run_w1` 接收同一 run 的 W0 盤點、遮罩紀錄與遮罩金鑰，並讀取操作者選用的本機快照。套件宣告與鎖檔的 SHA-256 須與 W0 盤點相符。輸出含 §11.2 的 `ToolResult`、檢查缺口、快照版號與來源，以及可用結果識別碼回查的秘密資訊位置與 HMAC。套件結果同時附宣告或鎖檔的相對檔名和行號。組合後的符號與來源欄位也會比對 W0 和已核對前端產物偵測到的秘密資訊。符號命中時保留可公開的檔案與行號並記錄缺口。來源定位或公告識別碼命中時略過該筆結果，保留其他檢查。相同的規則、工具版本、位置或套件與工具指紋產生相同識別碼，跨 run 可比對。秘密資訊以偵測器及來源區段區分，同一提交換用遮罩金鑰重跑仍可比對。值的 HMAC 留在該次執行的證據。SARIF 與 CAS 參照在對應產物建立時填入。
+
+可選的前端產物來源紀錄提供 W0 已盤點的來源檔與 JavaScript 產物路徑及其 SHA-256。名稱規則依 §11.17 先執行。可核對的本機產物再接受遮罩掃描與公開變數字面值分類，首版辨識直接指派字串的宣告。Supabase 公開名稱中的 JWT 若帶有 `service_role`，保留命中位置與 HMAC。無法核對產物或無法辨識應檢查的 Supabase 變數值時，保留名稱結果並記錄缺口。W0 輸入或遮罩對照無法使用時，回傳 `FAILED` 且無工具結果。具備可用結果或已完成檢查時，依缺口決定 `COMPLETED` 或 `COMPLETED_WITH_GAPS`。
+
+**MVP-0a 離線驗收**採用同一組固定輸入及以下對照案例：
+
+- **有發現。** 使用涵蓋測試套件的固定快照，三項植入問題均有對應的工具結果及 SARIF 紀錄。
+- **缺資料。** 移除套件快照或使用涵蓋範圍不足的快照，確認其他可執行的檢查完成後，`status.json` 記為 `COMPLETED_WITH_GAPS`。在 `gaps` 記錄未完成的檢查識別碼及原因，保留已執行檢查的結果。套件存在性未能確認時，SARIF 不產生該套件不存在的發現。
+- **已執行但無發現。** 使用完整快照與無預期發現的對照輸入，確認所有選定檢查完成。`status.json` 記為 `COMPLETED`，`gaps` 為空且發現數為零，並產出有效的空 SARIF。
 
 **信任界線**（與 [06 §3](06-security-legal-limitations.md#3-做不到不承諾的事) #16、#26 一致）：單機 profile 的簽章、錨點與收件時間都由同一個人、同一台機器產生，只供自查。它保留完整的資料格式，是為了讓同一份產出日後能在 `three_zone` 部署下重跑比對，不是為了證據力。
 

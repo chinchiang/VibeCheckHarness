@@ -277,7 +277,7 @@ flowchart TD
   - L2 以上的引用都有觸發（`E-INVARIANT-LEVEL`）。
 
 ### W1 確定性掃描（建立基準，不用 LLM）
-- **輸入**：repo、SBOM、`secrets-redaction-map`、W0 inventory。執行位置：Z2 程式執行沙箱（見 [03 §2](03-system-architecture.md#2-部署與信任區)）。
+- **輸入**：repo、SBOM、`secrets-redaction-map`、W0 inventory，以及依 [08 §11.20](08-implementation-spec.md#1120-lite-的單機部署-profile-與-vibecheck-inith) 提供的套件中繼資料。完整 W1 在 Z2 程式執行沙箱執行，MVP-0a 的單機降階適用同節（見 [03 §2](03-system-architecture.md#2-部署與信任區)）。
 - **工具**（輸出一律轉為 **SARIF 2.1.0** [V][E:whitebox-17]；SARIF 內的程式片段也套用遮罩；多工具結果的正規化與合併見 [08 §11.2](08-implementation-spec.md#112-工具結果正規化與合併)）：
 
 | 類別 | 工具 | 注意 |
@@ -286,14 +286,14 @@ flowchart TD
 | SAST（Python） | Bandit（Apache-2.0，有 SARIF formatter）[V][E:whitebox-08] | — |
 | SAST（選用） | CodeQL（`codeql:analyze`） | CodeQL 條款允許在 GitHub.com 上託管與維護的開源碼庫做 CI／CD 的資料庫產生，限制只及於其他情境，例如私有碼 [P][E:whitebox-07][E:whitebox-53]。法務閘門結案前不註冊；CodeQL 只可用於符合上述條件的開源 repo（[07 §3](07-roadmap.md#3-入口閘門法務與查證)） |
 | 相依漏洞 | OSV-Scanner（Apache-2.0）[V][E:whitebox-11]、Grype（EPSS／KEV 排序）[V][E:whitebox-14] | OSV-Scanner 的可達性判斷（call analysis）是選配功能，且不是每個生態系都支援 [V][E:whitebox-11] |
-| 套件存在性 | 自建檢查：每個相依到 registry（經 Z2 的鏡像或 metadata 代理）查存在性、首次發布時間、下載量 | 對應套件幻覺：19.7% 的套件引用是幻覺名稱；43% 的幻覺名稱在 10 次重複查詢中每次都出現 [V][E:vibe_risks-13][E:vibe_risks-15] |
+| 套件存在性 | `pkgcheck:exists` 讀取唯讀中繼資料以判定套件是否存在。首發時間與下載量在資料可用時一併評估。資料來源與缺口處理依 [08 §11.20](08-implementation-spec.md#1120-lite-的單機部署-profile-與-vibecheck-inith) | 對應套件幻覺：19.7% 的套件引用是幻覺名稱；43% 的幻覺名稱在 10 次重複查詢中每次都出現 [V][E:vibe_risks-13][E:vibe_risks-15] |
 | RLS（自有規則） | 從 repo 的 SQL migration 確定性解析 `ENABLE ROW LEVEL SECURITY`、`CREATE POLICY`、`SECURITY DEFINER`，與 W0 `db` 對照 | 規則例：資料表沒有啟用 RLS；啟用了但沒有 policy；policy 對所有資料列都成立（例如 `USING (true)`）；`SECURITY DEFINER` function。只看得到 migration 中的設定；只在平台後台改過的設定屬於 `blind_spots[]`，由 B 階段補測 [H] |
 | 前端公開變數與 RLS（自有規則 `rules:public_env`、`rules:rls`） | 對 W0 `env_vars[]` 中 `public_prefix` 為 true 的變數套用 [08 §11.17](08-implementation-spec.md#1117-確定性輔助規則) 的名稱規則（含已知公開金鑰的允許清單）；Z2 能 build 前端時，再對 build 輸出跑 W0 的 secrets 掃描器並分類值；對 W0 `db.tables[]` 中 `rls_enabled` 為 false／null 的資料表產生 `rule_rls` 結果 | ToolResult（`kind: rule_public_env`／`rule_rls`，[08 §11.2](08-implementation-spec.md#112-工具結果正規化與合併)）→ 附到叢集或成為 tool-only 叢集；bundle 內命中的值只記位置與 HMAC。已有報告指出 vibe-coded 應用常把 token 放進前端 bundle [P][E:vibe_risks-26]。build 失敗 → 只做名稱規則，並列為缺口 [H] |
 
 - Secrets 掃描已移到 W0。
 - **輸出**：`w1.sarif`、`deps-check.json`。
-- **工具輸出只交給程式碼** [H]：W1 的輸出只交給 W3 的確定性 Clusterer 與 Aggregator，**不交給任何 LLM**；W2 reviewer、CMD-2 加派的 reviewer、W3 verifier 都看不到。原因：reviewer 若先看到工具結果，它的發現項就不再獨立於工具，之後「工具與模型互相佐證」等於同一個來源算了兩次（[05 §4.2](05-bias-calibration.md#42-裁決狀態與有序規則)）。
-- **完成條件**：所有工具以鎖定版本執行完畢；任何工具失敗都要在報告中列出，不能靜默略過。
+- **工具輸出只交給程式碼** [H]：完整流程中，W1 的輸出只交給 W3 的確定性 Clusterer 與 Aggregator，**不交給任何 LLM**。MVP-0a 的工具結果依 08 §11.20 發布。W2 reviewer、CMD-2 加派的 reviewer、W3 verifier 都看不到。原因：reviewer 若先看到工具結果，它的發現項就不再獨立於工具，之後「工具與模型互相佐證」等於同一個來源算了兩次（[05 §4.2](05-bias-calibration.md#42-裁決狀態與有序規則)）。
+- **完成條件**：可執行的工具以鎖定版本執行。每項失敗或缺資料的檢查均須記錄缺口及原因。MVP-0a 依 §11.20 區分缺口與空結果，完整流程在報告中列出缺口。
 
 ### W2 多家族獨立審查
 - **輸入**：inventory、G1 已簽核規格、遮罩後切片、CMD-1 計畫。**不含 W1 的工具輸出**（SARIF、`deps-check.json`；見 [W1](#w1-確定性掃描建立基準不用-llm)）。
@@ -720,7 +720,7 @@ flowchart TD
 | W0 | repo（commit SHA）、路徑黑名單、G0a 已驗章的委任設定（不讀 ROE） | `inventory.json`（`frameworks`、`endpoints`、`db`、`auth`、`env_vars`、`features`、`blind_spots`）、SBOM、`secrets-redaction-map`、secrets 發現（位置＋hash；預設 Betterleaks／gitleaks） | Z2 | 否（G0a 之後第一步；之前沒有 LLM 呼叫） | 任何子步驟失敗 → `FAILED` | 每個框架有支援程度；entry point 都有 `kind` 與 handler；table 都有 `rls_enabled`（`null` 時附 `blind_spots`）；遮罩對照表已登錄 | run（`inventory_ref`、`redaction_map_ref`）、inventory、redaction-map | M1 |
 | W0.5 | W0 inventory（名稱與事實，不含程式碼）、G1 問卷答案、ASVS 5.0 L1＋`level_triggers`、（followup）威脅衍生需求 | `invariants.yaml` 草稿 | Z1 | 是（Invariant Drafter；工具只有 `read_inventory`、`write_blackboard`） | schema 修復 ≤2 次；仍失敗 → 只交 ASVS 基準＋空白矩陣給 G1，由人補齊 | 草稿通過 schema；L2 以上的引用都有觸發（`E-INVARIANT-LEVEL`） | invariants、requirement、inventory | M2 |
 | G1 | 不變量草稿、問卷答案對照、與上一版的差異 | GateRecord（G1）、已簽核 `invariants.yaml` | Z1 | 否 | REJECTED／NEEDS_INFO → W0.5，≤3 輪 → `ABORTED`；EXPIRED → `SUSPENDED` | APPROVED 且簽章、hash 綁定有效；核准者在 `gate_approvers.G1` | gate-record、invariants、engagement | M2 |
-| W1 | repo、SBOM、遮罩對照表、W0 inventory | `w1.sarif`、`deps-check.json`（只給 Clusterer／Aggregator） | Z2 | 否 | 單一工具失敗 → 列為缺口、其他繼續；全部失敗 → `FAILED`；前端 build 失敗 → 只做名稱規則 | 全部工具以鎖定版本跑完（含 RLS 與前端公開變數規則）；失敗已列出 | tool-registry（工具版本）；SARIF 2.1.0 | M1 |
+| W1 | repo、SBOM、遮罩對照表、W0 inventory、依 [08 §11.20](08-implementation-spec.md#1120-lite-的單機部署-profile-與-vibecheck-inith) 提供的套件中繼資料 | `w1.sarif`、`deps-check.json`（只給 Clusterer／Aggregator） | Z2 | 否 | 單一工具失敗 → 列為缺口、其他繼續；全部失敗 → `FAILED`；前端 build 失敗 → 只做名稱規則；套件資料不足 → 依 §11.20 記錄缺口 | 全部工具以鎖定版本跑完（含 RLS 與前端公開變數規則）；失敗已列出 | tool-registry（工具版本）；SARIF 2.1.0 | M1 |
 | W2 | inventory、已簽核不變量、遮罩後切片、CMD-1 計畫（**不含 SARIF**） | `findings[]`（證據附 `kind` 與 `match`）、缺票、多樣性旗標 | Z1（Slicer 為程式碼） | 是（多家族 reviewer，每組面向一次呼叫；Commander 只收型別化視圖、沒有工具） | 重試上限用盡 → 缺票；低於 quorum（[05 §3 規則 3](05-bias-calibration.md#3-設計規則)）→ 獨立家族數變少（不是 R8 封頂），報告列出；計畫不合規或缺必要面向（`E-PLAN-FACETS`）→ 修復 ≤2 次後改用覆蓋下限計畫；預算觸頂 → GB | 每個切片 × 必要面向都有結果或缺票紀錄；每項證據都有 `match` | slice、commander-plan、finding、inventory | M2 |
 | W3 | findings；`w1.sarif`（只進 Clusterer／Aggregator） | clusters（含 `fingerprint`）、verdicts（含 `rule_trace`、`tool_corroboration`、`tool_signal`、`independent_sources`、`provisional`）、G2 佇列 | Z1 | 是（verifier，不收 SARIF；Commander 只收型別化視圖）；裁決為程式碼 | 無合格驗證者 → `no_eligible_verifier`（通常 `LIKELY`，進 G2，並交給測試）；CMD-2 加派 ≤2 輪（`E-PLAN-ROUNDS`）；計畫不合規 → 修復 ≤2 次 → 不加派 | 每個叢集都有裁決與 `rule_trace` | cluster、verdict、commander-plan、calibration | M2 |
 | G2 | G2 佇列（DISPUTED＋高嚴重度 UNCORROBORATED＋`no_eligible_verifier`） | GateRecord（G2）、逐項決定 | Z1 | 否 | 佇列為空 → 略過；逾時 → 未決項視同 NEEDS_INFO，run 繼續（不阻擋）；見 [§1.4](#14-關卡結果與-run-狀態) | 每項有決定或已標逾時；核准者在 `gate_approvers.G2` | gate-record、verdict、engagement | M2 |
