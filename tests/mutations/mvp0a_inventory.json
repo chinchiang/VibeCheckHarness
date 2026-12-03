@@ -58,6 +58,20 @@
       "k": "redacted_value_in_a_source_path"
     },
     {
+      "name": "short secrets embedded in inventory source fields are ignored",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "return any(value in field for field in source_fields for value in secrets)",
+      "new": "patterns = [re.compile(r\"(?<!\\w)\" + re.escape(value) + r\"(?!\\w)\" if len(value) < 8 else re.escape(value)) for value in secrets]\n    return any(pattern.search(field) for field in source_fields for pattern in patterns)",
+      "k": "redacted_value_in_a_source_path"
+    },
+    {
+      "name": "derived HTTP routes are omitted from inventory redaction checks",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "source_fields.extend(endpoint[\"path\"].removeprefix(\"table:\") for endpoint in js[\"endpoints\"])",
+      "new": "source_fields.extend(endpoint[\"path\"].removeprefix(\"table:\") for endpoint in js[\"endpoints\"] if endpoint[\"kind\"] == \"baas_direct\")",
+      "k": "redacted_value_in_derived_route"
+    },
+    {
       "name": "constant route exports are treated as handlers",
       "file": "tools/vchlib/w0_next.py",
       "old": "if route is not None and handler:",

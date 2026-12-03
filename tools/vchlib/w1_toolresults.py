@@ -13,7 +13,7 @@ from typing import Any, Literal
 
 from .canonical import content_hash
 from .jsonstrict import loads
-from .w0_inventory import InventoryError, InventoryResult, is_snapshot_relative, read_snapshot_file
+from .w0_inventory import InventoryError, InventoryPublicationError, InventoryResult, is_snapshot_relative, read_snapshot_file
 from .w0_text import PUBLIC_ENV_PREFIXES, PUBLIC_ENV_SUFFIXES, js_views, line_at
 from .w1_dependencies import CheckGap, PackageRef, SnapshotSource, check_dependencies
 
@@ -73,10 +73,6 @@ class W1Report:
     gaps: tuple[CheckGap, ...]
     sources: dict[str, SnapshotSource]
     secret_evidence: tuple[SecretEvidence, ...]
-
-
-class InventoryPublicationError(InventoryError):
-    """A value recognized by W1 conflicts with the inventory ready for publication."""
 
 
 def _location(file: str, line: int, symbol: str | None = None) -> ToolLocation:

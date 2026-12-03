@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from vchlib.w0_inventory import scan_inventory
-from vchlib.w1_toolresults import InventoryPublicationError, run_w1
+from vchlib.w0_inventory import InventoryPublicationError, scan_inventory
+from vchlib.w1_toolresults import run_w1
 
 pytestmark = pytest.mark.skipif(not hasattr(os, "fwalk"), reason="W0 snapshot reader requires POSIX descriptors")
 
@@ -101,12 +101,17 @@ def test_bundle_role_classifies_allowlisted_name_without_exporting_value(tmp_pat
         assert evidence.value_hmac == "hmac-sha256:" + hmac.digest(HMAC_KEY, value.encode(), "sha256").hex()
 
 
-def test_w1_requires_publishable_inventory_for_every_caller(tmp_path):
+@pytest.mark.parametrize("detector", ["public_binding", "bundle_w0_entry"])
+def test_w1_requires_publishable_inventory_for_every_caller(tmp_path, detector):
     root, case = copy_case(tmp_path, "fixed")
-    edit_bundle(root, 'export const NEXT_PUBLIC_DEMO_SECRET = "zqmark";\n')
-    (root / "assetzqmarkclient.ts").touch()
+    if detector == "bundle_w0_entry":
+        # W0 allows fixed schema labels. W1 checks all inventory fields against verified build values.
+        edit_bundle(root, 'export const TEST_PASSWORD = "full";\n')
+    else:
+        edit_bundle(root, 'export const NEXT_PUBLIC_DEMO_PRIVATE = "zqmark";\n')
+        (root / "assetzqmarkclient.ts").touch()
 
-    with pytest.raises(InventoryPublicationError):
+    with pytest.raises(InventoryPublicationError, match="盤點產物含有 W1 偵測到的遮罩資料"):
         run(root, case)
 
 

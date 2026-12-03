@@ -156,21 +156,26 @@ def test_full_engagement_preserves_diagnostic_order():
     ]
 
 
-def build_with_synthetic_bundle_value(repo, *, inventory_overlap, binding="long_value"):
+def add_synthetic_redaction_fixture(repo, *, inventory_overlap, binding="long_value"):
     name, synthetic = {
         "long_value": ("NEXT_PUBLIC_SUPABASE_ANON_KEY", jwt_role("service_role")),
         "short_value": ("NEXT_PUBLIC_DEMO_PRIVATE", _SHORT_BUNDLE_VALUE),
         "bundle_w0_short": ("TEST_PASSWORD", _SHORT_BUNDLE_VALUE),
+        "ordinary_w0_short": ("TEST_PASSWORD", _SHORT_BUNDLE_VALUE),
     }[binding]
-    edit_bundle(repo, f'export const {name} = "{synthetic}";\n')
+    declaration = f'export const {name} = "{synthetic}";\n'
+    if binding == "ordinary_w0_short":
+        (repo / "server.ts").write_text(declaration, encoding="utf-8")
+    else:
+        edit_bundle(repo, declaration)
     if inventory_overlap:
         (repo / f"asset{synthetic}client.ts").write_text("// synthetic filename fixture\n", encoding="utf-8")
 
 
 @pytest.mark.parametrize("inventory_overlap", [False, True])
-@pytest.mark.parametrize("binding", ["long_value", "short_value", "bundle_w0_short"])
-def test_cli_validates_inventory_against_secrets_recognized_in_the_verified_bundle(tmp_path, inventory_overlap, binding):
-    command, _, _ = prepare(tmp_path, "fixed", customize_project=lambda repo: build_with_synthetic_bundle_value(
+@pytest.mark.parametrize("binding", ["long_value", "short_value", "bundle_w0_short", "ordinary_w0_short"])
+def test_cli_validates_inventory_against_detected_values(tmp_path, inventory_overlap, binding):
+    command, _, _ = prepare(tmp_path, "fixed", customize_project=lambda repo: add_synthetic_redaction_fixture(
         repo, inventory_overlap=inventory_overlap, binding=binding,
     ))
 
@@ -195,7 +200,7 @@ def test_cli_redacts_short_values_in_dependency_artifacts(tmp_path, source):
         if source == "w0":
             (repo / "server.ts").write_text(f'const TEST_PASSWORD = "{_SHORT_BUNDLE_VALUE}";\n', encoding="utf-8")
         else:
-            build_with_synthetic_bundle_value(repo, inventory_overlap=False, binding="short_value")
+            add_synthetic_redaction_fixture(repo, inventory_overlap=False, binding="short_value")
         manifest = repo / "package.json"
         data = json.loads(manifest.read_text(encoding="utf-8"))
         data["dependencies"][name] = "1.0.0"

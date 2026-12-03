@@ -48,6 +48,10 @@ class InventoryError(ValueError):
     """The snapshot could not be inventoried without exposing untrusted data."""
 
 
+class InventoryPublicationError(InventoryError):
+    """The inventory contains a detected value that must be redacted."""
+
+
 @dataclass(frozen=True)
 class InventoryResult:
     inventory: dict[str, Any]
@@ -243,13 +247,7 @@ def _read_npm(texts: dict[str, str], blind_spots: list[dict[str, str]]) -> tuple
 
 
 def _exposes_value(source_fields: Iterable[str], secrets: set[str]) -> bool:
-    # Short literals are checked as whole tokens in projected source fields.
-    # A letter in "app" or a digest is not a copy of a one-letter password.
-    patterns = [
-        re.compile(r"(?<!\w)" + re.escape(value) + r"(?!\w)" if len(value) < 8 else re.escape(value))
-        for value in secrets
-    ]
-    return any(pattern.search(field) for field in source_fields for pattern in patterns)
+    return any(value in field for field in source_fields for value in secrets)
 
 
 def scan_inventory(
@@ -318,14 +316,12 @@ def scan_inventory(
         "blind_spots": blind_spots, "features": ["frontend_bundle"] if js["client_bundle"] else [],
         "redaction_map_ref": content_hash(redaction_map), "sbom_ref": None,
     }
-    # Only these output strings originate from repository content. Relative
+    # Check projected source strings, including derived routes. Relative
     # filenames also cover the source references and blind-spot descriptions.
     source_fields = [item["path"] for item in files]
     source_fields.extend(unread_next_directories if "next" in names else [])
     source_fields.extend(versions.values())
-    source_fields.extend(
-        endpoint["path"].removeprefix("table:") for endpoint in js["endpoints"] if endpoint["kind"] == "baas_direct"
-    )
+    source_fields.extend(endpoint["path"].removeprefix("table:") for endpoint in js["endpoints"])
     source_fields.extend(variable["name"] for variable in js["env_vars"])
     for table in tables:
         source_fields.append(table["name"])
@@ -335,5 +331,5 @@ def scan_inventory(
             source_fields.append(policy["name"])
             source_fields.extend(role for role in policy["roles"] if role != "public")
     if _exposes_value(source_fields, secrets) or hmac_key_ref in secrets:
-        raise InventoryError("盤點產物含有已偵測的遮罩資料")
+        raise InventoryPublicationError("盤點產物含有已偵測的遮罩資料")
     return InventoryResult(inventory=inventory, redaction_map=redaction_map, _key_check=_redaction_key_check(hmac_key))

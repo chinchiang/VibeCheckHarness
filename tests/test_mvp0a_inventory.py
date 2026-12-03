@@ -181,7 +181,7 @@ def test_malformed_inputs_and_failures_do_not_echo_source_or_absolute_path(tmp_p
         assert unsafe not in published
 
 
-@pytest.mark.parametrize("value", ["a", "secret", "public", "table"])
+@pytest.mark.parametrize("value", ["secret", "public", "table"])
 def test_short_redacted_values_do_not_collide_with_fixed_output_fields(tmp_path, value):
     target = tmp_path / "repo"
     shutil.copytree(FIXTURES / "fixed", target)
@@ -196,12 +196,33 @@ def test_short_redacted_values_do_not_collide_with_fixed_output_fields(tmp_path,
     assert any(item["kind"] == "http" and item["path"] == "/" for item in result.inventory["endpoints"])
 
 
+def test_single_character_secret_does_not_collide_with_generated_metadata(tmp_path):
+    (tmp_path / "src.ts").write_text('const password = "a";\n', encoding="utf-8")
+
+    result = scan(tmp_path)
+
+    assert result.redaction_map["hash_alg"] == "hmac-sha256"
+    entry, = result.redaction_map["entries"]
+    assert entry["value_hmac"] == "hmac-sha256:" + hmac.digest(b"x" * 32, b"a", "sha256").hex()
+
+
 def test_redacted_value_in_a_source_path_still_fails_closed(tmp_path):
     target = tmp_path / "repo"
     shutil.copytree(FIXTURES / "empty", target)
-    route = target / "app/a/route.ts"
+    route = target / "app/ab/route.ts"
     route.parent.mkdir()
     route.write_text('export function GET() { const password = "a"; }\n')
+    with pytest.raises(InventoryError, match="盤點產物含有已偵測的遮罩資料"):
+        scan(target)
+
+
+def test_redacted_value_in_derived_route_stops_inventory_publication(tmp_path):
+    target = tmp_path / "repo"
+    shutil.copytree(FIXTURES / "empty", target)
+    route = target / "app" / "foo" / "(group)" / "bar" / "route.ts"
+    route.parent.mkdir(parents=True)
+    route.write_text('export function GET() { const password = "foo/bar"; }\n', encoding="utf-8")
+
     with pytest.raises(InventoryError, match="盤點產物含有已偵測的遮罩資料"):
         scan(target)
 

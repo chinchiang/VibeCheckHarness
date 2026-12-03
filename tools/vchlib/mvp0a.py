@@ -35,10 +35,11 @@ from .jsonstrict import loads
 from .report import Report, format_checker
 from .sarif import SarifError, export_sarif
 from .w0_inventory import (
-    _DEFAULT_BLACKLIST, _EXCLUDED_DIRS, _FILE_LIMIT, InventoryError, _blacklisted, is_snapshot_relative, scan_inventory,
+    _DEFAULT_BLACKLIST, _EXCLUDED_DIRS, _FILE_LIMIT, InventoryError, InventoryPublicationError, _blacklisted,
+    is_snapshot_relative, scan_inventory,
 )
 from .w1_dependencies import CheckGap
-from .w1_toolresults import InventoryPublicationError, run_w1
+from .w1_toolresults import run_w1
 
 _SCHEMA_DIR = Path(__file__).resolve().parents[2] / "docs/schemas"
 _COMMIT = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")

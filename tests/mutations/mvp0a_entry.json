@@ -79,13 +79,6 @@
       "k": "cli_validates_inventory and short_value"
     },
     {
-      "name": "the inventory publication check omits W0 findings from the verified bundle",
-      "file": "tools/vchlib/w1_toolresults.py",
-      "old": "redacted.include_verified_bundle_entries(artifact, entries)",
-      "new": "pass",
-      "k": "cli_validates_inventory and bundle_w0_short"
-    },
-    {
       "name": "W1 republishes embedded short values in dependency artifacts",
       "file": "tools/vchlib/w1_toolresults.py",
       "old": "stop = start + size\n                digest = hmac.digest(self.key, value[start:stop].encode(\"utf-8\"), \"sha256\").hex()",

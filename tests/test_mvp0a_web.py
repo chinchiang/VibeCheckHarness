@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from test_mvp0a_entry import CASES, build_with_synthetic_bundle_value, prepare
+from test_mvp0a_entry import CASES, add_synthetic_redaction_fixture, prepare
 from vchlib.sarif import validate_sarif
 
 pytestmark = pytest.mark.skipif(not hasattr(os, "fwalk"), reason="requires POSIX")
@@ -100,10 +100,10 @@ def test_web_publishes_downloads_for_each_signed_case(tmp_path, web_socket, case
         validate_sarif(json.loads(request("/api/download/results.sarif")[1]))
 
 
-@pytest.mark.parametrize("binding", ["long_value", "short_value", "bundle_w0_short"])
+@pytest.mark.parametrize("binding", ["long_value", "short_value", "bundle_w0_short", "ordinary_w0_short"])
 def test_web_withholds_the_whole_report_on_inventory_redaction_conflict(tmp_path, web_socket, binding):
     with web_process(
-        tmp_path, "fixed", customize_project=lambda repo: build_with_synthetic_bundle_value(
+        tmp_path, "fixed", customize_project=lambda repo: add_synthetic_redaction_fixture(
             repo, inventory_overlap=True, binding=binding,
         ),
     ) as request:
