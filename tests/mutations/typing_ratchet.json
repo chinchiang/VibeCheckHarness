@@ -179,8 +179,8 @@
   {
    "name": "E7 no longer says the list is empty",
    "file": "docs/evidence/findings-2026-11-22.md",
-   "old": "豁免清單已清空，現在全部 42 個模組",
-   "new": "現在全部 42 個模組",
+   "old": "豁免清單已清空，現在全部 44 個模組",
+   "new": "現在全部 44 個模組",
    "k": "findings_record_says"
   },
   {
@@ -193,7 +193,7 @@
   {
    "name": "E7 miscounts the checked modules",
    "file": "docs/evidence/findings-2026-11-22.md",
-   "old": "現在全部 42 個模組都必須通過",
+   "old": "現在全部 44 個模組都必須通過",
    "new": "現在全部 35 個模組都必須通過",
    "k": "findings_record_says"
   }

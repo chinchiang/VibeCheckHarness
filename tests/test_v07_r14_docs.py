@@ -180,7 +180,8 @@ def test_contributing_has_the_third_freeze_exception():
 
 def test_readme_no_longer_claims_everything_is_cross_checked():
     s = text("README.md")
-    assert "| 所有內容經交叉比對核實 |" not in s and "| 設計文件與驗證器互相驗證 |" in s and "**工具包本身尚未實作**" in s
+    assert "| 所有內容經交叉比對核實 |" not in s and "| 設計文件與驗證器互相驗證 |" in s
+    assert "[MVP-0a 本機網頁與 CLI](docs/mvp0a-local.md)" in s and "完整單機流程尚未實作" in s
 
 
 def test_rfc8785_is_an_optional_extra():

@@ -1,0 +1,117 @@
+{
+  "tests": "tests/test_mvp0a_entry.py",
+  "mutations": [
+    {
+      "name": "G0a accepts a modified signed engagement",
+      "file": "tools/vchlib/mvp0a.py",
+      "old": "if verify_signature(signature_checks, context, \"engagement.yaml\", payload, signature, checked_at, entry[\"role\"]) is None:",
+      "new": "if False:",
+      "k": "g0a_refusal and tampered"
+    },
+    {
+      "name": "G0a validates the key only at verification time",
+      "file": "tools/vchlib/mvp0a.py",
+      "old": "for checked_at in (issued_at, now):",
+      "new": "for checked_at in (now,):",
+      "k": "both_signing and before_key_activation"
+    },
+    {
+      "name": "G0a validates the key only at the declared signing time",
+      "file": "tools/vchlib/mvp0a.py",
+      "old": "for checked_at in (issued_at, now):",
+      "new": "for checked_at in (issued_at,):",
+      "k": "both_signing and (expired_at_verification or revoked_at_verification)"
+    },
+    {
+      "name": "G0a ignores repository and commit coverage",
+      "file": "tools/vchlib/mvp0a.py",
+      "old": "if (scope != {\"repo_uri\": repo.as_uri(), \"commit\": request.commit}\n            or repo.as_uri() not in {row[\"url\"] for row in engagement[\"code_ownership\"][\"repositories\"]}):",
+      "new": "if False:",
+      "k": "g0a_refusal and scope"
+    },
+    {
+      "name": "the scan reads modified working-tree file content",
+      "file": "tools/vchlib/mvp0a.py",
+      "old": "destination.write_bytes(data)",
+      "new": "destination.write_bytes((repo / path).read_bytes())",
+      "k": "cli_publishes_verified_artifacts and findings"
+    },
+    {
+      "name": "cancellation is ignored after staging",
+      "file": "tools/vchlib/mvp0a.py",
+      "old": "with _run_lock(state):\n            _checkpoint(cancel)",
+      "new": "with _run_lock(state):\n            pass",
+      "k": "cancellation_after_staging"
+    },
+    {
+      "name": "MVP-0a G0a still requires a configured model for a signed static-only engagement",
+      "file": "tools/vchlib/mvp0a.py",
+      "old": "g_engagement(policy, context, static_scan=True)",
+      "new": "g_engagement(policy, context)",
+      "k": "cli_accepts_signed_static_only"
+    },
+    {
+      "name": "the full engagement validator applies the static-only exception by default",
+      "file": "tools/vchlib/checks_engagement.py",
+      "old": "def g_engagement(R: Report, c: Ctx, *, static_scan: bool = False):",
+      "new": "def g_engagement(R: Report, c: Ctx, *, static_scan: bool = True):",
+      "k": "full_engagement_checks_require_a_model"
+    },
+    {
+      "name": "the publisher skips cross-stage inventory redaction",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "if redacted.inventory_conflicts(facts):",
+      "new": "if False:",
+      "k": "cli_validates_inventory and long_value and True"
+    },
+    {
+      "name": "bundle values are not recorded for the inventory publication check",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "self.bundle_digests.setdefault(len(value), set()).add(digest)",
+      "new": "pass",
+      "k": "cli_validates_inventory and long_value and True"
+    },
+    {
+      "name": "the inventory publication check skips short bundle values embedded in a field",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "stop = start + size\n                digest = hmac.digest(self.key, value[start:stop].encode(\"utf-8\"), \"sha256\").hex()",
+      "new": "stop = start + size\n                if size < 8 and (re.match(r\"\\w\", value[max(0, start - 1):start]) or re.match(r\"\\w\", value[stop:stop + 1])):\n                    continue\n                digest = hmac.digest(self.key, value[start:stop].encode(\"utf-8\"), \"sha256\").hex()",
+      "k": "cli_validates_inventory and short_value"
+    },
+    {
+      "name": "the inventory publication check omits W0 findings from the verified bundle",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "redacted.include_verified_bundle_entries(artifact, entries)",
+      "new": "pass",
+      "k": "cli_validates_inventory and bundle_w0_short"
+    },
+    {
+      "name": "W1 republishes embedded short values in dependency artifacts",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "stop = start + size\n                digest = hmac.digest(self.key, value[start:stop].encode(\"utf-8\"), \"sha256\").hex()",
+      "new": "stop = start + size\n                if size < 8 and (re.match(r\"\\w\", value[max(0, start - 1):start]) or re.match(r\"\\w\", value[stop:stop + 1])):\n                    continue\n                digest = hmac.digest(self.key, value[start:stop].encode(\"utf-8\"), \"sha256\").hex()",
+      "k": "cli_redacts_short_values_in_dependency_artifacts"
+    },
+    {
+      "name": "Lane A diagnostics follow gate timeouts",
+      "file": "tools/vchlib/checks_engagement.py",
+      "old": "    if not static_only:\n        R.check(e.get(\"lane_a_model\") in allowed, \"E-ENG-LANE-A\", w, f\"lane_a_model {e.get('lane_a_model')} not allowed for {dc}\")\n    for g, h in (e.get(\"gate_timeouts_hours\") or {}).items():\n        lim = (tk.get(\"gate_timeouts_hours\") or {}).get(g)\n        R.check(lim is not None and h <= lim, \"E-ENG-TIMEOUT\", w, f\"gate_timeouts_hours.{g}={h} exceeds toolkit {lim}\")\n",
+      "new": "    for g, h in (e.get(\"gate_timeouts_hours\") or {}).items():\n        lim = (tk.get(\"gate_timeouts_hours\") or {}).get(g)\n        R.check(lim is not None and h <= lim, \"E-ENG-TIMEOUT\", w, f\"gate_timeouts_hours.{g}={h} exceeds toolkit {lim}\")\n    if not static_only:\n        R.check(e.get(\"lane_a_model\") in allowed, \"E-ENG-LANE-A\", w, f\"lane_a_model {e.get('lane_a_model')} not allowed for {dc}\")\n",
+      "k": "full_engagement_preserves_diagnostic_order"
+    },
+    {
+      "name": "model pricing diagnostics follow publishing diagnostics",
+      "file": "tools/vchlib/checks_engagement.py",
+      "old": "    if not static_only:\n        model_pricing_rules(R, c, w, assumed)\n    # v0.5 (BL-17, docs/08 §11.16): publishing is off unless the engagement names a platform and least-privilege scopes\n    pub = e.get(\"publishing\") or {}\n    if pub.get(\"enabled\") is True:\n        publish_scopes = PUBLISH_SCOPES.get(pub.get(\"platform\"), frozenset())  # type: ignore[arg-type]  # an unknown platform has no scopes\n        scopes = set(pub.get(\"token_scopes\") or [])\n        R.check(bool(publish_scopes) and bool(scopes) and scopes <= publish_scopes, \"E-ENG-PUBLISH\", w,\n                f\"publishing.enabled needs a platform and token_scopes within {sorted(publish_scopes)} (got {pub.get('platform')!r}, {sorted(scopes)})\")\n    else:\n        R.check(pub.get(\"platform\") is None and not pub.get(\"token_scopes\"), \"E-ENG-PUBLISH\", w,\n                \"publishing is disabled: platform must be null and token_scopes empty\")\n",
+      "new": "    # v0.5 (BL-17, docs/08 §11.16): publishing is off unless the engagement names a platform and least-privilege scopes\n    pub = e.get(\"publishing\") or {}\n    if pub.get(\"enabled\") is True:\n        publish_scopes = PUBLISH_SCOPES.get(pub.get(\"platform\"), frozenset())  # type: ignore[arg-type]  # an unknown platform has no scopes\n        scopes = set(pub.get(\"token_scopes\") or [])\n        R.check(bool(publish_scopes) and bool(scopes) and scopes <= publish_scopes, \"E-ENG-PUBLISH\", w,\n                f\"publishing.enabled needs a platform and token_scopes within {sorted(publish_scopes)} (got {pub.get('platform')!r}, {sorted(scopes)})\")\n    else:\n        R.check(pub.get(\"platform\") is None and not pub.get(\"token_scopes\"), \"E-ENG-PUBLISH\", w,\n                \"publishing is disabled: platform must be null and token_scopes empty\")\n    if not static_only:\n        model_pricing_rules(R, c, w, assumed)\n",
+      "k": "full_engagement_preserves_diagnostic_order"
+    },
+    {
+      "name": "provider diagnostics follow the transfer declaration",
+      "file": "tools/vchlib/checks_engagement.py",
+      "old": "    if not static_only:\n        provider_rules(R, c)\n    dt = transfer_declaration(R, c)\n",
+      "new": "    dt = transfer_declaration(R, c)\n    if not static_only:\n        provider_rules(R, c)\n",
+      "k": "full_engagement_preserves_diagnostic_order"
+    }
+  ]
+}

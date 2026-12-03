@@ -30,9 +30,8 @@ def imports_of(name):
 
 
 def test_the_checker_is_flat_modules_not_a_sub_package():
-    """build_error_table.py and the typing ratchet scan tools/vchlib/*.py without recursing: a sub-package would drop its
-    error codes from the table."""
-    assert not [p for p in PKG.iterdir() if p.is_dir() and p.name != "__pycache__"]
+    """Python sources must stay visible to the flat error-code and type-checking scans."""
+    assert not [p for p in PKG.rglob("*.py") if p.parent != PKG]
     spec = importlib.util.spec_from_file_location("build_error_table", ROOT / "tools" / "build_error_table.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

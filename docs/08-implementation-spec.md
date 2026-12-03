@@ -577,13 +577,15 @@ class ToolAdapter(ABC):
 | 8 | 完整性失敗：稽核鏈斷裂、錨點不符、CAS hash 不符 |
 | 9 | 相依服務無法使用：Postgres、Z3、Z2 執行環境 |
 | 10 | 門檻未達：`selftest run`、`calibrate check`、`licenses check` |
-| 11–15 | 只用於 `run status --exit-code`：11 `COMPLETED_WITH_GAPS`、12 `RUNNING`／`WAITING_GATE`／`SUSPENDED`、13 `STOPPED`、14 `ABORTED`、15 `FAILED`（`COMPLETED` 為 0） |
+| 11–15 | `run status --exit-code`：11 `COMPLETED_WITH_GAPS`、12 `RUNNING`／`WAITING_GATE`／`SUSPENDED`、13 `STOPPED`、14 `ABORTED`、15 `FAILED`（`COMPLETED` 為 0）。同步的 `mvp0a scan` 也使用 14／15 回報中止或掃描失敗 |
 
 ### 4.2 指令
 
 | 指令 | 參數 | 做什麼 | 結束碼 | 里程碑 |
 |---|---|---|---|---|
 | `vibecheck init` | `[--dir DIR]` | 只用於 Lite 的單機 profile（[§11.20](#1120-lite-的單機部署-profile-與-vibecheck-inith)）：檢查環境、產生三把金鑰存入 keychain、寫出只有一個人的金鑰登錄與委任設定草稿（`deployment_profile: single_host`），本人確認後簽署（就是 G0a 的核准）。不覆寫既有目錄、不啟動 run、不連網 | 目錄已有設定、沒有 keychain 也沒有通行碼、本人未確認 → 非 0 | MVP-0 |
+| `vibecheck mvp0a scan` | `--dir DIR --repo PATH --commit SHA --out DIR [--json] [--package-snapshot PATH] [--advisory-snapshot PATH] [--build-provenance RELPATH]` | 驗證 G0a 與簽署的 `mvp0a_scope`，離線掃描指定提交，驗證後以獨立目錄發布產物 | 0/1/2/3/4/5/7/9/14/15 | MVP-0a |
+| `vibecheck mvp0a web` | 與 `scan` 共用輸入，以 `[--no-open]` 控制瀏覽器啟動 | 啟動回環網頁，供確認、執行、停止與下載。每次掃描重驗 G0a | 服務中止為 14。網頁顯示每次掃描的結果 | MVP-0a |
 | `vibecheck config validate` | `[--dir DIR]` | 驗證 §5 的 7 種設定檔（schema＋跨檔規則，例如 fallback 必須同家族） | 0/3/4 | M1 |
 | `vibecheck keys verify` | `REGISTRY [--accept]` | 驗根簽章與版本；`--accept` 把該版本寫成「上次接受的版本」（需要 `toolkit_maintainer` 身分簽章） | 0/3/4 | M1 |
 | `vibecheck keys show` | `[--person ID] [--fingerprint FP]` | 列出登錄項、角色、效期、撤銷狀態 | 0/6 | M1 |
@@ -2238,7 +2240,9 @@ W4 需要安裝相依並建置受測程式 [H]：
 
 **確定性最小切片**（MVP-0 的第一個可交付物，[07 §1.1](07-roadmap.md#11-分段-mvp) 的 MVP-0a）：W0（secrets 掃描與遮罩、inventory）＋W1（SCA、套件存在性、確定性規則）＋SARIF 輸出。沒有任何 LLM 呼叫，所以不需要模型金鑰、Model Gateway 與 G1；產出是 inventory、工具結果與 SARIF（只有工具來源的 result），沒有裁決、沒有叢集投票、沒有報告清單。它的用途是讓第一個使用者在最少設定下拿到結果，並提早驗證 W0 抽取器與 SARIF 的穩定性（MVP0-X1 的三個植入問題都必須在這個切片就找得到）。
 
-MVP-0a 發布 `inventory.json`、`tool-results.json`、`results.sarif` 與 `status.json`。驗收以這些產物核對工具結果及執行狀態。
+MVP-0a 發布 `inventory.json`、`tool-results.json`、`results.sarif` 與 `status.json`。驗收以這些產物核對工具結果及執行狀態。[本機執行與驗收方式](mvp0a-local.md)
+
+`scan` 與 `web` 共用本機掃描介面。Lite 委任設定須以簽章涵蓋 `mvp0a_scope`，內含專案根目錄的絕對 `file://` URI 與完整提交識別碼。每次掃描先以操作者的本機設定驗證根金鑰釘選、登錄版本、委任簽章、效期與範圍，再以所選提交的 Git 物件唯讀建立快照。服務只聽 `127.0.0.1`，狀態與下載僅供啟動時建立的工作階段使用。完整產物經驗證後發布，單筆 SARIF 物件存於執行目錄的 `objects/`。
 
 首版離線相依檢查的介面為 `vchlib.w1_dependencies.check_dependencies`。呼叫端提供已核准的專案目錄、應排除的專案相對檔名，以及套件與相依弱點快照的本機路徑。檢查讀取根目錄的 `package.json` 及 npm v2/v3 鎖檔。有 `npm-shrinkwrap.json` 時優先使用。套件存在性以直接宣告為範圍，支援確切版本，以及用一致的鎖檔辨識 `*`、`^x.y.z`、`~x.y.z` 所解析的穩定版本。相依弱點比對使用鎖檔中的直接及遞移套件版本。未支援的來源或無法解析的版本記錄缺口。
 
