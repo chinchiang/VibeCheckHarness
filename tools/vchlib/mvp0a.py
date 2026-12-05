@@ -42,7 +42,8 @@ from .w1_dependencies import CheckGap
 from .w1_toolresults import run_w1
 
 _SCHEMA_DIR = Path(__file__).resolve().parents[2] / "docs/schemas"
-_COMMIT = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
+# A full lowercase SHA-1 or SHA-256 Git object id: the approved commit, and every tree and blob read from it.
+_OBJECT_ID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 _CONFIG_NAMES = tuple(name for name, kind in YAML_KINDS.items() if kind in {
     *CONFIG_PIN_KINDS.values(), "engagement", "key-registry",
 })
@@ -118,7 +119,7 @@ def _within(inner: Path, outer: Path) -> bool:
 
 def check_approval(request: ScanRequest) -> Approval:
     """Verify the current signed scope against the operator's local trust configuration."""
-    if not _COMMIT.fullmatch(request.commit) or (request.build_provenance is not None
+    if not _OBJECT_ID.fullmatch(request.commit) or (request.build_provenance is not None
                                                 and not is_snapshot_relative(request.build_provenance)):
         raise ScanFailure(2, "invalid_arguments")
     try:
@@ -203,7 +204,7 @@ def _checkpoint(cancel: Event) -> None:
 
 
 def _git_object(repo: Path, kind: str, oid: str, limit: int) -> bytes:
-    if not _COMMIT.fullmatch(oid):
+    if not _OBJECT_ID.fullmatch(oid):
         raise ScanFailure(15, "snapshot_integrity_failed")
     length = int(_git(repo, "cat-file", "-s", oid))
     if not 0 <= length <= limit:
@@ -286,7 +287,7 @@ def _checkout(approval: Approval, commit: str, snapshot: Path, cancel: Event) ->
             destination.symlink_to(".vch-excluded")
             omitted = True
             continue
-        if not _COMMIT.fullmatch(sha):
+        if not _OBJECT_ID.fullmatch(sha):
             raise ScanFailure(15, "snapshot_integrity_failed")
         length = int(_git(repo, "cat-file", "-s", sha))
         if length > FILE_LIMIT:

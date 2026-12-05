@@ -465,3 +465,16 @@ def test_only_a_single_host_engagement_can_run_the_local_scan(tmp_path, deployme
     assert (rc, status) == (5, {"status": "FAILED", "reason": "g0a_profile_denied", "downloads": []})
     assert not (tmp_path / "out").exists()
 
+
+
+@pytest.mark.parametrize("malformed", ["short", "uppercase", "not_hex"])
+def test_a_commit_that_is_not_a_full_lowercase_object_id_is_refused(tmp_path, malformed):
+    # Only a full 40- or 64-character lowercase hex object id names the approved commit; abbreviations and other
+    # spellings are refused before anything is read.
+    command, _, commit = prepare(tmp_path, "empty")
+    command[command.index("--commit") + 1] = {
+        "short": commit[:7], "uppercase": commit.upper(), "not_hex": "g" * len(commit),
+    }[malformed]
+    rc, status = invoke(command)
+    assert (rc, status) == (2, {"status": "FAILED", "reason": "invalid_arguments", "downloads": []})
+    assert not (tmp_path / "out").exists()

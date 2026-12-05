@@ -182,6 +182,27 @@
       "old": "    if person is None or deployment(context) != SINGLE_HOST:\n",
       "new": "    if person is None or context.engagement.get(\"deployment_profile\", SINGLE_HOST) != SINGLE_HOST:\n",
       "k": "only_a_single_host"
+    },
+    {
+      "name": "an abbreviated commit id is accepted",
+      "file": "tools/vchlib/mvp0a.py",
+      "old": "_OBJECT_ID = re.compile(r\"(?:[0-9a-f]{40}|[0-9a-f]{64})\")\n",
+      "new": "_OBJECT_ID = re.compile(r\"[0-9a-f]{7,64}\")\n",
+      "k": "not_a_full_lowercase"
+    },
+    {
+      "name": "an uppercase commit id is accepted",
+      "file": "tools/vchlib/mvp0a.py",
+      "old": "_OBJECT_ID = re.compile(r\"(?:[0-9a-f]{40}|[0-9a-f]{64})\")\n",
+      "new": "_OBJECT_ID = re.compile(r\"(?:[0-9a-f]{40}|[0-9a-f]{64})\", re.IGNORECASE)\n",
+      "k": "not_a_full_lowercase"
+    },
+    {
+      "name": "the commit argument is not checked before the scan",
+      "file": "tools/vchlib/mvp0a.py",
+      "old": "    if not _OBJECT_ID.fullmatch(request.commit) or (request.build_provenance is not None\n",
+      "new": "    if False or (request.build_provenance is not None\n",
+      "k": "not_a_full_lowercase"
     }
   ]
 }
