@@ -44,20 +44,22 @@ jobs:
       - name: MVP-0a W1 and SARIF checks with no outbound network
         if: runner.os == 'Linux' && matrix.python == '3.13'
         run: |
+          # sudo drops LD_* variables; the setup-python interpreter may need its shared libpython.
           sudo unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
-            "$(command -v python)" -m pytest --noconftest -q \
+            env LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" "$(command -v python)" -m pytest --noconftest -q \
             tests/test_mvp0a_dependencies.py tests/test_mvp0a_toolresults.py tests/test_mvp0a_sarif.py
       - name: MVP-0a signed CLI and web acceptance with loopback only
         if: runner.os == 'Linux' && matrix.python == '3.13'
+        # sudo resets PATH to secure_path; pass the runner's PATH so the page test finds node.
         run: |
           sudo unshare --net -- bash -euc '
             ip link set lo up
             test "$(ip -o link show | wc -l)" -eq 1
             test -z "$(ip route show default)"
             exec setpriv --reuid "$1" --regid "$2" --clear-groups -- \
-              env VCH_REQUIRE_LOOPBACK=1 LD_LIBRARY_PATH="$4" "$3" -m pytest --noconftest -q \
+              env VCH_REQUIRE_LOOPBACK=1 VCH_REQUIRE_NODE=1 LD_LIBRARY_PATH="$4" PATH="$5" "$3" -m pytest --noconftest -q \
               tests/test_mvp0a_entry.py tests/test_mvp0a_web.py
-          ' bash "$(id -u)" "$(id -g)" "$(command -v python)" "${LD_LIBRARY_PATH:-}"
+          ' bash "$(id -u)" "$(id -g)" "$(command -v python)" "${LD_LIBRARY_PATH:-}" "$PATH"
       - run: python tools/check_doc_links.py
       - name: Generated evidence ledger is up to date
         run: python tools/build_evidence_ledger.py --check

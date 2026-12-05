@@ -242,8 +242,12 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
 """
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="page behaviour test needs Node.js")
 def test_page_lets_the_operator_retry_after_a_refused_start():
+    if shutil.which("node") is None:
+        # CI sets VCH_REQUIRE_NODE so a lost PATH entry fails instead of silently skipping the page test.
+        if os.environ.get("VCH_REQUIRE_NODE") == "1":
+            pytest.fail("VCH_REQUIRE_NODE=1 but node is not on PATH")
+        pytest.skip("page behaviour test needs Node.js")
     ready = {"status": "READY", "approval": "VERIFIED", "project": "project", "repo_commit": "0" * 40,
              "package_snapshot": True, "advisory_snapshot": True, "downloads": []}
     scenario = {"GET /api/state": [200, ready], "POST /api/start": [409, {"accepted": False}]}
