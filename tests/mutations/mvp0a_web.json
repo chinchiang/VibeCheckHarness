@@ -42,6 +42,13 @@
       "old": "  output_inside_approval: '輸出目錄不可位於核准設定目錄內',\n",
       "new": "",
       "k": "every_reason"
+    },
+    {
+      "name": "Ctrl-C during a scan exits as a normal shutdown",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "return 14 if interrupted and scan_stopped else 0",
+      "new": "return 0",
+      "k": "during_a_scan"
     }
   ]
 }

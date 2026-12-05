@@ -257,3 +257,45 @@ def test_page_lets_the_operator_retry_after_a_refused_start():
     )
     observed = json.loads(process.stdout)
     assert observed == {"before": False, "after": False, "status": "請確認本機工作階段仍開啟"}
+
+
+def test_web_closed_with_ctrl_c_during_a_scan_stops_it_and_exits_14(tmp_path, web_socket, monkeypatch):
+    # The stand-in scan only returns once it is cancelled, so Ctrl-C always arrives while it runs: no timing window.
+    import threading
+
+    from vchlib import mvp0a_web
+    from vchlib.mvp0a import ScanOutcome, ScanRequest
+
+    if threading.current_thread() is not threading.main_thread():
+        # KeyboardInterrupt from SIGINT is raised only in the main thread, where serve() must run.
+        pytest.skip("SIGINT reaches only the main thread")
+    started = threading.Event()
+    observed = {}
+
+    def scan_until_cancelled(request, cancel):
+        started.set()
+        observed["cancelled"] = cancel.wait(30)
+        return ScanOutcome(14, {"status": "ABORTED", "reason": "scan_cancelled", "downloads": []})
+
+    def operator(url):
+        def press_ctrl_c_during_the_scan():
+            try:
+                parts = urlsplit(url)
+                token = parse_qs(parts.fragment)["session"][0]
+                with contextlib.closing(http.client.HTTPConnection(parts.hostname, parts.port, timeout=10)) as connection:
+                    connection.request("POST", "/api/start", headers={
+                        "Authorization": "Bearer " + token, "Origin": f"http://{parts.netloc}",
+                    })
+                    observed["start"] = connection.getresponse().status
+                observed["started"] = started.wait(10)
+            finally:
+                # Always interrupt, so a failed start ends the service instead of hanging the test.
+                signal.raise_signal(signal.SIGINT)
+
+        threading.Thread(target=press_ctrl_c_during_the_scan, daemon=True).start()
+        return True
+
+    monkeypatch.setattr(mvp0a_web, "scan", scan_until_cancelled)
+    monkeypatch.setattr(mvp0a_web.webbrowser, "open", operator)
+    code = mvp0a_web.serve(ScanRequest(tmp_path / "approval", tmp_path / "project", "0" * 40, tmp_path / "out"))
+    assert (observed, code) == ({"start": 202, "started": True, "cancelled": True}, 14)
