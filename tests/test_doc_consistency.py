@@ -188,3 +188,12 @@ def test_docs03_b1_crawl_points_at_the_toolkit_block():
     doc = text("03-system-architecture.md")
     assert "`toolkit.yaml` 還沒有對應的設定區塊" not in doc
     assert "`toolkit.yaml` 的 `b1_crawl` 區塊" in doc
+
+
+def test_docs06_sarif_registers_the_bundled_schema_and_notice():
+    row = next(line for line in text("06-security-legal-limitations.md").splitlines() if line.startswith("| SARIF 2.1.0 |"))
+    vendor = "schemas/vendor/sarif-2.1.0-errata01/"
+    assert "Errata 01" in row
+    assert f"]({vendor}sarif-schema-2.1.0.json)" in row
+    assert f"]({vendor}NOTICE.txt)" in row
+    assert all((DOCS / vendor / filename).is_file() for filename in ("sarif-schema-2.1.0.json", "NOTICE.txt"))

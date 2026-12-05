@@ -26,6 +26,13 @@
     {"name": "05 M-11 weights unsplit", "file": "docs/05-bias-calibration.md", "old": "§4.3 已分邊加權（support 邊與 refute 邊各自估計，refute 邊就是本項的真陰性率），M-11 是兩邊可靠度差異的報告用量 [H]", "new": "§4.3 的權重公式本輪不改，若 M-11 顯示支持票與反駁票的可靠度差很大，下一版再考慮分開加權 [H]", "k": "m11"},
     {"name": "05 sample size ref §5.5 (h1/h2)", "file": "docs/05-bias-calibration.md", "old": "依 §5.6「樣本數計算」重算的樣本數", "new": "依 §5.5 重算的樣本數", "k": "sample_size"},
     {"name": "05 sample size ref §5.5 (rho)", "file": "docs/05-bias-calibration.md", "old": "（§5.6「樣本數計算」第 5 步的假設值）", "new": "（§5.5 第 5 步的假設值）", "k": "sample_size"},
-    {"name": "03 b1_crawl said missing", "file": "docs/03-system-architecture.md", "old": "設定在 `toolkit.yaml` 的 `b1_crawl` 區塊（[09 BL-16](09-backlog.md)；ROE 只能再調低）。", "new": "（`toolkit.yaml` 還沒有對應的設定區塊，預設值暫為程式常數，見 [09 BL-16](09-backlog.md)）。", "k": "b1_crawl"}
+    {"name": "03 b1_crawl said missing", "file": "docs/03-system-architecture.md", "old": "設定在 `toolkit.yaml` 的 `b1_crawl` 區塊（[09 BL-16](09-backlog.md)；ROE 只能再調低）。", "new": "（`toolkit.yaml` 還沒有對應的設定區塊，預設值暫為程式常數，見 [09 BL-16](09-backlog.md)）。", "k": "b1_crawl"},
+    {
+      "name": "the SARIF registry omits the bundled schema and OASIS notice",
+      "file": "docs/06-security-legal-limitations.md",
+      "old": "MVP-0a 隨附未修改的 Errata 01 [官方 JSON 結構定義](schemas/vendor/sarif-2.1.0-errata01/sarif-schema-2.1.0.json) [V][E:whitebox-56] | 隨結構定義保留 [OASIS 版權與授權聲明](schemas/vendor/sarif-2.1.0-errata01/NOTICE.txt)，並記錄來源與 SHA-256",
+      "new": "`baselineState` 等列舉值取自官方 schema [V][E:whitebox-56] | 只實作格式，不散布規格文字",
+      "k": "sarif_registers_the_bundled_schema"
+    }
   ]
 }

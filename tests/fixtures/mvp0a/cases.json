@@ -1,0 +1,121 @@
+{
+  "version": 1,
+  "project_files": {
+    "projects/findings": [
+      "app/page.tsx",
+      "package-lock.json",
+      "package.json",
+      "prebuilt/client.js",
+      "prebuilt/provenance.json",
+      "supabase/migrations/0001_shared_notes.sql"
+    ],
+    "projects/fixed": [
+      "app/page.tsx",
+      "package-lock.json",
+      "package.json",
+      "prebuilt/client.js",
+      "prebuilt/provenance.json",
+      "supabase/migrations/0001_shared_notes.sql"
+    ],
+    "projects/empty": [
+      "app/page.tsx",
+      "package-lock.json",
+      "package.json",
+      "prebuilt/client.js",
+      "prebuilt/provenance.json"
+    ]
+  },
+  "cases": {
+    "findings": {
+      "project": "projects/findings",
+      "build": "projects/findings/prebuilt/provenance.json",
+      "package_snapshot": "metadata/packages.json",
+      "advisory_snapshot": "metadata/advisories.json",
+      "expected": {
+        "status": "COMPLETED",
+        "findings": [
+          {
+            "kind": "rule_rls",
+            "check": "rules:rls",
+            "subject": "public.shared_notes",
+            "path": "supabase/migrations/0001_shared_notes.sql",
+            "line": 1
+          },
+          {
+            "kind": "rule_public_env",
+            "check": "rules:public_env",
+            "subject": "NEXT_PUBLIC_NOTES_SERVICE_ROLE_KEY",
+            "path": "app/page.tsx",
+            "line": 5
+          },
+          {
+            "kind": "package_existence",
+            "check": "pkgcheck:exists",
+            "subject": "vch-fixture-unlisted",
+            "package": {
+              "ecosystem": "npm",
+              "name": "vch-fixture-unlisted",
+              "version": "1.0.0"
+            },
+            "path": "package.json",
+            "line": 8
+          }
+        ],
+        "gaps": []
+      }
+    },
+    "fixed": {
+      "project": "projects/fixed",
+      "build": "projects/fixed/prebuilt/provenance.json",
+      "package_snapshot": "metadata/packages.json",
+      "advisory_snapshot": "metadata/advisories.json",
+      "expected": {
+        "status": "COMPLETED",
+        "findings": [],
+        "gaps": []
+      }
+    },
+    "empty": {
+      "project": "projects/empty",
+      "build": "projects/empty/prebuilt/provenance.json",
+      "package_snapshot": "metadata/packages.json",
+      "advisory_snapshot": "metadata/advisories.json",
+      "expected": {
+        "status": "COMPLETED",
+        "findings": [],
+        "gaps": []
+      }
+    },
+    "missing-data": {
+      "project": "projects/findings",
+      "build": "projects/findings/prebuilt/provenance.json",
+      "package_snapshot": null,
+      "advisory_snapshot": "metadata/advisories.json",
+      "expected": {
+        "status": "COMPLETED_WITH_GAPS",
+        "findings": [
+          {
+            "kind": "rule_rls",
+            "check": "rules:rls",
+            "subject": "public.shared_notes",
+            "path": "supabase/migrations/0001_shared_notes.sql",
+            "line": 1
+          },
+          {
+            "kind": "rule_public_env",
+            "check": "rules:public_env",
+            "subject": "NEXT_PUBLIC_NOTES_SERVICE_ROLE_KEY",
+            "path": "app/page.tsx",
+            "line": 5
+          }
+        ],
+        "gaps": [
+          {
+            "check": "pkgcheck:exists",
+            "reason": "snapshot_missing"
+          }
+        ]
+      }
+    }
+  }
+}

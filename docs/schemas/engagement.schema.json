@@ -76,6 +76,16 @@
         "attestation"
       ]
     },
+    "mvp0a_scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repo_uri": {"type": "string", "pattern": "^file:///"},
+        "commit": {"type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"}
+      },
+      "required": ["repo_uri", "commit"],
+      "description": "MVP-0a 本機掃描專用的簽署範圍。repo_uri 是本機專案根目錄的絕對 file URI，須出現在 code_ownership.repositories。commit 是完整 Git 提交識別碼。"
+    },
     "data_class": {
       "$ref": "common.schema.json#/$defs/data_class"
     },
@@ -514,6 +524,11 @@
       ],
       "description": "lite：只允許 S0／S1（E-PROFILE-SAFETY；MANUAL 測試案例除外），role_consolidation.acknowledged 時同一人可兼任多個 ROE／關卡角色；team：每個 ROE 簽署角色由不同人擔任（E-ROE-SOD）；full：team＋G5 需兩位不同的 security_reviewer（E-G5-TWO-PERSON），relay adaptive 只在 full"
     },
+    "public_package_registry": {
+      "type": ["string", "null"],
+      "pattern": "^https://[a-z0-9-]+(\\.[a-z0-9-]+)+$",
+      "description": "選用。省略或 null 時停用公開套件查詢。非空值為操作者核准的公開套件登錄服務 HTTPS 來源，僅供單機 Lite 依 §11.20 查詢中繼資料。"
+    },
     "role_consolidation": {
       "anyOf": [
         {
@@ -627,6 +642,31 @@
     "publishing",
     "config_pins",
     "signatures"
+  ],
+  "allOf": [
+    {
+      "if": {"required": ["mvp0a_scope"]},
+      "then": {
+        "required": ["deployment_profile", "assurance_profile"],
+        "properties": {
+          "deployment_profile": {"const": "single_host"},
+          "assurance_profile": {"const": "lite"}
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["public_package_registry"],
+        "properties": {"public_package_registry": {"type": "string"}}
+      },
+      "then": {
+        "required": ["deployment_profile", "assurance_profile"],
+        "properties": {
+          "deployment_profile": {"const": "single_host"},
+          "assurance_profile": {"const": "lite"}
+        }
+      }
+    }
   ],
   "$defs": {
     "caps": {

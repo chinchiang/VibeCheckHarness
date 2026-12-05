@@ -4,6 +4,21 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## Lite 單機部署與 MVP-0a 規格修訂（2026-12-02，使用者決定）
+
+統一三把初始化金鑰及兩種部署的驗收證據。MVP-0a 預設使用具版本的離線快照，缺資料與空結果各有對應狀態。Lite 單機可在簽署的委任設定中核准公開套件中繼資料的查詢來源。採納理由、重現方式及回歸結果見 [Lite 審查紀錄](docs/evidence/review-2026-12-02.md)。
+
+### MVP-0a 純靜態委任的 G0a 例外（放寬既有規則）
+
+依 08 §11.20「資料等級與可用模型」一列的第 (3) 條（只跑確定性最小切片，不呼叫任何模型）與 `docs/mvp0a-local.md`，`g_engagement` 新增純靜態例外，並在同一處判斷。這一項原本記在「架構重構（非規格變更）」，但它放寬了既有的 G0a 規則，依 CONTRIBUTING 改記在這裡。
+
+- **成立條件**：只在 MVP-0a 入口以 `g_engagement(..., static_scan=True)` 呼叫，而且委任同時是 `assurance_profile: lite`、`deployment_profile: single_host`、`lane_a_model: null`，該資料等級的 `allowed_models` 為空清單。
+- **放寬的規則**：成立時不檢查 Lane A 模型（`E-ENG-LANE-A`）、執行模型的定價上界、供應商規則與模型資料傳輸規則。
+- **仍然檢查**：委任簽章與效期、資料傳輸聲明及其簽署人、已宣告的價格假設、釘選設定與專案範圍等其餘 G0a 規則。
+- **不受影響**：一般的委任驗證（`static_scan=False`，預設），validator 的錯誤碼與輸出都不變。
+- **回歸測試**：`test_cli_accepts_signed_static_only_confidential_engagement`（純靜態委任可完成掃描），以及 `test_full_engagement_checks_require_a_model_for_the_same_static_only_configuration`（同樣的設定走一般驗證時仍要求模型）。
+
+
 ## 修正：自我測試報告的 `passed` 沒有重算、M2 以後的必跑項目沒有檢查（2026-12-02）
 
 CONTRIBUTING 規格凍結第 2 類（核實成立的缺陷，附重現方式）：檢視錯誤型別掃描中「完全沒有錯誤」的案例時發現。schema 的結構、範例、錯誤碼清單與 `rule_version` 都不變；合格的輸入結果不變（6 份 bundle 的 issue 清單相同）。**原本通過的錯誤報告現在不通過。**

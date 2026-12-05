@@ -11,6 +11,7 @@ import datetime as dt
 import re
 import traceback
 from dataclasses import dataclass, field
+from typing import Final
 
 from urllib.parse import urlsplit
 from jsonschema import Draft202012Validator, FormatChecker, validators
@@ -40,7 +41,12 @@ SELFTESTS_ADDED = {"M2": {"ST-2", "ST-4", "ST-5"}, "M4": {"ST-6"}}
 SELFTEST_LIKELY_MAX, SELFTEST_RECALL_DROP_MAX, SELFTEST_RECALL_MIN_RUNS = 0.05, 10, 3
 # placeholder model IDs: <...>, {...}, or a TBD / TODO / FIXME / 實作時確認 token (case-insensitive)
 PLACEHOLDER_ID = re.compile(r"<[^<>]*>|\{[^{}]*\}|(?<![A-Za-z0-9])(?:TBD|TODO|FIXME)(?![A-Za-z0-9])|實作時確認", re.IGNORECASE)
-TERMINAL_RUN_STATES = ("COMPLETED", "COMPLETED_WITH_GAPS", "ABORTED", "FAILED")   # D2; SUSPENDED and STOPPED are resumable
+# Final keeps each name a Literal type, so it can stand for a status field typed with Literal.
+COMPLETED: Final = "COMPLETED"
+COMPLETED_WITH_GAPS: Final = "COMPLETED_WITH_GAPS"
+ABORTED: Final = "ABORTED"
+FAILED: Final = "FAILED"
+TERMINAL_RUN_STATES = (COMPLETED, COMPLETED_WITH_GAPS, ABORTED, FAILED)   # D2; SUSPENDED and STOPPED are resumable
 FINAL_STATUSES = ("CONFIRMED_EXECUTABLE", "CONFIRMED_CORROBORATED", "LIKELY", "UNCORROBORATED", "DISPUTED", "REJECTED", "FIXED")   # FIXED: r11, 05-v0.10
 
 

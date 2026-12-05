@@ -1,0 +1,54 @@
+{
+  "tests": "tests/test_mvp0a_web.py",
+  "mutations": [
+    {
+      "name": "cross-origin requests can start the local scan",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "if hosts != [self.local.host] or (write or origins) and origins != [self.local.origin]:",
+      "new": "if hosts != [self.local.host]:",
+      "k": "web_rechecks_g0a"
+    },
+    {
+      "name": "requests without the browser session can start a scan",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "if len(auth) != 1 or not hmac.compare_digest(auth[0].encode(\"latin-1\"), expected):",
+      "new": "if False:",
+      "k": "web_rechecks_g0a"
+    },
+    {
+      "name": "a symlinked snapshot is previewed as provided",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "return path is not None and stat.S_ISREG(path.lstat().st_mode)",
+      "new": "return path is not None and path.is_file()",
+      "k": "symlinked_snapshot"
+    },
+    {
+      "name": "closing the idle service with Ctrl-C reports a cancelled scan",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "return ExitCode.ABORTED if interrupted and scan_stopped else ExitCode.OK",
+      "new": "return ExitCode.ABORTED if interrupted else ExitCode.OK",
+      "k": "ctrl_c_while_idle"
+    },
+    {
+      "name": "a refused start leaves the start button disabled",
+      "file": "tools/vchlib/mvp0a_assets/app.js",
+      "old": "    if (name === 'start') get(name).disabled = !readyInfo || readyInfo.approval !== 'VERIFIED';\n",
+      "new": "",
+      "k": "refused_start"
+    },
+    {
+      "name": "the page has no message for a publication refusal",
+      "file": "tools/vchlib/mvp0a_assets/app.js",
+      "old": "  output_inside_approval: '輸出目錄不可位於核准設定目錄內',\n",
+      "new": "",
+      "k": "every_reason"
+    },
+    {
+      "name": "Ctrl-C during a scan exits as a normal shutdown",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "return ExitCode.ABORTED if interrupted and scan_stopped else ExitCode.OK",
+      "new": "return ExitCode.OK",
+      "k": "during_a_scan"
+    }
+  ]
+}

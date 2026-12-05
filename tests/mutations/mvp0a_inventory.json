@@ -1,0 +1,159 @@
+{
+  "tests": "tests/test_mvp0a_inventory.py",
+  "mutations": [
+    {
+      "name": "regex literal text is scanned as a route export",
+      "file": "tools/vchlib/w0_text.py",
+      "old": "elif _REGEX_PREFIX.search(previous) and (literal := _REGEX_LITERAL.match(text, start)):",
+      "new": "elif False:",
+      "k": "route_inventory_ignores_regex_literal_text"
+    },
+    {
+      "name": "excluded route directories do not affect framework support",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "js[\"next_partial\"] or unread_next_sources or unread_next_directories",
+      "new": "js[\"next_partial\"] or unread_next_sources",
+      "k": "excluded_app_directory"
+    },
+    {
+      "name": "only the first grouped route declarator is read",
+      "file": "tools/vchlib/w0_next.py",
+      "old": "for start, end in _declarators(code, declaration.end()):",
+      "new": "for start, end in _declarators(code, declaration.end())[:1]:",
+      "k": "grouped_route_exports"
+    },
+    {
+      "name": "dynamic middleware matcher is treated as a literal prefix",
+      "file": "tools/vchlib/w0_next.py",
+      "old": "return _MATCHER.fullmatch(text, start, end)",
+      "new": "return _MATCHER.match(text, start, end)",
+      "k": "dynamic_middleware_matcher"
+    },
+    {
+      "name": "Pages Router API source is skipped silently",
+      "file": "tools/vchlib/w0_next.py",
+      "old": "if _pages_api(source_path):",
+      "new": "if False:",
+      "k": "pages_router_api"
+    },
+    {
+      "name": "unbound Supabase calls are ignored when a bound call exists",
+      "file": "tools/vchlib/w0_next.py",
+      "old": "if match.start() not in bound_offsets",
+      "new": "if not bound_offsets",
+      "k": "unbound_supabase_call"
+    },
+    {
+      "name": "fixed output labels cause short-value rejection",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "if _exposes_value(source_fields, secrets) or hmac_key_ref in secrets:",
+      "new": "if _exposes_value([*source_fields, \"secret\"], secrets) or hmac_key_ref in secrets:",
+      "k": "short_redacted_values"
+    },
+    {
+      "name": "source-derived secret is allowed into output",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "if _exposes_value(source_fields, secrets) or hmac_key_ref in secrets:",
+      "new": "if False:",
+      "k": "redacted_value_in_a_source_path"
+    },
+    {
+      "name": "short secrets embedded in inventory source fields are ignored",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "return any(value in field for field in source_fields for value in secrets)",
+      "new": "patterns = [re.compile(r\"(?<!\\w)\" + re.escape(value) + r\"(?!\\w)\" if len(value) < 8 else re.escape(value)) for value in secrets]\n    return any(pattern.search(field) for field in source_fields for pattern in patterns)",
+      "k": "redacted_value_in_a_source_path"
+    },
+    {
+      "name": "derived HTTP routes are omitted from inventory redaction checks",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "source_fields.extend(endpoint[\"path\"].removeprefix(\"table:\") for endpoint in js[\"endpoints\"])",
+      "new": "source_fields.extend(endpoint[\"path\"].removeprefix(\"table:\") for endpoint in js[\"endpoints\"] if endpoint[\"kind\"] == \"baas_direct\")",
+      "k": "redacted_value_in_derived_route"
+    },
+    {
+      "name": "constant route exports are treated as handlers",
+      "file": "tools/vchlib/w0_next.py",
+      "old": "if route is not None and handler:",
+      "new": "if route is not None:",
+      "k": "route_exports_are_classified"
+    },
+    {
+      "name": "mixed route exports have no blind spots",
+      "file": "tools/vchlib/w0_next.py",
+      "old": "else:\n                    next_partial = True\n                    blind_spots.append({\"kind\": \"dynamic_route\", \"description\": f\"{path}:{line}: 無法靜態辨識路由處理函式\"})",
+      "new": "else:\n                    continue",
+      "k": "route_exports_are_classified"
+    },
+    {
+      "name": "unread route does not downgrade Next support",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "js[\"next_partial\"] or unread_next_sources",
+      "new": "js[\"next_partial\"]",
+      "k": "unread_route_downgrades"
+    },
+    {
+      "name": "Supabase client import alias is ignored",
+      "file": "tools/vchlib/w0_next.py",
+      "old": "match[1] or \"createClient\"",
+      "new": "\"createClient\"",
+      "k": "create_client_import_alias"
+    },
+    {
+      "name": "template environment access is silently skipped",
+      "file": "tools/vchlib/w0_next.py",
+      "old": "if interpolation and (reference := _ENV.search(template, interpolation.end())):",
+      "new": "if False:",
+      "k": "unparsed_template_environment"
+    },
+    {
+      "name": "multiline RLS statement is not parsed",
+      "file": "tools/vchlib/w0_sql.py",
+      "old": "(ENABLE|DISABLE)\\s+ROW\\s+LEVEL\\s+SECURITY",
+      "new": "(ENABLE|DISABLE)\\s+ROW LEVEL SECURITY",
+      "k": "later_multiline_rls"
+    },
+    {
+      "name": "unsupported SQL reports a known RLS state",
+      "file": "tools/vchlib/w0_sql.py",
+      "old": "if blind_spots:\n            data[\"rls_enabled\"] = None",
+      "new": "if False:\n            data[\"rls_enabled\"] = None",
+      "k": "unsupported_sql_cannot_report"
+    },
+    {
+      "name": "source literals are no longer recorded in the redaction map",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "if _SENSITIVE_NAME.search(match[\"name\"]) and not match[\"name\"].upper().endswith(PUBLIC_ENV_SUFFIXES)",
+      "new": "if False",
+      "k": "inventory_is_relocatable"
+    },
+    {
+      "name": "private paths are leaked via inventory errors",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "raise InventoryError(\"無法讀取盤點快照\") from None",
+      "new": "raise InventoryError(f\"無法讀取盤點快照: {root}\") from None",
+      "k": "malformed_inputs_and_failures"
+    },
+    {
+      "name": "dynamic Next path is not normalized",
+      "file": "tools/vchlib/w0_next.py",
+      "old": "segments.append(\"{\" + match[1] + \"}\" if match[1] else part)",
+      "new": "segments.append(part)",
+      "k": "routes_and_blind_spots"
+    },
+    {
+      "name": "every script under prebuilt/ is skipped instead of only the declared bundle",
+      "file": "tools/vchlib/w0_next.py",
+      "old": "if source_path.suffix not in JS_SUFFIXES or path == bundle:",
+      "new": "if source_path.suffix not in JS_SUFFIXES or source_path.parts[0] == \"prebuilt\":",
+      "k": "declared_bundle"
+    },
+    {
+      "name": "the declared bundle is parsed as ordinary source",
+      "file": "tools/vchlib/w0_next.py",
+      "old": "if source_path.suffix not in JS_SUFFIXES or path == bundle:",
+      "new": "if source_path.suffix not in JS_SUFFIXES:",
+      "k": "declared_bundle"
+    }
+  ]
+}

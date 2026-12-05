@@ -1,0 +1,34 @@
+{
+  "ecosystem": "npm",
+  "version": "a1-advisories-1",
+  "source": "synthetic-a1",
+  "coverage": [
+    {
+      "name": "next",
+      "version": "0.0.0-fixture"
+    },
+    {
+      "name": "@supabase/supabase-js",
+      "version": "0.0.0-fixture"
+    },
+    {
+      "name": "vch-fixture-present",
+      "version": "1.0.0"
+    },
+    {
+      "name": "vch-fixture-present",
+      "version": "0.9.0"
+    },
+    {
+      "name": "vch-fixture-unlisted",
+      "version": "1.0.0"
+    }
+  ],
+  "advisories": [
+    {
+      "id": "VCH-A1-SYNTHETIC-001",
+      "name": "vch-fixture-present",
+      "version": "0.9.0"
+    }
+  ]
+}

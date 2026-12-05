@@ -30,9 +30,8 @@ def imports_of(name):
 
 
 def test_the_checker_is_flat_modules_not_a_sub_package():
-    """build_error_table.py and the typing ratchet scan tools/vchlib/*.py without recursing: a sub-package would drop its
-    error codes from the table."""
-    assert not [p for p in PKG.iterdir() if p.is_dir() and p.name != "__pycache__"]
+    """Python sources must stay visible to the flat error-code and type-checking scans."""
+    assert not [p for p in PKG.rglob("*.py") if p.parent != PKG]
     spec = importlib.util.spec_from_file_location("build_error_table", ROOT / "tools" / "build_error_table.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -159,3 +158,25 @@ def test_the_findings_file_records_the_split_as_done_with_the_numbers_the_code_h
     ignores = sum(p.read_text(encoding="utf-8").count("# type: ignore") for p in PKG.glob("checks_*.py"))
     assert 140 <= ignores <= 165 and "約 150 行 `type: ignore`" in row, ignores
 
+
+
+# ADR 0003: check groups are imported only by the checker (or each other). The one recorded exception is the MVP-0a
+# entry, which reuses the engagement, key-registry and signature groups to run G0a before every scan.
+ENTRY_CHECK_GROUPS = {"mvp0a": {"checks_engagement", "checks_integrity", "checks_signatures"}}
+
+
+def test_only_the_checker_and_recorded_entries_import_check_groups():
+    for path in sorted(PKG.glob("*.py")):
+        if path.stem == "checks" or path.stem.startswith("checks_"):
+            continue
+        groups = {module for module in imports_of(path.stem) if module.startswith("checks_")}
+        assert groups == ENTRY_CHECK_GROUPS.get(path.stem, set()), path.name
+
+
+def test_the_mvp0a_entry_uses_only_public_names_from_the_inventory():
+    # The entry builds the snapshot W0 reads, so it shares W0's limits and patterns through W0's public interface.
+    tree = ast.parse((PKG / "mvp0a.py").read_text(encoding="utf-8"))
+    names = {alias.name for node in ast.walk(tree)
+             if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module == "w0_inventory"
+             for alias in node.names}
+    assert names and not sorted(name for name in names if name.startswith("_"))

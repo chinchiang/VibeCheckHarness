@@ -72,7 +72,7 @@ flowchart LR
 
 | 模式 | 適合 | 重點 |
 |---|---|---|
-| Lite | 一個人的專案 | 明確聲明一人兼多角色；只跑 S0／S1；報告標示「未經職責分離，也未經獨立抽查」 |
+| Lite | 一個人的專案 | 明確聲明一人兼多角色。單機部署（`single_host`）只做 MVP-0 白箱檢查，由 `vibecheck init` 建立根、人員與服務三把金鑰。採三區部署（`three_zone`）時，黑箱限 S0／S1。報告標示「未經職責分離，也未經獨立抽查」。部署條件見 [08 §11.20](08-implementation-spec.md#1120-lite-的單機部署-profile-與-vibecheck-inith) |
 | Team | 有第二個人能審查 | 發起者、核准者、ROE 各角色由不同的人擔任 |
 | Full | 對外交付或高風險 | Team 之上，G5 需兩人核准；才允許 adaptive relay |
 
@@ -82,7 +82,7 @@ flowchart LR
 
 | 階段 | 一句話 |
 |---|---|
-| MVP-0 | 白箱、不連網；先支援 Next.js＋Supabase：找出沒有 RLS 的資料表、bundle 裡的公開金鑰、幻覺套件 |
+| MVP-0 | 白箱檢查，不對受測目標送出網路請求。先支援 Next.js＋Supabase，檢查資料表的 RLS、前端產物中的公開金鑰與幻覺套件。MVP-0a 預設使用本機資料離線執行。 |
 | MVP-1 | 對本地的拋棄式應用跑完整黑箱流程 |
 | MVP-2 | 對真實 staging 只跑 S0／S1 |
 | MVP-3 以後 | S2＋G5、LLM 功能測試、校準、完整 CI |
@@ -106,6 +106,6 @@ flowchart LR
 | 資安審查者（關卡核准者） | [02 §1.3](02-methodology.md#13-人工關卡一覽) → [05 §4.2](05-bias-calibration.md#42-裁決狀態與有序規則) | [04](04-threat-to-testcase.md) 的 binding 表與安全等級、[06 §1](06-security-legal-limitations.md#1-工具包自身的安全) |
 | 實作者 | [03](03-system-architecture.md) → [08](08-implementation-spec.md)（含 §11 元件規格） | [schemas/README](schemas/README.md)、[07](07-roadmap.md) 的出口準則、[09 待辦](09-backlog.md) |
 | 法務或管理層 | [06 §2](06-security-legal-limitations.md#2-法遵與授權) → [06 §3](06-security-legal-limitations.md#3-做不到不承諾的事) | [07 §3](07-roadmap.md#3-入口閘門法務與查證) 的入口閘門、[08 §10](08-implementation-spec.md#10-尚未決定需使用者決定) 待決事項 |
-| 想知道根據什麼 | [01](01-research-survey.md) | [證據帳本](evidence/ledger.md)、[深度審查紀錄](evidence/review-2026-09-26.md)、[最新的審查紀錄（2026-11-22 內部審查）](evidence/review-2026-11-22.md)、[第十四輪](evidence/review-2026-10-30-r14.md)、[第十三輪](evidence/review-2026-10-29-r13.md)、[第十二輪](evidence/review-2026-10-28-r12.md)、[第十一輪](evidence/review-2026-10-28-r11.md) |
+| 想知道根據什麼 | [01](01-research-survey.md) | [證據帳本](evidence/ledger.md)、[深度審查紀錄](evidence/review-2026-09-26.md)、[最新的審查紀錄（2026-12-02 Lite 規格複審）](evidence/review-2026-12-02.md)、[2026-11-22 內部審查](evidence/review-2026-11-22.md)、[第十四輪](evidence/review-2026-10-30-r14.md)、[第十三輪](evidence/review-2026-10-29-r13.md)、[第十二輪](evidence/review-2026-10-28-r12.md)、[第十一輪](evidence/review-2026-10-28-r11.md) |
 
 術語見 [README 術語表](../README.md#術語表)。
