@@ -158,3 +158,16 @@ def test_the_findings_file_records_the_split_as_done_with_the_numbers_the_code_h
     ignores = sum(p.read_text(encoding="utf-8").count("# type: ignore") for p in PKG.glob("checks_*.py"))
     assert 140 <= ignores <= 165 and "約 150 行 `type: ignore`" in row, ignores
 
+
+
+# ADR 0003: check groups are imported only by the checker (or each other). The one recorded exception is the MVP-0a
+# entry, which reuses the engagement, key-registry and signature groups to run G0a before every scan.
+ENTRY_CHECK_GROUPS = {"mvp0a": {"checks_engagement", "checks_integrity", "checks_signatures"}}
+
+
+def test_only_the_checker_and_recorded_entries_import_check_groups():
+    for path in sorted(PKG.glob("*.py")):
+        if path.stem == "checks" or path.stem.startswith("checks_"):
+            continue
+        groups = {module for module in imports_of(path.stem) if module.startswith("checks_")}
+        assert groups == ENTRY_CHECK_GROUPS.get(path.stem, set()), path.name

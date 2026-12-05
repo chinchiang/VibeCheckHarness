@@ -203,6 +203,20 @@
    "old": "# ============================================================== 21 DFD, report, selftest, checkpoint\n",
    "new": "# ============================================================== 21 DFD, report, selftest, checkpoint\n# a line nobody recorded\n",
    "k": "findings_file_records_the_split"
+  },
+  {
+   "name": "the MVP-0a entry imports a check group the ADR does not record",
+   "file": "tools/vchlib/mvp0a.py",
+   "old": "from .checks_signatures import verify_signature\n",
+   "new": "from .checks_signatures import verify_signature\nfrom .checks_roe import path_shape  # noqa: F401\n",
+   "k": "recorded_entries_import_check_groups"
+  },
+  {
+   "name": "a module outside the checker imports a check group",
+   "file": "tools/vchlib/sarif.py",
+   "old": "from .w0_inventory import is_snapshot_relative\n",
+   "new": "from .w0_inventory import is_snapshot_relative\nfrom .checks_roe import path_shape  # noqa: F401\n",
+   "k": "recorded_entries_import_check_groups"
   }
  ]
 }
