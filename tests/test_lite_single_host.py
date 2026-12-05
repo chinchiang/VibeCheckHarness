@@ -234,7 +234,9 @@ def test_mvp0_x7_deployment_evidence():
     row = next(line for line in text("docs/07-roadmap.md").splitlines() if line.startswith("| MVP0-X7 |"))
     evidence = row.split("|")[3]
     for term in ("§11.20", "KMS", "正式根金鑰", "PostgreSQL", "gVisor", "audit_anchor: countersigned",
-                 "SQLite", "vibecheck doctor", "缺容器", "audit_anchor: local"):
+                 "SQLite", "vibecheck doctor", "缺容器", "audit_anchor: local",
+                 # MVP-0a has no container path, so the doctor exit code and degradation reason are full MVP-0 only.
+                 "MVP-0a 依定義不使用容器", "完整 MVP-0 缺容器時"):
         assert term in evidence
 
 

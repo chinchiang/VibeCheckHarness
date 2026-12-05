@@ -74,7 +74,7 @@
   {
    "name": "MVP0-X7 omits single-host missing-container evidence",
    "file": "docs/07-roadmap.md",
-   "old": "缺容器時記錄 `vibecheck doctor` 的非零結束碼，並驗證只執行 MVP-0a 中無須執行受測程式碼的檢查。",
+   "old": "MVP-0a 依定義不使用容器、不執行受測程式碼，因此不提供 `vibecheck init` 與 `vibecheck doctor`，也沒有降階原因可記。完整 MVP-0 缺容器時記錄 `vibecheck doctor` 的非零結束碼及降階原因，並驗證只執行無須執行受測程式碼的檢查。",
    "new": "",
    "k": "mvp0_x7_deployment_evidence"
   },
@@ -273,6 +273,13 @@
    "old": "單機 profile（`deployment_profile: single_host`，",
    "new": "單機 profile（",
    "k": "point_at_the_specification"
+  },
+  {
+   "name": "MVP0-X7 no longer separates MVP-0a from the full MVP-0 container evidence",
+   "file": "docs/07-roadmap.md",
+   "old": "MVP-0a 依定義不使用容器、不執行受測程式碼，因此不提供 `vibecheck init` 與 `vibecheck doctor`，也沒有降階原因可記。",
+   "new": "",
+   "k": "mvp0_x7_deployment_evidence"
   }
  ]
 }
