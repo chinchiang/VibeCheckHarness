@@ -14,8 +14,8 @@ from typing import Any, Literal
 from .canonical import content_hash
 from .jsonstrict import loads
 from .w0_inventory import (
-    InventoryError, InventoryPublicationError, InventoryResult, declared_artifact, is_snapshot_relative,
-    read_snapshot_file,
+    InventoryError, InventoryPublicationError, InventoryResult, RedactedValue, declared_artifact,
+    is_snapshot_relative, read_snapshot_file,
 )
 from .w0_text import PUBLIC_ENV_PREFIXES, PUBLIC_ENV_SUFFIXES, js_views, line_at
 from .w1_dependencies import CheckGap, PackageRef, SnapshotSource, check_dependencies
@@ -90,17 +90,18 @@ _GENERATED_INVENTORY_FIELDS = frozenset({
 
 
 class _RedactedValues:
-    def __init__(self, entries: list[dict[str, Any]], key: bytes):
+    def __init__(self, entries: list[dict[str, Any]], key: bytes, values: tuple[RedactedValue, ...] = ()):
         self.key = key
         self.digests: dict[int, set[str]] = {}
         self.bundle_digests: dict[int, set[str]] = {}
         self.checked: dict[PackageRef, bool] = {}
+        # Each entry covers one line, but its HMAC covers the whole detected value, so look it up by that length.
+        self.lengths = {identifier: value.length for value in values for identifier in value.redaction_ids}
         for entry in entries:
             self._remember_entry(self.digests, entry)
 
-    @staticmethod
-    def _remember_entry(digests: dict[int, set[str]], entry: dict[str, Any]) -> None:
-        size = entry["col_end"] - entry["col_start"] + 1
+    def _remember_entry(self, digests: dict[int, set[str]], entry: dict[str, Any]) -> None:
+        size = self.lengths.get(entry["redaction_id"], entry["col_end"] - entry["col_start"] + 1)
         digests.setdefault(size, set()).add(entry["value_hmac"].removeprefix("hmac-sha256:"))
 
     def include_verified_bundle_entries(self, artifact: str, entries: list[dict[str, Any]]) -> None:
@@ -346,26 +347,42 @@ def _public_env(
     return file, by_span
 
 
+def _detected_values(entries: list[dict[str, Any]], values: tuple[RedactedValue, ...]) -> list[list[dict[str, Any]]]:
+    """Group the per-line redaction entries back into one list per detected value."""
+    by_id = {entry["redaction_id"]: entry for entry in entries}
+    grouped = [[by_id[identifier] for identifier in value.redaction_ids] for value in values]
+    covered = {identifier for value in values for identifier in value.redaction_ids}
+    # An entry outside every group stays its own value, as before grouping existed.
+    grouped.extend([entry] for entry in entries if entry["redaction_id"] not in covered)
+    return [group for group in grouped if group]
+
+
 def _secrets(
-    entries: list[dict[str, Any]], artifact: str | None, declared: str | None,
+    entries: list[dict[str, Any]], values: tuple[RedactedValue, ...], artifact: str | None, declared: str | None,
     public_spans: dict[tuple[int, int], str], normal: _Normalizer,
 ) -> None:
-    for entry in entries:
-        if entry["kind"] != "secret":
+    for group in _detected_values(entries, values):
+        first, last = group[0], group[-1]
+        if first["kind"] != "secret":
             continue
-        file, line = entry["file"], entry["line"]
+        file, line = first["file"], first["line"]
         if file == declared and file != artifact:
             # An artifact whose provenance does not verify is not attributed; the build gap already covers it.
             continue
-        identifier = public_spans.get((line, entry["col_start"])) if file == artifact else None
+        identifier = public_spans.get((line, first["col_start"])) if file == artifact else None
         if identifier is None:
             # The detector and source span identify the finding. The value HMAC belongs to this run's evidence.
-            fingerprint = f"{entry['col_start']}:{entry['col_end']}"
+            # A single-line value keeps its original fingerprint so existing result identifiers do not change.
+            if last is first:
+                fingerprint, location = f"{first['col_start']}:{first['col_end']}", _location(file, line)
+            else:
+                fingerprint = f"{line}:{first['col_start']}-{last['line']}:{last['col_end']}"
+                location = ToolLocation(file, line, last["line"], None)
             identifier = normal.add(
-                _SECRETS, "secret", f"vc.secret.{entry['detector'].removeprefix('w0:')}",
-                fingerprint=fingerprint, bucket="secrets", location=_location(file, line),
+                _SECRETS, "secret", f"vc.secret.{first['detector'].removeprefix('w0:')}",
+                fingerprint=fingerprint, bucket="secrets", location=location,
             )
-        normal.add_secret(identifier, file, line, entry["value_hmac"])
+        normal.add_secret(identifier, file, line, first["value_hmac"])
 
 
 def run_w1(
@@ -383,7 +400,7 @@ def run_w1(
     facts = inventory.inventory
     usable = {item["path"]: item["sha256"] for item in facts["files"] if not item["excluded"]}
     entries = inventory.redaction_map["entries"]
-    redacted = _RedactedValues(entries, hmac_key)
+    redacted = _RedactedValues(entries, hmac_key, inventory.values)
     normal = _Normalizer(run_id, usable, redacted)
     artifact, public_spans = _public_env(root, facts, build_provenance, normal)
     if artifact is not None:
@@ -391,7 +408,7 @@ def run_w1(
     if redacted.inventory_conflicts(facts):
         raise InventoryPublicationError("盤點產物含有 W1 偵測到的遮罩資料")
     _rls(facts, normal)
-    _secrets(entries, artifact, _declared_artifact(root, build_provenance, usable), public_spans, normal)
+    _secrets(entries, inventory.values, artifact, _declared_artifact(root, build_provenance, usable), public_spans, normal)
 
     dependencies = check_dependencies(
         root, package_snapshot=package_snapshot, advisory_snapshot=advisory_snapshot,

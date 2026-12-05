@@ -67,8 +67,8 @@
     {
       "name": "secret result identification depends on the per-run HMAC",
       "file": "tools/vchlib/w1_toolresults.py",
-      "old": "fingerprint = f\"{entry['col_start']}:{entry['col_end']}\"",
-      "new": "fingerprint = entry[\"value_hmac\"]",
+      "old": "fingerprint, location = f\"{first['col_start']}:{first['col_end']}\", _location(file, line)",
+      "new": "fingerprint, location = first[\"value_hmac\"], _location(file, line)",
       "k": "secret_results_stay_stable"
     },
     {
@@ -91,6 +91,13 @@
       "old": "sections = chain(document[\"runs\"] or (), document.get(\"inlineExternalProperties\", ()))",
       "new": "sections = iter(document[\"runs\"] or ())",
       "k": "inline_external_results"
+    },
+    {
+      "name": "a multi-line secret is published as a single-line region",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "                location = ToolLocation(file, line, last[\"line\"], None)\n",
+      "new": "                location = _location(file, line)\n",
+      "k": "one_region"
     }
   ]
 }

@@ -67,8 +67,8 @@
     {
       "name": "same-line spans deduplicate into a single secret result",
       "file": "tools/vchlib/w1_toolresults.py",
-      "old": "fingerprint = f\"{entry['col_start']}:{entry['col_end']}\"",
-      "new": "fingerprint = \"\"",
+      "old": "fingerprint, location = f\"{first['col_start']}:{first['col_end']}\", _location(file, line)",
+      "new": "fingerprint, location = \"\", _location(file, line)",
       "k": "distinct_secret_spans"
     },
     {
@@ -112,6 +112,41 @@
       "old": "            or not artifact.endswith((\".js\", \".mjs\", \".cjs\"))):\n        return None\n",
       "new": "            and False):\n        return None\n",
       "k": "cannot_hold_back_a_non_bundle_source"
+    },
+    {
+      "name": "every line of a multi-line secret becomes its own result",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "    for group in _detected_values(entries, values):\n",
+      "new": "    for group in [[entry] for entry in entries]:\n",
+      "k": "one_result_spanning"
+    },
+    {
+      "name": "identical multi-line secrets in one file merge into one result",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "    grouped = [[by_id[identifier] for identifier in value.redaction_ids] for value in values]\n",
+      "new": "    grouped = [[by_id[identifier] for value in values for identifier in value.redaction_ids]]\n",
+      "k": "identical_multiline"
+    },
+    {
+      "name": "a multi-line secret is located on its first line only",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "                location = ToolLocation(file, line, last[\"line\"], None)\n",
+      "new": "                location = _location(file, line)\n",
+      "k": "one_result_spanning"
+    },
+    {
+      "name": "single-line secrets take the multi-line fingerprint and change identifier",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "            if last is first:\n",
+      "new": "            if False:\n",
+      "k": "keeps_the_identifier"
+    },
+    {
+      "name": "the redaction lookup uses each line's length for a multi-line value",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "        size = self.lengths.get(entry[\"redaction_id\"], entry[\"col_end\"] - entry[\"col_start\"] + 1)\n",
+      "new": "        size = entry[\"col_end\"] - entry[\"col_start\"] + 1\n",
+      "k": "whole_multiline"
     }
   ]
 }

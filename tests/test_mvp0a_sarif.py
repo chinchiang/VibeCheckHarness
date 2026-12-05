@@ -260,3 +260,18 @@ def test_kind_and_level_constraint_applies_to_inline_external_results(kind, leve
     else:
         with pytest.raises(SarifError, match="kind.*level"):
             validate_sarif(document)
+
+
+@pytest.mark.skipif(not hasattr(os, "fwalk"), reason="W0 snapshot reader requires POSIX descriptors")
+def test_a_multiline_secret_is_published_as_one_region_across_its_lines(tmp_path):
+    case = CASES["empty"]
+    root = tmp_path / "project"
+    shutil.copytree(FIXTURES / case["project"], root)
+    key = ("-----BEGIN PRIVATE KEY-----\nVCHTESTONLYNONCREDENTIALLINEONE\nVCHTESTONLYNONCREDENTIALLINETWO\n"
+           "-----END PRIVATE KEY-----")
+    (root / "server.ts").write_text(f"const material = `{key}`;\n", encoding="utf-8")
+    exported = export_sarif(run(root, case))
+    validate_sarif(exported.document)
+    regions = [result["locations"][0]["physicalLocation"]["region"] for result in exported.document["runs"][0]["results"]]
+    assert [(region["startLine"], region["endLine"]) for region in regions] == [(1, 4)]
+    assert "VCHTESTONLYNONCREDENTIALLINEONE" not in json.dumps(exported.document)

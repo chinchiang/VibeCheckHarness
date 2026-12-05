@@ -358,3 +358,58 @@ def test_unverified_provenance_cannot_hold_back_a_non_bundle_source(tmp_path):
     assert ("rules:public_env", "build_unverified") in [(gap.check, gap.reason) for gap in report.gaps]
     secrets = [item for item in report.results if item.kind == "secret"]
     assert [item.location.file for item in secrets] == ["server.ts"]
+
+
+_MULTILINE_KEY = ("-----BEGIN PRIVATE KEY-----\nVCHTESTONLYNONCREDENTIALLINEONE\nVCHTESTONLYNONCREDENTIALLINETWO\n"
+                  "-----END PRIVATE KEY-----")
+
+
+def test_a_multiline_secret_is_one_result_spanning_its_lines(tmp_path):
+    root, case = copy_case(tmp_path, "empty")
+    (root / "server.ts").write_text(f"const material = `{_MULTILINE_KEY}`;\n", encoding="utf-8")
+    report = run(root, case)
+    secrets = [item for item in report.results if item.kind == "secret"]
+    assert [(item.location.file, item.location.line_start, item.location.line_end) for item in secrets] == [
+        ("server.ts", 1, 4),
+    ]
+    assert [(item.tool_result_id, item.file) for item in report.secret_evidence] == [
+        (secrets[0].tool_result_id, "server.ts"),
+    ]
+    assert "VCHTESTONLYNONCREDENTIALLINEONE" not in repr(asdict(report))
+
+
+def test_identical_multiline_secrets_stay_distinct_and_keep_stable_ids(tmp_path):
+    root, case = copy_case(tmp_path, "empty")
+    (root / "server.ts").write_text(f"const a = `{_MULTILINE_KEY}`;\nconst b = `{_MULTILINE_KEY}`;\n", encoding="utf-8")
+    report = run(root, case)
+    secrets = sorted((item for item in report.results if item.kind == "secret"), key=lambda item: item.location.line_start)
+    assert [(item.location.line_start, item.location.line_end) for item in secrets] == [(1, 4), (5, 8)]
+    assert len(report.secret_evidence) == 2
+    again = run(root, case, run_id="run-w1-fixture-again")
+    assert sorted(item.tool_result_id for item in again.results) == sorted(item.tool_result_id for item in report.results)
+
+
+def test_redaction_lookup_matches_a_whole_multiline_value(tmp_path):
+    # Internal check (no public field can carry a newline today): W0 maps a multi-line value to one entry per line,
+    # but its HMAC covers the whole value, so the lookup must use the value's own length.
+    from vchlib.w1_toolresults import _RedactedValues
+
+    root, case = copy_case(tmp_path, "empty")
+    (root / "server.ts").write_text(f"const material = `{_MULTILINE_KEY}`;\n", encoding="utf-8")
+    inventory = scan_inventory(
+        root, run_id=RUN_ID, repo_commit="1234567", generated_at=datetime(2026, 12, 2, tzinfo=timezone.utc),
+        hmac_key=HMAC_KEY, hmac_key_ref="synthetic-tests",
+    )
+    redacted = _RedactedValues(inventory.redaction_map["entries"], HMAC_KEY, inventory.values)
+    assert redacted.matches(f"prefix {_MULTILINE_KEY} suffix") is True
+    assert redacted.matches("VCHTESTONLYNONCREDENTIALLINEONE") is False
+
+
+def test_single_line_secret_keeps_the_identifier_it_had_before_multiline_grouping(tmp_path):
+    # Known-good value recorded from 98755c3, before multi-line values were grouped; it must not change.
+    root, case = copy_case(tmp_path, "empty")
+    (root / "server.ts").write_text('const SERVER_PASSWORD = "VCH_TEST_ONLY_NONCREDENTIAL_SERVER";\n', encoding="utf-8")
+    report = run(root, case)
+    assert [item.tool_result_id for item in report.results] == [
+        "sha256:8b7cb2f2b03ab2325bc91fc710cb11652ad4c883c8c0c27c3cd397ced1576388",
+    ]

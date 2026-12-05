@@ -53,10 +53,19 @@ class InventoryPublicationError(InventoryError):
 
 
 @dataclass(frozen=True)
+class RedactedValue:
+    """One detected value and the redaction-map entries (one per physical line) that mask it. Never published."""
+    redaction_ids: tuple[str, ...]
+    length: int
+
+
+@dataclass(frozen=True)
 class InventoryResult:
     inventory: dict[str, Any]
     redaction_map: dict[str, Any]
     _key_check: bytes = dataclass_field(repr=False)
+    # The redaction map has one entry per physical line; this groups them back into detected values.
+    values: tuple[RedactedValue, ...] = dataclass_field(default=(), repr=False)
 
     def has_redaction_key(self, key: bytes) -> bool:
         return hmac.compare_digest(self._key_check, _redaction_key_check(key))
@@ -195,8 +204,9 @@ def _read_snapshot(
 
 def _redact(
     texts: dict[str, str], key: bytes,
-) -> tuple[dict[str, str], list[dict[str, Any]], set[str]]:
+) -> tuple[dict[str, str], list[dict[str, Any]], set[str], list[RedactedValue]]:
     entries: list[dict[str, Any]] = []
+    detected: list[RedactedValue] = []
     values = set()
     masked = {}
     for path, text in sorted(texts.items()):
@@ -215,6 +225,7 @@ def _redact(
             pieces.extend((text[cursor:start], blank(found)))
             cursor = stop
             # Map each physical line separately so both columns belong to that line.
+            first = len(entries)
             for index, segment in enumerate(found.split("\n")):
                 if not segment:
                     continue
@@ -226,9 +237,10 @@ def _redact(
                     "kind": "secret", "detector": f"w0:{detector}", "placeholder": f"<REDACTED:{identifier}>",
                     "value_hmac": "hmac-sha256:" + hmac.digest(key, found.encode("utf-8"), "sha256").hex(),
                 })
+            detected.append(RedactedValue(tuple(entry["redaction_id"] for entry in entries[first:]), len(found)))
         pieces.append(text[cursor:])
         masked[path] = "".join(pieces)
-    return masked, entries, values
+    return masked, entries, values, detected
 
 
 def _read_npm(texts: dict[str, str], blind_spots: list[dict[str, str]]) -> tuple[set[str], dict[str, str]]:
@@ -280,7 +292,7 @@ def scan_inventory(
         raise InventoryError("盤點執行資訊或遮罩金鑰無效")
     timestamp = generated_at.astimezone(timezone.utc).isoformat()
     files, original, blind_spots, skipped_dirs = _read_snapshot(root.absolute(), (*_DEFAULT_BLACKLIST, *path_blacklist))
-    texts, entries, secrets = _redact(original, hmac_key)
+    texts, entries, secrets, redacted_values = _redact(original, hmac_key)
     names, versions = _read_npm(texts, blind_spots)
     migration_paths = [
         path for path in (item["path"] for item in files)
@@ -354,4 +366,7 @@ def scan_inventory(
             source_fields.extend(role for role in policy["roles"] if role != "public")
     if _exposes_value(source_fields, secrets) or hmac_key_ref in secrets:
         raise InventoryPublicationError("盤點產物含有已偵測的遮罩資料")
-    return InventoryResult(inventory=inventory, redaction_map=redaction_map, _key_check=_redaction_key_check(hmac_key))
+    return InventoryResult(
+        inventory=inventory, redaction_map=redaction_map, _key_check=_redaction_key_check(hmac_key),
+        values=tuple(redacted_values),
+    )
