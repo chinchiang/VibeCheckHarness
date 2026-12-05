@@ -35,7 +35,7 @@ from .jsonstrict import loads
 from .report import Report, format_checker
 from .sarif import SarifError, export_sarif
 from .w0_inventory import (
-    _DEFAULT_BLACKLIST, _EXCLUDED_DIRS, _FILE_LIMIT, InventoryError, InventoryPublicationError, is_snapshot_relative,
+    DEFAULT_BLACKLIST, EXCLUDED_DIRS, FILE_LIMIT, InventoryError, InventoryPublicationError, is_snapshot_relative,
     path_is_blacklisted, scan_inventory,
 )
 from .w1_dependencies import CheckGap
@@ -217,7 +217,7 @@ def _git_object(repo: Path, kind: str, oid: str, limit: int) -> bytes:
 
 
 def _tree_files(repo: Path, commit: str, cancel: Event) -> Iterator[tuple[str, str, str]]:
-    header = _git_object(repo, "commit", commit, _FILE_LIMIT).split(b"\n", 1)[0]
+    header = _git_object(repo, "commit", commit, FILE_LIMIT).split(b"\n", 1)[0]
     try:
         item, oid = header.decode("ascii").split(" ", 1)
     except ValueError:
@@ -249,7 +249,7 @@ def _tree_files(repo: Path, commit: str, cancel: Event) -> Iterator[tuple[str, s
                 raise ScanFailure(15, "snapshot_limit")
             if "/" in name or name in {"", ".", ".."}:
                 raise ScanFailure(15, "snapshot_path_invalid")
-            if name in _EXCLUDED_DIRS:
+            if name in EXCLUDED_DIRS:
                 continue
             path = parent + name
             if not is_snapshot_relative(name):
@@ -272,7 +272,7 @@ def _checkout(approval: Approval, commit: str, snapshot: Path, cancel: Event) ->
         raise ScanFailure(5, "git_commit_required")
     total = 0
     omitted = False
-    patterns = (*_DEFAULT_BLACKLIST, *approval.path_blacklist)
+    patterns = (*DEFAULT_BLACKLIST, *approval.path_blacklist)
     for mode, sha, path in _tree_files(repo, commit, cancel):
         _checkpoint(cancel)
         if mode == _UNPUBLISHABLE:
@@ -289,13 +289,13 @@ def _checkout(approval: Approval, commit: str, snapshot: Path, cancel: Event) ->
         if not _COMMIT.fullmatch(sha):
             raise ScanFailure(15, "snapshot_integrity_failed")
         length = int(_git(repo, "cat-file", "-s", sha))
-        if length > _FILE_LIMIT:
+        if length > FILE_LIMIT:
             # A sparse file of the recorded size, never read, lets W0 report it as too_large.
             with destination.open("xb") as handle:
                 handle.truncate(length)
             omitted = True
             continue
-        data = _git_object(repo, "blob", sha, min(_FILE_LIMIT, _MAX_SNAPSHOT - total))
+        data = _git_object(repo, "blob", sha, min(FILE_LIMIT, _MAX_SNAPSHOT - total))
         total += len(data)
         destination.write_bytes(data)
     return omitted

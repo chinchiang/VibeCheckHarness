@@ -171,3 +171,12 @@ def test_only_the_checker_and_recorded_entries_import_check_groups():
             continue
         groups = {module for module in imports_of(path.stem) if module.startswith("checks_")}
         assert groups == ENTRY_CHECK_GROUPS.get(path.stem, set()), path.name
+
+
+def test_the_mvp0a_entry_uses_only_public_names_from_the_inventory():
+    # The entry builds the snapshot W0 reads, so it shares W0's limits and patterns through W0's public interface.
+    tree = ast.parse((PKG / "mvp0a.py").read_text(encoding="utf-8"))
+    names = {alias.name for node in ast.walk(tree)
+             if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module == "w0_inventory"
+             for alias in node.names}
+    assert names and not sorted(name for name in names if name.startswith("_"))

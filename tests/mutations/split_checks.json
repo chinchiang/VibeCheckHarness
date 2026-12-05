@@ -217,6 +217,13 @@
    "old": "from .w0_inventory import is_snapshot_relative\n",
    "new": "from .w0_inventory import is_snapshot_relative\nfrom .checks_roe import path_shape  # noqa: F401\n",
    "k": "recorded_entries_import_check_groups"
+  },
+  {
+   "name": "the MVP-0a entry reaches into a private inventory name",
+   "file": "tools/vchlib/mvp0a.py",
+   "old": "    path_is_blacklisted, scan_inventory,\n)",
+   "new": "    path_is_blacklisted, scan_inventory, _blacklisted,\n)",
+   "k": "uses_only_public_names"
   }
  ]
 }

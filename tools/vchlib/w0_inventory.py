@@ -25,9 +25,9 @@ from .w0_next import extract_javascript, is_next_source, is_next_source_director
 from .w0_sql import extract_postgres
 from .w0_text import PUBLIC_ENV_SUFFIXES, blank, line_at
 
-_FILE_LIMIT = 2 * 1024 * 1024
-_EXCLUDED_DIRS = {".git", ".next", "node_modules"}
-_DEFAULT_BLACKLIST = (".env*", "**/*.pem", "**/*.key", "**/id_rsa*", "playwright/.auth/**", ".github/secrets/**")
+FILE_LIMIT = 2 * 1024 * 1024
+EXCLUDED_DIRS = frozenset({".git", ".next", "node_modules"})
+DEFAULT_BLACKLIST = (".env*", "**/*.pem", "**/*.key", "**/id_rsa*", "playwright/.auth/**", ".github/secrets/**")
 # Excluded inputs receive a sentinel because the schema requires a digest.
 # Their actual content is never opened. Consumers must check excluded first.
 _UNREAD_SHA = sha256_ref(b"")
@@ -110,7 +110,7 @@ def _read_file(directory_fd: int, name: str) -> bytes:
     with os.fdopen(fd, "rb") as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
             raise InventoryError("盤點期間遇到非一般檔案")
-        return stream.read(_FILE_LIMIT + 1)
+        return stream.read(FILE_LIMIT + 1)
 
 
 def is_snapshot_relative(path: str) -> bool:
@@ -151,7 +151,7 @@ def read_snapshot_file(root: Path, path: str, expected_digest: str) -> bytes:
         data = _read_file(fd, parts[-1])
     finally:
         os.close(fd)
-    if len(data) > _FILE_LIMIT or sha256_ref(data) != expected_digest:
+    if len(data) > FILE_LIMIT or sha256_ref(data) != expected_digest:
         raise InventoryError("檔案與盤點快照不一致")
     return data
 
@@ -170,7 +170,7 @@ def _read_snapshot(
             base = Path(directory).relative_to(root)
             allowed_dirs = []
             for name in sorted(dirs):
-                if name in _EXCLUDED_DIRS:
+                if name in EXCLUDED_DIRS:
                     continue
                 subdir = (base / name).as_posix()
                 if (blacklisted_directory(subdir, patterns)
@@ -187,7 +187,7 @@ def _read_snapshot(
                 reason = None
                 if _blacklisted(path, patterns) or not stat.S_ISREG(meta.st_mode):
                     reason = "path_blacklist"
-                elif meta.st_size > _FILE_LIMIT:
+                elif meta.st_size > FILE_LIMIT:
                     reason = "too_large"
                 else:
                     data = _read_file(fd, name)
@@ -304,7 +304,7 @@ def scan_inventory(
             or generated_at.utcoffset() is None or len(hmac_key) < 32 or not re.fullmatch(r"[ -~]+", hmac_key_ref)):
         raise InventoryError("盤點執行資訊或遮罩金鑰無效")
     timestamp = generated_at.astimezone(timezone.utc).isoformat()
-    files, original, blind_spots, skipped_dirs = _read_snapshot(root.absolute(), (*_DEFAULT_BLACKLIST, *path_blacklist))
+    files, original, blind_spots, skipped_dirs = _read_snapshot(root.absolute(), (*DEFAULT_BLACKLIST, *path_blacklist))
     texts, entries, secrets, redacted_values = _redact(original, hmac_key)
     names, versions = _read_npm(texts, blind_spots)
     migration_paths = [
