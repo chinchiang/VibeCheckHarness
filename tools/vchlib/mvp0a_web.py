@@ -13,7 +13,7 @@ from pathlib import Path
 from threading import Event, Lock, Thread
 from typing import Any
 
-from .mvp0a import ScanFailure, ScanOutcome, ScanRequest, check_approval, scan
+from .mvp0a import ExitCode, ScanFailure, ScanOutcome, ScanRequest, check_approval, scan
 
 _ASSETS = Path(__file__).with_name("mvp0a_assets")
 _CONTENT_TYPES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
@@ -203,7 +203,7 @@ def serve(request: ScanRequest, *, open_browser: bool = True) -> int:
         server = LocalServer(request)
     except OSError:
         print("無法啟動本機網頁")
-        return 9
+        return ExitCode.DEPENDENCY
     with server:
         url = f"{server.origin}/#session={server.session.token}"
         print(url, flush=True)
@@ -217,4 +217,4 @@ def serve(request: ScanRequest, *, open_browser: bool = True) -> int:
         finally:
             scan_stopped = server.session.close()
     # Ctrl-C is the documented way to close the service; only an interrupted scan counts as cancelled.
-    return 14 if interrupted and scan_stopped else 0
+    return ExitCode.ABORTED if interrupted and scan_stopped else ExitCode.OK

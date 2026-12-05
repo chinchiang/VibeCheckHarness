@@ -478,3 +478,32 @@ def test_a_commit_that_is_not_a_full_lowercase_object_id_is_refused(tmp_path, ma
     rc, status = invoke(command)
     assert (rc, status) == (2, {"status": "FAILED", "reason": "invalid_arguments", "downloads": []})
     assert not (tmp_path / "out").exists()
+
+
+# The meaning each scan exit code has in docs/08 §4.1, written out here as the independent source of truth.
+_SPEC_EXIT_MEANINGS = {
+    "OK": "成功", "INTERNAL": "未預期的內部錯誤", "ARGUMENTS": "參數錯誤", "CONFIG": "設定或 schema 不合法",
+    "SIGNATURE": "驗章失敗", "POLICY": "政策拒絕", "CONFLICT": "狀態衝突", "DEPENDENCY": "相依服務無法使用",
+    "ABORTED": "`ABORTED`", "FAILED": "`FAILED`",
+}
+
+
+def test_scan_exit_codes_match_the_cli_exit_code_table():
+    import re
+
+    from vchlib.mvp0a import ExitCode
+
+    spec = (ROOT / "docs/08-implementation-spec.md").read_text(encoding="utf-8")
+    section = spec.split("### 4.1 共用選項與結束碼", 1)[1].split("### 4.2", 1)[0]
+    rows = {}
+    for line in section.splitlines():
+        match = re.fullmatch(r"\| (\d+)(?:–(\d+))? \| (.*) \|", line)
+        if match:
+            for code in range(int(match[1]), int(match[2] or match[1]) + 1):
+                rows[code] = (match[3], match[2] is not None)
+    assert {member.name for member in ExitCode} == set(_SPEC_EXIT_MEANINGS)
+    for member in ExitCode:
+        meaning, shared_row = rows[member.value]
+        # 11–15 share one row, so a code there must be named next to its own number.
+        expected = f"{member.value} {_SPEC_EXIT_MEANINGS[member.name]}" if shared_row else _SPEC_EXIT_MEANINGS[member.name]
+        assert expected in meaning, member

@@ -221,7 +221,7 @@
   {
    "name": "scan lock uses POSIX flags and flock on Windows",
    "file": "tools/vchlib/mvp0a.py",
-   "old": "def _run_lock(directory: Path) -> Iterator[None]:\n    if sys.platform == \"win32\":\n        raise ScanFailure(9, \"runtime_unavailable\")\n",
+   "old": "def _run_lock(directory: Path) -> Iterator[None]:\n    if sys.platform == \"win32\":\n        raise ScanFailure(ExitCode.DEPENDENCY, \"runtime_unavailable\")\n",
    "new": "def _run_lock(directory: Path) -> Iterator[None]:\n",
    "k": "checked_modules_pass and win32"
   }

@@ -25,8 +25,8 @@
     {
       "name": "closing the idle service with Ctrl-C reports a cancelled scan",
       "file": "tools/vchlib/mvp0a_web.py",
-      "old": "return 14 if interrupted and scan_stopped else 0",
-      "new": "return 14 if interrupted else 0",
+      "old": "return ExitCode.ABORTED if interrupted and scan_stopped else ExitCode.OK",
+      "new": "return ExitCode.ABORTED if interrupted else ExitCode.OK",
       "k": "ctrl_c_while_idle"
     },
     {
@@ -46,8 +46,8 @@
     {
       "name": "Ctrl-C during a scan exits as a normal shutdown",
       "file": "tools/vchlib/mvp0a_web.py",
-      "old": "return 14 if interrupted and scan_stopped else 0",
-      "new": "return 0",
+      "old": "return ExitCode.ABORTED if interrupted and scan_stopped else ExitCode.OK",
+      "new": "return ExitCode.OK",
       "k": "during_a_scan"
     }
   ]

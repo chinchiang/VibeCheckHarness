@@ -203,6 +203,20 @@
       "old": "    if not _OBJECT_ID.fullmatch(request.commit) or (request.build_provenance is not None\n",
       "new": "    if False or (request.build_provenance is not None\n",
       "k": "not_a_full_lowercase"
+    },
+    {
+      "name": "the dependency-unavailable exit code drifts from the CLI table",
+      "file": "tools/vchlib/mvp0a.py",
+      "old": "    DEPENDENCY = 9\n",
+      "new": "    DEPENDENCY = 8\n",
+      "k": "exit_code_table"
+    },
+    {
+      "name": "the aborted and failed exit codes are swapped",
+      "file": "tools/vchlib/mvp0a.py",
+      "old": "    ABORTED = 14\n    FAILED = 15\n",
+      "new": "    ABORTED = 15\n    FAILED = 14\n",
+      "k": "exit_code_table"
     }
   ]
 }
