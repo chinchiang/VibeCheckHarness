@@ -281,6 +281,15 @@ def _checkout(approval: Approval, commit: str, snapshot: Path, cancel: Event) ->
             destination.symlink_to(".vch-excluded")
             omitted = True
             continue
+        if not _COMMIT.fullmatch(sha):
+            raise ScanFailure(15, "snapshot_integrity_failed")
+        length = int(_git(repo, "cat-file", "-s", sha))
+        if length > _FILE_LIMIT:
+            # A sparse file of the recorded size, never read, lets W0 report it as too_large.
+            with destination.open("xb") as handle:
+                handle.truncate(length)
+            omitted = True
+            continue
         data = _git_object(repo, "blob", sha, min(_FILE_LIMIT, _MAX_SNAPSHOT - total))
         total += len(data)
         destination.write_bytes(data)

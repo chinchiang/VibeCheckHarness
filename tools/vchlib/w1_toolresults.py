@@ -79,6 +79,13 @@ def _location(file: str, line: int, symbol: str | None = None) -> ToolLocation:
     return ToolLocation(file, line, line, symbol)
 
 
+# Inventory keys whose values the scanner generates (identifiers, digests, timestamps) rather than reads from the
+# snapshot. A short masked value can occur in them by chance, so they are not compared; every other field is.
+_GENERATED_INVENTORY_FIELDS = frozenset({
+    "run_id", "repo_commit", "generated_at", "redaction_map_ref", "sbom_ref", "sha256",
+})
+
+
 class _RedactedValues:
     def __init__(self, entries: list[dict[str, Any]], key: bytes):
         self.key = key
@@ -131,7 +138,7 @@ class _RedactedValues:
             if isinstance(entry, str) and self._matches(entry, self.bundle_digests):
                 return True
             if isinstance(entry, dict):
-                pending.extend(entry.values())
+                pending.extend(value for key, value in entry.items() if key not in _GENERATED_INVENTORY_FIELDS)
             elif isinstance(entry, list):
                 pending.extend(entry)
         return False
@@ -247,6 +254,22 @@ def _verified_bundle(root: Path, provenance: str, usable: dict[str, str]) -> tup
     return artifact, artifact_bytes.decode("utf-8")
 
 
+def _declared_artifact(root: Path, provenance: str | None, usable: dict[str, str]) -> str | None:
+    """Return the artifact path a provenance record names, whether or not its digests verify."""
+    if provenance is None:
+        return None
+    try:
+        document = loads(read_snapshot_file(root, provenance, usable[provenance]).decode("utf-8"))
+    except (KeyError, OSError, InventoryError, ValueError):
+        return None
+    artifact = document.get("artifact") if isinstance(document, dict) else None
+    # Same path rules as _verified_bundle, so an unverified record cannot hold back an arbitrary source file.
+    if (not isinstance(artifact, str) or artifact == provenance or not is_snapshot_relative(artifact)
+            or not artifact.endswith((".js", ".mjs", ".cjs"))):
+        return None
+    return artifact
+
+
 @dataclass(frozen=True)
 class _BundleHit:
     name: str
@@ -326,13 +349,15 @@ def _public_env(
 
 
 def _secrets(
-    entries: list[dict[str, Any]], artifact: str | None, public_spans: dict[tuple[int, int], str], normal: _Normalizer,
+    entries: list[dict[str, Any]], artifact: str | None, declared: str | None,
+    public_spans: dict[tuple[int, int], str], normal: _Normalizer,
 ) -> None:
     for entry in entries:
         if entry["kind"] != "secret":
             continue
         file, line = entry["file"], entry["line"]
-        if file.startswith("prebuilt/") and file != artifact:
+        if file == declared and file != artifact:
+            # An artifact whose provenance does not verify is not attributed; the build gap already covers it.
             continue
         identifier = public_spans.get((line, entry["col_start"])) if file == artifact else None
         if identifier is None:
@@ -368,7 +393,7 @@ def run_w1(
     if redacted.inventory_conflicts(facts):
         raise InventoryPublicationError("盤點產物含有 W1 偵測到的遮罩資料")
     _rls(facts, normal)
-    _secrets(entries, artifact, public_spans, normal)
+    _secrets(entries, artifact, _declared_artifact(root, build_provenance, usable), public_spans, normal)
 
     dependencies = check_dependencies(
         root, package_snapshot=package_snapshot, advisory_snapshot=advisory_snapshot,

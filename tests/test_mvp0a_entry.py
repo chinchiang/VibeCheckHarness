@@ -353,3 +353,24 @@ def test_cancellation_after_staging_keeps_reports_private(tmp_path, monkeypatch)
     assert outcome.status["downloads"] == [] and list(request.output.iterdir()) == []
     retry = mvp0a.scan(request)
     assert retry.code == 0 and retry.directory is not None
+
+
+def test_committed_file_over_the_single_file_limit_becomes_a_gap(tmp_path):
+    # 2 MiB is the single-file read limit (docs/mvp0a-local.md); an oversized lockfile or image is common in real
+    # projects and must be reported as an unread file, not fail the whole scan.
+    size = 2 * 1024 * 1024 + 1
+
+    def add_large_file(repo):
+        (repo / "public").mkdir(exist_ok=True)
+        (repo / "public/large.txt").write_bytes(b"a" * size)
+
+    command, _, _ = prepare(tmp_path, "empty", customize_project=add_large_file)
+    rc, status = invoke(command)
+    assert rc == 0, status
+    assert status["status"] == "COMPLETED_WITH_GAPS"
+    assert {"check": "inventory:snapshot", "reason": "snapshot_files_excluded"} in [
+        {"check": gap["check"], "reason": gap["reason"]} for gap in status["gaps"]
+    ]
+    inventory = json.loads((tmp_path / "out" / status["run_id"] / "inventory.json").read_bytes())
+    (entry,) = [item for item in inventory["files"] if item["path"] == "public/large.txt"]
+    assert (entry["excluded"], entry["exclude_reason"], entry["bytes"]) == (True, "too_large", size)

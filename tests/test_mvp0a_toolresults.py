@@ -124,8 +124,16 @@ def test_missing_or_tampered_bundle_preserves_source_rules(tmp_path, build):
     assert [(gap.check, gap.reason) for gap in report.gaps] == [
         ("rules:public_env", "build_unverified" if build else "build_missing"),
     ]
-    assert {item.kind for item in report.results} == {"rule_rls", "rule_public_env", "package_existence"}
-    assert not report.secret_evidence
+    source_rules = {"rule_rls", "rule_public_env", "package_existence"}
+    if build:
+        # The provenance names the file as its artifact, so an unverified copy is held back, not attributed.
+        assert {item.kind for item in report.results} == source_rules
+        assert not report.secret_evidence
+    else:
+        # Without provenance nothing marks the file as an artifact; it is scanned as ordinary committed source.
+        assert {item.kind for item in report.results} == source_rules | {"secret"}
+        (evidence,) = report.secret_evidence
+        assert evidence.file == "prebuilt/client.js"
 
 
 def test_ids_are_stable_across_runs_and_absolute_roots(tmp_path):
@@ -306,3 +314,46 @@ def test_redacted_value_cannot_be_used_as_an_advisory_identifier(tmp_path, verif
     assert not any(item.kind == "sca" for item in report.results)
     assert any(gap.check == "sca:offline" and gap.reason == "redacted_field" for gap in report.gaps)
     assert value not in repr(asdict(report))
+
+
+@pytest.mark.parametrize("run_id", ["run-zqmark-fixture", RUN_ID])
+def test_short_bundle_value_inside_generated_identifiers_is_not_a_conflict(tmp_path, run_id):
+    # run_id, digests and timestamps are generated, not source-derived; a short value occurring there by chance
+    # must not withhold publication.
+    root, case = copy_case(tmp_path, "fixed")
+    edit_bundle(root, 'export const NEXT_PUBLIC_DEMO_PRIVATE = "zqmark";\n')
+    try:
+        report = run(root, case, run_id=run_id)
+    except InventoryPublicationError:
+        report = None
+    assert report is not None, "a generated identifier was treated as an inventory redaction conflict"
+    assert report.status in {"COMPLETED", "COMPLETED_WITH_GAPS"}
+    assert "zqmark" not in repr(asdict(report)).replace(run_id, "")
+
+
+@pytest.mark.parametrize("build", [False, True])
+def test_secret_beside_the_bundle_is_reported_like_any_source(tmp_path, build):
+    # Only the provenance-named artifact is held back when unverified; a sibling file is ordinary committed source.
+    root, case = copy_case(tmp_path, "empty")
+    value = "VCH_TEST_ONLY_NONCREDENTIAL_SIBLING"
+    (root / "prebuilt/config.js").write_text(f'const SERVER_PASSWORD = "{value}";\n', encoding="utf-8")
+    report = run(root, case, build=build)
+    secrets = [item for item in report.results if item.kind == "secret"]
+    assert [(item.location.file, item.location.line_start) for item in secrets] == [("prebuilt/config.js", 1)]
+    (evidence,) = report.secret_evidence
+    assert evidence.tool_result_id == secrets[0].tool_result_id
+    assert value not in repr(asdict(report))
+
+
+def test_unverified_provenance_cannot_hold_back_a_non_bundle_source(tmp_path):
+    root, case = copy_case(tmp_path, "empty")
+    value = "VCH_TEST_ONLY_NONCREDENTIAL_SERVER"
+    (root / "server.ts").write_text(f'const SERVER_PASSWORD = "{value}";\n', encoding="utf-8")
+    provenance = root / "prebuilt/provenance.json"
+    document = json.loads(provenance.read_text(encoding="utf-8"))
+    document["artifact"] = "server.ts"
+    provenance.write_text(json.dumps(document), encoding="utf-8")
+    report = run(root, case)
+    assert ("rules:public_env", "build_unverified") in [(gap.check, gap.reason) for gap in report.gaps]
+    secrets = [item for item in report.results if item.kind == "secret"]
+    assert [item.location.file for item in secrets] == ["server.ts"]

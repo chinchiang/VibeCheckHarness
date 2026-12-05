@@ -112,6 +112,13 @@
       "old": "    if not static_only:\n        provider_rules(R, c)\n    dt = transfer_declaration(R, c)\n",
       "new": "    dt = transfer_declaration(R, c)\n    if not static_only:\n        provider_rules(R, c)\n",
       "k": "full_engagement_preserves_diagnostic_order"
+    },
+    {
+      "name": "one oversized committed file fails the whole scan",
+      "file": "tools/vchlib/mvp0a.py",
+      "old": "        if length > _FILE_LIMIT:\n",
+      "new": "        if False:\n",
+      "k": "single_file_limit"
     }
   ]
 }

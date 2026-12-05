@@ -84,6 +84,34 @@
       "old": "if self.redacted.matches(location.file) or (adapter == _SCA and self.redacted.matches(rule_id)):",
       "new": "if self.redacted.matches(location.file):",
       "k": "redacted_value_cannot_be_used_as_an_advisory and w0"
+    },
+    {
+      "name": "generated inventory identifiers are compared with bundle values",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "pending.extend(value for key, value in entry.items() if key not in _GENERATED_INVENTORY_FIELDS)",
+      "new": "pending.extend(entry.values())",
+      "k": "generated_identifiers"
+    },
+    {
+      "name": "every file under prebuilt/ is held back instead of only the declared artifact",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "if file == declared and file != artifact:",
+      "new": "if file.startswith(\"prebuilt/\") and file != artifact:",
+      "k": "beside_the_bundle"
+    },
+    {
+      "name": "an unverified declared artifact is attributed as source",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "if file == declared and file != artifact:",
+      "new": "if False:",
+      "k": "missing_or_tampered_bundle and True"
+    },
+    {
+      "name": "an unverified provenance can name any source file as its artifact",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "            or not artifact.endswith((\".js\", \".mjs\", \".cjs\"))):\n        return None\n",
+      "new": "            and False):\n        return None\n",
+      "k": "cannot_hold_back_a_non_bundle_source"
     }
   ]
 }
