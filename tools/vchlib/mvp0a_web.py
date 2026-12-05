@@ -6,6 +6,7 @@ from __future__ import annotations
 import hmac
 import json
 import secrets
+import stat
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -16,6 +17,14 @@ from .mvp0a import ScanFailure, ScanOutcome, ScanRequest, check_approval, scan
 
 _ASSETS = Path(__file__).with_name("mvp0a_assets")
 _CONTENT_TYPES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
+
+
+def _regular_file(path: Path | None) -> bool:
+    # Same rule as the scan's snapshot reader: a symlink is not a provided snapshot.
+    try:
+        return path is not None and stat.S_ISREG(path.lstat().st_mode)
+    except OSError:
+        return False
 
 
 class Session:
@@ -44,8 +53,8 @@ class Session:
             state = {"status": "READY", "approval": "VERIFIED"}
         state.update(
             project=self.request.repository.name, repo_commit=self.request.commit,
-            package_snapshot=self.request.package_snapshot is not None and self.request.package_snapshot.is_file(),
-            advisory_snapshot=self.request.advisory_snapshot is not None and self.request.advisory_snapshot.is_file(),
+            package_snapshot=_regular_file(self.request.package_snapshot),
+            advisory_snapshot=_regular_file(self.request.advisory_snapshot),
             downloads=[],
         )
         return state
@@ -84,12 +93,14 @@ class Session:
         with self.lock:
             return self.outcome.downloads.get(name) if self.outcome is not None else None
 
-    def close(self) -> None:
+    def close(self) -> bool:
+        """Stop any running scan; return whether one was interrupted."""
         with self.lock:
             worker = self.worker
             self.cancel_signal.set()
         if worker is not None:
             worker.join()
+        return worker is not None
 
 
 class LocalServer(ThreadingHTTPServer):
@@ -196,12 +207,14 @@ def serve(request: ScanRequest, *, open_browser: bool = True) -> int:
     with server:
         url = f"{server.origin}/#session={server.session.token}"
         print(url, flush=True)
+        interrupted = False
         try:
             if open_browser:
                 webbrowser.open(url)
             server.serve_forever()
         except KeyboardInterrupt:
-            return 14
+            interrupted = True
         finally:
-            server.session.close()
-    return 0
+            scan_stopped = server.session.close()
+    # Ctrl-C is the documented way to close the service; only an interrupted scan counts as cancelled.
+    return 14 if interrupted and scan_stopped else 0

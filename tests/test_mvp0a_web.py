@@ -3,12 +3,15 @@ import contextlib
 import http.client
 import json
 import os
+import re
 import select
+import shutil
 import signal
 import socket
 import subprocess
 import time
 from datetime import timedelta
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -31,8 +34,10 @@ def web_socket():
 
 
 @contextlib.contextmanager
-def web_process(tmp_path, case_id, **prepare_options):
+def web_process(tmp_path, case_id, *, edit_command=None, **prepare_options):
     command, _, _ = prepare(tmp_path, case_id, **prepare_options)
+    if edit_command is not None:
+        edit_command(command)
     command[3] = "web"
     command.remove("--json")
     command.append("--no-open")
@@ -57,6 +62,8 @@ def web_process(tmp_path, case_id, **prepare_options):
                     response = connection.getresponse()
                     return response.status, response.read(), dict(response.headers)
 
+            # The caller reads the exit status after the context closes the service.
+            request.process = process
             yield request
         finally:
             process.send_signal(signal.SIGINT)
@@ -146,3 +153,103 @@ def test_web_rechecks_g0a_and_refuses_unauthorized_requests(tmp_path, web_socket
         assert json.loads(request("/api/state")[1])["approval"] == "VERIFIED"
         assert request("/api/start", method="POST")[0] == 202
         assert await_result(request)["status"] == "COMPLETED"
+
+
+def test_web_reports_a_symlinked_snapshot_as_missing_like_the_scan(tmp_path, web_socket):
+    # The scan refuses a snapshot that is not a regular file; the preview must not claim it was provided.
+    def link_package_snapshot(command):
+        index = command.index("--package-snapshot") + 1
+        link = tmp_path / "packages-link.json"
+        link.symlink_to(command[index])
+        command[index] = str(link)
+
+    with web_process(tmp_path, "findings", edit_command=link_package_snapshot) as request:
+        preview = json.loads(request("/api/state")[1])
+        assert (preview["package_snapshot"], preview["advisory_snapshot"]) == (False, True)
+
+
+def test_web_closed_with_ctrl_c_while_idle_exits_cleanly(tmp_path, web_socket):
+    # docs/mvp0a-local.md tells operators to close the service with Ctrl-C; that is a normal shutdown, not 14.
+    with web_process(tmp_path, "findings") as request:
+        assert request("/api/state")[0] == 200
+    assert request.process.returncode == 0
+
+
+_VCHLIB = Path(__file__).resolve().parents[1] / "tools/vchlib"
+# Reasons built with f-strings in w1_dependencies, expanded by hand: snapshots come from _read_document, project files
+# add "excluded", and the lock gap adds "unsupported".
+_READ_PROBLEMS = {"missing", "unreadable", "too_large", "changed", "invalid"}
+_DYNAMIC_REASONS = (
+    {f"snapshot_{problem}" for problem in _READ_PROBLEMS}
+    | {f"manifest_{problem}" for problem in _READ_PROBLEMS | {"excluded"}}
+    | {f"lock_{problem}" for problem in _READ_PROBLEMS | {"excluded", "unsupported"}}
+)
+
+
+def test_page_has_a_message_for_every_reason_the_backend_reports():
+    sources = "\n".join(path.read_text(encoding="utf-8") for path in sorted(_VCHLIB.glob("*.py")))
+    literal = set(re.findall(r'(?:ScanFailure|CheckGap)\([^,()]+, "([a-z0-9_]+)"', sources))
+    # A new f-string reason or read problem must be added to _DYNAMIC_REASONS above.
+    assert set(re.findall(r'CheckGap\([^,()]+, f"([a-z_]+)\{', sources)) == {"snapshot_", "lock_", "manifest_"}
+    dependencies = (_VCHLIB / "w1_dependencies.py").read_text(encoding="utf-8")
+    assert set(re.findall(r'return None, "([a-z_]+)"', dependencies)) <= _READ_PROBLEMS | {"excluded"}
+
+    script = (_VCHLIB / "mvp0a_assets/app.js").read_text(encoding="utf-8")
+    (table,) = re.findall(r"const reasons = \{(.*?)\n\};", script, re.S)
+    shown = set(re.findall(r"^\s*([a-z0-9_]+):", table, re.M))
+    assert sorted((literal | _DYNAMIC_REASONS) - shown) == []
+
+
+# Runs the real app.js in Node with only the browser objects it touches; no npm packages.
+_PAGE_HARNESS = r"""
+const vm = require('vm');
+const fs = require('fs');
+const [script, scenario] = process.argv.slice(1);
+const elements = new Map();
+const element = () => {
+  const node = { hidden: false, disabled: false, textContent: '', children: [], handlers: {} };
+  node.replaceChildren = () => { node.children = []; };
+  node.append = (child) => node.children.push(child);
+  Object.defineProperty(node, 'childElementCount', { get: () => node.children.length });
+  node.addEventListener = (type, handler) => { node.handlers[type] = handler; };
+  return node;
+};
+const document = {
+  getElementById: (id) => { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
+  createElement: element,
+};
+const responses = JSON.parse(scenario);
+const fetch = async (path, options) => {
+  const [code, body] = responses[`${options.method} ${path}`];
+  return { ok: code < 400, status: code, json: async () => body };
+};
+const context = vm.createContext({
+  document, fetch, URLSearchParams, setTimeout, clearTimeout, Object, Error, JSON,
+  location: { hash: '#session=synthetic-session' },
+  sessionStorage: { getItem: () => null, setItem: () => {} },
+  history: { replaceState: () => {} },
+});
+const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
+(async () => {
+  vm.runInContext(fs.readFileSync(script, 'utf8'), context);
+  await flush();
+  const start = document.getElementById('start');
+  const before = start.disabled;
+  start.handlers.click();
+  await flush();
+  console.log(JSON.stringify({ before, after: start.disabled, status: document.getElementById('status').textContent }));
+})();
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="page behaviour test needs Node.js")
+def test_page_lets_the_operator_retry_after_a_refused_start():
+    ready = {"status": "READY", "approval": "VERIFIED", "project": "project", "repo_commit": "0" * 40,
+             "package_snapshot": True, "advisory_snapshot": True, "downloads": []}
+    scenario = {"GET /api/state": [200, ready], "POST /api/start": [409, {"accepted": False}]}
+    process = subprocess.run(
+        ["node", "-e", _PAGE_HARNESS, str(_VCHLIB / "mvp0a_assets/app.js"), json.dumps(scenario)],
+        capture_output=True, encoding="utf-8", timeout=30, check=True,
+    )
+    observed = json.loads(process.stdout)
+    assert observed == {"before": False, "after": False, "status": "請確認本機工作階段仍開啟"}

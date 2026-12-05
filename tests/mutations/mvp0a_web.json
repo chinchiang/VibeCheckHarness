@@ -14,6 +14,34 @@
       "old": "if len(auth) != 1 or not hmac.compare_digest(auth[0].encode(\"latin-1\"), expected):",
       "new": "if False:",
       "k": "web_rechecks_g0a"
+    },
+    {
+      "name": "a symlinked snapshot is previewed as provided",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "return path is not None and stat.S_ISREG(path.lstat().st_mode)",
+      "new": "return path is not None and path.is_file()",
+      "k": "symlinked_snapshot"
+    },
+    {
+      "name": "closing the idle service with Ctrl-C reports a cancelled scan",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "return 14 if interrupted and scan_stopped else 0",
+      "new": "return 14 if interrupted else 0",
+      "k": "ctrl_c_while_idle"
+    },
+    {
+      "name": "a refused start leaves the start button disabled",
+      "file": "tools/vchlib/mvp0a_assets/app.js",
+      "old": "    if (name === 'start') get(name).disabled = !readyInfo || readyInfo.approval !== 'VERIFIED';\n",
+      "new": "",
+      "k": "refused_start"
+    },
+    {
+      "name": "the page has no message for a publication refusal",
+      "file": "tools/vchlib/mvp0a_assets/app.js",
+      "old": "  output_inside_approval: '輸出目錄不可位於核准設定目錄內',\n",
+      "new": "",
+      "k": "every_reason"
     }
   ]
 }

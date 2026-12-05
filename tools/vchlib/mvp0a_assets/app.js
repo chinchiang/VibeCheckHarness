@@ -31,6 +31,50 @@ const reasons = {
   snapshot_files_excluded: '提交中有排除的檔案',
   inventory_redaction_conflict: '盤點檔有欄位與掃描偵測到的遮罩資料重疊，本次報告未發布',
   scan_cancelled: '檢查已停止',
+  invalid_arguments: '啟動參數無效',
+  invalid_input_directory: '核准設定或專案目錄無效',
+  output_inside_project: '輸出目錄不可位於受測專案內',
+  output_inside_approval: '輸出目錄不可位於核准設定目錄內',
+  runtime_unavailable: '此環境無法執行檢查',
+  git_unavailable: '無法執行 Git',
+  git_project_root_required: '專案路徑必須是 Git 專案的根目錄',
+  git_commit_required: '指定的提交不存在',
+  git_snapshot_unavailable: '無法從 Git 讀取提交內容',
+  snapshot_integrity_failed: '提交內容未通過完整性檢查',
+  snapshot_limit: '提交內容超過快照上限',
+  snapshot_path_invalid: '提交中有無效的路徑',
+  run_busy: '另一個檢查正在進行，請稍後再試',
+  run_id_conflict: '輸出目錄已有同名的執行結果',
+  inventory_validation_failed: '盤點產物未通過格式驗證',
+  sarif_integrity_failed: 'SARIF 產物未通過完整性檢查',
+  scan_or_publication_failed: '檢查或產物發布失敗',
+  internal_error: '發生未預期的內部錯誤',
+  snapshot_unreadable: '無法讀取離線快照',
+  snapshot_too_large: '離線快照過大',
+  snapshot_changed: '離線快照在讀取時變更',
+  manifest_missing: '找不到套件清單',
+  manifest_invalid: '套件清單無效',
+  manifest_unreadable: '無法讀取套件清單',
+  manifest_too_large: '套件清單過大',
+  manifest_changed: '套件清單與盤點時的內容不同',
+  manifest_excluded: '套件清單被排除在檢查之外',
+  lock_missing: '找不到鎖定檔',
+  lock_invalid: '鎖定檔無效',
+  lock_unreadable: '無法讀取鎖定檔',
+  lock_too_large: '鎖定檔過大',
+  lock_changed: '鎖定檔與盤點時的內容不同',
+  lock_excluded: '鎖定檔被排除在檢查之外',
+  lock_unsupported: '不支援此鎖定檔格式',
+  lock_manifest_mismatch: '鎖定檔與套件清單不一致',
+  version_unresolved: '無法確定套件版本',
+  workspace_unsupported: '尚不支援多套件工作區',
+  build_value_unresolved: '前端產物中有無法解析的設定值',
+  inventory_partial: '盤點資料不完整',
+  inventory_unavailable: '盤點資料無法使用',
+  rls_state_unknown: '無法確定資料表的列層級安全性（RLS）狀態',
+  source_unavailable: '無法對應到可用的原始碼位置',
+  redacted_field: '部分欄位含遮罩資料，已移除',
+  redacted_package: '套件資訊含遮罩資料，已移除',
 };
 let timer;
 let readyInfo;
@@ -111,6 +155,8 @@ async function action(name) {
     await refresh();
   } catch (error) {
     get('status').textContent = error.message;
+    // A refused start leaves no new state to render, so restore the button from the last preview.
+    if (name === 'start') get(name).disabled = !readyInfo || readyInfo.approval !== 'VERIFIED';
   } finally {
     if (name !== 'start') get(name).disabled = false;
   }
