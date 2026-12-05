@@ -585,7 +585,7 @@ class ToolAdapter(ABC):
 |---|---|---|---|---|
 | `vibecheck init` | `[--dir DIR]` | 只用於 Lite 的單機 profile（[§11.20](#1120-lite-的單機部署-profile-與-vibecheck-inith)）：檢查環境、產生三把金鑰存入 keychain、寫出只有一個人的金鑰登錄與委任設定草稿（`deployment_profile: single_host`），本人確認後簽署（就是 G0a 的核准）。不覆寫既有目錄、不啟動 run、不連網 | 目錄已有設定、沒有 keychain 也沒有通行碼、本人未確認 → 非 0 | MVP-0 |
 | `vibecheck mvp0a scan` | `--dir DIR --repo PATH --commit SHA --out DIR [--json] [--package-snapshot PATH] [--advisory-snapshot PATH] [--build-provenance RELPATH]` | 驗證 G0a 與簽署的 `mvp0a_scope`，離線掃描指定提交，驗證後以獨立目錄發布產物 | 0/1/2/3/4/5/7/9/14/15 | MVP-0a |
-| `vibecheck mvp0a web` | 與 `scan` 共用輸入，以 `[--no-open]` 控制瀏覽器啟動 | 啟動回環網頁，供確認、執行、停止與下載。每次掃描重驗 G0a | 服務中止為 14。網頁顯示每次掃描的結果 | MVP-0a |
+| `vibecheck mvp0a web` | 與 `scan` 共用輸入，以 `[--no-open]` 控制瀏覽器啟動 | 啟動回環網頁，供確認、執行、停止與下載。每次掃描重驗 G0a | 閒置時以 Ctrl-C 關閉服務為 0；檢查仍在進行時，先停止檢查再回傳 14。網頁顯示每次掃描的結果 | MVP-0a |
 | `vibecheck config validate` | `[--dir DIR]` | 驗證 §5 的 7 種設定檔（schema＋跨檔規則，例如 fallback 必須同家族） | 0/3/4 | M1 |
 | `vibecheck keys verify` | `REGISTRY [--accept]` | 驗根簽章與版本；`--accept` 把該版本寫成「上次接受的版本」（需要 `toolkit_maintainer` 身分簽章） | 0/3/4 | M1 |
 | `vibecheck keys show` | `[--person ID] [--fingerprint FP]` | 列出登錄項、角色、效期、撤銷狀態 | 0/6 | M1 |
