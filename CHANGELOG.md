@@ -8,6 +8,16 @@
 
 統一三把初始化金鑰及兩種部署的驗收證據。MVP-0a 預設使用具版本的離線快照，缺資料與空結果各有對應狀態。Lite 單機可在簽署的委任設定中核准公開套件中繼資料的查詢來源。採納理由、重現方式及回歸結果見 [Lite 審查紀錄](docs/evidence/review-2026-12-02.md)。
 
+### MVP-0a 純靜態委任的 G0a 例外（放寬既有規則）
+
+依 08 §11.20「資料等級與可用模型」一列的第 (3) 條（只跑確定性最小切片，不呼叫任何模型）與 `docs/mvp0a-local.md`，`g_engagement` 新增純靜態例外，並在同一處判斷。這一項原本記在「架構重構（非規格變更）」，但它放寬了既有的 G0a 規則，依 CONTRIBUTING 改記在這裡。
+
+- **成立條件**：只在 MVP-0a 入口以 `g_engagement(..., static_scan=True)` 呼叫，而且委任同時是 `assurance_profile: lite`、`deployment_profile: single_host`、`lane_a_model: null`，該資料等級的 `allowed_models` 為空清單。
+- **放寬的規則**：成立時不檢查 Lane A 模型（`E-ENG-LANE-A`）、執行模型的定價上界、供應商規則與模型資料傳輸規則。
+- **仍然檢查**：委任簽章與效期、資料傳輸聲明及其簽署人、已宣告的價格假設、釘選設定與專案範圍等其餘 G0a 規則。
+- **不受影響**：一般的委任驗證（`static_scan=False`，預設），validator 的錯誤碼與輸出都不變。
+- **回歸測試**：`test_cli_accepts_signed_static_only_confidential_engagement`（純靜態委任可完成掃描），以及 `test_full_engagement_checks_require_a_model_for_the_same_static_only_configuration`（同樣的設定走一般驗證時仍要求模型）。
+
 
 ## 修正：自我測試報告的 `passed` 沒有重算、M2 以後的必跑項目沒有檢查（2026-12-02）
 
@@ -480,10 +490,6 @@ CONTRIBUTING 第 2 類「內部審查核實成立的缺陷」：重述的事實�
 ## 架構重構（非規格變更）
 
 依 2026-11-04 的架構審查（候選 #1「裁決推導模組」、#2「單一重新封存模組」，設計逐項經使用者決定）：只搬移與重組程式碼，錯誤碼、錯誤訊息、schema 與範例輸出都不變，`rule_version` 維持 `05-v0.15`（CONTRIBUTING「不改變規則語意的實作重構不受凍結限制」）。
-
-### 集中 MVP-0a 的純靜態委任檢查
-
-- `g_engagement` 在同一處判斷純靜態例外，供 Lane A、執行模型的成本上界、供應商及模型資料傳輸檢查共用。一般委任的各項檢查依原順序回報診斷，已宣告的價格上界與資料傳輸聲明仍由共用規則驗證。
 
 ### 拆分 checks.py：收尾（發現 E8 結案）
 - `docs/evidence/findings-2026-11-22.md` 的 E8 由「進行中」改為「已處理」，寫明結果：23 個群組搬到 14 個 `checks_*.py` 模組，`checks.py` 由 5,841 行減為 355 行；以及留下的事（約 150 行 `type: ignore` 的理由是通則、`g_misc` 是否搬出門面沒有排定）。
