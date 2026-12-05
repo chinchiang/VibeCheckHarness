@@ -33,7 +33,7 @@ def git(repo, *args):
 
 
 def prepare(root, case_id, *, expired=False, static_only=False, customize_project=None, signer_dates=None,
-            path_blacklist=None):
+            path_blacklist=None, deployment_profile="single_host", mvp0a_scope=True):
     case = CASES[case_id]
     repo = root / "project"
     shutil.copytree(FIXTURES / case["project"], repo)
@@ -80,12 +80,16 @@ def prepare(root, case_id, *, expired=False, static_only=False, customize_projec
         configs["toolkit"]["path_blacklist"] = list(path_blacklist)
     engagement.update(
         issued_at=earlier, key_registry_ref="key-registry.yaml",
-        deployment_profile="single_host", public_package_registry=None,
+        deployment_profile=deployment_profile, public_package_registry=None,
         validity={"not_before": earlier, "not_after": (now - timedelta(minutes=1)).isoformat() if expired else later},
         config_pins={name: content_hash(document) for name, document in configs.items()},
         mvp0a_scope={"repo_uri": repo.as_uri(), "commit": commit},
     )
     engagement["code_ownership"]["repositories"] = [{"url": repo.as_uri(), "owner": "Fixture"}]
+    if deployment_profile is None:
+        del engagement["deployment_profile"]
+    if not mvp0a_scope:
+        del engagement["mvp0a_scope"]
     if static_only:
         assert engagement["data_class"] == "C"
         engagement["allowed_models"]["C"] = []
@@ -449,4 +453,15 @@ def test_a_blacklisted_directory_is_left_out_by_both_the_snapshot_and_the_invent
     inventory = json.loads((output / "inventory.json").read_bytes())
     assert not [item["path"] for item in inventory["files"] if item["path"].startswith(directory + "/")]
     assert all(canary.encode() not in path.read_bytes() for path in output.rglob("*") if path.is_file())
+
+
+@pytest.mark.parametrize("deployment_profile", ["three_zone", None])
+def test_only_a_single_host_engagement_can_run_the_local_scan(tmp_path, deployment_profile):
+    # MVP-0a is the Lite single-host entry. The schema already pins single_host once mvp0a_scope is present, so the
+    # entry's own check is what refuses an ordinary engagement (no mvp0a_scope) for another deployment, or one that
+    # names none (which means three_zone), before the scope check and before any snapshot is read.
+    command, _, _ = prepare(tmp_path, "empty", deployment_profile=deployment_profile, mvp0a_scope=False)
+    rc, status = invoke(command)
+    assert (rc, status) == (5, {"status": "FAILED", "reason": "g0a_profile_denied", "downloads": []})
+    assert not (tmp_path / "out").exists()
 

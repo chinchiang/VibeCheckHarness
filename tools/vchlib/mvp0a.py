@@ -27,7 +27,7 @@ from referencing import Registry, Resource
 from . import yamlstrict
 from .bundle import SIGNED_YAML, YAML_KINDS, Bundle, Doc
 from .canonical import content_hash, jcs, sha256_ref, signing_payload
-from .checks_engagement import CONFIG_PIN_KINDS, consolidation_person, g_engagement
+from .checks_engagement import CONFIG_PIN_KINDS, SINGLE_HOST, consolidation_person, deployment, g_engagement
 from .checks_integrity import g_key_registry
 from .checks_signatures import verify_signature
 from .context import Ctx
@@ -145,7 +145,7 @@ def check_approval(request: ScanRequest) -> Approval:
         raise ScanFailure(4, "g0a_expired_or_future")
 
     person = consolidation_person(context)
-    if person is None or engagement.get("deployment_profile") != "single_host":
+    if person is None or deployment(context) != SINGLE_HOST:
         raise ScanFailure(5, "g0a_profile_denied")
 
     signatures = engagement["signatures"]

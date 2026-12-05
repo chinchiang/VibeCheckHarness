@@ -168,6 +168,20 @@
       "old": "                if (blacklisted_directory(subdir, patterns)\n",
       "new": "                if (False\n",
       "k": "blacklisted_directory"
+    },
+    {
+      "name": "an engagement for another deployment may run the local scan",
+      "file": "tools/vchlib/mvp0a.py",
+      "old": "    if person is None or deployment(context) != SINGLE_HOST:\n",
+      "new": "    if person is None:\n",
+      "k": "only_a_single_host"
+    },
+    {
+      "name": "an engagement that names no deployment is treated as single-host",
+      "file": "tools/vchlib/mvp0a.py",
+      "old": "    if person is None or deployment(context) != SINGLE_HOST:\n",
+      "new": "    if person is None or context.engagement.get(\"deployment_profile\", SINGLE_HOST) != SINGLE_HOST:\n",
+      "k": "only_a_single_host"
     }
   ]
 }
