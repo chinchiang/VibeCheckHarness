@@ -36,13 +36,13 @@ python tools/vibecheck.py mvp0a web --dir /path/to/approval --repo "$repo" \
   --build-provenance prebuilt/provenance.json
 ```
 
-可省略任一快照。資料不足時，檢查結果會列出缺口。前端來源紀錄的相對路徑須存在於核准的提交，應包含來源及產物路徑與雜湊。程式以提交中 Git 物件的內容重算雜湊，唯讀建立快照。首版接受 UTF-8 相對路徑，快照上限為 10,000 項、一般檔案合計 64 MiB，超過即中止。單檔超過 2 MiB 時不讀取內容，在盤點標為 `too_large`；這類檔案與符號連結、子模組一樣列為缺口。
+可省略任一快照。資料不足時，檢查結果會列出缺口。前端來源紀錄的相對路徑須存在於核准的提交，應包含來源及產物路徑與雜湊。程式以提交中 Git 物件的內容重算雜湊，唯讀建立快照。首版接受 UTF-8 相對路徑；名稱含控制字元、`:` 或 `\` 的檔案與目錄不納入快照，列為缺口。快照上限為 10,000 項、一般檔案合計 64 MiB，超過即中止。單檔超過 2 MiB 時不讀取內容，在盤點標為 `too_large`；這類檔案與符號連結、子模組一樣列為缺口。
 
 網頁使用 `127.0.0.1` 的暫用連接埠。加上 `--no-open` 可手動開啟命令列提供的工作階段網址。完成後，按終端機的 Ctrl-C 關閉服務。
 
 ## 結果與受控驗收
 
-每次成功執行都在 `--out` 下建立獨立目錄，內含 `status.json`、`inventory.json`、`tool-results.json` 及 `results.sarif`。狀態記錄 G0a 驗證時間、委任雜湊及金鑰登錄雜湊。單筆 SARIF 放在 `objects/<sha256>`，用工具結果的 `sarif_ref` 回查。
+`--out` 不可位於受測專案或 `--dir` 核准設定目錄之內。每次成功執行都在 `--out` 下建立獨立目錄，內含 `status.json`、`inventory.json`、`tool-results.json` 及 `results.sarif`。狀態記錄 G0a 驗證時間、委任雜湊及金鑰登錄雜湊。單筆 SARIF 放在 `objects/<sha256>`，用工具結果的 `sarif_ref` 回查。
 
 - `COMPLETED` 代表檢查完成。零筆結果的案例會產出有效的空 SARIF。
 - `COMPLETED_WITH_GAPS` 代表可用檢查已完成。查看 `gaps` 取得未完成的檢查與原因。同步 CLI 的兩種完成狀態都回傳 0。

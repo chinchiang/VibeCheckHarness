@@ -374,3 +374,38 @@ def test_committed_file_over_the_single_file_limit_becomes_a_gap(tmp_path):
     inventory = json.loads((tmp_path / "out" / status["run_id"] / "inventory.json").read_bytes())
     (entry,) = [item for item in inventory["files"] if item["path"] == "public/large.txt"]
     assert (entry["excluded"], entry["exclude_reason"], entry["bytes"]) == (True, "too_large", size)
+
+
+def test_committed_name_outside_the_snapshot_charset_becomes_a_gap(tmp_path):
+    # ':' and '\\' are legal in Linux filenames but cannot be published as snapshot paths; the file is left out
+    # of the snapshot and reported, instead of failing the whole scan.
+    def add_unusual_names(repo):
+        (repo / "docs").mkdir(exist_ok=True)
+        (repo / "docs/2026-01-01T10:00-notes.md").write_text("synthetic notes\n", encoding="utf-8")
+        (repo / "logs:archive").mkdir()
+        (repo / "logs:archive/old.ts").write_text("export const value = 1;\n", encoding="utf-8")
+        (repo / "back\\slash.txt").write_text("synthetic\n", encoding="utf-8")
+
+    command, _, _ = prepare(tmp_path, "empty", customize_project=add_unusual_names)
+    rc, status = invoke(command)
+    assert rc == 0, status
+    assert status["status"] == "COMPLETED_WITH_GAPS"
+    assert {"check": "inventory:snapshot", "reason": "snapshot_files_excluded"} in [
+        {"check": gap["check"], "reason": gap["reason"]} for gap in status["gaps"]
+    ]
+    inventory = json.loads((tmp_path / "out" / status["run_id"] / "inventory.json").read_bytes())
+    paths = {item["path"] for item in inventory["files"]}
+    assert not any(":" in path or "\\" in path for path in paths)
+    assert "package.json" in paths
+
+
+@pytest.mark.parametrize("inside", [False, True])
+def test_output_in_the_approval_directory_is_refused(tmp_path, inside):
+    command, _, _ = prepare(tmp_path, "empty")
+    config = tmp_path / "approval"
+    before = sorted(path.name for path in config.iterdir())
+    output = config / "runs" if inside else config
+    command[command.index("--out") + 1] = str(output)
+    rc, status = invoke(command)
+    assert (rc, status) == (3, {"status": "FAILED", "reason": "output_inside_approval", "downloads": []})
+    assert sorted(path.name for path in config.iterdir()) == before

@@ -50,6 +50,8 @@ _DOWNLOADS = ("inventory.json", "tool-results.json", "results.sarif", "status.js
 _MAX_INPUT = 2 * 1024 * 1024
 _MAX_SNAPSHOT = 64 * 1024 * 1024
 _MAX_ENTRIES = 10_000
+# Tree entry mode for a name left out of the snapshot; never a Git mode.
+_UNPUBLISHABLE = "unpublishable"
 
 
 class ScanFailure(Exception):
@@ -245,11 +247,15 @@ def _tree_files(repo: Path, commit: str, cancel: Event) -> Iterator[tuple[str, s
             count += 1
             if count > _MAX_ENTRIES:
                 raise ScanFailure(15, "snapshot_limit")
-            if "/" in name or not is_snapshot_relative(name):
+            if "/" in name or name in {"", ".", ".."}:
                 raise ScanFailure(15, "snapshot_path_invalid")
             if name in _EXCLUDED_DIRS:
                 continue
             path = parent + name
+            if not is_snapshot_relative(name):
+                # Legal in Git but not a publishable snapshot path (control characters, ':' or '\\').
+                yield _UNPUBLISHABLE, child, path
+                continue
             if mode == "40000":
                 pending.append((path + "/", child))
             elif mode in {"100644", "100755", "120000", "160000"}:
@@ -269,6 +275,9 @@ def _checkout(approval: Approval, commit: str, snapshot: Path, cancel: Event) ->
     patterns = (*_DEFAULT_BLACKLIST, *approval.path_blacklist)
     for mode, sha, path in _tree_files(repo, commit, cancel):
         _checkpoint(cancel)
+        if mode == _UNPUBLISHABLE:
+            omitted = True
+            continue
         parts = path.split("/")
         excluded = _blacklisted(path, patterns) or any(
             _blacklisted(prefix, patterns) or _blacklisted(prefix + "/", patterns)
@@ -325,6 +334,8 @@ def _publish(request: ScanRequest, approval: Approval, cancel: Event) -> ScanOut
     state = request.output.resolve()
     if _within(state, approval.repository):
         raise ScanFailure(3, "output_inside_project")
+    if _within(state, request.config.resolve(strict=True)):
+        raise ScanFailure(3, "output_inside_approval")
     _checkpoint(cancel)
     run_id = "run-" + uuid4().hex
     with TemporaryDirectory(prefix="vch-mvp0a-snapshot-") as working:

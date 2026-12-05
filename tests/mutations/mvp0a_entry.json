@@ -119,6 +119,20 @@
       "old": "        if length > _FILE_LIMIT:\n",
       "new": "        if False:\n",
       "k": "single_file_limit"
+    },
+    {
+      "name": "an unpublishable committed name fails the whole scan",
+      "file": "tools/vchlib/mvp0a.py",
+      "old": "                yield _UNPUBLISHABLE, child, path\n",
+      "new": "                raise ScanFailure(15, \"snapshot_path_invalid\")\n",
+      "k": "snapshot_charset"
+    },
+    {
+      "name": "output may be written into the approval directory",
+      "file": "tools/vchlib/mvp0a.py",
+      "old": "    if _within(state, request.config.resolve(strict=True)):\n",
+      "new": "    if False:\n",
+      "k": "approval_directory"
     }
   ]
 }
