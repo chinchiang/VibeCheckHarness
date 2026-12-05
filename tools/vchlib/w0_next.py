@@ -179,7 +179,7 @@ def _baas_endpoints(path: str, text: str, code: str) -> tuple[list[dict[str, Any
     return endpoints, unknown
 
 
-def extract_javascript(files: dict[str, str], *, nextjs: bool) -> dict[str, Any]:
+def extract_javascript(files: dict[str, str], *, nextjs: bool, bundle: str | None = None) -> dict[str, Any]:
     endpoints: list[dict[str, Any]] = []
     references: dict[str, list[dict[str, Any]]] = defaultdict(list)
     middleware: list[dict[str, Any]] = []
@@ -190,7 +190,7 @@ def extract_javascript(files: dict[str, str], *, nextjs: bool) -> dict[str, Any]
 
     for path, text in sorted(files.items()):
         source_path = PurePosixPath(path)
-        if source_path.suffix not in JS_SUFFIXES or source_path.parts[0] == "prebuilt":
+        if source_path.suffix not in JS_SUFFIXES or path == bundle:
             continue
         uncommented, code, templates = js_views(text)
         for match in _ENV.finditer(uncommented):

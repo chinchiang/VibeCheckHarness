@@ -26,6 +26,7 @@ def run(root, case, *, run_id=RUN_ID, build=True, path_blacklist=(), hmac_key=HM
     inventory = scan_inventory(
         root, run_id=run_id, repo_commit="1234567", generated_at=datetime(2026, 12, 2, tzinfo=timezone.utc),
         hmac_key=hmac_key, hmac_key_ref="synthetic-tests", path_blacklist=path_blacklist,
+        build_provenance="prebuilt/provenance.json" if build else None,
     )
     return run_w1(
         root, run_id=run_id, inventory=inventory,

@@ -346,6 +346,7 @@ def _publish(request: ScanRequest, approval: Approval, cancel: Event) -> ScanOut
         inventory = scan_inventory(
             snapshot, run_id=run_id, repo_commit=request.commit, generated_at=datetime.now(timezone.utc),
             hmac_key=key, hmac_key_ref=run_id, path_blacklist=approval.path_blacklist,
+            build_provenance=request.build_provenance,
         )
         if not (_validators()["inventory"].is_valid(inventory.inventory)
                 and _validators()["redaction-map"].is_valid(inventory.redaction_map)):

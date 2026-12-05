@@ -30,7 +30,7 @@ FIXTURES = ROOT / "tests/fixtures/mvp0a/projects"
 SQL = "supabase/migrations/0001_shared_notes.sql"
 
 
-def scan(root, *, path_blacklist=()):
+def scan(root, *, path_blacklist=(), **options):
     return scan_inventory(
         root,
         run_id="run-mvp0a-test",
@@ -39,6 +39,7 @@ def scan(root, *, path_blacklist=()):
         hmac_key=b"x" * 32,
         hmac_key_ref="test-only-key",
         path_blacklist=path_blacklist,
+        **options,
     )
 
 
@@ -357,3 +358,22 @@ def test_unbound_supabase_call_is_a_blind_spot_even_when_one_client_is_bound(tmp
         item["kind"] == "dynamic_route" and "app/page.tsx:14" in item["description"]
         for item in inventory["blind_spots"]
     )
+
+
+@pytest.mark.parametrize("provenance", [None, "prebuilt/provenance.json"])
+def test_only_the_declared_bundle_is_left_to_the_bundle_check(tmp_path, provenance):
+    # prebuilt/ is a fixture convention, not a rule: only the artifact a provenance record names is skipped here
+    # (W1 analyses it); every other committed script is ordinary source.
+    root = tmp_path / "project"
+    shutil.copytree(FIXTURES / "findings", root)
+    (root / "prebuilt/config.js").write_text("export const flag = process.env.NEXT_PUBLIC_SIBLING_FLAG;\n")
+    with (root / "prebuilt/client.js").open("a") as bundle:
+        bundle.write("export const inlined = process.env.NEXT_PUBLIC_BUNDLE_FLAG;\n")
+
+    inventory = scan(root, build_provenance=provenance).inventory
+    references = {env["name"]: {item["file"] for item in env["referenced_in"]} for env in inventory["env_vars"]}
+    assert references.get("NEXT_PUBLIC_SIBLING_FLAG") == {"prebuilt/config.js"}
+    if provenance is None:
+        assert references.get("NEXT_PUBLIC_BUNDLE_FLAG") == {"prebuilt/client.js"}
+    else:
+        assert "NEXT_PUBLIC_BUNDLE_FLAG" not in references

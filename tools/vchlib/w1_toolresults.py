@@ -13,7 +13,10 @@ from typing import Any, Literal
 
 from .canonical import content_hash
 from .jsonstrict import loads
-from .w0_inventory import InventoryError, InventoryPublicationError, InventoryResult, is_snapshot_relative, read_snapshot_file
+from .w0_inventory import (
+    InventoryError, InventoryPublicationError, InventoryResult, declared_artifact, is_snapshot_relative,
+    read_snapshot_file,
+)
 from .w0_text import PUBLIC_ENV_PREFIXES, PUBLIC_ENV_SUFFIXES, js_views, line_at
 from .w1_dependencies import CheckGap, PackageRef, SnapshotSource, check_dependencies
 
@@ -259,15 +262,10 @@ def _declared_artifact(root: Path, provenance: str | None, usable: dict[str, str
     if provenance is None:
         return None
     try:
-        document = loads(read_snapshot_file(root, provenance, usable[provenance]).decode("utf-8"))
+        document = read_snapshot_file(root, provenance, usable[provenance]).decode("utf-8")
     except (KeyError, OSError, InventoryError, ValueError):
         return None
-    artifact = document.get("artifact") if isinstance(document, dict) else None
-    # Same path rules as _verified_bundle, so an unverified record cannot hold back an arbitrary source file.
-    if (not isinstance(artifact, str) or artifact == provenance or not is_snapshot_relative(artifact)
-            or not artifact.endswith((".js", ".mjs", ".cjs"))):
-        return None
-    return artifact
+    return declared_artifact(provenance, document)
 
 
 @dataclass(frozen=True)

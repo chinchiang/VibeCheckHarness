@@ -108,7 +108,7 @@
     },
     {
       "name": "an unverified provenance can name any source file as its artifact",
-      "file": "tools/vchlib/w1_toolresults.py",
+      "file": "tools/vchlib/w0_inventory.py",
       "old": "            or not artifact.endswith((\".js\", \".mjs\", \".cjs\"))):\n        return None\n",
       "new": "            and False):\n        return None\n",
       "k": "cannot_hold_back_a_non_bundle_source"

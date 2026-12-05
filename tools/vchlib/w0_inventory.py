@@ -95,6 +95,23 @@ def is_snapshot_relative(path: str) -> bool:
     return not (set(path.split("/")) & {"", ".", ".."} or re.search(r"[\x00-\x1f\x7f\\:]", path))
 
 
+def declared_artifact(provenance: str, document: str) -> str | None:
+    """Return the front-end artifact a provenance record names, whether or not its digests verify.
+
+    The path must be a snapshot-relative script other than the record itself, so an unverifiable record cannot
+    single out an arbitrary source file.
+    """
+    try:
+        content = loads(document)
+    except (ValueError, RecursionError):
+        return None
+    artifact = content.get("artifact") if isinstance(content, dict) else None
+    if (not isinstance(artifact, str) or artifact == provenance or not is_snapshot_relative(artifact)
+            or not artifact.endswith((".js", ".mjs", ".cjs"))):
+        return None
+    return artifact
+
+
 def read_snapshot_file(root: Path, path: str, expected_digest: str) -> bytes:
     """Read a file selected by inventory through a no-symlink directory walk."""
     if sys.platform == "win32":
@@ -252,9 +269,12 @@ def _exposes_value(source_fields: Iterable[str], secrets: set[str]) -> bool:
 
 def scan_inventory(
     root: Path, *, run_id: str, repo_commit: str, generated_at: datetime,
-    hmac_key: bytes, hmac_key_ref: str, path_blacklist: Sequence[str] = (),
+    hmac_key: bytes, hmac_key_ref: str, path_blacklist: Sequence[str] = (), build_provenance: str | None = None,
 ) -> InventoryResult:
-    """Read a selected snapshot; return its inventory and redaction map together."""
+    """Read a selected snapshot; return its inventory and redaction map together.
+
+    The artifact named by `build_provenance` is left to W1's bundle check and not parsed as source here.
+    """
     if (not re.fullmatch(r"run-[0-9a-z-]+", run_id) or not re.fullmatch(r"[0-9a-f]{7,64}", repo_commit)
             or generated_at.utcoffset() is None or len(hmac_key) < 32 or not re.fullmatch(r"[ -~]+", hmac_key_ref)):
         raise InventoryError("盤點執行資訊或遮罩金鑰無效")
@@ -274,7 +294,9 @@ def scan_inventory(
         for table in tables:
             table["rls_enabled"] = None
     blind_spots.extend({"kind": "other", "description": issue} for issue in sql_blind)
-    js = extract_javascript(texts, nextjs="next" in names)
+    artifact = (declared_artifact(build_provenance, original[build_provenance])
+                if build_provenance is not None and build_provenance in original else None)
+    js = extract_javascript(texts, nextjs="next" in names, bundle=artifact)
     blind_spots.extend(js["blind_spots"])
     unread_next_sources = [item for item in files if item["excluded"] and is_next_source(item["path"])]
     unread_next_directories = [path for path in skipped_dirs if is_next_source_directory(path)]

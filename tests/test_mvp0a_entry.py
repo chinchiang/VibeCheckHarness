@@ -409,3 +409,16 @@ def test_output_in_the_approval_directory_is_refused(tmp_path, inside):
     rc, status = invoke(command)
     assert (rc, status) == (3, {"status": "FAILED", "reason": "output_inside_approval", "downloads": []})
     assert sorted(path.name for path in config.iterdir()) == before
+
+
+def test_scan_leaves_the_declared_bundle_out_of_the_source_inventory(tmp_path):
+    # --build-provenance must reach W0 as well as W1, or W0 parses the bundle as ordinary source.
+    def reference_env_in_bundle(repo):
+        bundle = (repo / "prebuilt/client.js").read_text(encoding="utf-8")
+        edit_bundle(repo, bundle + "export const inlined = process.env.NEXT_PUBLIC_BUNDLE_FLAG;\n")
+
+    command, _, _ = prepare(tmp_path, "findings", customize_project=reference_env_in_bundle)
+    rc, status = invoke(command)
+    assert rc == 0, status
+    inventory = json.loads((tmp_path / "out" / status["run_id"] / "inventory.json").read_bytes())
+    assert "NEXT_PUBLIC_BUNDLE_FLAG" not in {env["name"] for env in inventory["env_vars"]}

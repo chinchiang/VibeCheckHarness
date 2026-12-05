@@ -133,6 +133,13 @@
       "old": "    if _within(state, request.config.resolve(strict=True)):\n",
       "new": "    if False:\n",
       "k": "approval_directory"
+    },
+    {
+      "name": "the scan does not tell W0 which file is the bundle",
+      "file": "tools/vchlib/mvp0a.py",
+      "old": "            build_provenance=request.build_provenance,\n        )",
+      "new": "        )",
+      "k": "declared_bundle"
     }
   ]
 }

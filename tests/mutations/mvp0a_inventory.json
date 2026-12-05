@@ -140,6 +140,20 @@
       "old": "segments.append(\"{\" + match[1] + \"}\" if match[1] else part)",
       "new": "segments.append(part)",
       "k": "routes_and_blind_spots"
+    },
+    {
+      "name": "every script under prebuilt/ is skipped instead of only the declared bundle",
+      "file": "tools/vchlib/w0_next.py",
+      "old": "if source_path.suffix not in JS_SUFFIXES or path == bundle:",
+      "new": "if source_path.suffix not in JS_SUFFIXES or source_path.parts[0] == \"prebuilt\":",
+      "k": "declared_bundle"
+    },
+    {
+      "name": "the declared bundle is parsed as ordinary source",
+      "file": "tools/vchlib/w0_next.py",
+      "old": "if source_path.suffix not in JS_SUFFIXES or path == bundle:",
+      "new": "if source_path.suffix not in JS_SUFFIXES:",
+      "k": "declared_bundle"
     }
   ]
 }
