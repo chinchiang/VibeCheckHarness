@@ -35,8 +35,8 @@ from .jsonstrict import loads
 from .report import Report, format_checker
 from .sarif import SarifError, export_sarif
 from .w0_inventory import (
-    _DEFAULT_BLACKLIST, _EXCLUDED_DIRS, _FILE_LIMIT, InventoryError, InventoryPublicationError, _blacklisted,
-    is_snapshot_relative, scan_inventory,
+    _DEFAULT_BLACKLIST, _EXCLUDED_DIRS, _FILE_LIMIT, InventoryError, InventoryPublicationError, is_snapshot_relative,
+    path_is_blacklisted, scan_inventory,
 )
 from .w1_dependencies import CheckGap
 from .w1_toolresults import run_w1
@@ -278,11 +278,7 @@ def _checkout(approval: Approval, commit: str, snapshot: Path, cancel: Event) ->
         if mode == _UNPUBLISHABLE:
             omitted = True
             continue
-        parts = path.split("/")
-        excluded = _blacklisted(path, patterns) or any(
-            _blacklisted(prefix, patterns) or _blacklisted(prefix + "/", patterns)
-            for prefix in ("/".join(parts[:end]) for end in range(1, len(parts)))
-        )
+        excluded = path_is_blacklisted(path, patterns)
         destination = snapshot / path
         destination.parent.mkdir(parents=True, exist_ok=True)
         if excluded or mode not in {"100644", "100755"}:

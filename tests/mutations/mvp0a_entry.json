@@ -140,6 +140,34 @@
       "old": "            build_provenance=request.build_provenance,\n        )",
       "new": "        )",
       "k": "declared_bundle"
+    },
+    {
+      "name": "a directory pattern written with a trailing slash no longer matches",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "    return _blacklisted(directory, patterns) or _blacklisted(directory + \"/\", patterns)\n",
+      "new": "    return _blacklisted(directory, patterns)\n",
+      "k": "blacklisted_directory"
+    },
+    {
+      "name": "only the file itself is checked, not the directories above it",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "        blacklisted_directory(\"/\".join(parts[:end]), patterns) for end in range(1, len(parts))\n",
+      "new": "        blacklisted_directory(\"/\".join(parts[:end]), patterns) for end in range(1, 1)\n",
+      "k": "blacklisted_directory"
+    },
+    {
+      "name": "the snapshot copies files the inventory would skip",
+      "file": "tools/vchlib/mvp0a.py",
+      "old": "        excluded = path_is_blacklisted(path, patterns)\n",
+      "new": "        excluded = False\n",
+      "k": "blacklisted_directory"
+    },
+    {
+      "name": "the inventory walks into a blacklisted directory",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "                if (blacklisted_directory(subdir, patterns)\n",
+      "new": "                if (False\n",
+      "k": "blacklisted_directory"
     }
   ]
 }

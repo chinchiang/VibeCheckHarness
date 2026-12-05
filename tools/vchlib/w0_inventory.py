@@ -84,6 +84,19 @@ def _blacklisted(path: str, patterns: Sequence[str]) -> bool:
     )
 
 
+def blacklisted_directory(directory: str, patterns: Sequence[str]) -> bool:
+    """A directory matches with or without its trailing slash, so `secrets`, `secrets/` and `secrets/**` all apply."""
+    return _blacklisted(directory, patterns) or _blacklisted(directory + "/", patterns)
+
+
+def path_is_blacklisted(path: str, patterns: Sequence[str]) -> bool:
+    """Whether the file itself or any directory above it is blacklisted, as the inventory walk decides it."""
+    parts = path.split("/")
+    return _blacklisted(path, patterns) or any(
+        blacklisted_directory("/".join(parts[:end]), patterns) for end in range(1, len(parts))
+    )
+
+
 def _walk_error(_error: OSError) -> None:
     raise InventoryError("無法列出盤點快照")
 
@@ -160,7 +173,7 @@ def _read_snapshot(
                 if name in _EXCLUDED_DIRS:
                     continue
                 subdir = (base / name).as_posix()
-                if (_blacklisted(subdir, patterns) or _blacklisted(subdir + "/", patterns)
+                if (blacklisted_directory(subdir, patterns)
                         or not stat.S_ISDIR(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode)):
                     skipped_dirs.append(subdir + "/")
                 else:

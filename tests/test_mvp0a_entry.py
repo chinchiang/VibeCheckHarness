@@ -32,7 +32,8 @@ def git(repo, *args):
     return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
 
 
-def prepare(root, case_id, *, expired=False, static_only=False, customize_project=None, signer_dates=None):
+def prepare(root, case_id, *, expired=False, static_only=False, customize_project=None, signer_dates=None,
+            path_blacklist=None):
     case = CASES[case_id]
     repo = root / "project"
     shutil.copytree(FIXTURES / case["project"], repo)
@@ -74,6 +75,9 @@ def prepare(root, case_id, *, expired=False, static_only=False, customize_projec
     registry["signatures"] = [sign_document(registry, "org_root", root_key)]
     configs["toolkit"]["org_root_key"]["fingerprint"] = fingerprint(raw_public(root_key))
     configs["toolkit"]["key_registry"].update(location="key-registry.yaml", min_version=1)
+    if path_blacklist is not None:
+        # Set before the configuration pins are computed, so the signed engagement covers it.
+        configs["toolkit"]["path_blacklist"] = list(path_blacklist)
     engagement.update(
         issued_at=earlier, key_registry_ref="key-registry.yaml",
         deployment_profile="single_host", public_package_registry=None,
@@ -422,3 +426,27 @@ def test_scan_leaves_the_declared_bundle_out_of_the_source_inventory(tmp_path):
     assert rc == 0, status
     inventory = json.loads((tmp_path / "out" / status["run_id"] / "inventory.json").read_bytes())
     assert "NEXT_PUBLIC_BUNDLE_FLAG" not in {env["name"] for env in inventory["env_vars"]}
+
+
+@pytest.mark.parametrize(("pattern", "directory"), [
+    ("secrets", "secrets"), ("secrets/", "secrets"), ("secrets/**", "secrets"), ("**/secrets/**", "nested/secrets"),
+])
+def test_a_blacklisted_directory_is_left_out_by_both_the_snapshot_and_the_inventory(tmp_path, pattern, directory):
+    # The snapshot must not copy what W0 would skip: if the checkout kept the file the exclusion gap would vanish,
+    # and if W0 walked into the directory its secret would be reported.
+    canary = "VCH_TEST_ONLY_NONCREDENTIAL_BLACKLISTED"
+
+    def add_blacklisted_directory(repo):
+        (repo / directory).mkdir(parents=True)
+        (repo / directory / "config.ts").write_text(f'const SERVER_PASSWORD = "{canary}";\n', encoding="utf-8")
+
+    command, _, _ = prepare(tmp_path, "empty", customize_project=add_blacklisted_directory, path_blacklist=[pattern])
+    rc, status = invoke(command)
+    assert rc == 0, status
+    assert [(gap["check"], gap["reason"]) for gap in status["gaps"]] == [("inventory:snapshot", "snapshot_files_excluded")]
+    assert status["finding_count"] == 0
+    output = tmp_path / "out" / status["run_id"]
+    inventory = json.loads((output / "inventory.json").read_bytes())
+    assert not [item["path"] for item in inventory["files"] if item["path"].startswith(directory + "/")]
+    assert all(canary.encode() not in path.read_bytes() for path in output.rglob("*") if path.is_file())
+
