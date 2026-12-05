@@ -243,12 +243,14 @@ def _service_role(value: str) -> bool:
 
 
 def _verified_bundle(root: Path, provenance: str, usable: dict[str, str]) -> tuple[str, str]:
-    document = loads(read_snapshot_file(root, provenance, usable[provenance]).decode("utf-8"))
-    if not isinstance(document, dict):
-        raise ValueError("invalid provenance")
-    source, artifact = document.get("source"), document.get("artifact")
-    if (not isinstance(source, str) or not isinstance(artifact, str) or source in (artifact, provenance)
-            or artifact == provenance or not is_snapshot_relative(artifact) or not artifact.endswith((".js", ".mjs", ".cjs"))):
+    text = read_snapshot_file(root, provenance, usable[provenance]).decode("utf-8")
+    # The artifact path rules are shared with W0 so both agree on which file is the bundle.
+    artifact = declared_artifact(provenance, text)
+    if artifact is None:
+        raise ValueError("invalid provenance paths")
+    document = loads(text)
+    source = document.get("source")
+    if not isinstance(source, str) or source in (artifact, provenance):
         raise ValueError("invalid provenance paths")
     for key, file in (("source_sha256", source), ("artifact_sha256", artifact)):
         digest = document.get(key)

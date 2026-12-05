@@ -147,6 +147,20 @@
       "old": "        size = self.lengths.get(entry[\"redaction_id\"], entry[\"col_end\"] - entry[\"col_start\"] + 1)\n",
       "new": "        size = entry[\"col_end\"] - entry[\"col_start\"] + 1\n",
       "k": "whole_multiline"
+    },
+    {
+      "name": "a provenance whose source is its own artifact verifies",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "    if not isinstance(source, str) or source in (artifact, provenance):\n",
+      "new": "    if not isinstance(source, str):\n",
+      "k": "unverifiable_provenance and source_is_the_artifact"
+    },
+    {
+      "name": "a provenance may name a non-script file as the verified bundle",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "            or not artifact.endswith((\".js\", \".mjs\", \".cjs\"))):\n        return None\n",
+      "new": "            and False):\n        return None\n",
+      "k": "unverifiable_provenance and artifact_is_not_a_script"
     }
   ]
 }

@@ -413,3 +413,42 @@ def test_single_line_secret_keeps_the_identifier_it_had_before_multiline_groupin
     assert [item.tool_result_id for item in report.results] == [
         "sha256:8b7cb2f2b03ab2325bc91fc710cb11652ad4c883c8c0c27c3cd397ced1576388",
     ]
+
+
+def _sha(root, path):
+    return hashlib.sha256((root / path).read_bytes()).hexdigest()
+
+
+def _provenance_case(root, case):
+    # Each case keeps the digests consistent with its paths, so only the path rule under test can reject it.
+    provenance = root / "prebuilt/provenance.json"
+    document = json.loads(provenance.read_text(encoding="utf-8"))
+    if case == "artifact_is_the_record":
+        document["artifact"] = "prebuilt/provenance.json"
+    elif case == "artifact_leaves_the_snapshot":
+        document["artifact"] = "prebuilt/../prebuilt/client.js"
+    elif case == "artifact_is_not_a_script":
+        document["artifact"], document["artifact_sha256"] = "app/page.tsx", _sha(root, "app/page.tsx")
+        document["source"], document["source_sha256"] = "package.json", _sha(root, "package.json")
+    elif case == "source_missing":
+        del document["source"]
+    elif case == "source_is_the_artifact":
+        document["source"], document["source_sha256"] = document["artifact"], document["artifact_sha256"]
+    elif case == "source_is_the_record":
+        document["source"] = "prebuilt/provenance.json"
+    elif case == "record_nested_too_deeply":
+        provenance.write_text("[" * 100_000 + "]" * 100_000, encoding="utf-8")
+        return
+    provenance.write_text(json.dumps(document), encoding="utf-8")
+
+
+@pytest.mark.parametrize("case", [
+    "artifact_is_the_record", "artifact_leaves_the_snapshot", "artifact_is_not_a_script", "source_missing",
+    "source_is_the_artifact", "source_is_the_record", "record_nested_too_deeply",
+])
+def test_an_unverifiable_provenance_leaves_a_build_gap_and_no_bundle_results(tmp_path, case):
+    root, case_data = copy_case(tmp_path, "findings")
+    _provenance_case(root, case)
+    report = run(root, case_data)
+    # A rule dropped from the verification would let the record through, and this gap would disappear.
+    assert ("rules:public_env", "build_unverified") in [(gap.check, gap.reason) for gap in report.gaps]
