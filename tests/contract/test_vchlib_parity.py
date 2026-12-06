@@ -3,7 +3,7 @@
 
 The same inputs go through both copies and must give the same result, so the two cannot drift apart silently.
 Ported so far: canonical (JCS and the content hashes), yamlstrict and jsonstrict (#100), crypto (#109), and the
-registry signature check with its time parsing (#111).
+registry signature check with its time parsing (#111), and the cluster fingerprint and rubric tables (#103).
 """
 
 import json
@@ -196,3 +196,41 @@ def test_both_copies_parse_signature_times_alike(value):
     except TimeError:
         expected = None
     assert parse_dt(value) == expected
+
+
+CLUSTERS = sorted((ROOT / "docs").rglob("cluster.*.example.json"))
+
+
+@pytest.mark.parametrize("path", CLUSTERS, ids=lambda p: str(p.relative_to(ROOT)))
+def test_both_copies_fingerprint_a_cluster_alike(path):
+    from vchlib import derive
+
+    from vibecheck.aggregator.rules import cluster_fingerprint
+
+    cluster = json.loads(path.read_text(encoding="utf-8"))
+    assert cluster_fingerprint(cluster) == derive.cluster_fingerprint(cluster)
+    moved = {**cluster, "canonical_location": {**(cluster.get("canonical_location") or {}), "symbol": "elsewhere"}}
+    assert cluster_fingerprint(moved) == derive.cluster_fingerprint(moved)
+
+
+def test_the_runtime_rubric_tables_are_the_references():
+    from vchlib import derive
+
+    from vibecheck.aggregator.rules import RUBRIC_BASE, RUBRIC_LEVELS
+
+    assert (RUBRIC_BASE, RUBRIC_LEVELS) == (derive.RUBRIC_BASE, derive.RUBRIC_LEVELS)
+    assert len(CLUSTERS) >= 5
+
+
+@pytest.mark.parametrize("bucket", ["authz", "secrets", "ssrf", "config", "other", "not-a-bucket"])
+def test_with_no_resolvable_input_both_copies_rate_a_cluster_alike(bucket):
+    """A cluster of a run without inventory, merged DFD or G1 data classification: only the bucket counts."""
+    from vchlib import derive
+    from vchlib.bundle import Bundle
+    from vchlib.derive import Index
+
+    from vibecheck.aggregator.rules import base_severity
+
+    cluster = {"run_id": "run-without-context", "origin": "tool_only", "cwe_bucket": bucket,
+               "canonical_location": {"file": "a.ts", "symbol": "a.ts::f"}}
+    assert base_severity(bucket) == derive.rubric_severity(Index(Bundle(ROOT)), cluster)
