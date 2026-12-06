@@ -13,7 +13,10 @@ import json
 from pathlib import Path
 from typing import Any
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
 from ..aggregator.rules import RULE_VERSION
+from ..audit import AuditWriter
 from ..keys import yamlstrict
 from ..keys.canonical import content_hash
 from ..models import Run
@@ -45,7 +48,7 @@ def _phase_budget(caps: dict[str, Any]) -> dict[str, Any]:
     return {**caps, "spent_input_tokens": 0, "spent_output_tokens": 0, "spent_cost_usd": 0, "compute_minutes": 0}
 
 
-def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, initiators: list[str], plan: str) -> dict[str, Any]:
+def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, plan: str) -> dict[str, Any]:
     """The run record of a new initial Lane B run of the engagement under `root`."""
     if plan not in PLANS:
         raise ValueError(f"plan must be one of {PLANS}")
@@ -69,7 +72,7 @@ def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, initiat
         "baseline_run_id": None,
         "trigger": trigger,
         "run_owner": engagement["run_owner"],
-        "initiators": initiators,
+        "initiators": [],            # claim_run adds each person, with an initiator_claim signed by that person (E-RUN-CLAIM)
         "status": "RUNNING",
         "status_reason": None,
         "current_node": "run_init",
@@ -99,6 +102,17 @@ def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, initiat
     record.update({key: 0 for key in _ZERO_COUNTERS})
     Run.model_validate(record)
     return record
+
+
+def start_audit_log(writer: AuditWriter, record: dict[str, Any], *, at: str, anchor_counter: int, key: Ed25519PrivateKey) -> None:
+    """Write run_created (it pins the commit and the baseline, E-RUN-COMMIT) and anchor it; the run record names the anchor."""
+    rid = record["run_id"]
+    writer.append("run_created", ts=at, actor={"kind": "system", "id": "run-controller"}, node="START", zone="Z1",
+                  idempotency_key=f"{rid}:START:run_created:1",
+                  payload={"run_kind": record["run_kind"], "trigger": record["trigger"], "repo_commit": record["repo_commit"],
+                           "baseline_run_id": record["baseline_run_id"]})
+    record["audit_anchors"].append(writer.anchor(ts=at, node="START", zone="Z1", reason="run_created",
+                                                 anchor_counter=anchor_counter, key=key))
 
 
 def write_run(path: Path, record: dict[str, Any]) -> None:

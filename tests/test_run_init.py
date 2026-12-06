@@ -32,7 +32,7 @@ def run_init(root, *extra):
     out = root / "docs" / "schemas" / "examples" / "run.init.example.json"
     result = subprocess.run(
         [sys.executable, "-m", "vibecheck", "run", "init", "--root", str(root), "--run-id", "run-2026-12-06-init",
-         "--repo-commit", "0123456789abcdef0123456789abcdef01234567", "--trigger", "manual", "--initiator", "alice",
+         "--repo-commit", "0123456789abcdef0123456789abcdef01234567", "--trigger", "manual",
          "--out", str(out), *extra],
         cwd=root, env=env, capture_output=True, text=True, timeout=120)
     assert (result.returncode, result.stderr) == (0, ""), result.stdout + result.stderr

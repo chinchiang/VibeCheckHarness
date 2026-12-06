@@ -91,3 +91,38 @@ def test_the_runtime_records_the_reference_rule_version():
     from vibecheck.aggregator.rules import RULE_VERSION
 
     assert RULE_VERSION == REFERENCE
+
+
+KEY_DIR = ROOT / "tests" / "fixtures" / "TEST_ONLY_private_keys"
+AUDIT_LOGS = sorted((ROOT / "docs").rglob("audit-event.*.example.jsonl"))
+
+
+def test_both_copies_fingerprint_and_load_the_test_keys_alike():
+    from vchlib import crypto as ref_crypto
+
+    from vibecheck.keys import crypto
+
+    for pem in sorted(KEY_DIR.glob("*.TEST_ONLY.pem")):
+        ours, theirs = crypto.load_private_pem(pem), ref_crypto.load_private_pem(pem)
+        assert crypto.fingerprint(crypto.raw_public(ours)) == ref_crypto.fingerprint(ref_crypto.raw_public(theirs))
+        assert crypto.b64(crypto.raw_public(ours)) == ref_crypto.b64(ref_crypto.raw_public(theirs))
+
+
+@pytest.mark.parametrize("log", AUDIT_LOGS, ids=lambda p: str(p.relative_to(ROOT)))
+def test_both_copies_sign_and_countersign_audit_events_alike(log):
+    from vchlib import crypto as ref_crypto
+
+    from vibecheck.keys import crypto
+
+    key = ref_crypto.load_private_pem(KEY_DIR / "z3_executor.TEST_ONLY.pem")
+    public = ref_crypto.b64(ref_crypto.raw_public(key))
+    for line in log.read_text(encoding="utf-8").splitlines():
+        event = json.loads(line)
+        assert crypto.event_payload(event) == ref_crypto.event_payload(event)
+        assert crypto.sign_event(event, "z3-executor", key) == ref_crypto.sign_event(event, "z3-executor", key)
+        if event["event_type"] == "audit_anchor":
+            assert crypto.anchor_payload(event) == ref_crypto.anchor_payload(event)
+            assert crypto.countersign_anchor(event, key) == ref_crypto.countersign_anchor(event, key)
+            signature = crypto.countersign_anchor(event, key)["value"]
+            assert crypto.verify_bytes(public, crypto.anchor_payload(event), signature) is True
+            assert ref_crypto.verify_bytes(public, ref_crypto.anchor_payload(event), signature) is True
