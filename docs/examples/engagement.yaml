@@ -98,7 +98,7 @@ config_pins:                  # v0.4：影響安全判斷的設定檔內容 hash
   tools: "sha256:51e53e30391b745133d9c6b7a1026472654751d440bcf30be7dfcc84aaa64c86"
   calibration: "sha256:61102d96c43291295f5de84e4c8b4bf218c5970399150e51516fcd82667de8fe"   # v0.5
   crosswalk: "sha256:865d77a32541ebe394671103092781f2d672d8b1d74fd6bbe4d662fc91fc7b13"     # v0.5
-  licenses: "sha256:dc6f7c0fb8f1e7e895610d28778e8e3d2da7d2abfbf9e238443f127fdb4f48dc"
+  licenses: "sha256:7860ac372a2168036642af5e6b0cc945c4d612567d8106404191b2b634a03ef0"
   toolkit: "sha256:143294486e4cf2129db888a3f04c565b4f2bedcbc281fd82a1aa034c4ead0a66"      # v0.7（審查 r8 M1）
 
 assurance_profile: team       # lite／team／full（docs/03 §6）；team：ROE 每個簽署角色由不同人擔任
@@ -108,8 +108,8 @@ signatures:
   - signer: frank
     key_fingerprint: "ed25519:SHA256:jxVczmwwV1UVWwc1NkHUt22Xr+cvAoyjbxumX4TLJE0"
     alg: ed25519
-    value: "YwVgIgEQrH8lhgZ1jQHEp4mxq53a9Q64+jlbLNxOySCS9CLevgzEkzBdxsaLz/bOL92weuFUNT2nN0SPC0qZBg=="
+    value: "eGHo62TMrO799yHRZ+o9UfMtgJUZMTFUggGWw56+Lm1xo5zKRNZqGJ3QFrhEUeyyjFcEk3+LhWs1FJFcZd+eCA=="
   - signer: carol
     key_fingerprint: "ed25519:SHA256:raVQ7so30NzKYQXvVVAC60cao19GTQKdsz1Xbu2O170"
     alg: ed25519
-    value: "N9ctdR/uYysGS011WPAp2kFtRcagPgY9mZXjk4mH3DIZKdc9oJiVO7Ib9jFcbix8dSAH5M0Gvx0mdwOtNlefAg=="
+    value: "qViIH1DLHBWcwXmuG/WF53gMwd4nWObsAKmCSkhewTjvc0LNmCT0OUWeM0k7q3PcOxrbaaELZesVaRw1K4I4BA=="

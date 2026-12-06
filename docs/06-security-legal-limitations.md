@@ -376,13 +376,17 @@ signatures:                       # 見 §1.6；value 是對移除 signatures �
 | psycopg 3 | **LGPL-3.0-only** [V][E:orchestration-42] | 未修改、以 pip 安裝通常只需保留授權聲明；若把工具包連同 psycopg 打包散布（例如容器映像交給客戶），要允許使用者替換該函式庫 | 間接依賴 | **法務閘門**：M1 前由法務確認（散布形式），未確認則該元件停用（改為只在內部部署、不散布映像） |
 | PostgreSQL | PostgreSQL License（類似 BSD／MIT）[V][E:orchestration-41] | 保留版權聲明 | Z1 資料庫 | OK |
 | LiteLLM | MIT，但 `enterprise/` 目錄另有授權 [V][E:orchestration-29][E:orchestration-39] | **不得使用 `enterprise/` 目錄的功能**；供應鏈事件，需鎖版本 | 核心 | 注意 |
-| Pydantic | MIT [V][E:orchestration-38] | — | 核心 | OK |
+| Pydantic | MIT [V][E:orchestration-38] | — | 核心（`src/vibecheck/models`，[08 §3](08-implementation-spec.md#3-資料模型從-json-schema-產生-pydantic)） | OK |
+| pydantic-core 2.50.5 | MIT [P][E:orchestration-60] | — | Pydantic 的執行期依賴 | OK |
+| annotated-types 0.8.0 | MIT [P][E:orchestration-61] | — | Pydantic 的執行期依賴 | OK |
+| typing-extensions 4.16.0 | PSF-2.0 [P][E:orchestration-62] | 保留授權聲明 | Pydantic 的執行期依賴 | OK |
+| typing-inspection 0.4.5 | MIT [P][E:orchestration-63] | — | Pydantic 的執行期依賴 | OK |
 | jsonschema、PyYAML | MIT [V][E:orchestration-40] | PyYAML 的解析陷阱見 [03 §6.1](03-system-architecture.md#61-金鑰登錄與驗章流程) | `tools/`、驗章（`requirements.txt`） | OK |
 | tzdata | Apache-2.0 [V][E:orchestration-40] | — | `tools/`（Windows 需要） | OK |
 | cryptography | Apache-2.0 OR BSD-3-Clause [V][E:orchestration-46] | — | Ed25519 驗章（D11） | OK |
 | rfc8785 | Apache-2.0（PyPI 0.1.4 的 classifier 為 Apache Software License；metadata 的 license 欄位為空）[V][E:orchestration-45] | 發布頻率低：`requirements.txt` 固定為 `rfc8785==0.1.4`，`canonical.jcs` 以 RFC 8785 測試向量回歸測試 | JCS（D11） | 注意 |
 | pytest | MIT [V][E:whitebox-54] | 只用於測試，不隨工具包散布 | 驗章與 schema 測試（`requirements.txt`） | OK |
-| datamodel-code-generator 0.82.0 | MIT [P][E:orchestration-55] | 只用於開發（從 JSON Schema 產生 Pydantic v2 模型），不隨工具包散布 | 模型產生（[08](08-implementation-spec.md)） | OK |
+| datamodel-code-generator 0.108.0 | MIT [P][E:orchestration-55] | 只用於開發（從 JSON Schema 產生 Pydantic v2 模型），不隨工具包散布；它帶入的開發用套件（black、isort、Jinja2 等）沿用開發工具的慣例，不逐一登錄 | 模型產生（[08](08-implementation-spec.md)） | OK |
 | httpx 0.28.1 | BSD-3-Clause [V][E:orchestration-57] | 保留版權聲明 | Z3 Scope Proxy 的 HTTP 用戶端 | OK |
 | dnspython 2.8.0 | ISC [V][E:orchestration-58] | 保留版權聲明 | DNS TXT 所有權驗證與 DNS 固定 | OK |
 | langgraph-checkpoint-sqlite 3.1.1 | MIT [V][E:orchestration-59] | 測試，以及 Lite 的單機 profile（[08 §11.20](08-implementation-spec.md#1120-lite-的單機部署-profile-與-vibecheck-inith)）；單機 profile 會隨工具包散布 | 測試用與單機 profile 的 checkpointer | OK |

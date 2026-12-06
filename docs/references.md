@@ -3,7 +3,7 @@
 > 本檔由 `tools/build_references.py` 依文件中實際引用的證據 ID 自動產生，請勿手動編輯。每條的 ID 連到 [evidence/ledger.md](evidence/ledger.md) 中的條目，那裡有完整主張、查核意見與所有來源。
 > 狀態：V＝已查證、P＝部分查證、C＝原主張被推翻（以更正為準）。
 
-文件共引用 401 條證據。
+文件共引用 405 條證據。
 
 ## 多代理編排框架與模型閘道
 
@@ -143,7 +143,7 @@
   - <https://pypi.org/project/PyYAML/>
 - **[E:orchestration-54](evidence/ledger.md#orchestration-54)** [P] PyYAML GitHub issue #41 (open as of 2026-09-24) reports that PyYAML silently accepts duplicate mapping keys, with the last value overwriting earlier ones, and that libyaml behav…
   - <https://github.com/yaml/pyyaml/issues/41>
-- **[E:orchestration-55](evidence/ledger.md#orchestration-55)** [P] PyPI metadata (checked 2026-09-24): datamodel-code-generator 0.82.0, license MIT, requires_python &gt;=3.10. Its project description states it generates Python data models…
+- **[E:orchestration-55](evidence/ledger.md#orchestration-55)** [P] PyPI metadata (checked 2026-12-06): datamodel-code-generator 0.108.0, license_expression MIT, classifier 'License :: OSI Approved :: MIT License', requires_python &gt;=3.11. Its pr…
   - <https://pypi.org/pypi/datamodel-code-generator/json>
 - **[E:orchestration-56](evidence/ledger.md#orchestration-56)** [V] PyPI metadata (checked 2026-09-24): hypothesis 6.168.1, summary 'The property-based testing library for Python', license MPL-2.0, requires_python &gt;=3.10.
   - <https://pypi.org/pypi/hypothesis/json>
@@ -154,6 +154,14 @@
 - **[E:orchestration-59](evidence/ledger.md#orchestration-59)** [V] PyPI metadata (checked 2026-09-24): langgraph-checkpoint-sqlite 3.1.1, license MIT, requires_python &gt;=3.10, summary 'Library with a SQLite implementation of LangGraph checkpoint…
   - <https://pypi.org/pypi/langgraph-checkpoint-sqlite/json>
   - <https://pypi.org/pypi/langgraph/json>
+- **[E:orchestration-60](evidence/ledger.md#orchestration-60)** [P] PyPI metadata (checked 2026-12-06): pydantic-core 2.50.5, license_expression MIT, requires_python &gt;=3.10.
+  - <https://pypi.org/pypi/pydantic-core/2.50.5/json>
+- **[E:orchestration-61](evidence/ledger.md#orchestration-61)** [P] PyPI metadata (checked 2026-12-06): annotated-types 0.8.0, license_expression MIT, requires_python &gt;=3.10.
+  - <https://pypi.org/pypi/annotated-types/0.8.0/json>
+- **[E:orchestration-62](evidence/ledger.md#orchestration-62)** [P] PyPI metadata (checked 2026-12-06): typing-extensions 4.16.0, license_expression PSF-2.0, requires_python &gt;=3.9.
+  - <https://pypi.org/pypi/typing-extensions/4.16.0/json>
+- **[E:orchestration-63](evidence/ledger.md#orchestration-63)** [P] PyPI metadata (checked 2026-12-06): typing-inspection 0.4.5, license_expression MIT, requires_python &gt;=3.10.
+  - <https://pypi.org/pypi/typing-inspection/0.4.5/json>
 
 ## LLM 供應商（Claude／OpenAI／Nemotron）
 

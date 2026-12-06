@@ -4,6 +4,15 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 從 JSON Schema 產生 Pydantic 模型（2026-12-06，使用者決定）
+
+依 [#97](https://github.com/chinchiang/VibeCheckHarness/issues/97)（08 §3）：`docs/schemas/*.schema.json` 是 runtime 資料模型的唯一真實來源，`tools/generate_models.py` 以 datamodel-code-generator 產生 `src/vibecheck/models/_generated/` 並進版控。
+
+- **入口閘門（07 §3）**：datamodel-code-generator 改釘 0.108.0，06 §2.3 與證據 `orchestration-55` 依 2026-12-06 的 PyPI 資料更新；Pydantic 的執行期依賴 pydantic-core、annotated-types、typing-extensions、typing-inspection 新增證據 `orchestration-60`～`63`，登錄於 06 §2.3 與 `licenses.yaml`（`usage: reference`）。範例委任設定的 `config_pins.licenses` 因此更新並重新簽署（TEST ONLY）。產生器帶入的開發用套件沿用開發工具的慣例，只列在 `requirements-dev.txt` 的註解。
+- **依賴**：pydantic 及其間接依賴釘在 `requirements.lock`（不是 validator 依賴，不進 `requirements.txt`）；產生器與其間接依賴釘在 `requirements-dev.txt`，都以 hash 鎖定。產生器的參數在 `pyproject.toml` 的 `[tool.datamodel-codegen]`。
+- **手寫的部分**（08 §3 第 4 條）：`vibecheck.models.base.SchemaModel` 預設 `extra="allow"`，和 JSON Schema 沒寫 `additionalProperties: false` 時的語意一致（Pydantic 預設會丟掉未列出的欄位，例如 run_created payload 的 `baseline_run_id`）；`vibecheck.models` 以易讀的名稱匯出每個 schema 的根模型（`SCHEMA_MODELS`）。
+- 契約測試 (a)：`docs/schemas/examples/` 的 78 個檔案往返後 JCS 逐位元組相同。
+
 ## MVP-0 runtime 套件骨架（2026-12-06，使用者決定）
 
 依 [#96](https://github.com/chinchiang/VibeCheckHarness/issues/96)，新增 MVP-0 的 runtime 套件 `src/vibecheck/`（08 §1），先只提供 `python -m vibecheck --version`。validator 與 MVP-0a 仍在 `tools/vchlib`，不搬移。

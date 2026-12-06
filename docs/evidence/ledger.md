@@ -6,7 +6,7 @@
 > 每個條目的錨點只由證據 ID 決定，例如 `ledger.md#providers-10`。
 > **查核日期**：未另標示的條目最後一次查核不早於 2026-09-23；之後重查過的條目另標「查核日期」。超過 180 天的條目在作為里程碑或法務閘門的依據前要重查（`python tools/build_evidence_ledger.py --age-report`）。
 
-總計 456 條：C 已更正（原主張被推翻） 7、P 部分查證 60、V 已查證 389
+總計 460 條：C 已更正（原主張被推翻） 7、P 部分查證 64、V 已查證 389
 
 ## 目錄
 - [多代理編排框架與模型閘道（orchestration）](#orchestration)
@@ -403,9 +403,10 @@
 ### <a name="orchestration-55"></a>E:orchestration-55
 
 - **狀態**：P 部分查證
-- **主張**：PyPI metadata (checked 2026-09-24): datamodel-code-generator 0.82.0, license MIT, requires_python &gt;=3.10. Its project description states it generates Python data models (Pydantic v1/v2 BaseModel, dataclasses, TypedDict, msgspec) from inputs including OpenAPI 3 and JSON Schema.
-- **查核**：Version 0.82.0, license_expression MIT, requires_python &gt;=3.10, and OpenAPI 3 / JSON Schema inputs are confirmed. However, the current PyPI description lists outputs as 'Pydantic v2, Pydantic v2 dataclass, dataclasses, TypedDict, or msgspec' and does not mention Pydantic v1; drop 'v1' from the claim (or source it separately). The description also lists more inputs (AsyncAPI, Avro, XML Schema, Protobuf/gRPC, GraphQL, MCP tool schemas, raw JSON/YAML/CSV).
-- **來源**：<https://pypi.org/pypi/datamodel-code-generator/json> ｜ <https://raw.githubusercontent.com/koxudaxi/datamodel-code-generator/main/docs/index.md>
+- **主張**：PyPI metadata (checked 2026-12-06): datamodel-code-generator 0.108.0, license_expression MIT, classifier 'License :: OSI Approved :: MIT License', requires_python &gt;=3.11. Its project description states it generates Pydantic v2 models (and dataclasses, TypedDict, msgspec) from inputs including OpenAPI 3 and JSON Schema.
+- **查核**：2026-12-06 (#97): re-checked for the pinned version 0.108.0 (the 2026-09-24 check covered 0.82.0). A trial on docs/schemas generated models for all 36 top-level schemas and round-tripped every docs/schemas/examples document; keyword coverage is still established by the contract tests, not by this entry. Single re-check against PyPI.
+- **查核日期**：2026-12-06
+- **來源**：<https://pypi.org/pypi/datamodel-code-generator/json> ｜ <https://pypi.org/pypi/datamodel-code-generator/0.108.0/json>
 
 ### <a name="orchestration-56"></a>E:orchestration-56
 
@@ -434,6 +435,38 @@
 - **主張**：PyPI metadata (checked 2026-09-24): langgraph-checkpoint-sqlite 3.1.1, license MIT, requires_python &gt;=3.10, summary 'Library with a SQLite implementation of LangGraph checkpoint saver.' Same check: langgraph 1.2.12, MIT, requires_python &gt;=3.10.
 - **查核**：No correction.
 - **來源**：<https://pypi.org/pypi/langgraph-checkpoint-sqlite/json> ｜ <https://pypi.org/pypi/langgraph/json>
+
+### <a name="orchestration-60"></a>E:orchestration-60
+
+- **狀態**：P 部分查證
+- **主張**：PyPI metadata (checked 2026-12-06): pydantic-core 2.50.5, license_expression MIT, requires_python &gt;=3.10.
+- **查核**：Single check against the PyPI JSON API; not re-checked by a second reviewer.
+- **查核日期**：2026-12-06
+- **來源**：<https://pypi.org/pypi/pydantic-core/2.50.5/json>
+
+### <a name="orchestration-61"></a>E:orchestration-61
+
+- **狀態**：P 部分查證
+- **主張**：PyPI metadata (checked 2026-12-06): annotated-types 0.8.0, license_expression MIT, requires_python &gt;=3.10.
+- **查核**：Single check against the PyPI JSON API; not re-checked by a second reviewer.
+- **查核日期**：2026-12-06
+- **來源**：<https://pypi.org/pypi/annotated-types/0.8.0/json>
+
+### <a name="orchestration-62"></a>E:orchestration-62
+
+- **狀態**：P 部分查證
+- **主張**：PyPI metadata (checked 2026-12-06): typing-extensions 4.16.0, license_expression PSF-2.0, requires_python &gt;=3.9.
+- **查核**：Single check against the PyPI JSON API; not re-checked by a second reviewer.
+- **查核日期**：2026-12-06
+- **來源**：<https://pypi.org/pypi/typing-extensions/4.16.0/json>
+
+### <a name="orchestration-63"></a>E:orchestration-63
+
+- **狀態**：P 部分查證
+- **主張**：PyPI metadata (checked 2026-12-06): typing-inspection 0.4.5, license_expression MIT, requires_python &gt;=3.10.
+- **查核**：Single check against the PyPI JSON API; not re-checked by a second reviewer.
+- **查核日期**：2026-12-06
+- **來源**：<https://pypi.org/pypi/typing-inspection/0.4.5/json>
 
 **本主題研究限制（研究代理自述）**
 
