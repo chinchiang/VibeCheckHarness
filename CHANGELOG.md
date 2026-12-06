@@ -14,6 +14,7 @@
 - **MVP-0a 的 W1 補上 CWE**：`vc.rls.*` → CWE-862（authz），`rules:public_env`（`vc.public-env.sensitive`、`vc.public-env.service-role`）→ CWE-200（secrets），與 `facets.CWE_BUCKETS` 的 bucket 一致；叢集 schema 要求 `cwes` 至少一項。CWE 不在 `tool_result_id` 的識別內容裡，SARIF 也不輸出它，既有的 id 與參照不變。
 - **移植（08 §2.4）**：`derive.cluster_fingerprint` 與 rubric 表移植到 `vibecheck.aggregator.rules`，parity 測試涵蓋每個範例叢集。
 - 驗收在空委任 bundle 上做（同 #111）：claim → G0a → G1 → W1 之後，除 `E-SCHEMA-NO-EXAMPLE` 外 0 個錯誤；反例 `tool_results_ref` 與事件不符（`E-DERIVED`）、版本不符（`E-RUN-CONFIG`）、叢集位置被移開（`E-SARIF-REF`、`E-CLUSTER-ORIGIN`）都會被抓到。
+- `tests/test_w1_in_run.py` 的結果來自 MVP-0a 的 W0 盤點，需要 POSIX 檔案描述元；比照 MVP-0a 的測試，在沒有 `os.fwalk` 的平台（Windows）跳過（PR #113 合併後 Windows CI 的 6 項失敗）。
 
 ## 關卡紀錄寫入端：claim_run、G0a、G1（2026-12-06，使用者決定）
 
