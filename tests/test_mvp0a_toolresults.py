@@ -29,7 +29,7 @@ def run(root, case, *, run_id=RUN_ID, build=True, path_blacklist=(), hmac_key=HM
         build_provenance="prebuilt/provenance.json" if build else None,
     )
     return run_w1(
-        root, run_id=run_id, inventory=inventory,
+        root, inventory=inventory,
         package_snapshot=FIXTURES / case["package_snapshot"] if case["package_snapshot"] else None,
         advisory_snapshot=FIXTURES / case["advisory_snapshot"] if case["advisory_snapshot"] else None,
         build_provenance="prebuilt/provenance.json" if build else None,
@@ -163,7 +163,7 @@ def test_independent_secret_has_its_own_hmac_evidence(tmp_path):
 
 def test_unavailable_inventory_fails_without_tool_results(tmp_path):
     report = run_w1(
-        tmp_path, run_id=RUN_ID, inventory=None, package_snapshot=FIXTURES / "metadata/packages.json",
+        tmp_path, inventory=None, package_snapshot=FIXTURES / "metadata/packages.json",
         advisory_snapshot=FIXTURES / "metadata/advisories.json", build_provenance=None, hmac_key=HMAC_KEY,
     )
     assert report.status == "FAILED" and not report.results
@@ -206,7 +206,7 @@ def test_modified_manifest_invalidates_dependency_checks_only(tmp_path):
     manifest.write_text(manifest.read_text(encoding="utf-8").replace("vch-fixture-unlisted", "post-w0-replacement"), encoding="utf-8")
 
     report = run_w1(
-        root, run_id=RUN_ID, inventory=inventory, package_snapshot=FIXTURES / case["package_snapshot"],
+        root, inventory=inventory, package_snapshot=FIXTURES / case["package_snapshot"],
         advisory_snapshot=FIXTURES / case["advisory_snapshot"], build_provenance="prebuilt/provenance.json", hmac_key=HMAC_KEY,
     )
     assert report.status == "COMPLETED_WITH_GAPS"
@@ -278,7 +278,7 @@ def test_redaction_key_from_a_different_scan_fails_closed(tmp_path):
         hmac_key=HMAC_KEY, hmac_key_ref="synthetic-tests",
     )
     report = run_w1(
-        root, run_id=RUN_ID, inventory=inventory, package_snapshot=FIXTURES / case["package_snapshot"],
+        root, inventory=inventory, package_snapshot=FIXTURES / case["package_snapshot"],
         advisory_snapshot=FIXTURES / case["advisory_snapshot"], build_provenance="prebuilt/provenance.json",
         hmac_key=b"different-synthetic-fixture-hmac-key",
     )

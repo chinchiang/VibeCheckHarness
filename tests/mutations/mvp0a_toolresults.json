@@ -2,6 +2,13 @@
   "tests": "tests/test_mvp0a_toolresults.py",
   "mutations": [
     {
+      "name": "results take a fixed run ID instead of the inventory's",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "normal = _Normalizer(facts[\"run_id\"], usable, redacted)",
+      "new": "normal = _Normalizer(\"run-w1-fixture\", usable, redacted)",
+      "k": "ids_are_stable"
+    },
+    {
       "name": "the inventory publication check omits W0 findings from the verified bundle",
       "file": "tools/vchlib/w1_toolresults.py",
       "old": "redacted.include_verified_bundle_entries(artifact, entries)",
