@@ -1,0 +1,61 @@
+{
+  "tests": "tests/test_dispatch_journal.py",
+  "mutations": [
+    {
+      "name": "the operation is sent before its intent is durable",
+      "file": "src/vibecheck/executor/dispatch.py",
+      "old": "            _insert(db, lease, operation, \"intent\", None, None)\n",
+      "new": "",
+      "k": "journalled_before_it_is_sent"
+    },
+    {
+      "name": "a write with an unknown outcome is sent again automatically",
+      "file": "src/vibecheck/executor/dispatch.py",
+      "old": "            if current is not None and current.state != \"not_executed\" and not operation.idempotent:\n",
+      "new": "            if False:\n",
+      "k": "not_sent_again or reconciling"
+    },
+    {
+      "name": "an idempotent operation with an unknown outcome is held back too",
+      "file": "src/vibecheck/executor/dispatch.py",
+      "old": "            if current is not None and current.state != \"not_executed\" and not operation.idempotent:\n",
+      "new": "            if current is not None and current.state != \"not_executed\":\n",
+      "k": "may_be_sent_again"
+    },
+    {
+      "name": "an unknown outcome is not marked as uncertain cost",
+      "file": "src/vibecheck/executor/dispatch.py",
+      "old": "    return OperationStatus(\"outcome_unknown\", reserved, None, None, True)\n",
+      "new": "    return OperationStatus(\"outcome_unknown\", reserved, None, None, False)\n",
+      "k": "not_sent_again"
+    },
+    {
+      "name": "an operation found to have run stays outcome-unknown",
+      "file": "src/vibecheck/executor/dispatch.py",
+      "old": "    if event in (\"outcome\", \"executed\"):\n",
+      "new": "    if event == \"outcome\":\n",
+      "k": "reconciling"
+    },
+    {
+      "name": "a worker whose lease was taken over can still dispatch",
+      "file": "src/vibecheck/executor/dispatch.py",
+      "old": "            if not _holds(db, lease):\n",
+      "new": "            if False:\n",
+      "k": "taken_over_cannot_dispatch"
+    },
+    {
+      "name": "another write starts while an earlier one is unreconciled",
+      "file": "src/vibecheck/executor/dispatch.py",
+      "old": "                if pending:\n",
+      "new": "                if False:\n",
+      "k": "holds_back_its_other_writes"
+    },
+    {
+      "name": "the send decision is read outside the intent transaction",
+      "file": "src/vibecheck/executor/dispatch.py",
+      "old": "            db.execute(\"BEGIN IMMEDIATE\")\n            current = _status(db, operation.operation_id)\n",
+      "new": "            current = self.status(operation.operation_id)\n            db.execute(\"BEGIN IMMEDIATE\")\n",
+      "k": "sent_once"
+    }
+  ]
+}
