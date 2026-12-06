@@ -2,6 +2,20 @@
   "tests": "tests/test_mvp0a_inventory.py",
   "mutations": [
     {
+      "name": "a skipped declared bundle leaves no blind spot",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "    if artifact is not None and artifact in texts:\n",
+      "new": "    if False:\n",
+      "k": "declared_bundle_is_left_to_the_bundle_check"
+    },
+    {
+      "name": "a declared bundle missing from the snapshot is reported as skipped",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "    if artifact is not None and artifact in texts:\n",
+      "new": "    if artifact is not None:\n",
+      "k": "declared_bundle_missing_from_the_snapshot"
+    },
+    {
       "name": "regex literal text is scanned as a route export",
       "file": "tools/vchlib/w0_text.py",
       "old": "elif _REGEX_PREFIX.search(previous) and (literal := _REGEX_LITERAL.match(text, start)):",

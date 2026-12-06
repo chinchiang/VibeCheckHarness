@@ -373,7 +373,26 @@ def test_only_the_declared_bundle_is_left_to_the_bundle_check(tmp_path, provenan
     inventory = scan(root, build_provenance=provenance).inventory
     references = {env["name"]: {item["file"] for item in env["referenced_in"]} for env in inventory["env_vars"]}
     assert references.get("NEXT_PUBLIC_SIBLING_FLAG") == {"prebuilt/config.js"}
+    generated = [spot for spot in inventory["blind_spots"] if spot["kind"] == "generated_code"]
     if provenance is None:
         assert references.get("NEXT_PUBLIC_BUNDLE_FLAG") == {"prebuilt/client.js"}
+        assert generated == []
     else:
         assert "NEXT_PUBLIC_BUNDLE_FLAG" not in references
+        # the skipped artifact is reported, so an unparsed script never disappears from the inventory silently
+        assert generated == [{
+            "kind": "generated_code",
+            "description": "prebuilt/client.js: 來源紀錄指定的前端產物，交由 W1 檢查，未抽取環境變數、端點與 BaaS 呼叫",
+        }]
+
+
+def test_a_declared_bundle_missing_from_the_snapshot_is_not_reported_as_skipped(tmp_path):
+    # Nothing was left unparsed, so there is no generated-code blind spot to report.
+    root = tmp_path / "project"
+    shutil.copytree(FIXTURES / "findings", root)
+    record = root / "prebuilt/provenance.json"
+    record.write_text(record.read_text(encoding="utf-8").replace('"prebuilt/client.js"', '"prebuilt/missing.js"'),
+                      encoding="utf-8")
+
+    inventory = scan(root, build_provenance="prebuilt/provenance.json").inventory
+    assert [spot for spot in inventory["blind_spots"] if spot["kind"] == "generated_code"] == []

@@ -323,6 +323,10 @@ def scan_inventory(
                 if build_provenance is not None and build_provenance in original else None)
     js = extract_javascript(texts, nextjs="next" in names, bundle=artifact)
     blind_spots.extend(js["blind_spots"])
+    if artifact is not None and artifact in texts:
+        blind_spots.append({
+            "kind": "generated_code", "description": f"{artifact}: 來源紀錄指定的前端產物，交由 W1 檢查，未抽取環境變數、端點與 BaaS 呼叫",
+        })
     unread_next_sources = [item for item in files if item["excluded"] and is_next_source(item["path"])]
     unread_next_directories = [path for path in skipped_dirs if is_next_source_directory(path)]
     if "next" in names:
