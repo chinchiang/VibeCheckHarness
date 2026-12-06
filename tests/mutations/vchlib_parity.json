@@ -1,0 +1,26 @@
+{
+  "tests": "tests/contract/test_vchlib_parity.py",
+  "mutations": [
+    {
+      "name": "the ported content hash keeps the signatures",
+      "file": "src/vibecheck/keys/canonical.py",
+      "old": "SIGNATURE_FIELDS = (\"signatures\",)",
+      "new": "SIGNATURE_FIELDS = ()",
+      "k": "load_and_hash_a_document_alike"
+    },
+    {
+      "name": "the ported strict YAML loader accepts duplicate keys",
+      "file": "src/vibecheck/keys/yamlstrict.py",
+      "old": "                raise StrictYAMLError(f\"duplicate key {key!r} (line {key_node.start_mark.line + 1})\")\n",
+      "new": "                pass\n",
+      "k": "reject_or_accept_alike"
+    },
+    {
+      "name": "the runtime records another rule version",
+      "file": "src/vibecheck/aggregator/rules.py",
+      "old": "RULE_VERSION = \"05-v0.17\"",
+      "new": "RULE_VERSION = \"05-v0.18\"",
+      "k": "reference_rule_version"
+    }
+  ]
+}

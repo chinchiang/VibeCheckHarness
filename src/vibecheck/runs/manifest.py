@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: Apache-2.0
+"""`run init`: the run record at run_init, with the manifest of docs/08 section 11.13 (BL-22/23; issue #100).
+
+Configuration files that exist at run_init are referenced as {path, sha256}. invariants are produced at G1 and the seed
+manifest before G0b, so they start as {state: pending, expected_node}; a run without any B stage marks the seed manifest
+not_applicable. Everything a later node produces starts empty. The record is checked against the generated Run model
+before it is written.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from ..aggregator.rules import RULE_VERSION
+from ..keys import yamlstrict
+from ..keys.canonical import content_hash
+from ..models import Run
+
+CONFIG_DIR = "docs/examples"
+CONFIG_FILES = {"models": "models.yaml", "agents": "agents.yaml", "tools": "tools.yaml", "calibration": "calibration.yaml"}
+PLANS = ("white_box", "black_box")
+
+_EMPTY_REFS = (
+    "inventory_ref", "sbom_ref", "tool_results_ref", "redaction_map_ref", "invariants_ref", "w1_sarif_ref", "deps_check_ref",
+    "whitebox_report_ref", "w_sarif_ref", "dfd_ref", "seed_threats_ref", "egress_allowlist_ref", "b1_external_ref",
+    "b1_merged_ref", "b1_diff_ref", "taxonomy_plan_id", "threat_model_ref", "b1_diff_dispositions_ref", "testplan_ref",
+    "restore_drill_ref", "report_manifest_ref", "roe_ref", "pr_origin",
+)
+_EMPTY_LISTS = (
+    "reuse", "prompt_templates", "tool_versions", "w4_manual_requirements", "slice_refs", "plan_ids", "findings", "cluster_ids",
+    "verdicts", "missing_votes", "diversity_flags", "g2_queue", "w4_results", "lane_a_advisories", "disputed_after_g2",
+    "ownership_results", "testcase_ids", "approved_testcase_ids", "executed_jobs", "stop_events", "testresults",
+    "manual_review_clusters", "followup_drafts", "gate_records", "gaps", "audit_anchors", "errors",
+)
+_ZERO_COUNTERS = ("g1_round", "cmd2_rounds", "w4_iteration", "g3_round", "g4_round")
+
+
+def _load(root: Path, name: str) -> Any:
+    return yamlstrict.load((root / CONFIG_DIR / name).read_text(encoding="utf-8"))
+
+
+def _phase_budget(caps: dict[str, Any]) -> dict[str, Any]:
+    return {**caps, "spent_input_tokens": 0, "spent_output_tokens": 0, "spent_cost_usd": 0, "compute_minutes": 0}
+
+
+def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, initiators: list[str], plan: str) -> dict[str, Any]:
+    """The run record of a new initial Lane B run of the engagement under `root`."""
+    if plan not in PLANS:
+        raise ValueError(f"plan must be one of {PLANS}")
+    engagement = _load(root, "engagement.yaml")
+    toolkit = _load(root, "toolkit.yaml")
+    calibration = _load(root, "calibration.yaml")
+    config_refs: dict[str, Any] = {
+        key: {"path": f"{CONFIG_DIR}/{name}", "sha256": content_hash(_load(root, name))} for key, name in CONFIG_FILES.items()
+    }
+    config_refs["invariants"] = {"state": "pending", "expected_node": "G1"}
+    config_refs["seed_manifest"] = (
+        {"state": "pending", "expected_node": "G0b"} if plan == "black_box"
+        else {"state": "not_applicable", "reason": "white-box only run: no G0b, job or G3-G5 is planned"}
+    )
+    budgets = engagement["budgets"]
+    record: dict[str, Any] = {
+        "run_id": run_id,
+        "engagement_id": engagement["engagement_id"],
+        "run_kind": "initial",
+        "parent_run_id": None,
+        "baseline_run_id": None,
+        "trigger": trigger,
+        "run_owner": engagement["run_owner"],
+        "initiators": initiators,
+        "status": "RUNNING",
+        "status_reason": None,
+        "current_node": "run_init",
+        "resume_node": None,
+        "resume_deadline": None,
+        "data_class": engagement["data_class"],
+        "toolkit_config_ref": content_hash(toolkit),
+        "key_registry_ref": content_hash(_load(root, "key-registry.yaml")),
+        "engagement_ref": content_hash(engagement),
+        "config_refs": config_refs,
+        "rule_version": RULE_VERSION,
+        "repo_commit": repo_commit,
+        # the engagement's OWASP LLM version, else the toolkit default (the validator asks it of every Lane B run, E-RUN-OWASP)
+        "owasp_llm_version": engagement.get("owasp_llm_version") or toolkit.get("owasp_llm_default"),
+        "calibration_version": calibration.get("calibration_version"),
+        "invariants_changed": False,
+        "artifact_hashes": {},
+        "jobs": {},
+        "kill_switch": False,
+        "budgets": {
+            "run_total": _phase_budget(budgets["run_total"]), "W": _phase_budget(budgets["W"]), "B": _phase_budget(budgets["B"]),
+            "upstream_llm_spend_usd": 0, "relay_spend_usd": 0, "gb_return_node": None,
+        },
+    }
+    record.update({key: None for key in _EMPTY_REFS})
+    record.update({key: [] for key in _EMPTY_LISTS})
+    record.update({key: 0 for key in _ZERO_COUNTERS})
+    Run.model_validate(record)
+    return record
+
+
+def write_run(path: Path, record: dict[str, Any]) -> None:
+    path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
