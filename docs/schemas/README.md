@@ -134,7 +134,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-AUDIT-ARTIFACT` | 已錨定的 `artifact_stored` 以 `payload.sha256` 釘住 run 的 W／B 階段產物：種子威脅（W5）、W0 inventory 與 redaction map、合併與外部 DFD（B1）、run 列出的每份 Commander 計畫（`plan_id`）。每份產物恰有一筆已錨定的事件，每筆事件指名本 run 一份 hash 相符的文件。審查 r9 只釘種子威脅（改種子文件的 `run_id` 就關掉了管線檢查）；審查 r11 補上其餘：已完成的 run 原本可以刪掉 inventory 的檔案、盲點與環境變數，報告與 run 紀錄仍自洽 | `test_v07_r11_anchor`、`test_v07_r9_anchor` |
 | `E-AUDIT-CHAIN` | 每筆事件的 `prev_hash` 必須是 sha256(run_id)（第一筆）或前一筆原始行的 sha256 | `test_v02_hardening`、`test_audit_log`、`test_validator` |
 | `E-AUDIT-FEEDBACK` | 審查 r12：每筆已錨定的 `feedback_recorded` 都要對應 bundle 中同 `feedback_id`、內容 hash 相符的回饋紀錄（反向檢查；之前刪掉回饋紀錄——連同 SARIF 抑制與 ASI09 抽查母體——不會報錯） | `test_seal`、`test_v07_r12_run` |
-| `E-AUDIT-GATE` | `gate_decision` 的 `payload.gate_record_sha256` 釘住所決定的關卡紀錄（去掉 `signatures` 的 content hash）。審查 r9 只釘關卡、結果與時間，核准者用自己的金鑰就能在決定被錨定之後增刪決定項目再重簽；只重簽相同內容不算變更 | `test_v05_round6_group1`、`test_v04_legal_trust`、`test_v05_round6_lowprio` 等 6 份 |
+| `E-AUDIT-GATE` | `gate_decision` 的 `payload.gate_record_sha256` 釘住所決定的關卡紀錄（去掉 `signatures` 的 content hash）。審查 r9 只釘關卡、結果與時間，核准者用自己的金鑰就能在決定被錨定之後增刪決定項目再重簽；只重簽相同內容不算變更 | `test_v05_round6_group1`、`test_v04_legal_trust`、`test_gate_writer` 等 7 份 |
 | `E-AUDIT-IDEMPOTENCY` | `idempotency_key` 必填，格式 `<run_id>:<node>:<鍵>`，前兩段等於事件的 run_id 與 node，同一 run 內不重複 | `test_v04_round5_adjudication` |
 | `E-AUDIT-INITIATOR` | `initiator_claim` 事件的 actor 必須列在 `run.initiators` | `test_bl66_run_gates` |
 | `E-AUDIT-REPORT` | （同一條規則也涵蓋 `E-AUDIT-VERDICT`）`verdict_changed` 的 payload 釘住 `verdict_sha256`（該版裁決的內容 hash），`report_published` 釘住 `report_manifest_sha256`（manifest 的 artifacts 再釘住 SARIF、HTML、裁決與稽核紀錄）；錨點之後改裁決的任何欄位或報告都會被發現<br>每個 run 只有一份報告 manifest（`E-ID-DUP`），而且它必須恰有一筆**已錨定**的 `report_published` 指名它的 `report_id`、`report_manifest_sha256` 等於 manifest 的 content hash。審查 r9 只拿事件比對該 run 的第一份 manifest，第二份 manifest、或從未發布的 run 的 manifest 都不受檢查；manifest 的 `audit_log` 產物改對照同一 `report_id` 的事件<br>`report_published` 事件的 `payload.report_id` 必須等於該 run 的 report-manifest 的 `report_id`（report-manifest 必須存在） | `test_v07_r10_anchor`、`test_v07_r8_integrity`、`test_v07_r9_anchor` |
@@ -189,7 +189,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-G5-JOB` | G5 的 `job_id` 必須是該 run 中 `safety_class` 為 S2 的 job | `test_bl66_run_gates` |
 | `E-G5-TWO-PERSON` | （同一條規則也涵蓋 `E-GATE-APPROVER-ENG`、`E-GATE-SOD`、`E-GATE-RUN`、`E-GATE-ARTIFACT`）G0a／G1／G2 核准者來自 engagement gate_approvers（G0b／G3／G4／G5 來自 ROE：`E-GATE-ROE-APPROVER`；G3／G4／G5 必須在 ROE 有效期間內決定：`E-GATE-ROE-VALIDITY`；G0b 不受此限，它本身就是發現 ROE 未生效並讓 run 暫停的檢查）；同一人不兼兩個關卡角色；run 只能列自己的關卡紀錄；關卡紀錄必須有 artifact；full 的 G5 需兩位 security_reviewer；同一委任另一個 run 中，已錨定且早於本 run 開始的 `spot_check_result`（`item_kind: g5`、`outcome: overturned`）也要求兩位資安審查者（`checks_gates.g5_escalation`） | `test_v03_gates`、`test_v06_r7_methodology` |
 | `E-G5-WINDOW` | G5 必須在某個 ROE 時間窗內開啟與決定，且決定時間早於該時間窗結束與「開啟時間加逾時（未設定時 24 小時）」兩者中較早者 | `test_validator` |
-| `E-GATE-APPROVER` | 每個核准者的 `key_fingerprint` 必須是金鑰登錄中該 `person_id` 的金鑰，且該金鑰具有所列的角色 | `test_validator` |
+| `E-GATE-APPROVER` | 每個核准者的 `key_fingerprint` 必須是金鑰登錄中該 `person_id` 的金鑰，且該金鑰具有所列的角色 | `test_gate_writer`、`test_validator` |
 | `E-GATE-APPROVER-ENG` | （同一條規則也涵蓋 `E-GATE-SOD`、`E-GATE-RUN`、`E-GATE-ARTIFACT`、`E-G5-TWO-PERSON`）G0a／G1／G2 核准者來自 engagement gate_approvers（G0b／G3／G4／G5 來自 ROE：`E-GATE-ROE-APPROVER`；G3／G4／G5 必須在 ROE 有效期間內決定：`E-GATE-ROE-VALIDITY`；G0b 不受此限，它本身就是發現 ROE 未生效並讓 run 暫停的檢查）；同一人不兼兩個關卡角色；run 只能列自己的關卡紀錄；關卡紀錄必須有 artifact；full 的 G5 需兩位 security_reviewer；同一委任另一個 run 中，已錨定且早於本 run 開始的 `spot_check_result`（`item_kind: g5`、`outcome: overturned`）也要求兩位資安審查者（`checks_gates.g5_escalation`） | `test_v03_gates` |
 | `E-GATE-ARTIFACT` | （同一條規則也涵蓋 `E-GATE-APPROVER-ENG`、`E-GATE-SOD`、`E-GATE-RUN`、`E-G5-TWO-PERSON`）G0a／G1／G2 核准者來自 engagement gate_approvers（G0b／G3／G4／G5 來自 ROE：`E-GATE-ROE-APPROVER`；G3／G4／G5 必須在 ROE 有效期間內決定：`E-GATE-ROE-VALIDITY`；G0b 不受此限，它本身就是發現 ROE 未生效並讓 run 暫停的檢查）；同一人不兼兩個關卡角色；run 只能列自己的關卡紀錄；關卡紀錄必須有 artifact；full 的 G5 需兩位 security_reviewer；同一委任另一個 run 中，已錨定且早於本 run 開始的 `spot_check_result`（`item_kind: g5`、`outcome: overturned`）也要求兩位資安審查者（`checks_gates.g5_escalation`） | `test_v03_robustness` |
 | `E-GATE-CARRY` | `decisions[].carried_from` 只限 G1／G3 的 accept；來源是祖先 run（同一委任）的同一關卡紀錄、同項目 accept 且 `item_sha256` 相同；來源簽章以現行金鑰登錄重新驗證；G3 另要求兩個 run 的 G0b 驗證同一份 ROE | `test_v05_backlog_high` |
@@ -198,12 +198,12 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-GATE-EXPIRED-SIG` | EXPIRED 是唯一沒有簽章的結果，`signatures` 必須是 `[]`；不要求核准者簽章；審查 r7 1.1：EXPIRED 紀錄只能帶 needs_info 決定（`E-GATE-OUTCOME`），也不計入 G1 核准的需求、G2／G3 的決定與 G4 核准的測試案例 | `test_v05_round6_group3` |
 | `E-GATE-G0-APPROVERS` | G0a 核准者必須恰好是委任設定的簽署人，G0b 核准者恰好是 ROE 的簽署人（person_id、角色與金鑰指紋都相同） | `test_bl66_run_gates` |
 | `E-GATE-G0-SIG` | G0a／G0b 是系統驗章，`signatures` 必須是 `[]` | `test_bl66_run_gates` |
-| `E-GATE-G0-VERIFY` | G0a／G0b 的 `verification.signer_results` 必須等於以已載入金鑰登錄重新驗章的結果；`key_registry_version` 是 1 到已載入登錄版本之間的整數；outcome 為 VERIFIED 時至少有一個簽章且全部有效；第十四輪內部審查：`VERIFY_FAILED` 的紀錄至少一個 `signer_results[].ok` 為 false 或有 `reason` | `test_v05_round6_group3`、`test_v07_r14_validator` |
+| `E-GATE-G0-VERIFY` | G0a／G0b 的 `verification.signer_results` 必須等於以已載入金鑰登錄重新驗章的結果；`key_registry_version` 是 1 到已載入登錄版本之間的整數；outcome 為 VERIFIED 時至少有一個簽章且全部有效；第十四輪內部審查：`VERIFY_FAILED` 的紀錄至少一個 `signer_results[].ok` 為 false 或有 `reason` | `test_v05_round6_group3`、`test_gate_writer`、`test_v07_r14_validator` |
 | `E-GATE-INITIATOR` | 關卡紀錄的 `initiator` 必須是已登錄、非自動化帳號的人員，且列在 `run.initiators`；只有自動觸發的 Lane A run 可以是 null（沒有人認領它） | `test_v05_round6_group3`、`test_v07_r11_anchor` |
 | `E-GATE-JOB` | 只有 G5 使用 `job_id`，其他關卡必須是 null | `test_bl66_run_gates` |
 | `E-GATE-OPENED` | G0a／G0b 以外的關卡紀錄，其 `gate_decision` 之前必須有同一關卡（G5 另加同一個 `job_id`）的 `gate_opened` 事件，`opened_at` 與它的收件時間相差不超過時鐘容差 | `test_v05_round6_group3` |
 | `E-GATE-ORACLE` | 2026-11-22 內部審查 D3（`05-v0.17`，使用者決定）：`oracle_approvals` 只能出現在 G3 紀錄；每項指向同一個 run 的 W4 測試案例、不重複、不是由程式產生 oracle 的測試（`local_rls`／`fake_model`）；`accept` 的 `testcase_sha256` 必須等於該測試案例現在的 approval hash（核准後改過就要重審） | `test_w4_oracle_approval` |
-| `E-GATE-ORDER` | 以稽核事件的收件時間檢查 run 的結構：各關卡第一次決定依 G0a < G1 < G2 < G0b < G3 < G4 < G5；G0a 之後的事件都在 VERIFIED 的 G0a 之後；B 階段事件（B0～B6 節點、G3／G4／G5 決定、B4 的 job）都在 VERIFIED 的 G0b 之後、而且中間沒有 VERIFY_FAILED；有 G3／G4／G5 紀錄或 job 的 run 一定有 VERIFIED 的 G0b；W4 在 G2 決定之後、G0b 之前；第十三輪外部審查：`W1`～`W5` 的每個事件之前要有 APPROVED 的 G1，`W2`～`W5` 的事件晚於第一個 W1 事件（`run_kind: lane_a` 沒有 G1，不適用；之前 W1 在 G1 前掃描、W3 在 G1 前裁決都過）；第十四輪內部審查：zone Z3 的 job 事件是 B 階段事件（需 VERIFIED 的 G0b）；G0a／G0b `VERIFY_FAILED` 之後的下一筆非錨點事件必須是 `run_status_changed` → ABORTED／SUSPENDED | `test_v07_r8_validator`、`test_v07_r13_external`、`test_v07_r14_validator` |
+| `E-GATE-ORDER` | 以稽核事件的收件時間檢查 run 的結構：各關卡第一次決定依 G0a < G1 < G2 < G0b < G3 < G4 < G5；G0a 之後的事件都在 VERIFIED 的 G0a 之後；B 階段事件（B0～B6 節點、G3／G4／G5 決定、B4 的 job）都在 VERIFIED 的 G0b 之後、而且中間沒有 VERIFY_FAILED；有 G3／G4／G5 紀錄或 job 的 run 一定有 VERIFIED 的 G0b；W4 在 G2 決定之後、G0b 之前；第十三輪外部審查：`W1`～`W5` 的每個事件之前要有 APPROVED 的 G1，`W2`～`W5` 的事件晚於第一個 W1 事件（`run_kind: lane_a` 沒有 G1，不適用；之前 W1 在 G1 前掃描、W3 在 G1 前裁決都過）；第十四輪內部審查：zone Z3 的 job 事件是 B 階段事件（需 VERIFIED 的 G0b）；G0a／G0b `VERIFY_FAILED` 之後的下一筆非錨點事件必須是 `run_status_changed` → ABORTED／SUSPENDED | `test_v07_r8_validator`、`test_v07_r13_external`、`test_v07_r14_validator` 等 4 份 |
 | `E-GATE-OUTCOME` | `assurance_profile: lite` 的 G2 決定只能是 accept／needs_info；第十四輪內部審查：GB `EXPIRED` 時 `gb.choice` 與 `new_caps` 必須是 null（沒有人決定；之前每個 choice 都映射成 APPROVED／REJECTED，GB EXPIRED → SUSPENDED 的路徑寫不出來） | `test_bl60_suspend`、`test_v05_round6_group4`、`test_v07_r14_validator` 等 6 份 |
 | `E-GATE-OVER-CAP` | G3 的 `over_cap` 決定不能用在有 `attack_tree_ref` 或 impact 為 high 的威脅（這類威脅永遠不受 G3 佇列上限影響） | `test_v05_round6_group4` |
 | `E-GATE-ROE-APPROVER` | G3～G5 的核准者必須是 ROE 的簽署人或 ROE 列出的 `gate_approvers` | `test_v03_gates` |
@@ -297,15 +297,15 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-KR-TEST-ONLY` | 只在 `--real-run`：組織根金鑰或任何登錄項目的公鑰，等於 `tests/fixtures/TEST_ONLY_private_keys` 公開的測試金鑰之一（內嵌表 `crypto.TEST_ONLY_PUBLIC_KEYS`）時報錯；私鑰公開在 repo，任何人都能簽，不代表真人核准（`docs/06` §1.6） | `test_validator_url_and_real_run_regressions`、`test_review_fixes`、`test_split_checks` 等 4 份 |
 | `E-KR-VALIDITY` | 登錄項目的 `not_before` 必須早於 `not_after` | `test_bl66_trust` |
 | `E-SIG-BACKDATED` | 委任設定或 ROE 的簽章金鑰後來以非 `compromised` 原因撤銷時，該文件第一次被驗章（G0a／G0b 紀錄的收件時間）必須早於 `revoked_at`；v0.5 對 `not_after` 也一樣（首次驗章時金鑰已到期，或從未驗章而登錄顯示已到期） | `test_v04_round5_trust`、`test_v05_round6_group3` |
-| `E-SIG-BAD` | `alg` 不是 ed25519，或 Ed25519 簽章驗證失敗 | `test_seal`、`test_v05_schema_backlog`、`test_v07_r12_flow` 等 4 份 |
+| `E-SIG-BAD` | `alg` 不是 ed25519，或 Ed25519 簽章驗證失敗 | `test_gate_writer`、`test_seal`、`test_v05_schema_backlog` 等 5 份 |
 | `E-SIG-COMPROMISED` | 簽章金鑰以 `compromised` 撤銷：該金鑰的所有簽章一律無效 | `test_v04_round5_trust`、`test_validator` |
 | `E-SIG-EXPIRED` | 沒有有效的簽章時間，或簽章時間落在金鑰的 `not_before`..`not_after` 之外 | `test_bl66_trust` |
-| `E-SIG-EXTRA` | 簽章者不是文件預期的簽署人，或不是關卡紀錄的核准者 | `test_v05_round6_group3` |
+| `E-SIG-EXTRA` | 簽章者不是文件預期的簽署人，或不是關卡紀錄的核准者 | `test_gate_writer`、`test_v05_round6_group3` |
 | `E-SIG-ISSUED-AT` | 委任設定／ROE 的 `issued_at` 不能晚於首次驗章（G0a／G0b 收件時間）超過時鐘容差 | `test_v05_round6_group3` |
-| `E-SIG-MISSING` | 預期的簽署人或關卡核准者沒有簽章 | `test_v05_round6_group3` |
+| `E-SIG-MISSING` | 預期的簽署人或關卡核准者沒有簽章 | `test_v05_round6_group3`、`test_gate_writer` |
 | `E-SIG-REVOKED` | 金鑰以 `compromised` 以外的原因撤銷，且簽章時間不早於 `revoked_at` | `test_v05_r7_bypasses`、`test_v05_round6_group3`、`test_validator` |
 | `E-SIG-ROLE` | 簽章金鑰在登錄中沒有所需的角色 | `test_v05_round6_lowprio`、`test_v05_schema_backlog` |
-| `E-SIG-SIGNER` | 簽章的金鑰屬於 `signer` 以外的人員；稽核事件簽章的 `signer` 不等於 `actor.id` | `test_validator` |
+| `E-SIG-SIGNER` | 簽章的金鑰屬於 `signer` 以外的人員；稽核事件簽章的 `signer` 不等於 `actor.id` | `test_gate_writer`、`test_validator` |
 | `E-SIG-UNKNOWN-KEY` | 簽章的 `key_fingerprint` 不在金鑰登錄中 | `test_bl66_trust` |
 
 **人員參照**
@@ -519,7 +519,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-SCHEMA-FORMAT` | （同一條規則也涵蓋 `E-INPUT-SHAPE`）見第 1 組；每份文件各自受保護：一份文件的意外錯誤只產生一個 `E-INTERNAL`，同組其他文件照常檢查；審查 r7 第 5 組：推導值（`E-DERIVED`）與 inventory／invariants／baseline 的追溯檢查也逐份文件保護 | `test_v03_scope` |
 | `E-SCHEMA-ID` | schema 的 `$id` 必須等於檔名 | `test_bl66_config` |
 | `E-SCHEMA-META` | schema 必須通過 2020-12 meta-schema 檢查，且 `$schema` 是 2020-12 | `test_bl66_config` |
-| `E-SCHEMA-NO-EXAMPLE` | 每個 schema（`common` 除外）至少要有一個通過驗證的範例 | `test_bl60_variants` |
+| `E-SCHEMA-NO-EXAMPLE` | 每個 schema（`common` 除外）至少要有一個通過驗證的範例 | `test_bl60_variants`、`test_gate_writer` |
 | `E-YAML-STRICT` | YAML 以嚴格模式載入：重複鍵、錨點與別名、非標準標籤等一律拒絕 | `test_validator` |
 
 **授權與工具包設定**

@@ -28,6 +28,34 @@
       "old": "ANCHOR_DOMAIN = \"vibecheck/audit_anchor/v2\"",
       "new": "ANCHOR_DOMAIN = \"vibecheck/audit_anchor/v3\"",
       "k": "audit_events_alike"
+    },
+    {
+      "name": "the ported check skips the Ed25519 verification",
+      "file": "src/vibecheck/keys/registry.py",
+      "old": "    if sig.get(\"alg\") != \"ed25519\" or not crypto.verify_bytes(e.get(\"public_key\", \"\"), payload, sig.get(\"value\", \"\")):",
+      "new": "    if sig.get(\"alg\") != \"ed25519\":",
+      "k": "registry"
+    },
+    {
+      "name": "the ported check ignores the needed role",
+      "file": "src/vibecheck/keys/registry.py",
+      "old": "    if need_role and need_role not in e.get(\"roles\", []):",
+      "new": "    if False:",
+      "k": "registry"
+    },
+    {
+      "name": "the ported check accepts a signature after the key's validity",
+      "file": "src/vibecheck/keys/registry.py",
+      "old": "    elif nb and na and not (nb <= at <= na):",
+      "new": "    elif nb and na and not (nb <= at):",
+      "k": "registry"
+    },
+    {
+      "name": "the ported check lets the key of one person sign for another",
+      "file": "src/vibecheck/keys/registry.py",
+      "old": "    if e.get(\"person_id\") != sig.get(\"signer\"):",
+      "new": "    if False:",
+      "k": "registry"
     }
   ]
 }

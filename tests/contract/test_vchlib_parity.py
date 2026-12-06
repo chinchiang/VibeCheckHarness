@@ -2,7 +2,8 @@
 """docs/08 section 2.4: tools/vchlib is the reference implementation; the runtime ports it, it does not rewrite it.
 
 The same inputs go through both copies and must give the same result, so the two cannot drift apart silently.
-Ported so far: canonical (JCS and the content hashes), yamlstrict and jsonstrict (#100).
+Ported so far: canonical (JCS and the content hashes), yamlstrict and jsonstrict (#100), crypto (#109), and the
+registry signature check with its time parsing (#111).
 """
 
 import json
@@ -126,3 +127,72 @@ def test_both_copies_sign_and_countersign_audit_events_alike(log):
             signature = crypto.countersign_anchor(event, key)["value"]
             assert crypto.verify_bytes(public, crypto.anchor_payload(event), signature) is True
             assert ref_crypto.verify_bytes(public, ref_crypto.anchor_payload(event), signature) is True
+
+
+def _signed_documents():
+    """(payload, signature, signature time) of every signed example: engagement, ROE (issued_at) and gate records."""
+    out = []
+    for name in ("engagement.yaml", "roe.yaml"):
+        doc = ref_yamlstrict.load((ROOT / "docs" / "examples" / name).read_text(encoding="utf-8"))
+        out += [(name, ref_canonical.signing_payload(doc), sig, doc.get("issued_at")) for sig in doc.get("signatures") or []]
+    for path in sorted((ROOT / "docs" / "schemas" / "examples").glob("gate-record.*.example.json")):
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        out += [(path.name, ref_canonical.signing_payload(doc), sig, doc.get("timestamp")) for sig in doc.get("signatures") or []]
+    return out
+
+
+SIGNED = _signed_documents()
+SIGNATURE_CASES = [
+    *[(f"{n} {s['signer']}", p, s, at, None) for n, p, s, at in SIGNED],
+    *[(f"{n} {s['signer']} tampered", p + b" ", s, at, None) for n, p, s, at in SIGNED],
+    *[(f"{n} {s['signer']} late", p, s, "2031-01-01T00:00:00+08:00", None) for n, p, s, at in SIGNED],
+    *[(f"{n} {s['signer']} early", p, s, "2025-01-01T00:00:00Z", None) for n, p, s, at in SIGNED],
+    *[(f"{n} {s['signer']} as someone else", p, {**s, "signer": "mallory"}, at, None) for n, p, s, at in SIGNED],
+    *[(f"{n} {s['signer']} role {r}", p, s, at, r) for n, p, s, at in SIGNED for r in ("test_lead", "app_owner")],
+    ("unknown key", b"x", {"signer": "alice", "key_fingerprint": "ed25519:SHA256:none", "alg": "ed25519", "value": ""},
+     "2026-10-01T00:00:00+08:00", None),
+    *[(f"no time {n}", p, s, None, None) for n, p, s, at in SIGNED[:1]],
+]
+
+
+def test_the_signature_cases_include_valid_and_invalid_ones():
+    from vchlib.bundle import load_bundle
+    from vchlib.checks_signatures import silent_verify
+    from vchlib.context import Ctx
+    from vchlib.timeutil import parse_dt as ref_parse_dt
+
+    c = Ctx(load_bundle(ROOT))
+    results = {silent_verify(c, p, s, ref_parse_dt(at) if at else None) for _, p, s, at, role in SIGNATURE_CASES if role is None}
+    assert len(SIGNED) >= 4 and results == {True, False}
+
+
+@pytest.mark.parametrize("name,payload,sig,at,role", SIGNATURE_CASES, ids=[c[0] for c in SIGNATURE_CASES])
+def test_both_copies_judge_a_signature_against_the_registry_alike(name, payload, sig, at, role):
+    from vchlib.bundle import load_bundle
+    from vchlib.checks_signatures import verify_signature
+    from vchlib.context import Ctx
+    from vchlib.report import Report
+    from vchlib.timeutil import parse_dt as ref_parse_dt
+
+    from vibecheck.keys.registry import parse_dt, signature_ok
+
+    registry = ref_yamlstrict.load((ROOT / "docs" / "examples" / "key-registry.yaml").read_text(encoding="utf-8"))
+    when = ref_parse_dt(at) if at else None
+    assert parse_dt(at) == when
+    expected = verify_signature(Report(), Ctx(load_bundle(ROOT)), "", payload, sig, when, role) is not None
+    assert signature_ok(registry, payload, sig, parse_dt(at), role) is expected
+
+
+@pytest.mark.parametrize("value", ["2026-10-01T00:00:00+08:00", "2026-10-01t00:00:00z", "2026-10-01T00:00:00.5-03:30",
+                                   "2026-10-01T00:00:00", "2026-02-30T00:00:00Z", "2026-10-01", None, 20261001])
+def test_both_copies_parse_signature_times_alike(value):
+    from vchlib.timeutil import TimeError
+    from vchlib.timeutil import parse_dt as ref_parse_dt
+
+    from vibecheck.keys.registry import parse_dt
+
+    try:
+        expected = ref_parse_dt(value)
+    except TimeError:
+        expected = None
+    assert parse_dt(value) == expected
