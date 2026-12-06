@@ -1,0 +1,40 @@
+{
+  "tests": "tests/test_job_ledger.py",
+  "mutations": [
+    {
+      "name": "a job held under a live lease can be claimed again",
+      "file": "src/vibecheck/executor/ledger.py",
+      "old": "            if current is not None and self._live(db, current):\n",
+      "new": "            if False:\n",
+      "k": "live_lease or two_workers"
+    },
+    {
+      "name": "the fencing token does not grow when a lapsed job is claimed",
+      "file": "src/vibecheck/executor/ledger.py",
+      "old": "            token = 1 if current is None else current.fencing_token + 1\n",
+      "new": "            token = 1\n",
+      "k": "fences_out_the_old_one"
+    },
+    {
+      "name": "an old lease can still renew or complete once a newer token holds the job",
+      "file": "src/vibecheck/executor/ledger.py",
+      "old": "(current.holder, current.fencing_token) != (lease.holder, lease.fencing_token)",
+      "new": "False",
+      "k": "fences_out_the_old_one"
+    },
+    {
+      "name": "a lapsed lease is still treated as live",
+      "file": "src/vibecheck/executor/ledger.py",
+      "old": "        return bool(db.execute(f\"SELECT ? > {_NOW}\", (entry.lease_expires_at,)).fetchone()[0])\n",
+      "new": "        return True\n",
+      "k": "fences_out_the_old_one"
+    },
+    {
+      "name": "a finished job is handed out again instead of its recorded result",
+      "file": "src/vibecheck/executor/ledger.py",
+      "old": "            if current is not None and current.finished_at is not None:\n",
+      "new": "            if False:\n",
+      "k": "not_run_again"
+    }
+  ]
+}
