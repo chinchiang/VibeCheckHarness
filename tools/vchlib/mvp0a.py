@@ -19,7 +19,7 @@ from functools import cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import uuid4
 
 from jsonschema import Draft202012Validator
@@ -52,8 +52,18 @@ _DOWNLOADS = ("inventory.json", "tool-results.json", "results.sarif", "status.js
 _MAX_INPUT = 2 * 1024 * 1024
 _MAX_SNAPSHOT = 64 * 1024 * 1024
 _MAX_ENTRIES = 10_000
-# Tree entry mode for a name left out of the snapshot; never a Git mode.
-_UNPUBLISHABLE = "unpublishable"
+
+
+class _TreeEntry(NamedTuple):
+    """A committed tree entry; `mode` is its Git mode, or None when the name cannot be published as a snapshot path."""
+
+    mode: str | None
+    oid: str
+    path: str
+
+    @property
+    def publishable(self) -> bool:
+        return self.mode is not None
 
 
 class ExitCode(IntEnum):
@@ -232,7 +242,7 @@ def _git_object(repo: Path, kind: str, oid: str, limit: int) -> bytes:
     return data
 
 
-def _tree_files(repo: Path, commit: str, cancel: Event) -> Iterator[tuple[str, str, str]]:
+def _tree_files(repo: Path, commit: str, cancel: Event) -> Iterator[_TreeEntry]:
     header = _git_object(repo, "commit", commit, FILE_LIMIT).split(b"\n", 1)[0]
     try:
         item, oid = header.decode("ascii").split(" ", 1)
@@ -270,12 +280,12 @@ def _tree_files(repo: Path, commit: str, cancel: Event) -> Iterator[tuple[str, s
             path = parent + name
             if not is_snapshot_relative(name):
                 # Legal in Git but not a publishable snapshot path (control characters, ':' or '\\').
-                yield _UNPUBLISHABLE, child, path
+                yield _TreeEntry(None, child, path)
                 continue
             if mode == "40000":
                 pending.append((path + "/", child))
             elif mode in {"100644", "100755", "120000", "160000"}:
-                yield mode, child, path
+                yield _TreeEntry(mode, child, path)
             else:
                 raise ScanFailure(ExitCode.FAILED, "snapshot_integrity_failed")
 
@@ -289,11 +299,12 @@ def _checkout(approval: Approval, commit: str, snapshot: Path, cancel: Event) ->
     total = 0
     omitted = False
     patterns = (*DEFAULT_BLACKLIST, *approval.path_blacklist)
-    for mode, sha, path in _tree_files(repo, commit, cancel):
+    for entry in _tree_files(repo, commit, cancel):
         _checkpoint(cancel)
-        if mode == _UNPUBLISHABLE:
+        if not entry.publishable:
             omitted = True
             continue
+        mode, sha, path = entry
         excluded = path_is_blacklisted(path, patterns)
         destination = snapshot / path
         destination.parent.mkdir(parents=True, exist_ok=True)

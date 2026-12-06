@@ -123,7 +123,7 @@
     {
       "name": "an unpublishable committed name fails the whole scan",
       "file": "tools/vchlib/mvp0a.py",
-      "old": "                yield _UNPUBLISHABLE, child, path\n",
+      "old": "                yield _TreeEntry(None, child, path)\n",
       "new": "                raise ScanFailure(15, \"snapshot_path_invalid\")\n",
       "k": "snapshot_charset"
     },
