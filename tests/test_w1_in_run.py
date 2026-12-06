@@ -9,12 +9,17 @@ run.tool_results_ref lists.
 """
 
 import json
+import os
 
+import pytest
 from test_gate_writer import RUN_ID, Run, fresh_engagement, key, semantic_errors
 from test_mvp0a_toolresults import CASES, FIXTURES, run as run_mvp0a_w1
 from vchlib.bundle import load_bundle
 from vchlib.sarif import export_sarif
 from vibecheck.runs.w1 import record_w1
+
+# the results come from MVP-0a's W0 inventory, whose snapshot reader needs POSIX descriptors (as in test_mvp0a_toolresults)
+pytestmark = pytest.mark.skipif(not hasattr(os, "fwalk"), reason="W0 snapshot reader requires POSIX descriptors")
 
 W1_AT = "2026-10-21T12:00:00+08:00"      # after G1 (tests/test_gate_writer.py T3), inside the engagement validity
 
