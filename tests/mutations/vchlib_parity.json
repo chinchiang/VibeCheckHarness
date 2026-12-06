@@ -56,6 +56,20 @@
       "old": "    if e.get(\"person_id\") != sig.get(\"signer\"):",
       "new": "    if False:",
       "k": "registry"
+    },
+    {
+      "name": "the ported fingerprint ignores the symbol",
+      "file": "src/vibecheck/aggregator/rules.py",
+      "old": "        key = {\"cwe_bucket\": cluster.get(\"cwe_bucket\"), \"file\": loc.get(\"file\"), \"symbol\": loc.get(\"symbol\")}",
+      "new": "        key = {\"cwe_bucket\": cluster.get(\"cwe_bucket\"), \"file\": loc.get(\"file\")}",
+      "k": "fingerprint"
+    },
+    {
+      "name": "the ported rubric rates authz lower",
+      "file": "src/vibecheck/aggregator/rules.py",
+      "old": "RUBRIC_BASE = {\"authz\": 3,",
+      "new": "RUBRIC_BASE = {\"authz\": 2,",
+      "k": "rubric or rate"
     }
   ]
 }

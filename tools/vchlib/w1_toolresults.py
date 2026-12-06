@@ -25,6 +25,11 @@ _PUBLIC = "rules:public_env"
 _SECRETS = "w0:secrets"
 _EXISTS = "pkgcheck:exists"
 _SCA = "sca:offline"
+# #103: a tool_only cluster lists at least one CWE, and its bucket must be the CWE's (facets.CWE_BUCKETS): a table
+# without RLS is missing authorization (CWE-862, authz); a secret-named variable with a public prefix exposes it to
+# every client (CWE-200, secrets)
+_RLS_CWE = ("CWE-862",)
+_PUBLIC_CWE = ("CWE-200",)
 _VERSION = "1.0.0"
 _PUBLIC_SENSITIVE = re.compile(r"SECRET|PRIVATE|SERVICE_ROLE|PASSWORD|_(?:KEY|TOKEN)$")
 _ARTIFACT_BINDING = re.compile(
@@ -160,7 +165,7 @@ class _Normalizer:
     def add(
         self, adapter: str, kind: Literal["secret", "sca", "package_existence", "rule_rls", "rule_public_env"],
         rule_id: str, *, location: ToolLocation, package: PackageRef | None = None, fingerprint: str = "",
-        bucket: str | None = None, tool_version: str = _VERSION, error: bool = False,
+        bucket: str | None = None, cwe: tuple[str, ...] = (), tool_version: str = _VERSION, error: bool = False,
     ) -> str | None:
         if location.file not in self.usable or not is_snapshot_relative(location.file) or location.line_start < 1:
             self.gaps.append(CheckGap(adapter, "source_unavailable"))
@@ -183,7 +188,7 @@ class _Normalizer:
             identity["location"] = asdict(location)
         identifier = content_hash(identity)
         self.results.setdefault(identifier, ToolResult(
-            identifier, self.run_id, adapter, tool_version, kind, rule_id, (), bucket,
+            identifier, self.run_id, adapter, tool_version, kind, rule_id, cwe, bucket,
             "error" if error else "warning", location, package,
         ))
         return identifier
@@ -213,7 +218,7 @@ def _rls(inventory: dict[str, Any], normal: _Normalizer) -> None:
         source = table["source"]
         unknown = table["rls_enabled"] is None
         normal.add(
-            _RLS, "rule_rls", "vc.rls.state-unknown" if unknown else "vc.rls.not-enabled", bucket="authz",
+            _RLS, "rule_rls", "vc.rls.state-unknown" if unknown else "vc.rls.not-enabled", bucket="authz", cwe=_RLS_CWE,
             location=_location(source["file"], source["line"], subject),
         )
         if unknown:
@@ -321,7 +326,8 @@ def _public_env(
         location = _location(source["file"], source["line"], name)
         references[name] = location
         if _sensitive_public_name(name):
-            identifier = normal.add(_PUBLIC, "rule_public_env", "vc.public-env.sensitive", bucket="secrets", location=location)
+            identifier = normal.add(_PUBLIC, "rule_public_env", "vc.public-env.sensitive", bucket="secrets", cwe=_PUBLIC_CWE,
+                                    location=location)
             if identifier is not None:
                 found[name] = identifier
     bundle_expected = (bool(references) or "frontend_bundle" in inventory["features"]
@@ -338,7 +344,8 @@ def _public_env(
         if identifier is None:
             identifier = normal.add(
                 _PUBLIC, "rule_public_env", "vc.public-env.service-role" if hit.service_role else "vc.public-env.sensitive",
-                bucket="secrets", location=references.get(hit.name, _location(file, hit.line, hit.name)), error=hit.service_role,
+                bucket="secrets", cwe=_PUBLIC_CWE, location=references.get(hit.name, _location(file, hit.line, hit.name)),
+                error=hit.service_role,
             )
         normal.add_secret(identifier, file, hit.line, hit.value_hmac)
         if identifier is not None:
