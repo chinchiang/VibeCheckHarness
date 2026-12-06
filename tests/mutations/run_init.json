@@ -1,0 +1,40 @@
+{
+  "tests": "tests/test_run_init.py",
+  "mutations": [
+    {
+      "name": "a run with planned B stages marks its seed manifest not applicable",
+      "file": "src/vibecheck/runs/manifest.py",
+      "old": "        {\"state\": \"pending\", \"expected_node\": \"G0b\"} if plan == \"black_box\"\n",
+      "new": "        {\"state\": \"pending\", \"expected_node\": \"G0b\"} if False\n",
+      "k": "waits_for_its_seed_manifest"
+    },
+    {
+      "name": "pending invariants name the wrong producing node",
+      "file": "src/vibecheck/runs/manifest.py",
+      "old": "    config_refs[\"invariants\"] = {\"state\": \"pending\", \"expected_node\": \"G1\"}\n",
+      "new": "    config_refs[\"invariants\"] = {\"state\": \"pending\", \"expected_node\": \"G0b\"}\n",
+      "k": "validator_accepts"
+    },
+    {
+      "name": "a configuration file is hashed from the wrong content",
+      "file": "src/vibecheck/runs/manifest.py",
+      "old": "\"sha256\": content_hash(_load(root, name))}",
+      "new": "\"sha256\": content_hash({})}",
+      "k": "validator_accepts"
+    },
+    {
+      "name": "the run records no OWASP LLM version",
+      "file": "src/vibecheck/runs/manifest.py",
+      "old": "        \"owasp_llm_version\": engagement.get(\"owasp_llm_version\") or toolkit.get(\"owasp_llm_default\"),\n",
+      "new": "        \"owasp_llm_version\": None,\n",
+      "k": "validator_accepts"
+    },
+    {
+      "name": "the engagement reference hashes another document",
+      "file": "src/vibecheck/runs/manifest.py",
+      "old": "        \"engagement_ref\": content_hash(engagement),\n",
+      "new": "        \"engagement_ref\": content_hash(toolkit),\n",
+      "k": "validator_accepts"
+    }
+  ]
+}

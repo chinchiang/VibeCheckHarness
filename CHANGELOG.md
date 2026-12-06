@@ -4,6 +4,15 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## run init 產生 run manifest（2026-12-06，使用者決定）
+
+依 [#100](https://github.com/chinchiang/VibeCheckHarness/issues/100)（BL-22／23 的寫入端，08 §11.13）：
+
+- **移植參考實作（08 §2.4）**：`tools/vchlib` 的 `canonical`、`yamlstrict`、`jsonstrict` 原樣移植到 `src/vibecheck/keys/`；`tests/contract/test_vchlib_parity.py` 讓 `docs/examples`、`docs/schemas/examples` 全部文件、RFC 8785 數值邊界與嚴格載入器的拒絕案例在兩邊得到相同結果。`vibecheck.aggregator.rules.RULE_VERSION` 由同一份測試鎖住等於 `vchlib.adjudicate.RULE_VERSION`。runtime 不在執行期匯入 `tools/vchlib`。
+- **`python -m vibecheck run init`**：寫出 `run_init` 時的 run 紀錄。`models`、`agents`、`tools`、`calibration` 是 `{path, sha256}`；`invariants` 為 pending（G1）；`seed_manifest` 在純白箱的 run 為 not_applicable，計畫含 B 階段時為 pending（G0b）；寫出前以產生的 `Run` 模型驗證。驗收以既有 validator 為獨立依據：產出放進範例 bundle 的複本後，完整 validator 0 個錯誤。
+- 08 §4 的正式命令是 `vibecheck run start`（含 G0a、W0）；`run init` 只寫 `run_init` 節點的紀錄，是它底下的一步，尚未寫進 08 §4。
+- `owasp_llm_version` 依 validator（E-RUN-OWASP）一律取委任設定或 toolkit 預設；run.schema 的說明寫「W-only 與 Lane A 為 null」，兩者不一致，留待之後釐清。
+
 ## 從 JSON Schema 產生 Pydantic 模型（2026-12-06，使用者決定）
 
 依 [#97](https://github.com/chinchiang/VibeCheckHarness/issues/97)（08 §3）：`docs/schemas/*.schema.json` 是 runtime 資料模型的唯一真實來源，`tools/generate_models.py` 以 datamodel-code-generator 產生 `src/vibecheck/models/_generated/` 並進版控。

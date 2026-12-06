@@ -159,7 +159,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-RUN-BUDGET` | GB 以 extend 核准後，`budgets.<phase>` 必須帶 GB 的 `new_caps`；各階段已用的 token、成本與運算分鐘不能超過對應上限 | `test_bl66_run_gates` |
 | `E-RUN-CLAIM` | Lane B run 在第一個 G1 決定、W4 或 B 階段事件之前，必須有人簽署的 `initiator_claim`（[02 §1.5](../02-methodology.md#15-自動觸發與發起者)、06 D7）；審查 r11：反向也成立，`run.initiators` 列出的每個人都要有本 run 已錨定、簽章有效的 `initiator_claim`（否則 G4 核准者可以被列成從未認領的「發起者」） | `test_v07_r8_validator`、`test_v07_r11_anchor` |
 | `E-RUN-COMMIT` | 已錨定的 `run_created` 事件以 `payload.repo_commit` 釘住 run 測試的 commit；run 紀錄與本 run 的 W0 inventory 必須是同一個 commit（`E-RESULT-BUILD` 再拿它比對觀察到的 build）；審查 r12：`run_kind` 與 `trigger` 也由它釘住（`run_kind` 決定 R14 `FIXED`、Lane A 豁免與 `reuse` 規則）；第十四輪內部審查：也釘住 `baseline_run_id` | `test_v07_r9_anchor`、`test_v07_r12_run`、`test_v07_r14_validator` |
-| `E-RUN-CONFIG` | （同一條規則也涵蓋 `E-RUN-RULE-VERSION`、`E-SLICE-IDENTITY`）run config_refs 指向正確種類的檔案；不能是 null，`invariants`／`seed_manifest` 可為 pending（`expected_node` 是產生節點 G1／G0b，且 run 尚未到達）或 not_applicable（invariants 只限 Lane A；seed_manifest 只限沒有 B 階段內容的 run）；tool_versions 已登錄且與稽核一致；rule_version＝`05-v0.5`；切片的 prompt 範本與 redaction map 屬於本 run | `test_v03_manifest`、`test_v05_backlog_high` |
+| `E-RUN-CONFIG` | （同一條規則也涵蓋 `E-RUN-RULE-VERSION`、`E-SLICE-IDENTITY`）run config_refs 指向正確種類的檔案；不能是 null，`invariants`／`seed_manifest` 可為 pending（`expected_node` 是產生節點 G1／G0b，且 run 尚未到達）或 not_applicable（invariants 只限 Lane A；seed_manifest 只限沒有 B 階段內容的 run）；tool_versions 已登錄且與稽核一致；rule_version＝`05-v0.5`；切片的 prompt 範本與 redaction map 屬於本 run | `test_v03_manifest`、`test_v05_backlog_high`、`test_run_init` |
 | `E-RUN-DEADLINE` | WAITING_GATE 時，`resume_deadline` 必須等於待決關卡的 `opened_at` 加上委任對該關卡的逾時 | `test_bl66_run_gates` |
 | `E-RUN-FOLLOWUP` | followup／regression run 的 `parent_run_id` 必須存在，且來自父 run 的某個 follow-up 草稿；其他 run 不能有 `parent_run_id`，`reuse` 必須是 `[]` | `test_v07_r8_validator` |
 | `E-RUN-G1` | 有 G3 決定（非 EXPIRED）的 run 必須有核准的 G1（本 run 決定，或以 `carried_from` 逐項沿用祖先 run 的 G1）；沿用的 G1 決定，其不變量的 `signoff` 指向來源紀錄（`E-TRACE-INVARIANT`） | `test_v07_r9_contracts` |
@@ -507,7 +507,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | 錯誤碼 | 規則 | 守住的測試 |
 |---|---|---|
 | `E-DATETIME` | 時間欄位不是可解析的 RFC 3339 時間戳記 | `test_content_guards`、`test_validator` |
-| `E-DERIVED` | 所有由 validator 推導的欄位（hash、分數、計數、鏡像欄位等，`expectations.expectations`）必須等於推導值；訊息列出欄位路徑、實際值、預期值與推導依據 | `test_v03_manifest`、`test_adjudicate`、`test_v06_r7_calibration` 等 13 份 |
+| `E-DERIVED` | 所有由 validator 推導的欄位（hash、分數、計數、鏡像欄位等，`expectations.expectations`）必須等於推導值；訊息列出欄位路徑、實際值、預期值與推導依據 | `test_v03_manifest`、`test_adjudicate`、`test_v06_r7_calibration` 等 14 份 |
 | `E-ID-DUP` | 同一種文件（run、verdict、cluster、finding、testcase、testresult、threat、gate-record、report-manifest、slice）的 ID 不能重複；commander-plan 的 `plan_id` 也是；一個 run 只有一份 inventory、seed-threats、redaction-map、report-manifest（report-manifest 為審查 r10 補上），每個 viewpoint 一份 DFD（查找取檔名排序的第一份，第二份會默默決定哪一份被檢查） | `test_v07_r9_examples`、`test_v05_round6_group6`、`test_v05_bl27_w4` 等 4 份 |
 | `E-INPUT-SHAPE` | （同一條規則也涵蓋 `E-SCHEMA-FORMAT`）見第 1 組；每份文件各自受保護：一份文件的意外錯誤只產生一個 `E-INTERNAL`，同組其他文件照常檢查；審查 r7 第 5 組：推導值（`E-DERIVED`）與 inventory／invariants／baseline 的追溯檢查也逐份文件保護 | `test_audit_payload_types`、`test_bl66_pipeline`、`test_content_guards` 等 12 份 |
 | `E-INTERNAL` | 檢查時發生意外例外；只影響那一份文件（記下例外類型與位置，該文件其餘的推導與檢查略過），同組其他文件照常檢查 | `test_content_guards`、`test_v03_robustness`、`test_validator` 等 11 份 |
@@ -515,7 +515,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-JSON-STRICT` | JSON／JSONL 以嚴格模式載入：重複鍵、非有限數字、超出範圍的整數等一律拒絕；被拒的稽核檔不再做後續的鏈與錨點檢查（不連鎖報錯） | `test_review_fixes`、`test_v02_hardening`、`test_v05_round6_lowprio` |
 | `E-KIND` | 每份文件的種類必須有對應的 schema | `test_bl66_config` |
 | `E-LOAD` | 已知種類的文件因嚴格 YAML／JSON 以外的原因無法載入 | `test_bl66_config` |
-| `E-SCHEMA` | 文件不符合其 JSON Schema（訊息列出位置與 schema 的錯誤說明） | `test_review_fixes`、`test_lite_single_host`、`test_v03_manifest` 等 37 份 |
+| `E-SCHEMA` | 文件不符合其 JSON Schema（訊息列出位置與 schema 的錯誤說明） | `test_review_fixes`、`test_lite_single_host`、`test_v03_manifest` 等 38 份 |
 | `E-SCHEMA-FORMAT` | （同一條規則也涵蓋 `E-INPUT-SHAPE`）見第 1 組；每份文件各自受保護：一份文件的意外錯誤只產生一個 `E-INTERNAL`，同組其他文件照常檢查；審查 r7 第 5 組：推導值（`E-DERIVED`）與 inventory／invariants／baseline 的追溯檢查也逐份文件保護 | `test_v03_scope` |
 | `E-SCHEMA-ID` | schema 的 `$id` 必須等於檔名 | `test_bl66_config` |
 | `E-SCHEMA-META` | schema 必須通過 2020-12 meta-schema 檢查，且 `$schema` 是 2020-12 | `test_bl66_config` |
