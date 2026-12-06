@@ -2,6 +2,111 @@
  "tests": "tests/test_lite_single_host.py",
  "mutations": [
   {
+   "name": "MVP0-X2 reverts to one egress rule for all deployments",
+   "file": "docs/07-roadmap.md",
+   "old": "| MVP0-X2 | 所有 LLM 呼叫均在遮罩之後。MVP-0a 預設完全離線。啟用線上功能時，三區部署只經模型閘道（Model Gateway）與套件鏡像出站，Lite 單機依 08 §11.20 的核准範圍出站。各模式均禁止向受測目標發送請求。 | 稽核檔與網路紀錄，涵蓋主機與沙箱 | 任一呼叫違反該模式的出站規則或遮罩順序 |",
+   "new": "| MVP0-X2 | 遮罩之前沒有任何 LLM 呼叫；除了 Model Gateway 與套件鏡像，沒有任何出站連線 | 稽核檔＋Z2 出站紀錄 | 有任何一例 |",
+   "k": "mvp0_x2_distinguishes_egress"
+  },
+  {
+   "name": "overview reverts Lite init to one key",
+   "file": "docs/00-overview.md",
+   "old": "由 `vibecheck init` 建立根、人員與服務三把金鑰。",
+   "new": "由 `vibecheck init` 建立一把金鑰。",
+   "k": "lite_init_documents_three_keys and overview"
+  },
+  {
+   "name": "roadmap reverts Lite quick entry to one key",
+   "file": "docs/07-roadmap.md",
+   "old": "在本機產生根、人員與 `z3-executor` 三把金鑰",
+   "new": "在本機產生一把金鑰",
+   "k": "lite_init_documents_three_keys and roadmap"
+  },
+  {
+   "name": "W1 methodology omits the minimal slice publication path",
+   "file": "docs/02-methodology.md",
+   "old": "MVP-0a 的工具結果依 08 §11.20 發布。",
+   "new": "",
+   "k": "w1_uses_read_only_metadata"
+  },
+  {
+   "name": "MVP0-X1 requires clusters in the minimal slice",
+   "file": "docs/07-roadmap.md",
+   "old": "有發現案例的三項工具結果與 SARIF 未能逐項對應。",
+   "new": "有發現案例的三項工具結果與 SARIF 未能逐項對應，或未進入叢集。",
+   "k": "mvp0_x1_accepts_tool_artifacts"
+  },
+  {
+   "name": "MVP-0a artifact list omits its status",
+   "file": "docs/08-implementation-spec.md",
+   "old": "MVP-0a 發布 `inventory.json`、`tool-results.json`、`results.sarif` 與 `status.json`。",
+   "new": "MVP-0a 發布 `inventory.json`、`tool-results.json` 與 `results.sarif`。",
+   "k": "mvp0_x1_accepts_tool_artifacts"
+  },
+  {
+   "name": "W1 methodology requires a mirror for every dependency",
+   "file": "docs/02-methodology.md",
+   "old": "`pkgcheck:exists` 讀取唯讀中繼資料以判定套件是否存在。",
+   "new": "自建檢查對每個相依經 Z2 的鏡像或代理查詢。",
+   "k": "w1_uses_read_only_metadata"
+  },
+  {
+   "name": "W1 host lookup also produces tool results",
+   "file": "docs/08-implementation-spec.md",
+   "old": "由 Z2 的 `pkgcheck:exists` 產生檢查結果",
+   "new": "由查詢資料的行程直接產生檢查結果",
+   "k": "w1_uses_read_only_metadata"
+  },
+  {
+   "name": "W1 registry omits the read-only input contract",
+   "file": "docs/examples/tools.yaml",
+   "old": "比對依 08 §11.20 提供的唯讀中繼資料，資料不足時回報缺口",
+   "new": "比對 registry 快照",
+   "k": "w1_uses_read_only_metadata"
+  },
+  {
+   "name": "architecture conflates MVP-0 and offline execution",
+   "file": "docs/03-system-architecture.md",
+   "old": "MVP-0 不得向受測目標發送請求",
+   "new": "MVP-0 是白箱、不連網",
+   "k": "architecture_distinguishes_anchor_transport"
+  },
+  {
+   "name": "MVP0-X7 omits single-host missing-container evidence",
+   "file": "docs/07-roadmap.md",
+   "old": "MVP-0a 依定義不使用容器、不執行受測程式碼，因此不提供 `vibecheck init` 與 `vibecheck doctor`，也沒有降階原因可記。完整 MVP-0 缺容器時記錄 `vibecheck doctor` 的非零結束碼及降階原因，並驗證只執行無須執行受測程式碼的檢查。",
+   "new": "",
+   "k": "mvp0_x7_deployment_evidence"
+  },
+  {
+   "name": "T-14 loses the offline snapshot fallback",
+   "file": "docs/08-implementation-spec.md",
+   "old": "MVP-0a 預設讀取具版本且涵蓋範圍明確的本機快照，資料不足時按該節記錄檢查缺口。",
+   "new": "",
+   "k": "t14_package_metadata_contract"
+  },
+  {
+   "name": "anchor service described as offline across profiles",
+   "file": "docs/08-implementation-spec.md",
+   "old": "副簽服務不得主動對外連線",
+   "new": "錨點副簽服務全程離線",
+   "k": "anchor_network_contract"
+  },
+  {
+   "name": "public registry approval allowed in three-zone",
+   "file": "docs/schemas/engagement.schema.json",
+   "old": "        \"properties\": {\"public_package_registry\": {\"type\": \"string\"}}\n      },\n      \"then\": {\n        \"required\": [\"deployment_profile\", \"assurance_profile\"],\n        \"properties\": {\n          \"deployment_profile\": {\"const\": \"single_host\"},\n          \"assurance_profile\": {\"const\": \"lite\"}",
+   "new": "        \"properties\": {\"public_package_registry\": {\"type\": \"string\"}}\n      },\n      \"then\": {\n        \"required\": [\"deployment_profile\", \"assurance_profile\"],\n        \"properties\": {\n          \"deployment_profile\": {\"enum\": [\"single_host\", \"three_zone\"]},\n          \"assurance_profile\": {\"const\": \"lite\"}",
+   "k": "registry_approval_contract"
+  },
+  {
+   "name": "missing data conflated with complete results",
+   "file": "docs/08-implementation-spec.md",
+   "old": "`status.json` 記為 `COMPLETED_WITH_GAPS`",
+   "new": "`status.json` 記為 `COMPLETED`",
+   "k": "mvp0a_gap_contract"
+  },
+  {
    "name": "single_host in any profile",
    "file": "tools/vchlib/checks_engagement.py",
    "old": "    if profile(c) != \"lite\":\n        out.append(f\"deployment_profile single_host is only allowed",
@@ -168,6 +273,13 @@
    "old": "單機 profile（`deployment_profile: single_host`，",
    "new": "單機 profile（",
    "k": "point_at_the_specification"
+  },
+  {
+   "name": "MVP0-X7 no longer separates MVP-0a from the full MVP-0 container evidence",
+   "file": "docs/07-roadmap.md",
+   "old": "MVP-0a 依定義不使用容器、不執行受測程式碼，因此不提供 `vibecheck init` 與 `vibecheck doctor`，也沒有降階原因可記。",
+   "new": "",
+   "k": "mvp0_x7_deployment_evidence"
   }
  ]
 }

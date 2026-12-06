@@ -72,13 +72,8 @@ def models_in_use(c: Ctx) -> set:
     return out
 
 
-def pricing_rules(R: Report, c: Ctx, w: str, bud: dict):
-    """E-ENG-PRICING (third external review, r13; docs/08 §11.12): a USD cap can only be enforced on a model whose unit
-    prices are known. A cloud model with pricing null may run only when the engagement states a conservative upper
-    bound for it (budgets.price_assumptions[model_key], signed with the engagement); the estimate and the caps then use
-    that bound. Until r13 the docs called the cap "fail-closed" while an unknown-priced model ran against a cap nobody
-    could enforce (the report only said "費用不完整"). Self-hosted models (hosting: self) bill no API fee."""
-    assumed = bud.get("price_assumptions") or {}
+def price_assumption_rules(R: Report, c: Ctx, w: str, assumed: dict):
+    """Validate any unit-price bounds the engagement declares."""
     for k, px in assumed.items():
         if not R.check(c.model(k) is not None, "E-ENG-PRICING", w, f"budgets.price_assumptions.{k}: unknown model"):
             continue
@@ -86,6 +81,14 @@ def pricing_rules(R: Report, c: Ctx, w: str, bud: dict):
             v = (px or {}).get(f)
             R.check(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0, "E-ENG-PRICING", w,
                     f"budgets.price_assumptions.{k}.{f} must be a positive unit price (an upper bound the signer stands behind)")
+
+
+def model_pricing_rules(R: Report, c: Ctx, w: str, assumed: dict):
+    """E-ENG-PRICING (third external review, r13; docs/08 §11.12): a USD cap can only be enforced on a model whose unit
+    prices are known. A cloud model with pricing null may run only when the engagement states a conservative upper
+    bound for it (budgets.price_assumptions[model_key], signed with the engagement); the estimate and the caps then use
+    that bound. Until r13 the docs called the cap "fail-closed" while an unknown-priced model ran against a cap nobody
+    could enforce (the report only said "費用不完整"). Self-hosted models (hosting: self) bill no API fee."""
     for k in sorted(models_in_use(c)):
         m = c.model(k)
         if m is None:                                                        # E-MODEL-UNKNOWN elsewhere
@@ -96,7 +99,7 @@ def pricing_rules(R: Report, c: Ctx, w: str, bud: dict):
                     "enforced on it, so the run is refused (docs/08 §11.12; state a conservative price bound or price the model)")
 
 
-def g_engagement(R: Report, c: Ctx):
+def g_engagement(R: Report, c: Ctx, *, static_scan: bool = False):
     e, tk, w = c.engagement, c.toolkit, "engagement.yaml"
     if not e:
         R.error("E-ENG-MISSING", w, "no engagement")
@@ -114,8 +117,12 @@ def g_engagement(R: Report, c: Ctx):
             if not R.check(m is not None, "E-MODEL-UNKNOWN", w, f"allowed_models.{cls}: unknown model {k!r}"):
                 continue
             R.check(cls in m.get("data_classes", []), "E-ENG-MODEL-CLASS", w, f"allowed_models.{cls} lists {k}, which cannot take {cls} data")
+    # Compute the exception once while each rule retains its diagnostic position.
     allowed = set((e.get("allowed_models") or {}).get(dc, []))
-    R.check(e.get("lane_a_model") in allowed, "E-ENG-LANE-A", w, f"lane_a_model {e.get('lane_a_model')} not allowed for {dc}")
+    static_only = (static_scan and profile(c) == "lite" and deployment(c) == SINGLE_HOST
+                   and e.get("lane_a_model") is None and not allowed)
+    if not static_only:
+        R.check(e.get("lane_a_model") in allowed, "E-ENG-LANE-A", w, f"lane_a_model {e.get('lane_a_model')} not allowed for {dc}")
     for g, h in (e.get("gate_timeouts_hours") or {}).items():
         lim = (tk.get("gate_timeouts_hours") or {}).get(g)
         R.check(lim is not None and h <= lim, "E-ENG-TIMEOUT", w, f"gate_timeouts_hours.{g}={h} exceeds toolkit {lim}")
@@ -135,14 +142,17 @@ def g_engagement(R: Report, c: Ctx):
         mx = (cap or {}).get("max_cost_usd")
         R.check(not isinstance(total.get("max_cost_usd"), (int, float)) or not isinstance(mx, (int, float)) or mx <= total["max_cost_usd"],
                 "E-ENG-BUDGET", w, f"budgets.families.{fam}.max_cost_usd {mx} exceeds run_total.max_cost_usd {total.get('max_cost_usd')}")
-    pricing_rules(R, c, w, bud)
+    assumed = bud.get("price_assumptions") or {}
+    price_assumption_rules(R, c, w, assumed)
+    if not static_only:
+        model_pricing_rules(R, c, w, assumed)
     # v0.5 (BL-17, docs/08 §11.16): publishing is off unless the engagement names a platform and least-privilege scopes
     pub = e.get("publishing") or {}
     if pub.get("enabled") is True:
-        allowed = PUBLISH_SCOPES.get(pub.get("platform"), frozenset())  # type: ignore[assignment,arg-type]  # an unknown platform has no scopes; allowed is only read
+        publish_scopes = PUBLISH_SCOPES.get(pub.get("platform"), frozenset())  # type: ignore[arg-type]  # an unknown platform has no scopes
         scopes = set(pub.get("token_scopes") or [])
-        R.check(bool(allowed) and bool(scopes) and scopes <= allowed, "E-ENG-PUBLISH", w,
-                f"publishing.enabled needs a platform and token_scopes within {sorted(allowed)} (got {pub.get('platform')!r}, {sorted(scopes)})")
+        R.check(bool(publish_scopes) and bool(scopes) and scopes <= publish_scopes, "E-ENG-PUBLISH", w,
+                f"publishing.enabled needs a platform and token_scopes within {sorted(publish_scopes)} (got {pub.get('platform')!r}, {sorted(scopes)})")
     else:
         R.check(pub.get("platform") is None and not pub.get("token_scopes"), "E-ENG-PUBLISH", w,
                 "publishing is disabled: platform must be null and token_scopes empty")
@@ -170,8 +180,11 @@ def g_engagement(R: Report, c: Ctx):
                 "an acknowledged role_consolidation needs a registry person_id and a statement")
     for m in deployment_problems(c):
         R.check(False, "E-ENG-DEPLOYMENT", w, m)
-    provider_rules(R, c)
-    transfer_rules(R, c)
+    if not static_only:
+        provider_rules(R, c)
+    dt = transfer_declaration(R, c)
+    if not static_only and dt is not None:
+        transfer_rules(R, c, dt)
     config_pin_rules(R, c)
     R.check(e.get("telemetry_disabled") is True, "E-ENG-TELEMETRY", w, "telemetry_disabled must be true")
 
@@ -245,7 +258,19 @@ def c_cloud_families(c: Ctx) -> dict[str, list[str]]:
     return out
 
 
-def transfer_rules(R: Report, c: Ctx):
+def transfer_declaration(R: Report, c: Ctx) -> dict | None:
+    """Require a data-transfer declaration attested by an engagement signatory."""
+    e, w = c.engagement, "engagement.yaml"
+    dt = e.get("data_transfer")
+    R.check(isinstance(dt, dict), "E-ENG-TRANSFER", w, "data_transfer is required (checked at G0a)")
+    if not isinstance(dt, dict):
+        return None
+    R.check(dt.get("attested_by") in {s.get("person_id") for s in e.get("signatories") or [] if isinstance(s, dict)},
+            "E-ENG-TRANSFER", w, f"data_transfer.attested_by {dt.get('attested_by')!r} must be an engagement signatory")
+    return dt
+
+
+def transfer_rules(R: Report, c: Ctx, dt: dict):
     """v0.4 (C1): the cross-border declaration is verified at G0a, before W2 sends code to any cloud model.
 
     Every cloud family that can receive C data has a providers[].region (not null) and a data_transfer.transfers
@@ -253,14 +278,9 @@ def transfer_rules(R: Report, c: Ctx):
     same_jurisdiction and a reference. The declarer is an engagement signatory, so the G0a signature covers it.
     v0.3 only had legal_review.scope.cross_border in the ROE, which no node before G0b reads."""
     e, w = c.engagement, "engagement.yaml"
-    dt = e.get("data_transfer")
-    if not R.check(isinstance(dt, dict), "E-ENG-TRANSFER", w, "data_transfer is required (checked at G0a)"):
-        return
-    R.check(dt.get("attested_by") in {s.get("person_id") for s in e.get("signatories") or [] if isinstance(s, dict)},  # type: ignore[union-attr]  # R.check above returned when it is not a dict
-            "E-ENG-TRANSFER", w, f"data_transfer.attested_by {dt.get('attested_by')!r} must be an engagement signatory")  # type: ignore[union-attr]  # R.check above returned when it is not a dict
-    src = dt.get("source_jurisdiction")  # type: ignore[union-attr]  # R.check above returned when it is not a dict
+    src = dt.get("source_jurisdiction")
     prov = {p.get("family"): p for p in e.get("providers") or [] if isinstance(p, dict)}
-    transfers = [t for t in dt.get("transfers") or [] if isinstance(t, dict)]  # type: ignore[union-attr]  # R.check above returned when it is not a dict
+    transfers = [t for t in dt.get("transfers") or [] if isinstance(t, dict)]
     for fam, keys in sorted(c_cloud_families(c).items()):
         region = (prov.get(fam) or {}).get("region")
         if not R.check(isinstance(region, str), "E-ENG-TRANSFER", w,

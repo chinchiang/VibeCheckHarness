@@ -48,9 +48,10 @@ def test_the_exempt_list_does_not_grow():
     assert len(list((ROOT / "tools" / "vchlib").glob("*.py"))) >= 35
 
 
-def test_the_checked_modules_pass():
+@pytest.mark.parametrize("platform", ["linux", "win32"])
+def test_the_checked_modules_pass(platform):
     pytest.importorskip("mypy")
-    r = subprocess.run([sys.executable, "-m", "mypy"], cwd=ROOT, capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-m", "mypy", "--platform", platform], cwd=ROOT, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout[-2000:]
     n = len(list((ROOT / "tools" / "vchlib").glob("*.py")))        # report.py and checks_config.py were split out of checks (PR-D0)
     assert n >= 22 and f"no issues found in {n} source files" in r.stdout

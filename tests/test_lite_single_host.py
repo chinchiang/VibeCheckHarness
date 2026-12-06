@@ -17,6 +17,8 @@ import json
 import pathlib
 
 import pytest
+import yaml
+from jsonschema import Draft202012Validator
 
 from conftest import doc, unquarantined
 from vchlib import checks_engagement, report
@@ -187,3 +189,123 @@ def test_the_other_documents_point_at_the_specification():
     assert "`deployment_profile`（選用" in a03 and "`audit_anchor`（`E-REPORT-ANCHOR`）" in a03
     table = text("docs/schemas/README.md")
     assert "| `E-ENG-DEPLOYMENT` | 2026-11-22 內部審查（BL-70、D10）" in table and "| `E-REPORT-ANCHOR` | 2026-11-22 內部審查（BL-70、D10）" in table
+
+
+def test_anchor_network_contract():
+    spec = text("docs/08-implementation-spec.md").split("### 11.19", 1)[1].split("### 11.20", 1)[0]
+    assert "Z1→Z3 mTLS HTTP JSON API" in spec
+    assert "副簽服務不得主動對外連線" in spec
+    assert "錨點副簽服務全程離線" not in spec
+
+
+def test_registry_approval_contract(lite_base):
+    schema = json.loads(text("docs/schemas/engagement.schema.json"))
+    assert "public_package_registry" in schema["properties"]
+    # Validate the new property and its cross-field restriction independently
+    # of the signed fixture's external schema references.
+    validator = Draft202012Validator({
+        "type": "object",
+        "properties": {"public_package_registry": schema["properties"]["public_package_registry"]},
+        "allOf": schema["allOf"],
+    })
+    three_zone = doc(lite_base, "engagement.yaml").data
+    single_host = {**three_zone, "deployment_profile": "single_host"}
+    endpoint = "https://registry.example.org"
+    assert validator.is_valid(three_zone)
+    assert validator.is_valid(dict(single_host, public_package_registry=None))
+    assert validator.is_valid(dict(single_host, public_package_registry=endpoint))
+    assert not validator.is_valid(dict(three_zone, public_package_registry=endpoint))
+    assert not validator.is_valid(dict(three_zone, deployment_profile="three_zone", public_package_registry=endpoint))
+    assert not validator.is_valid(dict(single_host, assurance_profile="team", public_package_registry=endpoint))
+    assert not validator.is_valid(dict(single_host, public_package_registry="http://registry.example.org"))
+    spec = text("docs/08-implementation-spec.md")
+    assert "在發出查詢前驗證委任簽章" in spec
+
+
+def test_mvp0a_gap_contract():
+    roadmap = text("docs/07-roadmap.md")
+    spec = text("docs/08-implementation-spec.md")
+    assert "足以涵蓋三項植入問題的固定資料" in roadmap
+    assert "`status.json` 記為 `COMPLETED_WITH_GAPS`" in spec
+    assert "`status.json` 記為 `COMPLETED`" in spec
+
+
+def test_mvp0_x7_deployment_evidence():
+    row = next(line for line in text("docs/07-roadmap.md").splitlines() if line.startswith("| MVP0-X7 |"))
+    evidence = row.split("|")[3]
+    for term in ("§11.20", "KMS", "正式根金鑰", "PostgreSQL", "gVisor", "audit_anchor: countersigned",
+                 "SQLite", "vibecheck doctor", "缺容器", "audit_anchor: local",
+                 # MVP-0a has no container path, so the doctor exit code and degradation reason are full MVP-0 only.
+                 "MVP-0a 依定義不使用容器", "完整 MVP-0 缺容器時"):
+        assert term in evidence
+
+
+def test_t14_package_metadata_contract():
+    task = next(line for line in text("docs/08-implementation-spec.md").splitlines() if line.startswith("- T-14 "))
+    for term in ("§11.20", "本機快照", "缺口", "公開套件登錄服務", "Z2 的 metadata 鏡像"):
+        assert term in task
+
+
+def test_mvp0_x1_accepts_tool_artifacts_without_clusters():
+    row = next(line for line in text("docs/07-roadmap.md").splitlines() if line.startswith("| MVP0-X1 |"))
+    failure = row.split("|")[4]
+    slice_failure, separator, full_failure = failure.partition("**完整 MVP-0**")
+    assert separator
+    assert "**MVP-0a**" in slice_failure
+    for term in ("工具結果", "SARIF", "COMPLETED_WITH_GAPS", "空 SARIF"):
+        assert term in slice_failure
+    assert "叢集" not in slice_failure
+    assert "`package_existence` 只核對報告與 SARIF" in full_failure
+    spec = text("docs/08-implementation-spec.md")
+    assert "MVP-0a 發布 `inventory.json`、`tool-results.json`、`results.sarif` 與 `status.json`" in spec
+
+
+def test_w1_uses_read_only_metadata_without_moving_pkgcheck_out_of_z2():
+    methodology = text("docs/02-methodology.md")
+    package_row = next(line for line in methodology.splitlines() if line.startswith("| 套件存在性 |"))
+    flow_row = next(line for line in methodology.splitlines() if line.startswith("| W1 | repo、SBOM"))
+    assert "§11.20" in package_row and "唯讀中繼資料" in package_row
+    assert "§11.20" in flow_row and "套件中繼資料" in flow_row
+    assert "MVP-0a 的工具結果依 08 §11.20 發布" in methodology
+    spec = text("docs/08-implementation-spec.md")
+    assert "主機僅取得中繼資料" in spec
+    assert "由 Z2 的 `pkgcheck:exists` 產生檢查結果" in spec
+    assert "資料不足一律記為未知" in spec
+    registry = yaml.safe_load(text("docs/examples/tools.yaml"))
+    pkgcheck = registry["tools"]["pkgcheck"]
+    assert pkgcheck["zone"] == "Z2"
+    assert "唯讀中繼資料" in pkgcheck["modes"]["exists"]["description"]
+
+
+def test_architecture_distinguishes_anchor_transport_from_registry_egress():
+    anchor = next(line for line in text("docs/03-system-architecture.md").splitlines()
+                  if line.startswith("- **Z3 副簽**"))
+    for term in ("完整 MVP-0", "內部 mTLS", "stdin／stdout", "不得向受測目標發送請求", "§11.20"):
+        assert term in anchor
+    assert "白箱、不連網" not in anchor
+
+
+@pytest.mark.parametrize(
+    ("path", "prefix"),
+    [
+        pytest.param("docs/00-overview.md", "| Lite |", id="overview"),
+        pytest.param("docs/07-roadmap.md", "**Lite 白箱快速模式是 MVP-0 的預設入口**", id="roadmap"),
+    ],
+)
+def test_lite_init_documents_three_keys(path, prefix):
+    row = next((line for line in text(path).splitlines() if line.startswith(prefix)), "")
+    init_sentence = row.partition("`vibecheck init`")[2].partition("。")[0]
+    assert "三把金鑰" in init_sentence, f"{path}: {init_sentence}"
+
+
+def test_mvp0_x2_distinguishes_egress_by_deployment():
+    row = next((line for line in text("docs/07-roadmap.md").splitlines() if line.startswith("| MVP0-X2 |")), "")
+    assert row
+    _, _, criterion, evidence, failure, _ = row.split("|")
+    assert "Lite 單機依 08 §11.20 的核准範圍出站" in criterion
+    assert "MVP-0a 預設完全離線" in criterion
+    assert "三區部署只經模型閘道（Model Gateway）與套件鏡像出站" in criterion
+    assert "各模式均禁止向受測目標發送請求" in criterion
+    assert "所有 LLM 呼叫均在遮罩之後" in criterion
+    assert "涵蓋主機與沙箱" in evidence
+    assert "違反該模式的出站規則或遮罩順序" in failure

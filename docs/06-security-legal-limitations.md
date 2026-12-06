@@ -413,7 +413,7 @@ signatures:                       # 見 §1.6；value 是對移除 signatures �
 | Pynguin | MIT（v0.30.0 起）[V][E:whitebox-38] | 會執行受測模組 | 選用（Z2） | OK |
 | Qodo Cover | AGPL-3.0，已停止維護 [V][E:whitebox-37] | — | — | 不採用 |
 | Vulnhuntr | AGPL-3.0，僅 Python [V][E:whitebox-19] | — | — | 參考 |
-| SARIF 2.1.0 | OASIS 標準 [V][E:whitebox-17]；`baselineState` 等列舉值取自官方 schema [V][E:whitebox-56] | 只實作格式，不散布規格文字 | 輸出格式 | OK |
+| SARIF 2.1.0 | OASIS 標準 [V][E:whitebox-17]。MVP-0a 隨附未修改的 Errata 01 [官方 JSON 結構定義](schemas/vendor/sarif-2.1.0-errata01/sarif-schema-2.1.0.json) [V][E:whitebox-56] | 隨結構定義保留 [OASIS 版權與授權聲明](schemas/vendor/sarif-2.1.0-errata01/NOTICE.txt)，並記錄來源與 SHA-256 | 輸出格式與離線驗證 | OK |
 | tree-sitter（Python binding） | MIT（PyPI 0.26.0 的 classifier）[V][E:whitebox-58] | 各語言的 grammar 套件另有授權，採用時逐一登錄 | W0 抽取器、Slicer（**候選**，[08 §11.1](08-implementation-spec.md#111-w0-盤點抽取器與支援矩陣)） | 待查：採用前逐一查 grammar 授權 |
 | CycloneDX、SPDX | CycloneDX 規格 Apache-2.0；SPDX 規格 Community-Spec-1.0（舊內容 CC-BY-3.0）[V][E:whitebox-55] | 只產出該格式的 SBOM | SBOM | OK |
 

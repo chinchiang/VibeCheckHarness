@@ -1,0 +1,166 @@
+{
+  "tests": "tests/test_mvp0a_toolresults.py",
+  "mutations": [
+    {
+      "name": "the inventory publication check omits W0 findings from the verified bundle",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "redacted.include_verified_bundle_entries(artifact, entries)",
+      "new": "pass",
+      "k": "requires_publishable_inventory and bundle_w0_entry"
+    },
+    {
+      "name": "stable results are changed by each run ID",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "identifier = content_hash(identity)",
+      "new": "identifier = content_hash({**identity, \"run_id\": self.run_id})",
+      "k": "ids_are_stable"
+    },
+    {
+      "name": "service role is treated as an allowed public identifier",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "service = _supabase_public_name(name) and _service_role(value)",
+      "new": "service = False",
+      "k": "bundle_role_classifies and service_role"
+    },
+    {
+      "name": "digest mismatch is ignored",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "or usable.get(file) != \"sha256:\" + digest:",
+      "new": ":",
+      "k": "missing_or_tampered_bundle and True"
+    },
+    {
+      "name": "a redacted value can reappear in a package gap",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "if gap.package is not None and redacted.contains(gap.package):",
+      "new": "if False:",
+      "k": "redacted_literal_cannot_be_republished"
+    },
+    {
+      "name": "manifest replacement after W0 is accepted",
+      "file": "tools/vchlib/w1_dependencies.py",
+      "old": "if expected_digest is not None and sha256_ref(data) != expected_digest:",
+      "new": "if False:",
+      "k": "modified_manifest_invalidates"
+    },
+    {
+      "name": "unresolved bundle values do not affect completion status",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "if unresolved:",
+      "new": "if False:",
+      "k": "no_resolvable_bundle_role"
+    },
+    {
+      "name": "uncertain RLS state disappears from the findings",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "if not expected or table[\"rls_enabled\"] is True:",
+      "new": "if not expected or table[\"rls_enabled\"] is not False:",
+      "k": "rls_unknown_for_baas_table"
+    },
+    {
+      "name": "an unrelated HMAC key is accepted",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "or not inventory.has_redaction_key(hmac_key)):",
+      "new": "):",
+      "k": "redaction_key_from_a_different_scan"
+    },
+    {
+      "name": "same-line spans deduplicate into a single secret result",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "fingerprint, location = f\"{first['col_start']}:{first['col_end']}\", _location(file, line)",
+      "new": "fingerprint, location = \"\", _location(file, line)",
+      "k": "distinct_secret_spans"
+    },
+    {
+      "name": "verified front-end secrets are excluded from projection redaction",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "self.digests.setdefault(len(value), set()).add(digest)",
+      "new": "pass",
+      "k": "redacted_value_cannot_be_used_as_an_advisory and verified_bundle"
+    },
+    {
+      "name": "advisory identifiers bypass the redaction gate",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "if self.redacted.matches(location.file) or (adapter == _SCA and self.redacted.matches(rule_id)):",
+      "new": "if self.redacted.matches(location.file):",
+      "k": "redacted_value_cannot_be_used_as_an_advisory and w0"
+    },
+    {
+      "name": "generated inventory identifiers are compared with bundle values",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "pending.extend(value for key, value in entry.items() if key not in _GENERATED_INVENTORY_FIELDS)",
+      "new": "pending.extend(entry.values())",
+      "k": "generated_identifiers"
+    },
+    {
+      "name": "every file under prebuilt/ is held back instead of only the declared artifact",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "if file == declared and file != artifact:",
+      "new": "if file.startswith(\"prebuilt/\") and file != artifact:",
+      "k": "beside_the_bundle"
+    },
+    {
+      "name": "an unverified declared artifact is attributed as source",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "if file == declared and file != artifact:",
+      "new": "if False:",
+      "k": "missing_or_tampered_bundle and True"
+    },
+    {
+      "name": "an unverified provenance can name any source file as its artifact",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "            or not artifact.endswith((\".js\", \".mjs\", \".cjs\"))):\n        return None\n",
+      "new": "            and False):\n        return None\n",
+      "k": "cannot_hold_back_a_non_bundle_source"
+    },
+    {
+      "name": "every line of a multi-line secret becomes its own result",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "    for group in _detected_values(entries, values):\n",
+      "new": "    for group in [[entry] for entry in entries]:\n",
+      "k": "one_result_spanning"
+    },
+    {
+      "name": "identical multi-line secrets in one file merge into one result",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "    grouped = [[by_id[identifier] for identifier in value.redaction_ids] for value in values]\n",
+      "new": "    grouped = [[by_id[identifier] for value in values for identifier in value.redaction_ids]]\n",
+      "k": "identical_multiline"
+    },
+    {
+      "name": "a multi-line secret is located on its first line only",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "                location = ToolLocation(file, line, last[\"line\"], None)\n",
+      "new": "                location = _location(file, line)\n",
+      "k": "one_result_spanning"
+    },
+    {
+      "name": "single-line secrets take the multi-line fingerprint and change identifier",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "            if last is first:\n",
+      "new": "            if False:\n",
+      "k": "keeps_the_identifier"
+    },
+    {
+      "name": "the redaction lookup uses each line's length for a multi-line value",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "        size = self.lengths.get(entry[\"redaction_id\"], entry[\"col_end\"] - entry[\"col_start\"] + 1)\n",
+      "new": "        size = entry[\"col_end\"] - entry[\"col_start\"] + 1\n",
+      "k": "whole_multiline"
+    },
+    {
+      "name": "a provenance whose source is its own artifact verifies",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "    if not isinstance(source, str) or source in (artifact, provenance):\n",
+      "new": "    if not isinstance(source, str):\n",
+      "k": "unverifiable_provenance and source_is_the_artifact"
+    },
+    {
+      "name": "a provenance may name a non-script file as the verified bundle",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "            or not artifact.endswith((\".js\", \".mjs\", \".cjs\"))):\n        return None\n",
+      "new": "            and False):\n        return None\n",
+      "k": "unverifiable_provenance and artifact_is_not_a_script"
+    }
+  ]
+}

@@ -1,0 +1,103 @@
+{
+  "tests": "tests/test_mvp0a_sarif.py",
+  "mutations": [
+    {
+      "name": "the official JSON Schema is not executed",
+      "file": "tools/vchlib/sarif.py",
+      "old": "_validator().validate(document)",
+      "new": "pass",
+      "k": "schema_rejects_incomplete_result"
+    },
+    {
+      "name": "schema-valid review results can carry a warning",
+      "file": "tools/vchlib/sarif.py",
+      "old": "if result.get(\"kind\", \"fail\") != \"fail\" and result.get(\"level\", \"none\") != \"none\":",
+      "new": "if False:",
+      "k": "kind_and_level_constraint"
+    },
+    {
+      "name": "literal percent characters are not escaped in the relative URI",
+      "file": "tools/vchlib/sarif.py",
+      "old": "uri = quote(file, safe=\"/\")",
+      "new": "uri = quote(file, safe=\"/%\")",
+      "k": "special_characters_are_escaped"
+    },
+    {
+      "name": "an absolute or escaping path can enter the SARIF report",
+      "file": "tools/vchlib/sarif.py",
+      "old": "if (not is_snapshot_relative(file)\n            or type(location.line_start)",
+      "new": "if (type(location.line_start)",
+      "k": "export_rejects_unsafe_locations"
+    },
+    {
+      "name": "content hashes are taken over the aggregate instead of each single result",
+      "file": "tools/vchlib/sarif.py",
+      "old": "payload = jcs(single)",
+      "new": "payload = jcs(document)",
+      "k": "a1_results_export_and_trace and findings"
+    },
+    {
+      "name": "a failed W1 run can publish an empty report",
+      "file": "tools/vchlib/sarif.py",
+      "old": "if report.status not in (\"COMPLETED\", \"COMPLETED_WITH_GAPS\"):",
+      "new": "if False:",
+      "k": "export_fails_closed and failed"
+    },
+    {
+      "name": "a stale reference can be overwritten silently",
+      "file": "tools/vchlib/sarif.py",
+      "old": "if result.sarif_ref is not None and result.sarif_ref != reference:",
+      "new": "if False:",
+      "k": "export_fails_closed and stale_ref"
+    },
+    {
+      "name": "the exported record loses its stable cross-run fingerprint",
+      "file": "tools/vchlib/sarif.py",
+      "old": "{\"vibecheck/tool/v1\": result.tool_result_id}",
+      "new": "{\"vibecheck/tool/v1\": result.run_id}",
+      "k": "relocated_fixture_has_identical_sarif"
+    },
+    {
+      "name": "composed logical symbol bypasses the W1 redaction gate",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "symbol = None if self.redacted.matches(location.symbol) else location.symbol",
+      "new": "symbol = location.symbol",
+      "k": "w0_redaction_applies_to_composed_symbols"
+    },
+    {
+      "name": "secret result identification depends on the per-run HMAC",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "fingerprint, location = f\"{first['col_start']}:{first['col_end']}\", _location(file, line)",
+      "new": "fingerprint, location = first[\"value_hmac\"], _location(file, line)",
+      "k": "secret_results_stay_stable"
+    },
+    {
+      "name": "SARIF driver scope notice is missing",
+      "file": "tools/vchlib/sarif.py",
+      "old": "                \"fullDescription\": {\"text\": _REPORT_SCOPE},\n",
+      "new": "",
+      "k": "driver_explains_the_report_scope"
+    },
+    {
+      "name": "identical bare rule IDs share a message across adapters",
+      "file": "tools/vchlib/sarif.py",
+      "old": "_MESSAGES.get((result.adapter, result.rule_id), _KIND_MESSAGES[result.kind])",
+      "new": "{rule: message for (_, rule), message in _MESSAGES.items()}.get(result.rule_id, _KIND_MESSAGES[result.kind])",
+      "k": "result_messages_are_scoped"
+    },
+    {
+      "name": "inline external results bypass the kind and level check",
+      "file": "tools/vchlib/sarif.py",
+      "old": "sections = chain(document[\"runs\"] or (), document.get(\"inlineExternalProperties\", ()))",
+      "new": "sections = iter(document[\"runs\"] or ())",
+      "k": "inline_external_results"
+    },
+    {
+      "name": "a multi-line secret is published as a single-line region",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "                location = ToolLocation(file, line, last[\"line\"], None)\n",
+      "new": "                location = _location(file, line)\n",
+      "k": "one_region"
+    }
+  ]
+}
