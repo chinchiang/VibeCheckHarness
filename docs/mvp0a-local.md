@@ -25,12 +25,12 @@ G0a 依金鑰登錄同時檢查委任宣告的簽署時間 `issued_at` 與每次
 ```sh
 repo=/path/to/project
 commit=$(git -C "$repo" rev-parse HEAD)
-python tools/vibecheck.py mvp0a scan --dir /path/to/approval --repo "$repo" \
+python tools/mvp0a_cli.py mvp0a scan --dir /path/to/approval --repo "$repo" \
   --commit "$commit" --out /path/to/output --json \
   --package-snapshot /path/to/packages.json --advisory-snapshot /path/to/advisories.json \
   --build-provenance prebuilt/provenance.json
 
-python tools/vibecheck.py mvp0a web --dir /path/to/approval --repo "$repo" \
+python tools/mvp0a_cli.py mvp0a web --dir /path/to/approval --repo "$repo" \
   --commit "$commit" --out /path/to/output \
   --package-snapshot /path/to/packages.json --advisory-snapshot /path/to/advisories.json \
   --build-provenance prebuilt/provenance.json

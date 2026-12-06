@@ -104,7 +104,7 @@ def prepare(root, case_id, *, expired=False, static_only=False, customize_projec
         (config / f"{name}.yaml").write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
 
     command = [
-        sys.executable, str(ROOT / "tools/vibecheck.py"), "mvp0a", "scan", "--dir", str(config),
+        sys.executable, str(ROOT / "tools/mvp0a_cli.py"), "mvp0a", "scan", "--dir", str(config),
         "--repo", str(repo), "--commit", commit, "--out", str(root / "out"), "--json",
         "--advisory-snapshot", str(FIXTURES / case["advisory_snapshot"]),
         "--build-provenance", "prebuilt/provenance.json",

@@ -35,7 +35,7 @@ def config():
 
 def test_the_exempt_list_does_not_grow():
     cfg = config()
-    assert cfg["files"] == ["tools/vchlib"]
+    assert cfg["files"] == ["tools/vchlib", "src/vibecheck"]          # #96: the MVP-0 runtime is checked from its first file
     overrides = cfg.get("overrides", [])
     exempt = {m for o in overrides if o.get("ignore_errors") for m in o.get("module", [])}
     assert exempt <= EXEMPT_AT_MOST, exempt - EXEMPT_AT_MOST                 # the list is empty: any name here is new
@@ -54,7 +54,8 @@ def test_the_checked_modules_pass(platform):
     r = subprocess.run([sys.executable, "-m", "mypy", "--platform", platform], cwd=ROOT, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout[-2000:]
     n = len(list((ROOT / "tools" / "vchlib").glob("*.py")))        # report.py and checks_config.py were split out of checks (PR-D0)
-    assert n >= 22 and f"no issues found in {n} source files" in r.stdout
+    runtime = len(list((ROOT / "src" / "vibecheck").rglob("*.py")))
+    assert n >= 22 and runtime >= 2 and f"no issues found in {n + runtime} source files" in r.stdout
 
 
 def test_ci_runs_the_type_check_and_pins_the_tool():
