@@ -376,7 +376,7 @@ def _publish(request: ScanRequest, approval: Approval, cancel: Event) -> ScanOut
             raise ScanFailure(ExitCode.FAILED, "inventory_validation_failed")
         _checkpoint(cancel)
         report = run_w1(
-            snapshot, run_id=run_id, inventory=inventory, package_snapshot=request.package_snapshot,
+            snapshot, inventory=inventory, package_snapshot=request.package_snapshot,
             advisory_snapshot=request.advisory_snapshot, build_provenance=request.build_provenance, hmac_key=key,
         )
     if omitted and report.status != FAILED:

@@ -388,12 +388,11 @@ def _secrets(
 
 
 def run_w1(
-    root: Path, *, run_id: str, inventory: InventoryResult | None, package_snapshot: Path | None,
+    root: Path, *, inventory: InventoryResult | None, package_snapshot: Path | None,
     advisory_snapshot: Path | None, build_provenance: str | None, hmac_key: bytes,
 ) -> W1Report:
     """Run offline checks on W0 and reject inventory that conflicts with bundle redaction."""
-    if (inventory is None or inventory.inventory["run_id"] != run_id
-            or content_hash(inventory.redaction_map) != inventory.inventory["redaction_map_ref"]
+    if (inventory is None or content_hash(inventory.redaction_map) != inventory.inventory["redaction_map_ref"]
             or not inventory.has_redaction_key(hmac_key)):
         return W1Report("FAILED", (), tuple(
             CheckGap(check, "inventory_unavailable") for check in (_RLS, _PUBLIC, _SECRETS, _EXISTS, _SCA)
@@ -403,7 +402,7 @@ def run_w1(
     usable = {item["path"]: item["sha256"] for item in facts["files"] if not item["excluded"]}
     entries = inventory.redaction_map["entries"]
     redacted = _RedactedValues(entries, hmac_key, inventory.values)
-    normal = _Normalizer(run_id, usable, redacted)
+    normal = _Normalizer(facts["run_id"], usable, redacted)
     artifact, public_spans = _public_env(root, facts, build_provenance, normal)
     if artifact is not None:
         redacted.include_verified_bundle_entries(artifact, entries)
