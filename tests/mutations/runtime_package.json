@@ -1,0 +1,26 @@
+{
+  "tests": "tests/test_runtime_package.py",
+  "mutations": [
+    {
+      "name": "the package version drifts from the project version",
+      "file": "src/vibecheck/__init__.py",
+      "old": "__version__ = \"0.5.0\"",
+      "new": "__version__ = \"0.5.1\"",
+      "k": "version"
+    },
+    {
+      "name": "the runtime CLI has no --version",
+      "file": "src/vibecheck/__main__.py",
+      "old": "    parser.add_argument(\"--version\", action=\"version\", version=f\"vibecheck {__version__}\")\n",
+      "new": "",
+      "k": "cli_reports_its_version"
+    },
+    {
+      "name": "pytest no longer puts src/ on the path",
+      "file": "pyproject.toml",
+      "old": "pythonpath = [\"src\", \"tools\", \"tests\"]",
+      "new": "pythonpath = [\"tools\", \"tests\"]",
+      "k": "package_version_is_the_project_version"
+    }
+  ]
+}

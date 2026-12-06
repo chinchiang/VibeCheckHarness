@@ -4,6 +4,14 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## MVP-0 runtime 套件骨架（2026-12-06，使用者決定）
+
+依 [#96](https://github.com/chinchiang/VibeCheckHarness/issues/96)，新增 MVP-0 的 runtime 套件 `src/vibecheck/`（08 §1），先只提供 `python -m vibecheck --version`。validator 與 MVP-0a 仍在 `tools/vchlib`，不搬移。
+
+- **MVP-0a 的指令改名**：`python tools/vibecheck.py mvp0a …` 改為 `python tools/mvp0a_cli.py mvp0a …`，參數與行為不變。原檔名會在測試的匯入路徑上遮蔽新的 `vibecheck` 套件，使用者選擇改名，而不是調整匯入順序。
+- pytest 的 `pythonpath` 改為 `src`、`tools`、`tests`；mypy 的 `files` 與 CI 的 `ruff check` 都納入 `src`。
+- 套件的 `__version__` 必須等於 `pyproject.toml` 的 `[project].version`，由測試鎖住。
+
 ## Lite 單機部署與 MVP-0a 規格修訂（2026-12-02，使用者決定）
 
 統一三把初始化金鑰及兩種部署的驗收證據。MVP-0a 預設使用具版本的離線快照，缺資料與空結果各有對應狀態。Lite 單機可在簽署的委任設定中核准公開套件中繼資料的查詢來源。採納理由、重現方式及回歸結果見 [Lite 審查紀錄](docs/evidence/review-2026-12-02.md)。

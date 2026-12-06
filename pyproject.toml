@@ -19,7 +19,7 @@ reference = ["rfc8785==0.1.4"]   # RFC 8785 cross-check only; the validator warn
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["tools", "tests"]
+pythonpath = ["src", "tools", "tests"]
 addopts = "-q"
 
 [tool.ruff]
@@ -40,7 +40,7 @@ select = ["E9", "F"]
 # exempt (ignore_errors) on 2026-11-22; the last two left on 2026-11-28. Do not add an ignore_errors override:
 # tests/test_typing_ratchet.py fails if one appears. A line that cannot be typed gets its own `# type: ignore[code]`.
 [tool.mypy]
-files = ["tools/vchlib"]
+files = ["tools/vchlib", "src/vibecheck"]
 python_version = "3.11"
 ignore_missing_imports = true
 warn_unused_ignores = true

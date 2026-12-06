@@ -34,4 +34,4 @@
 - 升級或新增相依套件後，執行 `python tools/lock_hashes.py requirements.lock requirements-dev.txt`（需要網路）重產 hash，再執行 `python tools/lock_hashes.py --closure requirements.lock requirements-dev.txt` 確認四個 CI 環境需要的相依都有釘住（`pip freeze` 只看得到你這台機器的）；CI 以 `--require-hashes` 安裝，少一個 hash 或少釘一個相依就裝不起來。請把 hash 的 diff 當成相依套件變更來審。
 - **CI 會執行突變清單**：pull request 新增或改動的清單（以及測試檔有改動的清單）由 `mutations` job 實際執行（`tools/changed_mutation_lists.py`）；全部清單每週跑一次（`.github/workflows/mutations.yml`）。提交前仍請自己先跑過。
 - 測試可以平行執行：`python -m pip install -r requirements-dev.txt` 之後用 `python -m pytest -n auto tests`（CI 也這樣跑）。每個測試拿到的是範例 bundle 的副本，寫檔的測試都寫在暫存目錄，所以新測試也要守這兩點，不能改 repo 內的檔案或依賴執行順序。
-- `python -m ruff check tools tests` 要通過（CI 的 `lint` job）：只檢查語法錯誤與 pyflakes，不做排版。
+- `python -m ruff check tools tests src` 要通過（CI 的 `lint` job）：只檢查語法錯誤與 pyflakes，不做排版。
