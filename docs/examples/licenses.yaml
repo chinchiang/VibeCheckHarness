@@ -23,6 +23,10 @@ components:
   - {component: PostgreSQL, license: PostgreSQL, obligation: "保留版權聲明", usage: reference, status: OK, gate_milestone: null, evidence: ["E:orchestration-41"]}
   - {component: LiteLLM, license: MIT, obligation: "不得使用 enterprise/ 目錄的功能；鎖版本", usage: reference, status: 注意, gate_milestone: null, evidence: ["E:orchestration-29", "E:orchestration-39"]}
   - {component: Pydantic, license: MIT, obligation: "—", usage: reference, status: OK, gate_milestone: null, evidence: ["E:orchestration-38"]}
+  - {component: pydantic-core, license: MIT, obligation: "Pydantic 的執行期依賴", usage: reference, status: OK, gate_milestone: null, evidence: ["E:orchestration-60"]}
+  - {component: annotated-types, license: MIT, obligation: "Pydantic 的執行期依賴", usage: reference, status: OK, gate_milestone: null, evidence: ["E:orchestration-61"]}
+  - {component: typing-extensions, license: PSF-2.0, obligation: "保留授權聲明；Pydantic 的執行期依賴", usage: reference, status: OK, gate_milestone: null, evidence: ["E:orchestration-62"]}
+  - {component: typing-inspection, license: MIT, obligation: "Pydantic 的執行期依賴", usage: reference, status: OK, gate_milestone: null, evidence: ["E:orchestration-63"]}
   - {component: datamodel-code-generator, license: MIT, obligation: "只在開發時由 schema 產生模型", usage: reference, status: OK, gate_milestone: null, evidence: ["E:orchestration-55"]}
   - {component: httpx, license: BSD-3-Clause, obligation: "保留授權聲明", usage: reference, status: OK, gate_milestone: null, evidence: ["E:orchestration-57"]}
   - {component: dnspython, license: ISC, obligation: "保留授權聲明", usage: reference, status: OK, gate_milestone: null, evidence: ["E:orchestration-58"]}

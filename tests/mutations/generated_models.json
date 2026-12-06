@@ -1,0 +1,33 @@
+{
+  "tests": "tests/test_generated_models.py",
+  "mutations": [
+    {
+      "name": "generated models drop the properties a schema does not list",
+      "file": "src/vibecheck/models/base.py",
+      "old": "    model_config = ConfigDict(extra=\"allow\")\n",
+      "new": "    model_config = ConfigDict(extra=\"ignore\")\n",
+      "k": "survives_a_trip"
+    },
+    {
+      "name": "an export points at a model that is not the schema's root",
+      "file": "src/vibecheck/models/__init__.py",
+      "old": "Run = run_schema.RunRunRunstate\n",
+      "new": "Run = run_schema.Job\n",
+      "k": "survives_a_trip"
+    },
+    {
+      "name": "a schema has no exported model",
+      "file": "src/vibecheck/models/__init__.py",
+      "old": "    \"verdict\": Verdict,\n",
+      "new": "",
+      "k": "has_an_exported_model"
+    },
+    {
+      "name": "the generator options change without regenerating the committed models",
+      "file": "pyproject.toml",
+      "old": "base-class = \"vibecheck.models.base.SchemaModel\"",
+      "new": "base-class = \"pydantic.BaseModel\"",
+      "k": "committed_models_are_what_the_schemas_generate"
+    }
+  ]
+}

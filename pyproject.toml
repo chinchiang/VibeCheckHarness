@@ -8,19 +8,33 @@ dependencies = [
   "pyyaml>=6.0",
   "tzdata>=2024.1",
   "cryptography>=43",
+  "pydantic>=2.12,<3",   # src/vibecheck runtime (generated models, #97); not a validator dependency, so not in requirements.txt
 ]
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
 # CI and local development only (requirements-dev.txt pins the same versions). Not validator dependencies: they are not in
 # requirements.txt, so docs/examples/licenses.yaml (pinned by the signed engagement) does not list them.
-dev = ["pytest-xdist==3.8.0", "pytest-cov==7.1.0", "ruff==0.17.6"]
+dev = ["pytest-xdist==3.8.0", "pytest-cov==7.1.0", "ruff==0.17.6", "datamodel-code-generator==0.108.0"]
 reference = ["rfc8785==0.1.4"]   # RFC 8785 cross-check only; the validator warns (W-JCS-REFERENCE-MISSING) without it (r12 PR6)
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "tools", "tests"]
 addopts = "-q"
+
+# docs/08 section 3: docs/schemas/*.schema.json is the single source of truth for the runtime models. tools/generate_models.py
+# runs the generator (pinned with hashes in requirements-dev.txt) with these options and CI fails if the committed output
+# in src/vibecheck/models/_generated differs. field-constraints / use-annotated keep pydantic's constraints out of the type
+# expressions, so mypy checks the generated code.
+[tool.datamodel-codegen]
+input-file-type = "jsonschema"
+output-model-type = "pydantic_v2.BaseModel"
+target-python-version = "3.11"
+disable-timestamp = true
+field-constraints = true
+use-annotated = true
+base-class = "vibecheck.models.base.SchemaModel"   # extra="allow" unless the schema forbids it (see that module)
 
 [tool.ruff]
 line-length = 160          # not enforced (no E501): the code base uses long lines; no formatter is applied
