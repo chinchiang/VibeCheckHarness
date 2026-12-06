@@ -39,8 +39,12 @@ class AuditWriter:
         self._prev = _sha256(lines[-1]) if lines else _sha256(run_id)
 
     def append(self, event_type: str, *, ts: str, actor: dict[str, str], node: str, zone: str, idempotency_key: str,
-               payload: dict[str, Any], payload_refs: Sequence[str] = ()) -> dict[str, Any]:
+               payload: dict[str, Any], payload_refs: Sequence[str] = (),
+               signer_key: Ed25519PrivateKey | None = None) -> dict[str, Any]:
+        """Append one event; with `signer_key` the actor signs it (a human's initiator_claim, E-AUDIT-SIG)."""
         event = self._event(event_type, ts, actor, node, zone, idempotency_key, payload, payload_refs)
+        if signer_key is not None:
+            event["signature"] = crypto.sign_event(event, actor["id"], signer_key)
         self._write(event)
         return event
 
