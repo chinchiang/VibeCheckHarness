@@ -21,6 +21,13 @@
       "old": "RULE_VERSION = \"05-v0.17\"",
       "new": "RULE_VERSION = \"05-v0.18\"",
       "k": "reference_rule_version"
+    },
+    {
+      "name": "the ported anchor countersignature uses another domain",
+      "file": "src/vibecheck/keys/crypto.py",
+      "old": "ANCHOR_DOMAIN = \"vibecheck/audit_anchor/v2\"",
+      "new": "ANCHOR_DOMAIN = \"vibecheck/audit_anchor/v3\"",
+      "k": "audit_events_alike"
     }
   ]
 }

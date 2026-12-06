@@ -4,6 +4,15 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 稽核日誌寫入端（2026-12-06，使用者決定）
+
+依 [#109](https://github.com/chinchiang/VibeCheckHarness/issues/109)（#103 的前置；拆 #96～#103 時漏掉的依賴）：
+
+- **`vibecheck.audit.AuditWriter`**：每行一筆事件的 compact JSON；`seq` 從 1 連續，`prev_hash` 第一行是 `sha256(run_id)`、之後是前一行原始文字的 sha256（validator 的 `E-AUDIT-CHAIN`）；重新開啟既有日誌時接續 `seq` 與雜湊鏈。`anchor()` 以呼叫端注入的 Z3 Executor 私鑰副簽（`keys.crypto.countersign_anchor`），並回傳 run 紀錄 `audit_anchors` 的 `{seq, line_sha256}`。`anchor_counter` 是 Z3 對同一委任跨 run 的編號，由呼叫端提供。
+- **`run init --audit-log --z3-key --anchor-counter [--at]`**：寫出 `run_created`（釘住 `repo_commit` 與 `baseline_run_id`）與第一個錨點。run 紀錄放進範例 bundle 的複本後，完整 validator 0 個錯誤；竄改一行（`E-AUDIT-CHAIN`）、刪一行（`E-AUDIT-SEQ`）、錨點用錯金鑰（`E-AUDIT-ANCHOR-SIG`）、跳號（`E-AUDIT-ANCHOR-GAP`）都會被抓到。
+- **`initiators` 在 run_init 時一律為空**：有稽核日誌後，validator 要求每個 initiator 都有已錨定、本人簽章的 `initiator_claim`（`E-RUN-CLAIM`），認領在 `claim_run` 才發生；`run init` 拿掉 `--initiator`。
+- `tools/vchlib/crypto.py` 原樣移植到 `vibecheck.keys.crypto`，加入 parity 測試（測試金鑰的指紋、範例稽核日誌每筆事件的簽章與錨點副簽）。雜湊鏈在 vchlib 沒有獨立函式，由 validator 的 `E-AUDIT-CHAIN` 把關。
+
 ## run init 產生 run manifest（2026-12-06，使用者決定）
 
 依 [#100](https://github.com/chinchiang/VibeCheckHarness/issues/100)（BL-22／23 的寫入端，08 §11.13）：
