@@ -290,7 +290,7 @@
           },
           "path": {
             "type": "string",
-            "description": "路徑樣板（以 / 開頭、已正規化）；變數段用 {name}。變更請求（POST／PUT／PATCH／DELETE 與 GraphQL mutation）的每個變數段都必須是 {seed:key}（key 在 seed manifest，且路徑是該種子宣告的 path_templates 之一）或 {created:step_id}（同一 job 中較早、打到 seed manifest create_only_endpoints 的建立請求）；否則 S3（E-TC-MUTATION-SCOPE）"
+            "description": "路徑樣板（以 / 開頭、已正規化）；變數段用 {name}。變更請求（POST／PUT／PATCH／DELETE 與 GraphQL mutation）的每個變數段都必須是 {seed:key}（key 在 seed manifest，且路徑是該種子宣告的 path_templates 之一）或 {created:step_id}（同一 job 中較早、打到 seed manifest create_only_endpoints 的建立請求）；否則 S3（E-TC-MUTATION-SCOPE）。v0.5：{created:step_id} 只能用在建立端點 created_resource.path_templates 宣告的路徑，其他變數段綁定那次建立請求的值；路徑沒有變數段的寫入，以 object_refs 指定物件（v0.4）"
           },
           "step_id": {
             "anyOf": [
@@ -313,7 +313,7 @@
                   "mutation",
                   "introspection"
                 ],
-                "description": "GraphQL 請求的操作種類（Scope Proxy 強制）；query／introspection 不算變更請求，但 POST 仍使等級 ≥ S1"
+                "description": "GraphQL 請求的操作種類，是測試設計者的宣告，不構成唯讀證明。query／introspection 只有送往簽署 ROE 為該目標宣告的 GraphQL 路徑（targets[].graphql_paths）時才算讀取，否則 S3（E-TC-MUTATION-SCOPE）；mutation 只能以 POST 送出。BL-35 完成前，GraphQL 請求一律只能以 POST 送出，並以 graphql_document_sha256 釘住 document（否則 S3）；POST 仍使等級 ≥ S1"
               },
               {
                 "type": "null"
