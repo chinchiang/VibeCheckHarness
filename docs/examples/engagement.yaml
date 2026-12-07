@@ -95,7 +95,7 @@ data_transfer:                # v0.4：G0a 驗章的跨境聲明（W2 在 G0b �
 config_pins:                  # v0.4：影響安全判斷的設定檔內容 hash（E-ENG-CONFIG-PIN）；改設定就要重簽委任設定
   models: "sha256:dda12dc5f12ec65008fb87bad5c5d04f5195db742db95a6e6dc2742a008acf43"
   agents: "sha256:9cc620a479bab648981166b6244be329afbd337dd7cfb8269eff482cbeef19dd"
-  tools: "sha256:51e53e30391b745133d9c6b7a1026472654751d440bcf30be7dfcc84aaa64c86"
+  tools: "sha256:1be2058d50fb063d3c64a8303563fd900e719e388513d944052d1443003ed46b"
   calibration: "sha256:61102d96c43291295f5de84e4c8b4bf218c5970399150e51516fcd82667de8fe"   # v0.5
   crosswalk: "sha256:865d77a32541ebe394671103092781f2d672d8b1d74fd6bbe4d662fc91fc7b13"     # v0.5
   licenses: "sha256:96a4e0262e5f57a7310d0113517a9ca7b6fad72f207c9dcece68ca6dd5043023"
@@ -108,8 +108,8 @@ signatures:
   - signer: frank
     key_fingerprint: "ed25519:SHA256:jxVczmwwV1UVWwc1NkHUt22Xr+cvAoyjbxumX4TLJE0"
     alg: ed25519
-    value: "OxPBTZfFkIpvPNy91Hg6oe+j2Ww03+su7smg11iDzITNj4pft2Ybc+buOTuK/w+iRPR4v8wNsYnHDy6XM0/ZDA=="
+    value: "A8kKbJ1nHAXYn0yBlxgbUHnUsLon4xWelTMEu2QxofUwT7uLeCyY0Q4PCUlXpA8uxfYYw8oAwXgmnoJA7bn6Cg=="
   - signer: carol
     key_fingerprint: "ed25519:SHA256:raVQ7so30NzKYQXvVVAC60cao19GTQKdsz1Xbu2O170"
     alg: ed25519
-    value: "yrJ6O73hQkTrFyKbZZFFde0U/rNsPDICJ/o0pYoW4wYmX5VhIZ0HiPwUAWxACBivnuQ5mRIdcjOG4VoBoWODAg=="
+    value: "hzrcFz2cV3My7m4iMCrWnaBlw8RDqhsS7Uazy+eU4TXSb3LP2W44ULTzrRlFXIg2VQ+7QjEvgxX7B4yHwIfiDg=="

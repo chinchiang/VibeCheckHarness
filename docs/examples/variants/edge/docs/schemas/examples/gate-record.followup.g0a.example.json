@@ -6,7 +6,7 @@
   "round": 1,
   "artifact": {
     "kind": "engagement",
-    "sha256": "sha256:a5535954fd965e7947fbe6b697b195ec8c52ccee9bbcfc3c8d5cd945630e855c"
+    "sha256": "sha256:6ece67a33fa11a55f8c2cb7d3d0cd0dce3213f20ea5113d0b317263e8ccbf09d"
   },
   "job_id": null,
   "g4_gate_record_id": null,
@@ -27,7 +27,7 @@
   "decisions": [
     {
       "item_id": "eng-acme-invoices-2026q4",
-      "item_sha256": "sha256:a5535954fd965e7947fbe6b697b195ec8c52ccee9bbcfc3c8d5cd945630e855c",
+      "item_sha256": "sha256:6ece67a33fa11a55f8c2cb7d3d0cd0dce3213f20ea5113d0b317263e8ccbf09d",
       "decision": "accept",
       "risk_override": null,
       "note": null,
@@ -36,7 +36,7 @@
   ],
   "gb": null,
   "verification": {
-    "document_ref": "sha256:a5535954fd965e7947fbe6b697b195ec8c52ccee9bbcfc3c8d5cd945630e855c",
+    "document_ref": "sha256:6ece67a33fa11a55f8c2cb7d3d0cd0dce3213f20ea5113d0b317263e8ccbf09d",
     "key_registry_version": 4,
     "signer_results": [
       {

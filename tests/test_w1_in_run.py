@@ -10,6 +10,7 @@ run.tool_results_ref lists.
 
 import json
 import os
+import shutil
 
 import pytest
 from test_gate_writer import RUN_ID, Run, fresh_engagement, key, semantic_errors
@@ -103,3 +104,44 @@ def test_a_cluster_moved_away_from_its_tool_result_is_caught(tmp_path):
     path = run.examples / f"cluster.{k['cluster_id'].lower()}.example.json"
     path.write_text(json.dumps(k, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     assert {"E-SARIF-REF", "E-CLUSTER-ORIGIN"} <= codes_after(run, lambda r: None)
+
+
+
+# ---------------------------------------------------------------- #118: the toolkit's own secret and SCA checks
+def project(tmp_path, case):
+    root = tmp_path / "project"
+    shutil.copytree(FIXTURES / CASES[case]["project"], root)
+    return root, CASES[case]
+
+
+def secret_and_sca_results(tmp_path):
+    """One w0:secrets result (a password literal) and one sca:offline result (a lock entry with an advisory)."""
+    secret_root, secret_case = project(tmp_path / "secret", "empty")
+    (secret_root / "server.ts").write_text('const SERVER_PASSWORD = "VCH_TEST_ONLY_NONCREDENTIAL_SERVER";\n', encoding="utf-8")
+    sca_root, sca_case = project(tmp_path / "sca", "fixed")
+    lock_path = sca_root / "package-lock.json"
+    lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    lock["packages"]["node_modules/next/node_modules/vch-fixture-present"] = {"version": "0.9.0"}
+    lock_path.write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
+    results = [*export_sarif(run_mvp0a_w1(secret_root, secret_case, run_id=RUN_ID)).results,
+               *export_sarif(run_mvp0a_w1(sca_root, sca_case, run_id=RUN_ID)).results]
+    assert sorted(r.adapter for r in results) == ["sca:offline", "w0:secrets"]
+    return results
+
+
+def test_secret_and_sca_results_enter_the_run(tmp_path):
+    results = secret_and_sca_results(tmp_path)
+    run, events, clusters = w1_run(tmp_path / "run", results)
+    ends = [e for e in events if e["event_type"] == "tool_invocation_end" and e["node"] == "W1"]
+
+    assert {e["payload"]["adapter"] for e in ends} == {"sca:offline", "w0:secrets"}
+    assert {r.sarif_ref for r in results} == {ref for e in ends for ref in e["payload_refs"]}
+    assert run.record["tool_results_ref"] is not None
+    # neither has a symbol (W0 keeps no variable name for a secret; an advisory sits on a lock entry): no cluster
+    assert clusters == []
+    assert semantic_errors(run.root) == []
+
+
+def test_a_secret_result_is_a_hard_coded_credential(tmp_path):
+    secret = next(r for r in secret_and_sca_results(tmp_path) if r.adapter == "w0:secrets")
+    assert (secret.cwe, secret.cwe_bucket) == (("CWE-798",), "secrets")

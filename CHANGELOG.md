@@ -4,6 +4,15 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 登錄工具包自有的 w0:secrets 與 sca:offline（2026-12-07，使用者決定）
+
+依 [#118](https://github.com/chinchiang/VibeCheckHarness/issues/118)（#103 決定這兩個 adapter 先不進 run）：
+
+- **`tools.yaml`**：新增工具包自有的 tool `w0`（mode `secrets`，W0 的 secret 偵測器）與 `sca`（mode `offline`，離線公告比對），zone Z2、`license_ref: vibecheck`、`b4_executable: false`，比照 `rules`、`pkgcheck`。不改 adapter ID（ID 屬於 `tool_result_id` 的識別內容），也不對應到 gitleaks、OSV-Scanner（實際執行的不是它們）。範例委任的 `config_pins.tools` 因此更新並重新簽署（TEST ONLY），variants 重建。
+- **MVP-0a 的 W1**：secret 結果補上 CWE-798（bucket `secrets`，依 `facets.CWE_BUCKETS`）；CWE 不在識別內容，既有 ID 不變。
+- **與 brief 的差異**：brief 要求「有位置的 secret 結果形成 tool_only 叢集」。W0 的遮罩紀錄不保留變數名稱，secret 結果沒有 symbol；要補 symbol 會改變 `tool_result_id`。使用者決定 secret 與 SCA 結果都只追溯到 W1 事件與 `tool_results_ref`（與 `pkgcheck:exists` 相同）；CWE-798 先補上，之後 secret 有 symbol 時可直接組成叢集。
+- 測試：以 MVP-0a 夾具各產生一筆 secret 與 SCA 結果，空委任 bundle 上 claim → G0a → G1 → `record_w1`，validator 除 `E-SCHEMA-NO-EXAMPLE` 外 0 個錯誤，兩筆都是已錨定 W1 事件的 `payload_ref`。`tools.yaml` 的突變一定會被 `config_pins.tools` 抓到，不能證明登錄內容有被檢查，所以只對 CWE 做突變。
+
 ## runtime 寫出紀錄前檢查格式（2026-12-07，使用者決定）
 
 依 [#117](https://github.com/chinchiang/VibeCheckHarness/issues/117)（#99 把 `date-time`／`uri` 對應成 `str` 之後，runtime 的模型接受任何字串；validator 有自己的 `format_checker`，缺口只在 runtime）：
@@ -12,6 +21,7 @@
 - **移植（08 §2.4）**：`vibecheck.keys.formats` 原樣移植 validator 的 `format_checker` 與 `report.is_date`、`report.is_uri`；`date-time` 沿用 #111 移植的 `parse_dt`。parity 測試對一組合法、不合法與邊界值確認兩邊判定相同。
 - **接線**：`write_run` 寫出前一律驗證（涵蓋 `init_run`，以及 `claim_run`、`verify_g0a`、`decide_g1`、`record_w1` 之後的更新），`init_run` 改用 `validate_record`。使用者決定接在 `write_run` 而不只是 `init_run`：run_init 時帶格式的欄位（`gate_records[].opened_at` 等）都是空的，只接在 `init_run` 無法從行為觀察。
 - 不在範圍內：validator 的 `StrictValidator` 另有「整數不接受 3.0」的規則，`validate_record` 沒有移植。runtime 從 repo 的 `docs/schemas` 讀 schema，打包散布時要另外處理。
+
 
 ## G1 的 approval view 移除每一項的 signoff（2026-12-07，使用者決定）
 
@@ -54,7 +64,7 @@
 
 - **`vibecheck.runs.w1.record_w1`**：接收 MVP-0a W1 的結果（`run_w1`＋`export_sarif` 綁好 `sarif_ref`；以結構型別接收，不匯入 vchlib）。每個 adapter 寫一組 W1／Z2 的 `tool_invocation_start`／`end`，`payload_refs` 列出每筆結果的 SARIF 參照，`payload.sarif_results` 記下位置；接著錨定（只有已錨定的行能支撐叢集）。run 的 `tool_versions`（工具包自有檢查在行程內執行，`image_digest` 為 null）與由事件導出的 `tool_results_ref` 一併更新。
 - **叢集**：有 file、symbol 與 CWE bucket 的結果各形成一個 `origin: tool_only` 叢集，`tool_report_refs` 是它自己的結果（回報不是佐證，`sarif_refs` 為空）；`cluster_id` 由呼叫端提供下一個編號（validator 以 id 跨整個 bundle 查找）。沒有位置的結果（例如 `pkgcheck:exists`）不形成叢集，仍可從 `tool_results_ref` 與事件追溯。嚴重度在 run 尚無 inventory、merged DFD 與 G1 資料分類時只取 bucket 的基本分數（`aggregator.rules.base_severity`）；之後接上這些輸入時要改用完整的 rubric。
-- **未收的 adapter**：`w0:secrets` 與 `sca:offline` 不在 `tools.yaml`，validator 不接受；本票不寫它們的事件，留待之後的票。
+- **未收的 adapter**：`w0:secrets` 與 `sca:offline` 不在 `tools.yaml`，validator 不接受；本票不寫它們的事件，留待之後的票。（已由 #118 登錄。）
 - **MVP-0a 的 W1 補上 CWE**：`vc.rls.*` → CWE-862（authz），`rules:public_env`（`vc.public-env.sensitive`、`vc.public-env.service-role`）→ CWE-200（secrets），與 `facets.CWE_BUCKETS` 的 bucket 一致；叢集 schema 要求 `cwes` 至少一項。CWE 不在 `tool_result_id` 的識別內容裡，SARIF 也不輸出它，既有的 id 與參照不變。
 - **移植（08 §2.4）**：`derive.cluster_fingerprint` 與 rubric 表移植到 `vibecheck.aggregator.rules`，parity 測試涵蓋每個範例叢集。
 - 驗收在空委任 bundle 上做（同 #111）：claim → G0a → G1 → W1 之後，除 `E-SCHEMA-NO-EXAMPLE` 外 0 個錯誤；反例 `tool_results_ref` 與事件不符（`E-DERIVED`）、版本不符（`E-RUN-CONFIG`）、叢集位置被移開（`E-SARIF-REF`、`E-CLUSTER-ORIGIN`）都會被抓到。
