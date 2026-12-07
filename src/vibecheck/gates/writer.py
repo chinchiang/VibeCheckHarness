@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ..audit import AuditWriter
 from ..keys import crypto, yamlstrict
-from ..keys.canonical import approval_hash, content_hash, signing_payload
+from ..keys.canonical import approval_hash, content_hash, invariants_approval_hash, signing_payload
 from ..keys.registry import parse_dt, signature_ok
 
 CONFIG_DIR = "docs/examples"
@@ -95,23 +95,20 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
     """Open G1 on the invariants at `invariants` (a path under `root`), record every item as accepted, have each approver
     sign the record, log the decision and return the APPROVED gate record.
 
-    The signoff of each item and of the invariants names the record (E-TRACE-INVARIANT). The reference implementation's
-    approval view strips only the top-level signoff (canonical.strip is shallow), so the items' signoffs are written
-    before the artifact hash is taken and the top-level one after; invariants.yaml's header says both are stripped (a
-    spec mismatch noted in the CHANGELOG; the validator decides). The file is rewritten as JSON (a YAML subset), and
-    the run's config_refs.invariants and invariants_ref pin its final content."""
+    The artifact and item hashes are taken first: the approval view leaves out every signoff (invariants_approval_hash,
+    #119), so what G1 approves does not depend on the record that approves it. Then each item and the invariants are
+    signed off with the record (E-TRACE-INVARIANT). The file is rewritten as JSON (a YAML subset), and the run's
+    config_refs.invariants and invariants_ref pin its final content."""
     rid = record["run_id"]
     path = root / invariants
     doc = yamlstrict.load(path.read_text(encoding="utf-8"))
     if doc.get("run_id") != rid:
         raise ValueError(f"{invariants} was drafted for run {doc.get('run_id')!r}, not {rid!r}")
-    for item in doc.get("invariants") or []:
-        item["signoff"] = {"gate": "G1", "gate_record_id": gate_record_id, "status": "ACCEPTED"}
     writer.append("gate_opened", ts=opened_at, actor=GATE_SERVICE, node="G1", zone="Z1",
                   idempotency_key=f"{rid}:G1:gate_opened:{gate_record_id}", payload={"gate": "G1"})
     gate_record: dict[str, Any] = {
         "gate_record_id": gate_record_id, "gate": "G1", "engagement_id": record["engagement_id"], "run_id": rid,
-        "round": 1, "artifact": {"kind": "invariants", "sha256": approval_hash(doc)}, "job_id": None,
+        "round": 1, "artifact": {"kind": "invariants", "sha256": invariants_approval_hash(doc)}, "job_id": None,
         "g4_gate_record_id": None, "initiator": _initiator(record),
         "approvers": [{"person_id": a.person_id, "role": a.role, "key_fingerprint": crypto.fingerprint(crypto.raw_public(a.key))}
                       for a in approvers],
@@ -122,6 +119,8 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
     }
     gate_record["signatures"] = [crypto.sign_document(gate_record, a.person_id, a.key) for a in approvers]
     _decide(writer, record, gate_record, node="G1", at=at, anchor_counter=anchor_counter, z3_key=z3_key)
+    for item in doc.get("invariants") or []:
+        item["signoff"] = {"gate": "G1", "gate_record_id": gate_record_id, "status": "ACCEPTED"}
     doc["signoff"] = {"gate_record_id": gate_record_id, "status": "ACCEPTED"}
     path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     record["config_refs"]["invariants"] = {"path": invariants, "sha256": content_hash(doc)}

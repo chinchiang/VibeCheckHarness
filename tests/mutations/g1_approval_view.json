@@ -1,0 +1,19 @@
+{
+  "tests": "tests/test_g1_approval_view.py",
+  "mutations": [
+    {
+      "name": "the G1 artifact hash keeps every item's signoff",
+      "file": "tools/vchlib/canonical.py",
+      "old": "    view = {**doc, \"invariants\": [strip(i, APPROVAL_EXCLUDED) if isinstance(i, dict) else i for i in items]} \\\n",
+      "new": "    view = {**doc, \"invariants\": list(items)} \\\n",
+      "k": "signing_an_item_off"
+    },
+    {
+      "name": "the G1 artifact hash leaves the items out",
+      "file": "tools/vchlib/canonical.py",
+      "old": "    return approval_hash(view)\n",
+      "new": "    return approval_hash({k: v for k, v in view.items() if k != \"invariants\"})\n",
+      "k": "editing_an_item"
+    }
+  ]
+}

@@ -70,6 +70,13 @@
       "old": "RUBRIC_BASE = {\"authz\": 3,",
       "new": "RUBRIC_BASE = {\"authz\": 2,",
       "k": "rubric or rate"
+    },
+    {
+      "name": "the ported G1 approval view keeps every item's signoff",
+      "file": "src/vibecheck/keys/canonical.py",
+      "old": "    view = {**doc, \"invariants\": [strip(i, APPROVAL_EXCLUDED) if isinstance(i, dict) else i for i in items]} \\\n",
+      "new": "    view = {**doc, \"invariants\": list(items)} \\\n",
+      "k": "invariants_approval_view"
     }
   ]
 }

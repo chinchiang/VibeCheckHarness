@@ -11,7 +11,7 @@ from typing import Any
 
 from . import timeutil
 from .bundle import Bundle, Doc
-from .canonical import approval_hash, content_hash, jcs, set_digest, sha256_ref
+from .canonical import approval_hash, content_hash, invariants_approval_hash, jcs, set_digest, sha256_ref
 
 ZERO = "sha256:" + "0" * 64
 
@@ -953,7 +953,7 @@ def gate_artifact(ix: Index, rec: dict) -> str | None:
         return content_hash(r) if r else None
     if gate == "G1":
         inv = ix.b.data("invariants")
-        return approval_hash(inv) if inv else None
+        return invariants_approval_hash(inv) if inv else None
     items = gate_items(ix, rec)
     if gate in ("G2", "G3", "G4"):
         if any(v is None for v in items.values()):

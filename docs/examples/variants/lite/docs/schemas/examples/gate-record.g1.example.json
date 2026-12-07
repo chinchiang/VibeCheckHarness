@@ -6,7 +6,7 @@
   "round": 1,
   "artifact": {
     "kind": "invariants",
-    "sha256": "sha256:63f7decc0f82688ab87a952fe705fa3f3b6a9a1ce492c81109898cc2b401edae"
+    "sha256": "sha256:96dfab52223e49bac3f4b87793b811477887c0fc12bdbe47c6437d3d15e44417"
   },
   "job_id": null,
   "g4_gate_record_id": null,
@@ -46,7 +46,7 @@
       "signer": "alice",
       "key_fingerprint": "ed25519:SHA256:Ky18wBOUaXHcEHxhUsM/vuhUCjGa9bY7wyIGXDDoK1o",
       "alg": "ed25519",
-      "value": "dh7TRUcwB3eyqRIXJmJdNhPeZNdt8bzTTdSPGatAXP/Mrbf2/7nyhEviW3pU9t4WnkS3MRSBrpJNL6UTrmF/Ag=="
+      "value": "K3x6aNOsg1j1vDsr+DxYXBQeGqUMWbOkkzIn95OVZU96pKMErisceR2bvp6tajnpGLPHFo1q4U8i046jJSFTBQ=="
     }
   ]
 }

@@ -4,6 +4,14 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## G1 的 approval view 移除每一項的 signoff（2026-12-07，使用者決定）
+
+依 [#119](https://github.com/chinchiang/VibeCheckHarness/issues/119)（triage：改 validator，符合 03 §6.3「approval hash 不含審查狀態、簽核與簽章欄位」與 `invariants.yaml` 開頭的說明）：
+
+- **規則變更**：G1 GateRecord 的 `artifact.sha256` 改由新的 `canonical.invariants_approval_hash` 計算：移除頂層 `signoff`，也移除 `invariants[]` 每一項的 `signoff`。原本的 `approval_hash` 只移除頂層欄位，每一項的 `signoff`（指向核准它的 G1 紀錄）因此在 G1 核准的內容裡。逐項的 `item_sha256` 與其他關卡不變。範例的 G1 紀錄因此重新簽署，並重建 variants。
+- **runtime**：`vibecheck.keys.canonical` 原樣移植 `invariants_approval_hash`（parity 測試）；`vibecheck.gates.decide_g1` 改為先取 artifact 與 item hash，核准後再一次寫入每一項與頂層的 `signoff`。
+- 測試：只改某一項的 `signoff` 不再報 G1 artifact 的 `E-DERIVED`；改某一項的 `text` 會報（兩個測試都先確認修改前沒有這個錯誤）。突變：approval view 保留每一項的 `signoff`、把項目整個排除、runtime 改回淺層的 `approval_hash`、移植版保留 `signoff`，全部 CAUGHT。
+
 ## owasp_llm_version：每個 run 都記錄版本（2026-12-07，使用者決定）
 
 依 [#120](https://github.com/chinchiang/VibeCheckHarness/issues/120)（triage：改文件，不改 validator）：
@@ -52,7 +60,7 @@
 - **`vibecheck.gates.decide_g1`**：核准呼叫端提供的不變量文件（產生不變量留給之後的票）。寫出 `gate_opened`、核准者本人簽署的紀錄（`Approver`，金鑰由呼叫端注入）、`gate_decision` 與錨點；把 `signoff` 寫回不變量文件，並設定 run 的 `config_refs.invariants` 與 `invariants_ref`。
 - **移植（08 §2.4）**：`checks_signatures.verify_signature` 的判定（不回報版本，即 `silent_verify`）與 `timeutil.parse_dt` 移植到 `vibecheck.keys.registry`，parity 測試涵蓋範例的每個委任、ROE 與關卡紀錄簽章，以及竄改、過期、冒名、角色不符等變化。
 - **G1 的驗收在空委任上做**：validator 一個 bundle 只認一份 `invariants.yaml`，它的 `signoff` 指向核准它的 G1 紀錄，而沿用核准（`carried_from`）只允許來自祖先 run；新的 initial run 無法和範例 run 的 G1 並存。G1 的測試因此拿掉範例 run 的所有產物（剩下的只有 `E-SCHEMA-NO-EXAMPLE`）。
-- 與規格的落差：`invariants.yaml` 開頭說 approval view 移除頂層與每一項的 `signoff`，但 `canonical.strip` 只移除頂層，validator 的 G1 artifact hash 因此含有每一項的 `signoff`。以 validator 為準：先寫入每一項的 `signoff` 再取 hash，頂層的 `signoff` 之後才寫，留待之後釐清。
+- 與規格的落差：`invariants.yaml` 開頭說 approval view 移除頂層與每一項的 `signoff`，但 `canonical.strip` 只移除頂層，validator 的 G1 artifact hash 因此含有每一項的 `signoff`。以 validator 為準：先寫入每一項的 `signoff` 再取 hash，頂層的 `signoff` 之後才寫，留待之後釐清。（已由 #119 解決：validator 改為一併移除每一項的 `signoff`。）
 
 ## 稽核日誌寫入端（2026-12-06，使用者決定）
 

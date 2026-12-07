@@ -163,6 +163,16 @@ def approval_hash(obj: dict) -> str:
     return sha256_ref(jcs(strip(obj, APPROVAL_EXCLUDED)))
 
 
+def invariants_approval_hash(doc: dict) -> str:
+    """The G1 artifact hash: the invariants as shown at G1, without the top-level signoff and without the signoff of
+    any invariants[] item (#119; docs/03 section 6.3). approval_hash strips only top-level fields, so each item's
+    signoff, which names the G1 record that approved it, was inside what that record approved."""
+    items = doc.get("invariants")
+    view = {**doc, "invariants": [strip(i, APPROVAL_EXCLUDED) if isinstance(i, dict) else i for i in items]} \
+        if isinstance(items, list) else doc
+    return approval_hash(view)
+
+
 def set_digest(items: Iterable[dict]) -> str:
     """Digest of a multi-item gate artifact: sha256(JCS(sorted [{id, sha256}]))."""
     norm = sorted(({"id": i["id"], "sha256": i["sha256"]} for i in items), key=lambda x: x["id"])

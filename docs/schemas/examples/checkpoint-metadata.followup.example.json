@@ -5,7 +5,7 @@
   "parent_checkpoint_id": "ckpt-run-2026-10-07-001-0006",
   "node": "G4",
   "created_at": "2026-10-07T10:30:00+08:00",
-  "state_sha256": "sha256:8d0c89b23a78f72d1b21949997cc665a0a1599a2fc06260cecf5de2cbe38364f",
+  "state_sha256": "sha256:7e7f76b3596fe829f7dec36d46d4401c3178d36f11a437a1a88764e1bf2550e8",
   "schema_version": "0.5",
   "run_status": "WAITING_GATE",
   "pending_interrupt": {
