@@ -15,6 +15,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from . import crypto
+from .canonical import signing_payload
 
 _RFC3339 = re.compile(r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$")
 
@@ -58,3 +59,63 @@ def signature_ok(registry: dict[str, Any], payload: bytes, sig: dict[str, Any], 
     if need_role and need_role not in e.get("roles", []):
         ok = False
     return ok
+
+
+def registry_problems(registry: dict[str, Any], toolkit: dict[str, Any]) -> list[str]:
+    """Why the key registry itself cannot be trusted (vchlib checks_integrity.g_key_registry: E-KR-ROOT-PIN,
+    E-KR-ROOT-SIG, E-KR-ROLLBACK, E-KR-LOCATION). A registry nobody verified makes every signature check against it
+    worthless: replacing the file would let any key sign."""
+    problems: list[str] = []
+    root_pk = registry.get("org_root_public_key", "")
+    try:
+        root_fp: str | None = crypto.fingerprint(crypto.unb64(root_pk))
+    except Exception:  # noqa: BLE001 - a public key that does not decode has no fingerprint
+        root_fp = None
+    pinned = (toolkit.get("org_root_key") or {}).get("fingerprint")
+    if root_fp is None or root_fp != pinned:
+        problems.append("registry_root_pin")
+    sigs = registry.get("signatures") or []
+    one = len(sigs) == 1 and sigs[0].get("signer") == "org_root" and sigs[0].get("key_fingerprint") == pinned
+    payload = signing_payload(registry)
+    if not one or not all(crypto.verify_bytes(root_pk, payload, s.get("value", "")) for s in sigs):
+        problems.append("registry_root_signature")
+    settings = toolkit.get("key_registry") or {}
+    version = registry.get("version")
+    if type(version) is not int or version < settings.get("min_version", 0):
+        problems.append("registry_rollback")
+    if registry.get("registry_id") != settings.get("location"):
+        problems.append("registry_location")
+    return problems
+
+
+def test_only_keys(registry: dict[str, Any]) -> list[str]:
+    """Names of the published TEST ONLY keys the registry trusts, the root first (vchlib E-KR-TEST-ONLY). Their private
+    keys are in the repository, so anyone can sign with them."""
+    encoded = [registry.get("org_root_public_key")] + [e.get("public_key") for e in registry.get("entries") or [] if isinstance(e, dict)]
+    names = [crypto.test_only_key_name(pk) for pk in encoded if isinstance(pk, str)]
+    return [name for name in names if name is not None]
+
+
+def test_only_private_name(key: Any) -> str | None:
+    """The name of the published TEST ONLY key this private key is, else None."""
+    return crypto.test_only_key_name(crypto.b64(crypto.raw_public(key)))
+
+
+def signatory_problems(registry: dict[str, Any], payload: bytes, signatures: list[dict[str, Any]], signatories: list[dict[str, Any]],
+                       at: dt.datetime | None) -> tuple[list[list[str]], list[str]]:
+    """(problems of each signature, in order; signatories who have not signed): vchlib checks_signatures.check_signed_doc.
+    A signature counts only when it is the one a named signatory owes, by that person's key, in the signatory's role
+    (E-SIG-EXTRA, E-SIG-MISSING, the role of verify_signature)."""
+    wanted = {(s.get("person_id"), s.get("key_fingerprint")): s for s in signatories if isinstance(s, dict)}
+    per_signature: list[list[str]] = []
+    for sig in signatures:
+        who = (sig.get("signer"), sig.get("key_fingerprint"))
+        if who not in wanted:
+            per_signature.append(["unexpected_signer"])
+        elif signature_ok(registry, payload, sig, at) and not signature_ok(registry, payload, sig, at, wanted[who].get("role")):
+            per_signature.append(["role_mismatch"])
+        else:
+            per_signature.append([])
+    have = {(sig.get("signer"), sig.get("key_fingerprint")) for sig in signatures}
+    missing = [f"missing_signatory:{s.get('person_id')}" for who, s in wanted.items() if who not in have]
+    return per_signature, missing

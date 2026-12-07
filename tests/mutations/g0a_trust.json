@@ -1,0 +1,194 @@
+{
+ "tests": "tests/test_g0a_trust.py",
+ "mutations": [
+  {
+   "name": "a signature by an outsider is accepted",
+   "file": "src/vibecheck/keys/registry.py",
+   "old": "            per_signature.append([\"unexpected_signer\"])",
+   "new": "            per_signature.append([])",
+   "k": "not_a_signatory or outsider or same_documents"
+  },
+  {
+   "name": "the role of a signatory is not checked",
+   "file": "src/vibecheck/keys/registry.py",
+   "old": "        elif signature_ok(registry, payload, sig, at) and not signature_ok(registry, payload, sig, at, wanted[who].get(\"role\")):",
+   "new": "        elif False:",
+   "k": "role or same_documents"
+  },
+  {
+   "name": "a signatory who did not sign is not missed",
+   "file": "src/vibecheck/keys/registry.py",
+   "old": "for who, s in wanted.items() if who not in have]",
+   "new": "for who, s in wanted.items() if False]",
+   "k": "did_not_sign or outsider or same_documents"
+  },
+  {
+   "name": "the root key is not compared with the toolkit pin",
+   "file": "src/vibecheck/keys/registry.py",
+   "old": "    if root_fp is None or root_fp != pinned:",
+   "new": "    if root_fp is None:",
+   "k": "vouch or swapped or same_documents"
+  },
+  {
+   "name": "a registry whose root signature fails is accepted",
+   "file": "src/vibecheck/keys/registry.py",
+   "old": "    if not one or not all(",
+   "new": "    if not one and not all(",
+   "k": "vouch or same_documents"
+  },
+  {
+   "name": "an unsigned registry is accepted",
+   "file": "src/vibecheck/keys/registry.py",
+   "old": "    if not one or not all(",
+   "new": "    if not all(",
+   "k": "vouch or same_documents"
+  },
+  {
+   "name": "a rolled-back registry is accepted",
+   "file": "src/vibecheck/keys/registry.py",
+   "old": "version < settings.get(\"min_version\", 0):",
+   "new": "version > settings.get(\"min_version\", 0):",
+   "k": "vouch or same_documents"
+  },
+  {
+   "name": "a registry from another location is accepted",
+   "file": "src/vibecheck/keys/registry.py",
+   "old": "    if registry.get(\"registry_id\") != settings.get(\"location\"):",
+   "new": "    if False:",
+   "k": "vouch or same_documents"
+  },
+  {
+   "name": "a TEST ONLY root key is not reported",
+   "file": "src/vibecheck/keys/registry.py",
+   "old": "    encoded = [registry.get(\"org_root_public_key\")] + [",
+   "new": "    encoded = [None] + [",
+   "k": "example_registry or own"
+  },
+  {
+   "name": "TEST ONLY entries are not reported",
+   "file": "src/vibecheck/keys/registry.py",
+   "old": "[e.get(\"public_key\") for e in registry.get(\"entries\") or [] if isinstance(e, dict)]",
+   "new": "[]",
+   "k": "example_registry or own"
+  },
+  {
+   "name": "G0a takes a TEST ONLY Z3 key",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    _refuse_test_keys(allow_test_keys, z3_key=z3_key)\n    rid = record[\"run_id\"]\n    engagement, registry, toolkit",
+   "new": "    rid = record[\"run_id\"]\n    engagement, registry, toolkit",
+   "k": "refused_by_default"
+  },
+  {
+   "name": "G1 takes TEST ONLY keys",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    _refuse_test_keys(allow_test_keys, z3_key=z3_key, **{f\"the key of approver {a.person_id}\": a.key for a in approvers})\n",
+   "new": "",
+   "k": "refused_by_default"
+  },
+  {
+   "name": "G1 does not look at the approvers' keys",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    _refuse_test_keys(allow_test_keys, z3_key=z3_key, **{f\"the key of approver {a.person_id}\": a.key for a in approvers})\n",
+   "new": "    _refuse_test_keys(allow_test_keys, z3_key=z3_key)\n",
+   "k": "refused_by_default"
+  },
+  {
+   "name": "G0a allows TEST ONLY keys by default",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "z3_key: Ed25519PrivateKey, allow_test_keys: bool = False) -> dict[str, Any]:\n    \"\"\"Verify the engagement",
+   "new": "z3_key: Ed25519PrivateKey, allow_test_keys: bool = True) -> dict[str, Any]:\n    \"\"\"Verify the engagement",
+   "k": "refused_by_default"
+  },
+  {
+   "name": "G1 allows TEST ONLY keys by default",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "              allow_test_keys: bool = False) -> dict[str, Any]:\n    \"\"\"Open G1",
+   "new": "              allow_test_keys: bool = True) -> dict[str, Any]:\n    \"\"\"Open G1",
+   "k": "refused_by_default"
+  },
+  {
+   "name": "an unsigned engagement is verified",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if not signatures:\n        raise ValueError(\"engagement.yaml carries no signature: there is nothing for G0a to verify\")\n",
+   "new": "    if not signatures:\n        signatures = [{}]\n",
+   "k": "without_a_signature"
+  },
+  {
+   "name": "every verification is a first verification",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    first_time = not any(",
+   "new": "    first_time = True or not any(",
+   "k": "does_not_undo"
+  },
+  {
+   "name": "no verification is a first verification",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    first_time = not any(",
+   "new": "    first_time = False and not any(",
+   "k": "first_verification or changed_engagement"
+  },
+  {
+   "name": "a verification of another document counts",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": " and g[\"subject_hash\"] == subject\n",
+   "new": "\n",
+   "k": "changed_engagement"
+  },
+  {
+   "name": "a failed verification counts as the first",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "g[\"gate\"] == \"G0a\" and g[\"outcome\"] == \"VERIFIED\" and",
+   "new": "g[\"gate\"] == \"G0a\" and",
+   "k": "failed_verification_is_not"
+  },
+  {
+   "name": "the key is not checked at the time of the verification",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if ok and first_time and not signature_ok(registry, payload, sig, now):",
+   "new": "        if False:",
+   "k": "first_verification or changed_engagement"
+  },
+  {
+   "name": "the registry and missing signatories are not a reason",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    reasons[0] = general + reasons[0]\n",
+   "new": "",
+   "k": "did_not_sign or vouch or example_registry"
+  },
+  {
+   "name": "VERIFIED whatever the reasons",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    verified = all(oks) and not any(reasons)",
+   "new": "    verified = all(oks)",
+   "k": "g0a_trust"
+  },
+  {
+   "name": "the TEST ONLY keys of the registry are not a reason",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    general += [] if allow_test_keys else [",
+   "new": "    general += [] if True else [",
+   "k": "example_registry"
+  },
+  {
+   "name": "signers are trusted under a registry that is not",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    trusted = [] if general else [",
+   "new": "    trusted = [] if False else [",
+   "k": "did_not_sign or vouch or example_registry"
+  },
+  {
+   "name": "a signer with a reason is listed as verified",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "zip(signatures, oks, reasons) if ok and not why]",
+   "new": "zip(signatures, oks, reasons) if ok]",
+   "k": "not_a_signatory or role or first_verification"
+  },
+  {
+   "name": "the CLI takes a TEST ONLY Z3 key",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            test_name = None if args.allow_test_keys else test_only_private_name(z3_key)",
+   "new": "            test_name = None",
+   "k": "cli_refuses"
+  }
+ ]
+}

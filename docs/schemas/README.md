@@ -198,7 +198,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-GATE-EXPIRED-SIG` | EXPIRED 是唯一沒有簽章的結果，`signatures` 必須是 `[]`；不要求核准者簽章；審查 r7 1.1：EXPIRED 紀錄只能帶 needs_info 決定（`E-GATE-OUTCOME`），也不計入 G1 核准的需求、G2／G3 的決定與 G4 核准的測試案例 | `test_v05_round6_group3` |
 | `E-GATE-G0-APPROVERS` | G0a 核准者必須恰好是委任設定的簽署人，G0b 核准者恰好是 ROE 的簽署人（person_id、角色與金鑰指紋都相同） | `test_bl66_run_gates` |
 | `E-GATE-G0-SIG` | G0a／G0b 是系統驗章，`signatures` 必須是 `[]` | `test_bl66_run_gates` |
-| `E-GATE-G0-VERIFY` | G0a／G0b 的 `verification.signer_results` 必須等於以已載入金鑰登錄重新驗章的結果；`key_registry_version` 是 1 到已載入登錄版本之間的整數；outcome 為 VERIFIED 時至少有一個簽章且全部有效；第十四輪內部審查：`VERIFY_FAILED` 的紀錄至少一個 `signer_results[].ok` 為 false 或有 `reason` | `test_v05_round6_group3`、`test_gate_writer`、`test_v07_r14_validator` |
+| `E-GATE-G0-VERIFY` | G0a／G0b 的 `verification.signer_results` 必須等於以已載入金鑰登錄重新驗章的結果；`key_registry_version` 是 1 到已載入登錄版本之間的整數；outcome 為 VERIFIED 時至少有一個簽章且全部有效；第十四輪內部審查：`VERIFY_FAILED` 的紀錄至少一個 `signer_results[].ok` 為 false 或有 `reason` | `test_g0a_trust`、`test_v05_round6_group3`、`test_gate_writer` 等 4 份 |
 | `E-GATE-INITIATOR` | 關卡紀錄的 `initiator` 必須是已登錄、非自動化帳號的人員，且列在 `run.initiators`；只有自動觸發的 Lane A run 可以是 null（沒有人認領它） | `test_v05_round6_group3`、`test_v07_r11_anchor` |
 | `E-GATE-JOB` | 只有 G5 使用 `job_id`，其他關卡必須是 null | `test_bl66_run_gates` |
 | `E-GATE-OPENED` | G0a／G0b 以外的關卡紀錄，其 `gate_decision` 之前必須有同一關卡（G5 另加同一個 `job_id`）的 `gate_opened` 事件，`opened_at` 與它的收件時間相差不超過時鐘容差 | `test_v05_round6_group3` |
@@ -287,12 +287,12 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-KR-AUTOMATION` | 自動化帳號不能持有人員金鑰 | `test_bl66_trust` |
 | `E-KR-DUP` | 登錄中的金鑰指紋不能重複 | `test_bl66_trust` |
 | `E-KR-FP` | `fingerprint` 必須等於由 `public_key` 計算出的指紋 | `test_validator` |
-| `E-KR-LOCATION` | 登錄的 `registry_id` 與 engagement／ROE 的 `key_registry_ref` 必須等於 toolkit `key_registry.location`，且該檔案存在 | `test_bl66_trust` |
+| `E-KR-LOCATION` | 登錄的 `registry_id` 與 engagement／ROE 的 `key_registry_ref` 必須等於 toolkit `key_registry.location`，且該檔案存在 | `test_bl66_trust`、`test_g0a_trust` |
 | `E-KR-MISSING` | bundle 沒有金鑰登錄 | `test_bl66_trust` |
 | `E-KR-REVOCATION` | `revoked_at` 與 `revocation_reason` 必須同時設定或同時為 null；`revoked_at` 不能晚於登錄的 `issued_at` | `test_bl66_trust` |
-| `E-KR-ROLLBACK` | 登錄的 `version` 必須是整數且 ≥ toolkit `key_registry.min_version`（防回滾）；審查 r12：也必須 ≥ 每個 run 已錨定的 `key_registry_loaded.version`——bundle 帶的登錄比 run 當時載入的舊，就是回滾（BL-43 不再只靠人記得調高 `min_version`） | `test_v07_r12_run`、`test_validator` |
-| `E-KR-ROOT-PIN` | `org_root_public_key` 的指紋必須等於 toolkit `org_root_key.fingerprint` 的釘選值 | `test_validator` |
-| `E-KR-ROOT-SIG` | 登錄必須恰好有一個由釘選根金鑰（`org_root`）做的簽章，且驗證通過 | `test_bl66_trust` |
+| `E-KR-ROLLBACK` | 登錄的 `version` 必須是整數且 ≥ toolkit `key_registry.min_version`（防回滾）；審查 r12：也必須 ≥ 每個 run 已錨定的 `key_registry_loaded.version`——bundle 帶的登錄比 run 當時載入的舊，就是回滾（BL-43 不再只靠人記得調高 `min_version`） | `test_g0a_trust`、`test_v07_r12_run`、`test_validator` |
+| `E-KR-ROOT-PIN` | `org_root_public_key` 的指紋必須等於 toolkit `org_root_key.fingerprint` 的釘選值 | `test_g0a_trust`、`test_validator` |
+| `E-KR-ROOT-SIG` | 登錄必須恰好有一個由釘選根金鑰（`org_root`）做的簽章，且驗證通過 | `test_bl66_trust`、`test_g0a_trust` |
 | `E-KR-SERVICE` | `z3_executor` 角色只能由服務身分 `z3-executor` 單獨持有；服務身分不是人員，不能出現在任何人員欄位 | `test_v05_round6_group3` |
 | `E-KR-TEST-ONLY` | 只在 `--real-run`：組織根金鑰或任何登錄項目的公鑰，等於 `tests/fixtures/TEST_ONLY_private_keys` 公開的測試金鑰之一（內嵌表 `crypto.TEST_ONLY_PUBLIC_KEYS`）時報錯；私鑰公開在 repo，任何人都能簽，不代表真人核准（`docs/06` §1.6） | `test_validator_url_and_real_run_regressions`、`test_review_fixes`、`test_split_checks` 等 4 份 |
 | `E-KR-VALIDITY` | 登錄項目的 `not_before` 必須早於 `not_after` | `test_bl66_trust` |
@@ -300,11 +300,11 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-SIG-BAD` | `alg` 不是 ed25519，或 Ed25519 簽章驗證失敗 | `test_gate_writer`、`test_seal`、`test_v05_schema_backlog` 等 5 份 |
 | `E-SIG-COMPROMISED` | 簽章金鑰以 `compromised` 撤銷：該金鑰的所有簽章一律無效 | `test_v04_round5_trust`、`test_validator` |
 | `E-SIG-EXPIRED` | 沒有有效的簽章時間，或簽章時間落在金鑰的 `not_before`..`not_after` 之外 | `test_bl66_trust` |
-| `E-SIG-EXTRA` | 簽章者不是文件預期的簽署人，或不是關卡紀錄的核准者 | `test_gate_writer`、`test_v05_round6_group3` |
+| `E-SIG-EXTRA` | 簽章者不是文件預期的簽署人，或不是關卡紀錄的核准者 | `test_g0a_trust`、`test_gate_writer`、`test_v05_round6_group3` |
 | `E-SIG-ISSUED-AT` | 委任設定／ROE 的 `issued_at` 不能晚於首次驗章（G0a／G0b 收件時間）超過時鐘容差 | `test_v05_round6_group3` |
-| `E-SIG-MISSING` | 預期的簽署人或關卡核准者沒有簽章 | `test_v05_round6_group3`、`test_gate_writer` |
+| `E-SIG-MISSING` | 預期的簽署人或關卡核准者沒有簽章 | `test_v05_round6_group3`、`test_g0a_trust`、`test_gate_writer` |
 | `E-SIG-REVOKED` | 金鑰以 `compromised` 以外的原因撤銷，且簽章時間不早於 `revoked_at` | `test_v05_r7_bypasses`、`test_v05_round6_group3`、`test_validator` |
-| `E-SIG-ROLE` | 簽章金鑰在登錄中沒有所需的角色 | `test_v05_round6_lowprio`、`test_v05_schema_backlog` |
+| `E-SIG-ROLE` | 簽章金鑰在登錄中沒有所需的角色 | `test_g0a_trust`、`test_v05_round6_lowprio`、`test_v05_schema_backlog` |
 | `E-SIG-SIGNER` | 簽章的金鑰屬於 `signer` 以外的人員；稽核事件簽章的 `signer` 不等於 `actor.id` | `test_gate_writer`、`test_validator` |
 | `E-SIG-UNKNOWN-KEY` | 簽章的 `key_fingerprint` 不在金鑰登錄中 | `test_bl66_trust` |
 

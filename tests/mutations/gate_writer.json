@@ -25,8 +25,8 @@
     {
       "name": "G0a reports every signature as verified",
       "file": "src/vibecheck/gates/writer.py",
-      "old": "                \"ok\": signature_ok(registry, signing_payload(engagement), s, signed_at), \"reason\": None}",
-      "new": "                \"ok\": True, \"reason\": None}",
+      "old": "    oks = [signature_ok(registry, payload, sig, signed_at) for sig in signatures]\n",
+      "new": "    oks = [True for sig in signatures]\n",
       "k": "tampered"
     },
     {

@@ -85,13 +85,13 @@ class Run:
 
     def g0a(self):
         return self.store(verify_g0a(self.root, self.writer, self.record, gate_record_id="GR-G0a-gates", opened_at=T0, at=T1,
-                              anchor_counter=self.next_counter(), z3_key=key("z3_executor")))
+                              anchor_counter=self.next_counter(), z3_key=key("z3_executor"), allow_test_keys=True))
 
     def g1(self, signing_key="frank"):
         frank = Approver("frank", "app_owner", key(signing_key))  # engagement.yaml gate_approvers.G1
         return self.store(decide_g1(self.root, self.writer, self.record, invariants=INVARIANTS, approvers=[frank],
                              gate_record_id="GR-G1-gates", opened_at=T2, at=T3, anchor_counter=self.next_counter(),
-                             z3_key=key("z3_executor")))
+                             z3_key=key("z3_executor"), allow_test_keys=True))
 
     def save(self):
         write_run(self.examples / "run.gates.example.json", self.record)
@@ -114,7 +114,7 @@ def test_g0a_verifies_the_signed_engagement(tmp_path):
     run = Run(bundle_copy(tmp_path))
     run.claim()
     run.store(verify_g0a(run.root, run.writer, run.record, gate_record_id="GR-G0a-gates", opened_at=T0, at=T1,
-                         anchor_counter=run.next_counter(), z3_key=key("z3_executor")))
+                         anchor_counter=run.next_counter(), z3_key=key("z3_executor"), allow_test_keys=True))
     events = run.save()
 
     decision = next(e for e in events if e["event_type"] == "gate_decision")
