@@ -4,6 +4,15 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## runtime 寫出紀錄前檢查格式（2026-12-07，使用者決定）
+
+依 [#117](https://github.com/chinchiang/VibeCheckHarness/issues/117)（#99 把 `date-time`／`uri` 對應成 `str` 之後，runtime 的模型接受任何字串；validator 有自己的 `format_checker`，缺口只在 runtime）：
+
+- **`vibecheck.models.validate_record(kind, document)`**：先以產生的模型驗證，再以 JSON Schema 2020-12 加上格式檢查驗證；任一失敗丟出 `RecordInvalid`，列出欄位與原因。只讀取、不改寫文件，模型往返仍逐位元相同。
+- **移植（08 §2.4）**：`vibecheck.keys.formats` 原樣移植 validator 的 `format_checker` 與 `report.is_date`、`report.is_uri`；`date-time` 沿用 #111 移植的 `parse_dt`。parity 測試對一組合法、不合法與邊界值確認兩邊判定相同。
+- **接線**：`write_run` 寫出前一律驗證（涵蓋 `init_run`，以及 `claim_run`、`verify_g0a`、`decide_g1`、`record_w1` 之後的更新），`init_run` 改用 `validate_record`。使用者決定接在 `write_run` 而不只是 `init_run`：run_init 時帶格式的欄位（`gate_records[].opened_at` 等）都是空的，只接在 `init_run` 無法從行為觀察。
+- 不在範圍內：validator 的 `StrictValidator` 另有「整數不接受 3.0」的規則，`validate_record` 沒有移植。runtime 從 repo 的 `docs/schemas` 讀 schema，打包散布時要另外處理。
+
 ## G1 的 approval view 移除每一項的 signoff（2026-12-07，使用者決定）
 
 依 [#119](https://github.com/chinchiang/VibeCheckHarness/issues/119)（triage：改 validator，符合 03 §6.3「approval hash 不含審查狀態、簽核與簽章欄位」與 `invariants.yaml` 開頭的說明）：

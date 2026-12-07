@@ -3,7 +3,7 @@
 
 Configuration files that exist at run_init are referenced as {path, sha256}. invariants are produced at G1 and the seed
 manifest before G0b, so they start as {state: pending, expected_node}; a run without any B stage marks the seed manifest
-not_applicable. Everything a later node produces starts empty. The record is checked against the generated Run model
+not_applicable. Everything a later node produces starts empty. The record is checked with validate_record (model, schema and formats)
 before it is written.
 """
 
@@ -19,7 +19,7 @@ from ..aggregator.rules import RULE_VERSION
 from ..audit import AuditWriter
 from ..keys import yamlstrict
 from ..keys.canonical import content_hash
-from ..models import Run
+from ..models import validate_record
 
 CONFIG_DIR = "docs/examples"
 CONFIG_FILES = {"models": "models.yaml", "agents": "agents.yaml", "tools": "tools.yaml", "calibration": "calibration.yaml"}
@@ -100,7 +100,7 @@ def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, plan: s
     record.update({key: None for key in _EMPTY_REFS})
     record.update({key: [] for key in _EMPTY_LISTS})
     record.update({key: 0 for key in _ZERO_COUNTERS})
-    Run.model_validate(record)
+    validate_record("run", record)
     return record
 
 
@@ -116,4 +116,7 @@ def start_audit_log(writer: AuditWriter, record: dict[str, Any], *, at: str, anc
 
 
 def write_run(path: Path, record: dict[str, Any]) -> None:
+    """Write the run record, after validate_record (model, schema and formats; #117): an invalid record is never
+    written, whichever node produced it."""
+    validate_record("run", record)
     path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

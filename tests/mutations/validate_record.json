@@ -1,0 +1,26 @@
+{
+  "tests": "tests/test_validate_record.py",
+  "mutations": [
+    {
+      "name": "write_run writes a record it did not validate",
+      "file": "src/vibecheck/runs/manifest.py",
+      "old": "    written, whichever node produced it.\"\"\"\n    validate_record(\"run\", record)\n",
+      "new": "    written, whichever node produced it.\"\"\"\n",
+      "k": "not_written"
+    },
+    {
+      "name": "validate_record trusts the model alone",
+      "file": "src/vibecheck/models/records.py",
+      "old": "    problems = [f\"$.{'.'.join(map(str, e.absolute_path))}: {e.message}\" for e in _validator(kind).iter_errors(document)]",
+      "new": "    problems: list[str] = []",
+      "k": "date_time_out"
+    },
+    {
+      "name": "the schema pass checks no format",
+      "file": "src/vibecheck/models/records.py",
+      "old": "registry=registry, format_checker=format_checker())",
+      "new": "registry=registry)",
+      "k": "out_of_syntax"
+    }
+  ]
+}
