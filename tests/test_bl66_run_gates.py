@@ -88,6 +88,18 @@ def test_e_run_owasp_wrong_version(b):
     assert "E-RUN-OWASP" in codes(b)
 
 
+def test_every_run_records_the_owasp_version_never_null(b):
+    """#120: a Lane A run records the version too; run.schema no longer allows null, so the schema refuses it."""
+    doc(b, "run.lane-a.example.json").data["owasp_llm_version"] = None
+    assert any("lane-a" in i.where and "owasp_llm_version" in i.msg for i in run_all(b).errors if i.code == "E-SCHEMA")
+
+
+def test_e_run_owasp_a_lane_a_run_records_the_engagements_version(b):
+    """#120: the version of a Lane A run is the engagement's (else the toolkit default), like every other run's."""
+    doc(b, "run.lane-a.example.json").data["owasp_llm_version"] = "2025"
+    assert any("lane-a" in i.where for i in run_all(b).errors if i.code == "E-RUN-OWASP")
+
+
 def test_e_run_deadline_not_opened_at_plus_timeout(b):
     run = doc(b, FOLLOWUP).data
     assert run["status"] == "WAITING_GATE"

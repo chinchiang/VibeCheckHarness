@@ -455,7 +455,7 @@ class RunState(BaseModel):
     testplan_ref: ArtifactRef | None = None
     testcase_ids: list[str] = []
     artifact_hashes: dict[str, ArtifactRef] = {}
-    owasp_llm_version: Literal["2025", "2026"] | None = None   # B2 實際使用的 OWASP LLM 版本；W-only 與 Lane A 為 None
+    owasp_llm_version: Literal["2025", "2026"]   # 委任設定或 toolkit 預設的 OWASP LLM 版本；run_init 寫入，每個 run（含 W-only 與 Lane A）都有
     g4_round: int = 0
     approved_testcase_ids: list[str] = []
     restore_drill_ref: ArtifactRef | None = None
