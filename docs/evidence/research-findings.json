@@ -901,18 +901,20 @@
         },
         {
           "id": "orchestration-56",
-          "claim": "PyPI metadata (checked 2026-09-24): hypothesis 6.168.1, summary 'The property-based testing library for Python', license MPL-2.0, requires_python >=3.10.",
+          "claim": "PyPI metadata (checked 2026-12-07): hypothesis 6.170.32, summary 'The property-based testing library for Python', license_expression MPL-2.0, requires_python >=3.11; its only unconditional runtime dependency is sortedcontainers (2.4.0, Apache 2.0 classifier).",
           "sources": [
-            "https://pypi.org/pypi/hypothesis/json"
+            "https://pypi.org/pypi/hypothesis/6.170.32/json"
           ],
           "researcher_confidence": "high",
-          "relevance": "docs/08 uses Hypothesis for property tests of the adjudicator, clusterer, JCS signing payload and strict YAML loader. License already recorded as pending_d-41; this entry adds the version and Python requirement for pinning.",
+          "relevance": "docs/08 uses Hypothesis for property tests of the adjudicator, clusterer, JCS signing payload and strict YAML loader, and section 3 item 5 (b) for random instances of every schema (#99). The license is recorded in 06 section 2.3; this entry pins the version and Python requirement.",
           "verification_status": "verified",
           "independent_sources": [
-            "https://pypi.org/pypi/hypothesis/json"
+            "https://pypi.org/pypi/hypothesis/6.170.32/json",
+            "https://pypi.org/pypi/sortedcontainers/2.4.0/json"
           ],
-          "correction": "No correction.",
-          "merged_from": "pending_e-02"
+          "correction": "2026-12-07 (#99): re-checked for pinning in requirements-dev.txt; the 2026-09-24 check named 6.168.1 and requires_python >=3.10.",
+          "merged_from": "pending_e-02",
+          "checked_at": "2026-12-07"
         },
         {
           "id": "orchestration-57",
@@ -1024,6 +1026,22 @@
           "correction": "Single check against the PyPI JSON API; not re-checked by a second reviewer.",
           "merged_from": "issue-97",
           "checked_at": "2026-12-06"
+        },
+        {
+          "id": "orchestration-64",
+          "claim": "PyPI metadata (checked 2026-12-07): hypothesis-jsonschema 0.23.2 (uploaded 2026-10-27), license 'MPL 2.0' with the classifier 'License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)', requires_python >=3.11, requires hypothesis>=6.170.10 and jsonschema>=4.18.0. The repository LICENSE file is the Mozilla Public License Version 2.0. Its description says JSON Schema drafts 04, 05 and 07 are fully tested and working; 2020-12 is not claimed.",
+          "sources": [
+            "https://pypi.org/pypi/hypothesis-jsonschema/0.23.2/json"
+          ],
+          "researcher_confidence": "high",
+          "relevance": "Draws random instances from docs/schemas for the contract test (b) of docs/08 section 3 item 5 (#99). Development only, not shipped. The schemas are 2020-12: a throwaway probe drew valid instances from 35 of the 36 (calibration needs its recursive threshold unrolled), so the test re-validates every drawn instance against the original schema instead of trusting the draft support.",
+          "verification_status": "partially_verified",
+          "independent_sources": [
+            "https://raw.githubusercontent.com/python-jsonschema/hypothesis-jsonschema/master/LICENSE"
+          ],
+          "correction": "Single check against the PyPI JSON API and the repository LICENSE file; not re-checked by a second reviewer.",
+          "merged_from": "issue-99",
+          "checked_at": "2026-12-07"
         }
       ],
       "limitations": [

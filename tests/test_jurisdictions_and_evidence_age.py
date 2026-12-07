@@ -125,7 +125,7 @@ def test_an_entry_without_any_date_is_stale(ledger):
 def test_the_age_report_never_fails_the_build(ledger, capsys):
     assert ledger.main(["--age-report", "--as-of", "2030-01-01"]) == 0
     out = capsys.readouterr().out
-    assert "460 of 460 findings were last checked more than 180 days ago" in out
+    assert "461 of 461 findings were last checked more than 180 days ago" in out
 
 
 def test_docs07_states_the_recheck_rule():

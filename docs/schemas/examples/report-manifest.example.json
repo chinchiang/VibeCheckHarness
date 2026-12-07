@@ -102,7 +102,7 @@
     {
       "kind": "gate_record",
       "ref": "GR-G0a-0001",
-      "sha256": "sha256:2176878536c0fa49e26ba88c19e5d56a03d2062209aa3431bccf99f3c3365c43"
+      "sha256": "sha256:2eaa4f3090e46ebe9d756b9b31c8a18191a78e2b7bea94c2b6acdc12f21c7e1b"
     },
     {
       "kind": "gate_record",
@@ -142,7 +142,7 @@
     {
       "kind": "audit_log",
       "ref": "docs/schemas/examples/audit-event.run-2026-09-23-001.example.jsonl",
-      "sha256": "sha256:2940e1570d1d43e808491028db97b6b0d4c532f9059ce57f4d977a83b8ac46c9"
+      "sha256": "sha256:2e87c184439bb719463c4660fe9fbac527b31bf69e6fc665faac761688181471"
     },
     {
       "kind": "followup_draft",

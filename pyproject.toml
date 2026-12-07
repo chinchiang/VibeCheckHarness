@@ -15,7 +15,8 @@ dependencies = [
 test = ["pytest>=8"]
 # CI and local development only (requirements-dev.txt pins the same versions). Not validator dependencies: they are not in
 # requirements.txt, so docs/examples/licenses.yaml (pinned by the signed engagement) does not list them.
-dev = ["pytest-xdist==3.8.0", "pytest-cov==7.1.0", "ruff==0.17.6", "datamodel-code-generator==0.108.0"]
+dev = ["pytest-xdist==3.8.0", "pytest-cov==7.1.0", "ruff==0.17.6", "datamodel-code-generator==0.108.0", "hypothesis==6.170.32",
+       "hypothesis-jsonschema==0.23.2"]
 reference = ["rfc8785==0.1.4"]   # RFC 8785 cross-check only; the validator warns (W-JCS-REFERENCE-MISSING) without it (r12 PR6)
 
 [tool.pytest.ini_options]
@@ -35,6 +36,9 @@ disable-timestamp = true
 field-constraints = true
 use-annotated = true
 base-class = "vibecheck.models.base.SchemaModel"   # extra="allow" unless the schema forbids it (see that module)
+# #99: AwareDatetime and AnyUrl normalise on dump (+00:00 becomes Z, a URL host is lower-cased and gets a trailing /), so a
+# model round trip changed the content hash of a valid document. Keep both formats as the strings the schema validates.
+type-mappings = ["date-time=string", "uri=string"]
 
 [tool.ruff]
 line-length = 160          # not enforced (no E501): the code base uses long lines; no formatter is applied

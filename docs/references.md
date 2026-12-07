@@ -3,7 +3,7 @@
 > 本檔由 `tools/build_references.py` 依文件中實際引用的證據 ID 自動產生，請勿手動編輯。每條的 ID 連到 [evidence/ledger.md](evidence/ledger.md) 中的條目，那裡有完整主張、查核意見與所有來源。
 > 狀態：V＝已查證、P＝部分查證、C＝原主張被推翻（以更正為準）。
 
-文件共引用 405 條證據。
+文件共引用 406 條證據。
 
 ## 多代理編排框架與模型閘道
 
@@ -145,8 +145,8 @@
   - <https://github.com/yaml/pyyaml/issues/41>
 - **[E:orchestration-55](evidence/ledger.md#orchestration-55)** [P] PyPI metadata (checked 2026-12-06): datamodel-code-generator 0.108.0, license_expression MIT, classifier 'License :: OSI Approved :: MIT License', requires_python &gt;=3.11. Its pr…
   - <https://pypi.org/pypi/datamodel-code-generator/json>
-- **[E:orchestration-56](evidence/ledger.md#orchestration-56)** [V] PyPI metadata (checked 2026-09-24): hypothesis 6.168.1, summary 'The property-based testing library for Python', license MPL-2.0, requires_python &gt;=3.10.
-  - <https://pypi.org/pypi/hypothesis/json>
+- **[E:orchestration-56](evidence/ledger.md#orchestration-56)** [V] PyPI metadata (checked 2026-12-07): hypothesis 6.170.32, summary 'The property-based testing library for Python', license_expression MPL-2.0, requires_python &gt;=3.11; its only un…
+  - <https://pypi.org/pypi/hypothesis/6.170.32/json>
 - **[E:orchestration-57](evidence/ledger.md#orchestration-57)** [V] PyPI metadata (checked 2026-09-24): httpx 0.28.1, license BSD-3-Clause, requires_python &gt;=3.8, summary 'The next generation HTTP client.'
   - <https://pypi.org/pypi/httpx/json>
 - **[E:orchestration-58](evidence/ledger.md#orchestration-58)** [V] PyPI metadata (checked 2026-09-24): dnspython 2.8.0, license ISC, requires_python &gt;=3.10, summary 'DNS toolkit'.
@@ -162,6 +162,8 @@
   - <https://pypi.org/pypi/typing-extensions/4.16.0/json>
 - **[E:orchestration-63](evidence/ledger.md#orchestration-63)** [P] PyPI metadata (checked 2026-12-06): typing-inspection 0.4.5, license_expression MIT, requires_python &gt;=3.10.
   - <https://pypi.org/pypi/typing-inspection/0.4.5/json>
+- **[E:orchestration-64](evidence/ledger.md#orchestration-64)** [P] PyPI metadata (checked 2026-12-07): hypothesis-jsonschema 0.23.2 (uploaded 2026-10-27), license 'MPL 2.0' with the classifier 'License :: OSI Approved :: Mozilla Public License…
+  - <https://pypi.org/pypi/hypothesis-jsonschema/0.23.2/json>
 
 ## LLM 供應商（Claude／OpenAI／Nemotron）
 

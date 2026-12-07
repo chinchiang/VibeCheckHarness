@@ -410,7 +410,8 @@ signatures:                       # 見 §1.6；value 是對移除 signatures �
 | Syft、Grype | Apache-2.0 [V][E:whitebox-14] | — | W0、W1 | OK |
 | Trivy | Apache-2.0 [V][E:whitebox-13] | 供應鏈事件，需鎖版本 | 選用 | 注意 |
 | mutmut／Stryker | BSD-3／Apache-2.0 [V][E:whitebox-45] | mutmut 需要 fork()，Windows 要用 WSL | W4 | OK |
-| Hypothesis | **MPL-2.0** [V][E:whitebox-47] | 檔案層級 copyleft：只有修改 Hypothesis 自己的檔案並散布時要公開那些檔案 | W4 | 注意 |
+| Hypothesis 6.170.32 | **MPL-2.0** [V][E:whitebox-47][P][E:orchestration-56] | 檔案層級 copyleft：只有修改 Hypothesis 自己的檔案並散布時要公開那些檔案；它帶入的 sortedcontainers（Apache 2.0）沿用開發工具的慣例，只列在 `requirements-dev.txt` 的註解 | W4；repo 的契約測試（開發用，[08 §3](08-implementation-spec.md#3-資料模型從-json-schema-產生-pydantic) 第 5 條 (b)） | 注意 |
+| hypothesis-jsonschema 0.23.2 | **MPL 2.0** [P][E:orchestration-64] | 同 Hypothesis（檔案層級 copyleft）；只用於開發，不隨工具包散布。官方只保證 draft 04／05／07，repo 的 schema 是 2020-12，所以契約測試以原 schema 再驗證每個產生的實例 | 契約測試 (b)：從 `docs/schemas` 產生隨機實例（#99） | 注意 |
 | fast-check | MIT [V][E:whitebox-48] | — | W4 | OK |
 | pytest | MIT [V][E:whitebox-54] | — | W4、B4 | OK |
 | CoverUp | Apache-2.0 [V][E:whitebox-54] | 會把程式碼送往 LLM（走 Gateway） | W4（選用） | OK |

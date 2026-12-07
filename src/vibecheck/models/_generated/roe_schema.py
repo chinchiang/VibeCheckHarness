@@ -6,7 +6,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Annotated, Literal
 
-from pydantic import AnyUrl, ConfigDict, Field, RootModel
+from pydantic import ConfigDict, Field, RootModel
 from vibecheck.models.base import SchemaModel
 
 from . import common_schema
@@ -153,7 +153,7 @@ class Target(SchemaModel):
         ),
     ]
     base_url: Annotated[
-        AnyUrl | None,
+        str | None,
         Field(
             description='kind: http 時必填；必須是 https://（http:// 只允許 localhost、127.0.0.1、[::1]；E-ROE-URL）'
         ),
@@ -193,7 +193,7 @@ class PlatformPolicy(SchemaModel):
         extra='forbid',
     )
     platform: Platform
-    policy_url: AnyUrl
+    policy_url: str
     accepted_by: common_schema.PersonId
     accepted_at: common_schema.Datetime
     restrictions: list[str]
@@ -355,7 +355,7 @@ class StopConditions(SchemaModel):
     baseline_latency_multiplier: Annotated[float | None, Field(gt=1.0)] = None
     max_conn_error_ratio: Annotated[float | None, Field(ge=0.0, le=1.0)] = None
     rate_limited_429: RateLimited429 | None = None
-    health_url: AnyUrl | None = None
+    health_url: str | None = None
     health_fail_count: Annotated[int | None, Field(ge=1)] = None
     health_interval_seconds: Annotated[int | None, Field(ge=1)] = None
     out_of_scope_blocked_per_job: Annotated[int | None, Field(ge=1)] = None

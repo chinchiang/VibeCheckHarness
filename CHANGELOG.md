@@ -4,6 +4,15 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 模型的 Hypothesis 往返與反例契約測試（2026-12-07，使用者決定）
+
+依 [#99](https://github.com/chinchiang/VibeCheckHarness/issues/99)（08 §3 第 5 條 (b)(c)）：
+
+- **入口閘門（07 §3）**：Hypothesis 的證據都在 180 天內（`--age-report`：0 筆過期）；`orchestration-56` 依 2026-12-07 的 PyPI 資料改為 6.170.32（`requires_python` >=3.11）。新增 hypothesis-jsonschema 0.23.2（MPL 2.0）的證據 `orchestration-64`，登錄於 06 §2.3 與 `licenses.yaml`（`usage: reference`，「注意」）；範例委任的 `config_pins.licenses` 因此更新並重新簽署（TEST ONLY）。Hypothesis 帶入的 sortedcontainers（Apache 2.0）沿用開發工具的慣例，只列在 `requirements-dev.txt` 的註解。三者都以 hash 鎖在 `requirements-dev.txt`。
+- **(b)**：`tests/test_model_properties.py` 從 35 個有根型別的 schema 各產生 20 個實例（`derandomize`，結果可重現），做 (a) 的往返（Pydantic → `model_dump` → jsonschema → JCS 相同）。hypothesis-jsonschema 只保證 draft 04／05／07，所以從 schema 的複本產生（跨檔 `$ref` 併入 `$defs`、陣列最多 2 項、calibration 的遞迴 `threshold` 展開一層），每個實例先以原 schema 驗證；`date-time` 與 `uri` 用自訂策略，涵蓋 `+00:00`、`-00:00`、`Z` 與大寫主機名稱。原型實測 2020-12 schema 在不加限制時 35／36 可產生，但 `run.schema` 20 個實例要約 195 秒。
+- **(b) 找到的問題**：產生的模型把 `date-time` 的 `+00:00`／`-00:00` 改寫成 `Z`（`AwareDatetime`），把 `uri` 的主機轉成小寫並補上 `/`（`AnyUrl`）；key-registry、redaction-map、roe 的合法文件往返後 content hash 不同。(a) 抓不到，因為範例都用 `+08:00` 與小寫網址。修正：`[tool.datamodel-codegen]` 加 `type-mappings = ["date-time=string", "uri=string"]`，重新產生 4 個模型檔。代價是 Pydantic 不再檢查 RFC 3339 與 URL 的語法（jsonschema 預設也不檢查 format；時間的語意檢查仍由 validator 的 `E-DATETIME` 與 runtime 的 `parse_dt` 負責）。
+- **(c)**：每個 schema 的反例——整份文件換成陣列，以及拿掉一個根層級必填欄位（Hypothesis 選擇，每個 schema 10 個實例）——Pydantic 與 jsonschema 都拒絕。多出的欄位不算反例：`SchemaModel` 除非 schema 禁止，否則允許額外欄位。agent-registry、model-registry 的根沒有必填欄位，只有陣列反例。
+
 ## run 產物生命週期的消費端與 resume（2026-12-07，使用者決定）
 
 依 [#102](https://github.com/chinchiang/VibeCheckHarness/issues/102)（BL-22 的讀取端，08 §11.13）：

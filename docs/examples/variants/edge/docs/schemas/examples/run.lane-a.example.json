@@ -16,7 +16,7 @@
   "data_class": "C",
   "toolkit_config_ref": "sha256:143294486e4cf2129db888a3f04c565b4f2bedcbc281fd82a1aa034c4ead0a66",
   "key_registry_ref": "sha256:662ddb7e4279a3fd4408359f96b554dd35bf91f29442645ce9587963477c4c94",
-  "engagement_ref": "sha256:24f40ad4cf818ed30bb87c2badacd506e3abfd6fb20293f4d4fc643d16239479",
+  "engagement_ref": "sha256:a5535954fd965e7947fbe6b697b195ec8c52ccee9bbcfc3c8d5cd945630e855c",
   "config_refs": {
     "models": {
       "path": "docs/examples/models.yaml",
@@ -122,7 +122,7 @@
       "gate_record_id": "GR-G0a-0003",
       "outcome": "VERIFIED",
       "round": 1,
-      "subject_hash": "sha256:24f40ad4cf818ed30bb87c2badacd506e3abfd6fb20293f4d4fc643d16239479",
+      "subject_hash": "sha256:a5535954fd965e7947fbe6b697b195ec8c52ccee9bbcfc3c8d5cd945630e855c",
       "job_id": null,
       "opened_at": "2026-09-25T14:00:00+08:00",
       "decided_at": "2026-09-25T14:00:00+08:00"
@@ -167,11 +167,11 @@
   "audit_anchors": [
     {
       "seq": 6,
-      "line_sha256": "sha256:a69afabd2fde3f42f2a218e04c40eea28a478bf8fb1a58c0488379b2eb666d00"
+      "line_sha256": "sha256:fe3e969083157fc61d6440c843a7af5121fd033fbc330f82799202553f54885e"
     },
     {
       "seq": 9,
-      "line_sha256": "sha256:606ef555877acda7b9ff65d6e0533ae3b8a960bc2c1a0dccc0c0c91562759490"
+      "line_sha256": "sha256:5eb50a8dcab2d0709ab26b98fe6e2b8bc722fc14fd8931e503a7ec4f60eed5a1"
     }
   ],
   "errors": [],

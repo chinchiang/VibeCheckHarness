@@ -6,7 +6,7 @@
 > 每個條目的錨點只由證據 ID 決定，例如 `ledger.md#providers-10`。
 > **查核日期**：未另標示的條目最後一次查核不早於 2026-09-23；之後重查過的條目另標「查核日期」。超過 180 天的條目在作為里程碑或法務閘門的依據前要重查（`python tools/build_evidence_ledger.py --age-report`）。
 
-總計 460 條：C 已更正（原主張被推翻） 7、P 部分查證 64、V 已查證 389
+總計 461 條：C 已更正（原主張被推翻） 7、P 部分查證 65、V 已查證 389
 
 ## 目錄
 - [多代理編排框架與模型閘道（orchestration）](#orchestration)
@@ -411,9 +411,10 @@
 ### <a name="orchestration-56"></a>E:orchestration-56
 
 - **狀態**：V 已查證
-- **主張**：PyPI metadata (checked 2026-09-24): hypothesis 6.168.1, summary 'The property-based testing library for Python', license MPL-2.0, requires_python &gt;=3.10.
-- **查核**：No correction.
-- **來源**：<https://pypi.org/pypi/hypothesis/json>
+- **主張**：PyPI metadata (checked 2026-12-07): hypothesis 6.170.32, summary 'The property-based testing library for Python', license_expression MPL-2.0, requires_python &gt;=3.11; its only unconditional runtime dependency is sortedcontainers (2.4.0, Apache 2.0 classifier).
+- **查核**：2026-12-07 (#99): re-checked for pinning in requirements-dev.txt; the 2026-09-24 check named 6.168.1 and requires_python &gt;=3.10.
+- **查核日期**：2026-12-07
+- **來源**：<https://pypi.org/pypi/hypothesis/6.170.32/json> ｜ <https://pypi.org/pypi/sortedcontainers/2.4.0/json>
 
 ### <a name="orchestration-57"></a>E:orchestration-57
 
@@ -467,6 +468,14 @@
 - **查核**：Single check against the PyPI JSON API; not re-checked by a second reviewer.
 - **查核日期**：2026-12-06
 - **來源**：<https://pypi.org/pypi/typing-inspection/0.4.5/json>
+
+### <a name="orchestration-64"></a>E:orchestration-64
+
+- **狀態**：P 部分查證
+- **主張**：PyPI metadata (checked 2026-12-07): hypothesis-jsonschema 0.23.2 (uploaded 2026-10-27), license 'MPL 2.0' with the classifier 'License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)', requires_python &gt;=3.11, requires hypothesis&gt;=6.170.10 and jsonschema&gt;=4.18.0. The repository LICENSE file is the Mozilla Public License Version 2.0. Its description says JSON Schema drafts 04, 05 and 07 are fully tested and working; 2020-12 is not claimed.
+- **查核**：Single check against the PyPI JSON API and the repository LICENSE file; not re-checked by a second reviewer.
+- **查核日期**：2026-12-07
+- **來源**：<https://pypi.org/pypi/hypothesis-jsonschema/0.23.2/json> ｜ <https://raw.githubusercontent.com/python-jsonschema/hypothesis-jsonschema/master/LICENSE>
 
 **本主題研究限制（研究代理自述）**
 

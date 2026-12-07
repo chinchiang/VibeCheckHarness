@@ -6,7 +6,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Annotated
 
-from pydantic import AwareDatetime, ConfigDict, Field
+from pydantic import ConfigDict, Field
 from vibecheck.models.base import SchemaModel
 
 from . import common_schema
@@ -75,7 +75,7 @@ class Feedback(SchemaModel):
         ),
     ]
     signed_by: SignedBy
-    signed_at: AwareDatetime
+    signed_at: str
     signatures: Annotated[list[common_schema.Signature], Field(max_length=1)]
     co_signed_by: Annotated[
         CoSignedBy | None,
