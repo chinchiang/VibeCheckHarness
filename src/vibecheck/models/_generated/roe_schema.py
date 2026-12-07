@@ -579,7 +579,7 @@ class Roe(SchemaModel):
     stop_conditions: Annotated[
         StopConditions,
         Field(
-            description='覆寫 toolkit.yaml 的預設（docs/03 §7.3）；沒寫的鍵用預設值。validator 檢查覆寫值不比預設寬鬆。'
+            description='覆寫 toolkit.yaml 的預設（docs/03 §7.3）；沒寫的鍵用預設值。validator 檢查覆寫值不比預設寬鬆（E-ROE-STOP）：數值一律不高於預設，rate_limited_429 的三個欄位逐一比對，其中只有 rate_limited_429.window_seconds 是不低於預設。'
         ),
     ]
     data_handling: DataHandling
