@@ -395,18 +395,11 @@
       "description": "v0.7（審查 r8）：完整 40 字元的 git commit SHA-1；短 SHA 會削弱建置識別（E-RESULT-BUILD）"
     },
     "owasp_llm_version": {
-      "anyOf": [
-        {
-          "enum": [
-            "2025",
-            "2026"
-          ]
-        },
-        {
-          "type": "null"
-        }
+      "enum": [
+        "2025",
+        "2026"
       ],
-      "description": "B2 實際使用的 OWASP LLM 版本（委任設定或 toolkit 預設）；W-only 與 Lane A 為 null"
+      "description": "本 run 使用的 OWASP LLM 版本：委任設定的 owasp_llm_version，沒有設定時為 toolkit 的 owasp_llm_default；run_init 時寫入，每個 run（含 W-only 與 Lane A）都記錄，不是 null（E-RUN-OWASP；#120）。B2 的分類以它為準"
     },
     "calibration_version": {
       "anyOf": [

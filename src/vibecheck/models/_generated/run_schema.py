@@ -514,9 +514,9 @@ class RunRunRunstate(SchemaModel):
         ),
     ]
     owasp_llm_version: Annotated[
-        OwaspLlmVersion | None,
+        OwaspLlmVersion,
         Field(
-            description='B2 實際使用的 OWASP LLM 版本（委任設定或 toolkit 預設）；W-only 與 Lane A 為 null'
+            description='本 run 使用的 OWASP LLM 版本：委任設定的 owasp_llm_version，沒有設定時為 toolkit 的 owasp_llm_default；run_init 時寫入，每個 run（含 W-only 與 Lane A）都記錄，不是 null（E-RUN-OWASP；#120）。B2 的分類以它為準'
         ),
     ]
     calibration_version: Annotated[
