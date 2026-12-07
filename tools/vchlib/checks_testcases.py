@@ -12,7 +12,7 @@ from .canonical import content_hash
 from .checks_engagement import consolidation_person, profile
 from .checks_gates import run_start
 from .checks_roe import proven_reads
-from .checks_signatures import MAX_CLOCK_SKEW, verify_signature
+from .checks_signatures import MAX_CLOCK_SKEW, check_backdating, verify_signature
 from .context import Ctx
 from .report import Report, anchored_seqs, doc_guard, ts
 
@@ -325,6 +325,10 @@ def g_report_withdrawal(R: Report, c: Ctx):
             if R.check(ok, "E-REPORT-WITHDRAWAL", w, "a withdrawal carries one signature per signer, in order, by their keys"):
                 for g, s in zip(sigs, signers):
                     verify_signature(R, c, w, crypto.signing_payload(x), g, at, s.get("role"))
+                # 2026-12-07 review A3: withdrawn_at is what the document says about itself, and a withdrawal is not in
+                # any audit log (docs/06 §1.8), so nothing shows when it was first seen. As for an engagement no G0a
+                # ever verified: a key the registry knows as retired or expired cannot sign it, whatever time it names
+                check_backdating(R, c, w, x, None, "withdrawn_at")
 
 
 def feedback_record_event(c: Ctx, f: dict):

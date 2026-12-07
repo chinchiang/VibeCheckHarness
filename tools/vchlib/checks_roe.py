@@ -215,11 +215,9 @@ def g_roe(R: Report, c: Ctx):
         for m in acts.get("denied_modes", []):
             R.check(safety.registry_entry(c.tools, m) is not None, "E-ROE-TOOLS", w, f"denied mode {m!r} is not registered")
     with doc_guard(R, "roe.yaml (stop_conditions)"):
-        defaults = tk.get("stop_condition_defaults") or {}
-        for k, val in (r.get("stop_conditions") or {}).items():
-            if k in defaults and isinstance(val, (int, float)) and isinstance(defaults[k], (int, float)):
-                stricter = val >= defaults[k] if k.startswith("min_") else val <= defaults[k]
-                R.check(stricter, "E-ROE-STOP", w, f"stop_conditions.{k}={val} is looser than the toolkit default {defaults[k]}")
+        for key, val, default in stop_overrides(r.get("stop_conditions") or {}, tk.get("stop_condition_defaults") or {}):
+            stricter = val >= default if key in STOP_HIGHER_IS_STRICTER else val <= default
+            R.check(stricter, "E-ROE-STOP", w, f"stop_conditions.{key}={val} is looser than the toolkit default {default}")
         R.check(bool((r.get("stop_conditions") or {}).get("contacts")), "E-ROE-STOP", w, "stop_conditions.contacts must not be empty")
         hu = (r.get("stop_conditions") or {}).get("health_url")
         if hu is not None:
@@ -406,6 +404,31 @@ def platform_of(host: str | None) -> str | None:
         if h == suffix or h.endswith("." + suffix):
             return plat
     return None
+
+
+# 2026-12-07 review A2. A ROE may only tighten the stop conditions (docs/03 §7.3). Every threshold stops the run sooner
+# when it is lower -- also min_window_requests, the number of requests a window needs before its ratios are judged at all
+# (the first version read "min_" as "higher is stricter", so a ROE could put the 5xx check off for good) -- except the
+# window the 429 responses are counted in: a longer one reaches the count sooner.
+STOP_HIGHER_IS_STRICTER = frozenset({"rate_limited_429.window_seconds"})
+
+
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def stop_overrides(overrides: dict, defaults: dict):
+    """(key, ROE value, toolkit default) of every numeric stop condition the ROE overrides, the fields of an object such
+    as rate_limited_429 one by one ("rate_limited_429.count"). Anything that is not a number on both sides is left to
+    the schema."""
+    for k, val in overrides.items():
+        default = defaults.get(k)
+        if isinstance(val, dict) and isinstance(default, dict):
+            for sub, v in val.items():
+                if _number(v) and _number(default.get(sub)):
+                    yield f"{k}.{sub}", v, default[sub]
+        elif _number(val) and _number(default):
+            yield k, val, default
 
 
 def chain_platforms(chain) -> dict[str, str]:

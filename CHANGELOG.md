@@ -4,6 +4,26 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 修正：validator 三個沒照文件檢查的規則（2026-12-08）
+
+2026-12-07 全面審查的發現 A1～A3（核實成立的缺陷，附重現方式）。schema 的結構、範例、錯誤碼清單與 `rule_version` 都不變；6 份 bundle 的 issue 清單與修正前相同。**原本通過的錯誤輸入現在不通過。**
+
+- **A1 `STOPPED` 的 run 由誰續跑**（`E-AUDIT-ACTOR`）
+  - 文件：[03 §5.6](docs/03-system-architecture.md#56-中止與-suspendedstopped-的恢復)「`STOPPED`：需由 ROE 的 `test_lead` 簽署 resume 紀錄」。validator 只檢查金鑰登錄的角色（`E-SIG-ROLE`）；登錄是全組織共用的，別的委任的測試負責人也能讓因停止條件而停下的 run 繼續。
+  - 重現：登錄裡 heidi 另有 `test_lead` 角色（不是本 ROE 的簽署人），由她簽 `from_status: STOPPED` 的 `run_resume` → 修正前沒有錯誤。
+  - 修正：bundle 有 ROE 時，`actor.id` 必須是 ROE `signatories` 中 `role: test_lead` 的人。**沒有 ROE 的 bundle（只做白箱的委任）沒有這個人可比，仍只看登錄角色**——這一點文件沒寫，是這次的判斷。
+- **A2 ROE 只能收緊停止條件**（`E-ROE-STOP`）
+  - 文件：`roe.schema.json`「validator 檢查覆寫值不比預設寬鬆」；[03 §7.3](docs/03-system-architecture.md#73-限速與停止條件)「視窗內至少 20 個請求才判定」。validator 只比對數值型的鍵，物件型的 `rate_limited_429` 從未比對；並把 `min_window_requests` 讀成「不低於預設」，方向相反（值越大，5xx 比例越晚才開始判定）。README 的錯誤碼表也寫成錯的方向。
+  - 重現：`rate_limited_429: {count: 100000, …}`、`min_window_requests: 100000` → 修正前都沒有錯誤；`min_window_requests: 5`（更嚴）反而報錯。
+  - 修正：數值一律不高於預設；`rate_limited_429` 的三個欄位逐一比對（訊息指出 `rate_limited_429.count` 這樣的子鍵），其中 `rate_limited_429.window_seconds` 是不低於預設（計數的時間越長越容易達到次數）。**頂層 `window_seconds` 的方向文件沒有定義，維持原本的「不高於預設」。**
+- **A3 報告撤回的簽章時間**（`E-SIG-BACKDATED`）
+  - 撤回文件不在任何稽核檔上（[06 §1.8](docs/06-security-legal-limitations.md#18-工件完整性矩陣)），`withdrawn_at` 是自報的；validator 只以它驗章。金鑰已退役（非外洩）或已到期的人，把 `withdrawn_at` 填回有效期內就能通過。委任設定與 ROE 有 `check_backdating` 擋這件事。
+  - 重現：heidi 的金鑰在 2026-11-01 退役，撤回文件寫 `withdrawn_at: 2026-10-07` → 修正前沒有錯誤。
+  - 修正：對撤回文件套用同一個 `check_backdating`，以「沒有首次見到的時間」處理（與從未經 G0a 驗證的委任設定相同）：金鑰已在登錄中撤銷，或登錄簽發時已到期 → `E-SIG-BACKDATED`。
+  - **代價**：合法的舊撤回，在簽署者的金鑰日後輪替之後會不通過，要以現行金鑰重簽一份（06 §1.9 第 4 點已補上）。讓撤回有已錨定的收件時間是規格變更，記為 [09 BL-85](docs/09-backlog.md)。
+- **回歸測試**：`tests/test_validator_rule_gaps.py`（29 項）。修正前的 `bd7607c` 上能執行的 28 項有 11 項失敗（A1：3、A2：6、A3：2）。突變清單 `tests/mutations/validator_rule_gaps.json`（19 項）。沒有放寬或收緊過頭：ROE 的 test_lead 仍可續跑、`SUSPENDED` 的規則不變；每個門檻等於預設或更嚴都通過；範例撤回文件、尚未到期的金鑰仍通過，外洩的金鑰仍報 `E-SIG-COMPROMISED`。
+- **既有測試**：沒有調整。
+
 ## 修正：runtime 的 G0a 比 validator 寬鬆（2026-12-08）
 
 2026-12-07 全面審查的發現 R1～R3（核實成立的缺陷，附重現方式）。只改 runtime（`src/vibecheck`）；規格的規則、schema、validator 與 `rule_version` 都不變。

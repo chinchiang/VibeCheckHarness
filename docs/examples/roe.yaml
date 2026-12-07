@@ -127,7 +127,7 @@ rate_limits:
   zap_delay_ms_min: 200          # ZAP 預設 delayInMs=0（E:blackbox-06）
   zap_max_scan_minutes: 60       # ZAP 預設不限時
 
-stop_conditions:                 # 沒寫的欄位用 toolkit.yaml 預設；覆寫值只能更嚴
+stop_conditions:                 # 沒寫的欄位用 toolkit.yaml 預設；覆寫值只能更嚴（數值不高於預設；E-ROE-STOP）
   max_5xx_ratio: 0.05
   max_p95_latency_ms: 3000
   health_url: "https://api.staging.example.com/healthz"

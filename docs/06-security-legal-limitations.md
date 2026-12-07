@@ -207,7 +207,7 @@
    - 驗證器對含有已外洩金鑰簽章的 bundle 一律報錯；影響清單用 `vibecheck keys impact --fingerprint` 產生（BL-53）。
 2. **組織根金鑰輪替或外洩**：新根金鑰簽署新版金鑰登錄，舊根金鑰為它背書一次（交叉簽章）；外洩時沒有背書，所有委任設定重簽、所有 run 重跑 G0a。在 U-07 決定前，根金鑰只能離線持有。
 3. **Audit Writer 或 Z3 外洩**：稽核鏈只能偵測不能防止（§1.7）。Z3 金鑰外洩 → 撤銷並重發，之前的錨點副簽仍以舊金鑰（撤銷時間前）驗證；外洩時間之後的 run 一律視為不可信，重跑。Audit Writer 被攻破 → 同時握有 Z1 的人可以整條重寫（§3 #16），所以客戶方的 WORM 錨點是唯一的防線；沒有外部錨點的委任要在報告首頁寫明。
-4. **報告撤回**：發現已交付的報告有錯（例如被推翻的確認、失效的核准）時，由測試負責人與一位資安審查者簽署一份委任層級的 `report-withdrawal` 文件（[schema](schemas/report-withdrawal.schema.json)）：`withdrawn_report_id` 指向舊報告，有新版報告時 `superseded_by_report_id` 指向它（新版報告來自較晚開始的另一個 run，因為每個 run 只有一份報告），並記錄理由與通知客戶的時間（以委任設定的聯絡人通知）。舊報告在 CAS 保留。撤回不寫進舊 run 的稽核檔：那個 run 已經以 `run_end` 錨點結束，再加一行就是重開已結束的 run（`E-AUDIT-TAIL`）；所以撤回的信任錨是兩位簽署者的簽章，不是稽核鏈（`E-REPORT-WITHDRAWAL`，審查 r12）。範例：主 bundle 的 [`report-withdrawal.example.json`](schemas/examples/report-withdrawal.example.json)（BL-54）。
+4. **報告撤回**：發現已交付的報告有錯（例如被推翻的確認、失效的核准）時，由測試負責人與一位資安審查者簽署一份委任層級的 `report-withdrawal` 文件（[schema](schemas/report-withdrawal.schema.json)）：`withdrawn_report_id` 指向舊報告，有新版報告時 `superseded_by_report_id` 指向它（新版報告來自較晚開始的另一個 run，因為每個 run 只有一份報告），並記錄理由與通知客戶的時間（以委任設定的聯絡人通知）。舊報告在 CAS 保留。撤回不寫進舊 run 的稽核檔：那個 run 已經以 `run_end` 錨點結束，再加一行就是重開已結束的 run（`E-AUDIT-TAIL`）；所以撤回的信任錨是兩位簽署者的簽章，不是稽核鏈（`E-REPORT-WITHDRAWAL`，審查 r12）。`withdrawn_at` 因此是自報的時間：簽署者的金鑰一旦在金鑰登錄中撤銷或到期，這份撤回就不再通過驗證（`E-SIG-BACKDATED`，與從未經 G0a 驗證的委任設定同一條規則），要由持有現行金鑰的簽署者重簽一份；讓撤回有已錨定的收件時間是 [09 BL-85](09-backlog.md)。範例：主 bundle 的 [`report-withdrawal.example.json`](schemas/examples/report-withdrawal.example.json)（BL-54）。
 5. **備份與還原**：Z1 Postgres、CAS 與稽核檔每日備份到客戶指定的儲存，保留期限依 §2.2；還原演練每季一次，演練結果寫入 `restore_drill` 事件（BL-55）。
 6. **外洩通報**：涉及客戶資料的事件依 §2.2 的通報時限，由管理層聯絡人負責（BL-56）。
 

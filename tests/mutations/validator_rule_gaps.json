@@ -1,0 +1,138 @@
+{
+ "tests": "tests/test_validator_rule_gaps.py",
+ "mutations": [
+  {
+   "name": "A1: anybody with the registry role resumes a STOPPED run",
+   "file": "tools/vchlib/checks_signatures.py",
+   "old": "                            R.check(actor.get(\"id\") in leads, \"E-AUDIT-ACTOR\", where,",
+   "new": "                            R.check(True, \"E-AUDIT-ACTOR\", where,",
+   "k": "not_the_roe_s or another_signatory or without_the_role"
+  },
+  {
+   "name": "A1: any signatory of the ROE counts as its test lead",
+   "file": "tools/vchlib/checks_signatures.py",
+   "old": "if isinstance(s, dict) and s.get(\"role\") == \"test_lead\"}",
+   "new": "if isinstance(s, dict)}",
+   "k": "another_signatory"
+  },
+  {
+   "name": "A1: a bundle without a ROE has nobody who may resume",
+   "file": "tools/vchlib/checks_signatures.py",
+   "old": "                        if c.roe:\n                            R.check(actor.get(\"id\") in leads",
+   "new": "                        if True:\n                            R.check(actor.get(\"id\") in leads",
+   "k": "without_a_roe"
+  },
+  {
+   "name": "A1: the ROE is never asked",
+   "file": "tools/vchlib/checks_signatures.py",
+   "old": "                        if c.roe:\n                            R.check(actor.get(\"id\") in leads",
+   "new": "                        if not c.roe:\n                            R.check(actor.get(\"id\") in leads",
+   "k": "not_the_roe_s or without_a_roe"
+  },
+  {
+   "name": "A1: a STOPPED resume needs no role",
+   "file": "tools/vchlib/checks_signatures.py",
+   "old": "                        need = \"test_lead\"\n                        # 2026-12-07 review A1",
+   "new": "                        need = None\n                        # 2026-12-07 review A1",
+   "k": "without_a_roe or without_the_role"
+  },
+  {
+   "name": "A2: every threshold may only go up",
+   "file": "tools/vchlib/checks_roe.py",
+   "old": "            stricter = val >= default if key in STOP_HIGHER_IS_STRICTER else val <= default",
+   "new": "            stricter = val <= default if key in STOP_HIGHER_IS_STRICTER else val >= default",
+   "k": "only_go_down or 429"
+  },
+  {
+   "name": "A2: the 429 window may only shrink",
+   "file": "tools/vchlib/checks_roe.py",
+   "old": "STOP_HIGHER_IS_STRICTER = frozenset({\"rate_limited_429.window_seconds\"})",
+   "new": "STOP_HIGHER_IS_STRICTER = frozenset()",
+   "k": "429"
+  },
+  {
+   "name": "A2: min_window_requests may only go up (the old reading)",
+   "file": "tools/vchlib/checks_roe.py",
+   "old": "STOP_HIGHER_IS_STRICTER = frozenset({\"rate_limited_429.window_seconds\"})",
+   "new": "STOP_HIGHER_IS_STRICTER = frozenset({\"rate_limited_429.window_seconds\", \"min_window_requests\"})",
+   "k": "only_go_down or no_more_requests"
+  },
+  {
+   "name": "A2: the top-level window is read as the 429 window",
+   "file": "tools/vchlib/checks_roe.py",
+   "old": "STOP_HIGHER_IS_STRICTER = frozenset({\"rate_limited_429.window_seconds\"})",
+   "new": "STOP_HIGHER_IS_STRICTER = frozenset({\"rate_limited_429.window_seconds\", \"window_seconds\"})",
+   "k": "only_go_down"
+  },
+  {
+   "name": "A2: the 429 object is not compared",
+   "file": "tools/vchlib/checks_roe.py",
+   "old": "        if isinstance(val, dict) and isinstance(default, dict):",
+   "new": "        if False:",
+   "k": "429 or true_is_not"
+  },
+  {
+   "name": "A2: a looser limit is accepted when equal is",
+   "file": "tools/vchlib/checks_roe.py",
+   "old": "else val <= default\n",
+   "new": "else val <= default * 2\n",
+   "k": "only_go_down"
+  },
+  {
+   "name": "A2: a field of the 429 rule is reported under the rule's name",
+   "file": "tools/vchlib/checks_roe.py",
+   "old": "                    yield f\"{k}.{sub}\", v, default[sub]",
+   "new": "                    yield k, v, default[sub]",
+   "k": "429 or true_is_not"
+  },
+  {
+   "name": "A2: true counts as a number",
+   "file": "tools/vchlib/checks_roe.py",
+   "old": "    return isinstance(value, (int, float)) and not isinstance(value, bool)",
+   "new": "    return isinstance(value, (int, float))",
+   "k": "true_is_not"
+  },
+  {
+   "name": "A2: a key without a default is compared with nothing",
+   "file": "tools/vchlib/checks_roe.py",
+   "old": "        elif _number(val) and _number(default):",
+   "new": "        elif _number(val):",
+   "k": "no_default"
+  },
+  {
+   "name": "A3: a withdrawal is not checked for back-dating",
+   "file": "tools/vchlib/checks_testcases.py",
+   "old": "                check_backdating(R, c, w, x, None, \"withdrawn_at\")\n",
+   "new": "",
+   "k": "withdrawal"
+  },
+  {
+   "name": "A3: the message names issued_at for a withdrawal",
+   "file": "tools/vchlib/checks_testcases.py",
+   "old": "                check_backdating(R, c, w, x, None, \"withdrawn_at\")",
+   "new": "                check_backdating(R, c, w, x, None)",
+   "k": "cannot_sign_a_withdrawal"
+  },
+  {
+   "name": "A3: a revoked key is judged by the time the document states",
+   "file": "tools/vchlib/checks_signatures.py",
+   "old": "            R.check(first_seen is not None and first_seen < rv, \"E-SIG-BACKDATED\", where,",
+   "new": "            R.check(first_seen is None or first_seen < rv, \"E-SIG-BACKDATED\", where,",
+   "k": "retired_after or still_say"
+  },
+  {
+   "name": "A3: the revocation message always says issued_at",
+   "file": "tools/vchlib/checks_signatures.py",
+   "old": "; {issued_field} alone cannot prove it was signed before\")\n        # v0.5",
+   "new": "; issued_at alone cannot prove it was signed before\")\n        # v0.5",
+   "k": "retired_after"
+  },
+  {
+   "name": "A3: the expiry message always says issued_at",
+   "file": "tools/vchlib/checks_signatures.py",
+   "old": "                    + f\"; {issued_field} alone cannot prove it was signed before\")",
+   "new": "                    + \"; issued_at alone cannot prove it was signed before\")",
+   "k": "knows_as_expired"
+  }
+ ]
+}
