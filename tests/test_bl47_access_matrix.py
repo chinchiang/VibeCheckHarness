@@ -10,7 +10,7 @@ from conftest import doc
 from vchlib.checks import report_metrics, run_all
 from vchlib.checks_testcases import access_matrix_cells
 from vchlib.context import Ctx
-from vchlib.derive import approval_hash
+from vchlib.canonical import invariants_approval_hash
 
 RUN_ID = "run-2026-09-23-001"
 WS = ("workspace_member", "workspace_document")
@@ -35,7 +35,7 @@ def test_only_the_uploader_may_change_it(b):
 
 def test_g1_signs_the_matrix_with_the_rows(b):
     g1 = doc(b, "gate-record.g1.example.json").data
-    assert g1["artifact"]["sha256"] == approval_hash(doc(b, "invariants.yaml").data)
+    assert g1["artifact"]["sha256"] == invariants_approval_hash(doc(b, "invariants.yaml").data)   # #119: no signoff in it
     assert run_all(b).errors == []
 
 

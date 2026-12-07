@@ -3,7 +3,7 @@
 
 The same inputs go through both copies and must give the same result, so the two cannot drift apart silently.
 Ported so far: canonical (JCS and the content hashes), yamlstrict and jsonstrict (#100), crypto (#109), and the
-registry signature check with its time parsing (#111), and the cluster fingerprint and rubric tables (#103).
+registry signature check with its time parsing (#111), the cluster fingerprint and rubric tables (#103), and the G1 approval view of the invariants (#119).
 """
 
 import json
@@ -234,3 +234,19 @@ def test_with_no_resolvable_input_both_copies_rate_a_cluster_alike(bucket):
     cluster = {"run_id": "run-without-context", "origin": "tool_only", "cwe_bucket": bucket,
                "canonical_location": {"file": "a.ts", "symbol": "a.ts::f"}}
     assert base_severity(bucket) == derive.rubric_severity(Index(Bundle(ROOT)), cluster)
+
+
+INVARIANTS = sorted((ROOT / "docs").rglob("invariants.yaml"))
+
+
+@pytest.mark.parametrize("path", INVARIANTS, ids=lambda p: str(p.relative_to(ROOT)))
+def test_both_copies_hash_the_invariants_approval_view_alike(path):
+    doc = ref_yamlstrict.load(path.read_text(encoding="utf-8"))
+    resigned = {**doc, "signoff": {"gate_record_id": "GR-G1-other", "status": "ACCEPTED"},
+                "invariants": [{**i, "signoff": {"gate": "G1", "gate_record_id": "GR-G1-other", "status": "ACCEPTED"}}
+                               for i in doc["invariants"]]}
+    edited = {**doc, "invariants": [{**doc["invariants"][0], "text": "edited"}, *doc["invariants"][1:]]}
+    for variant in (doc, resigned, edited):
+        assert canonical.invariants_approval_hash(variant) == ref_canonical.invariants_approval_hash(variant)
+    assert canonical.invariants_approval_hash(resigned) == canonical.invariants_approval_hash(doc)
+    assert canonical.invariants_approval_hash(edited) != canonical.invariants_approval_hash(doc)

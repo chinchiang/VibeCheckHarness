@@ -6,7 +6,7 @@
   "round": 1,
   "artifact": {
     "kind": "invariants",
-    "sha256": "sha256:63f7decc0f82688ab87a952fe705fa3f3b6a9a1ce492c81109898cc2b401edae"
+    "sha256": "sha256:96dfab52223e49bac3f4b87793b811477887c0fc12bdbe47c6437d3d15e44417"
   },
   "job_id": null,
   "g4_gate_record_id": null,
@@ -46,7 +46,7 @@
       "signer": "frank",
       "key_fingerprint": "ed25519:SHA256:jxVczmwwV1UVWwc1NkHUt22Xr+cvAoyjbxumX4TLJE0",
       "alg": "ed25519",
-      "value": "1FYVXJOBiFfKNefNJWnyZt8nRgdWw9cildIQZhgYbiOe06UZd6MfDE3MHjfJoolKPX24Him3WToSPy0nqw4mAg=="
+      "value": "W/rmTjvSIKfFvyGDAH/g/HMMJovhnF7nPFxixcyLAGS8Y8PxoF2a+5XGHz3Xs5nv5RNkzP1BT5DSd2VjEIHJDw=="
     }
   ]
 }

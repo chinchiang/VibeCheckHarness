@@ -37,13 +37,6 @@
       "k": "g0a_verifies or g1_approves"
     },
     {
-      "name": "the invariants' items are signed off after the G1 artifact hash",
-      "file": "src/vibecheck/gates/writer.py",
-      "old": "    for item in doc.get(\"invariants\") or []:\n        item[\"signoff\"] = {\"gate\": \"G1\", \"gate_record_id\": gate_record_id, \"status\": \"ACCEPTED\"}\n    writer.append(\"gate_opened\"",
-      "new": "    writer.append(\"gate_opened\"",
-      "k": "g1_approves"
-    },
-    {
       "name": "the run does not pin the approved invariants",
       "file": "src/vibecheck/gates/writer.py",
       "old": "    record[\"invariants_ref\"] = content_hash(doc)\n",
@@ -55,6 +48,13 @@
       "file": "src/vibecheck/gates/writer.py",
       "old": "    gate_record[\"signatures\"] = [crypto.sign_document(gate_record, a.person_id, a.key) for a in approvers]",
       "new": "    gate_record[\"signatures\"] = []",
+      "k": "g1_approves"
+    },
+    {
+      "name": "#119: G1 approves its own record id again (the shallow approval hash)",
+      "file": "src/vibecheck/gates/writer.py",
+      "old": "\"sha256\": invariants_approval_hash(doc)}",
+      "new": "\"sha256\": approval_hash(doc)}",
       "k": "g1_approves"
     }
   ]
