@@ -542,7 +542,7 @@ class ToolAdapter(ABC):
    - **跨欄位檢查**：以 Pydantic validator 實作，而且 validator 必須與 `tools/validate_schemas.py` 的檢查一一對應（在測試中列出對照）。
 5. **契約測試**（`tests/contract/`）：
    - (a) `docs/schemas/examples/` 的每個範例，都要能「解析 → Pydantic → `model_dump(mode="json", exclude_unset=True)` → 以 jsonschema 驗證 → JCS」，並且與原檔的 JCS **逐位元組相同**。v0.4 寫的 `exclude_none=False` 會替範例中省略的選填欄位補出 `null`（目前有 8 個範例省略選填欄位，例如叢集的 `canonical_location.endpoint`），`exclude_none=True` 又會刪掉範例中明寫的 `null`，兩者都做不到逐位元組相同；`exclude_unset=True` 只輸出原檔有的欄位，省略的與明寫 `null` 的都保留原樣。
-   - (b) 以 Hypothesis 從 schema 產生隨機實例（Hypothesis 6.168.1，MPL-2.0 [V][E:orchestration-56][V][E:whitebox-47]），做同樣的往返檢查。
+   - (b) 以 Hypothesis 從 schema 產生隨機實例（Hypothesis 6.170.32，MPL-2.0 [V][E:orchestration-56][V][E:whitebox-47]；實例由 hypothesis-jsonschema 0.23.2 產生，MPL 2.0 [P][E:orchestration-64]），做同樣的往返檢查。hypothesis-jsonschema 只保證 draft 04／05／07，所以測試以原 schema 再驗證每個實例；產生時陣列最多 2 項、遞迴展開一層，`date-time` 與 `uri` 用自訂策略涵蓋容易被正規化的寫法（`tests/test_model_properties.py`，#99）。
    - (c) 每個 schema 都要有至少一個應該被拒絕的反例。
 6. **送給 LLM 的 schema**：
    - 由 `gateway/schema_degrade.py`（移植自 `degrade_for_llm`）從同一份 schema 降階，產生各廠商都能接受的子集（[03 §8.3](03-system-architecture.md#83-結構化輸出跨廠商最小公約數)）。

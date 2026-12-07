@@ -22,7 +22,7 @@
   "data_class": "C",
   "toolkit_config_ref": "sha256:143294486e4cf2129db888a3f04c565b4f2bedcbc281fd82a1aa034c4ead0a66",
   "key_registry_ref": "sha256:662ddb7e4279a3fd4408359f96b554dd35bf91f29442645ce9587963477c4c94",
-  "engagement_ref": "sha256:ef3ac6c541420a70dacecc6e8d6686978311a0c814de086fab5bc9a89d0a1618",
+  "engagement_ref": "sha256:18a12fbf4942ecd79fa5654b70be2e2467434f7d3d9eef90190d508615e500ff",
   "config_refs": {
     "models": {
       "path": "docs/examples/models.yaml",
@@ -132,7 +132,7 @@
       "gate_record_id": "GR-G0a-0002",
       "outcome": "VERIFIED",
       "round": 1,
-      "subject_hash": "sha256:ef3ac6c541420a70dacecc6e8d6686978311a0c814de086fab5bc9a89d0a1618",
+      "subject_hash": "sha256:18a12fbf4942ecd79fa5654b70be2e2467434f7d3d9eef90190d508615e500ff",
       "job_id": null,
       "opened_at": "2026-10-07T10:00:00+08:00",
       "decided_at": "2026-10-07T10:01:00+08:00"
@@ -217,31 +217,31 @@
   "audit_anchors": [
     {
       "seq": 7,
-      "line_sha256": "sha256:57a96f989b78e3aea4614599a5b14324596a7405e4ffab851579de14965f7dd3"
+      "line_sha256": "sha256:15ce1ad26b1d4b228ef7fd9d1aefcac4c9e5c326bfc14129e645652424e6811a"
     },
     {
       "seq": 11,
-      "line_sha256": "sha256:11bf63507312cb6a1d50b68746a59c649752821f308bb6fd916a90f5e9e2494e"
+      "line_sha256": "sha256:5092c02a803f5b442fb676990542b077c8e2788b7fe13888903679152f7edcdb"
     },
     {
       "seq": 14,
-      "line_sha256": "sha256:98e20bc4630bf4f8de3799d4df7caa5bace765f766fe07c8c07e06142f98cc02"
+      "line_sha256": "sha256:449eb14ded233c49ff7e35de79cda598f53a61c5332e9101271986dc46e5b4b2"
     },
     {
       "seq": 19,
-      "line_sha256": "sha256:c2ebec39d2c713c7a74e20342652bb81607d1560938334d4e83fb85f51f50762"
+      "line_sha256": "sha256:ff164807f1be2fb332ca91286b55ad3ea47a6943e8c601d35e1884152c3a7e30"
     },
     {
       "seq": 23,
-      "line_sha256": "sha256:2ac9af7a8d2d4ef3136a68cc8d2e090d75c38f89160053d8016fcd2dd5d5e9d5"
+      "line_sha256": "sha256:5ed1c734c44c143ec1ac7e426906fe3ed6ac3d3202e334205ed46c2077656b4d"
     },
     {
       "seq": 25,
-      "line_sha256": "sha256:072f35a43aafb638f1e5edf59f51c69f88e07de9aaa9ecc24c6d5ba6092407df"
+      "line_sha256": "sha256:ff8d09f2efcc61200e88d32b7b367f3ed4f774af6b6c93bb63b4dde9a31688cf"
     },
     {
       "seq": 27,
-      "line_sha256": "sha256:df6b18b77d0807109c6d3f8df614846db7d9a8f41f7fd1cf15d42255fcd2b2ca"
+      "line_sha256": "sha256:01a8b3be064ecc787f63a826af43c4e1d5f7a7b110cc5d37adffc82896967228"
     }
   ],
   "errors": [],

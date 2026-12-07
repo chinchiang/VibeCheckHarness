@@ -1,0 +1,26 @@
+{
+  "tests": "tests/test_model_properties.py",
+  "mutations": [
+    {
+      "name": "a model turns an RFC 3339 time into a datetime again",
+      "file": "src/vibecheck/models/_generated/common_schema.py",
+      "old": "class Datetime(RootModel[str]):\n    root: Annotated[str, Field(description='RFC 3339，必須帶時區位移')]",
+      "new": "class Datetime(RootModel[__import__('pydantic').AwareDatetime]):\n    root: Annotated[__import__('pydantic').AwareDatetime, Field(description='RFC 3339，必須帶時區位移')]",
+      "k": "survives and key-registry"
+    },
+    {
+      "name": "a model turns a URL into a pydantic URL again",
+      "file": "src/vibecheck/models/_generated/roe_schema.py",
+      "old": "    policy_url: str\n",
+      "new": "    policy_url: __import__('pydantic').AnyUrl\n",
+      "k": "survives and roe"
+    },
+    {
+      "name": "a model accepts a document without one of its required fields",
+      "file": "src/vibecheck/models/_generated/licenses_schema.py",
+      "old": "    components: Annotated[list[Component], Field(min_length=1)]",
+      "new": "    components: Annotated[list[Component], Field(min_length=1)] | None = None",
+      "k": "refuse and licenses"
+    }
+  ]
+}

@@ -21,7 +21,7 @@
   "data_class": "C",
   "toolkit_config_ref": "sha256:143294486e4cf2129db888a3f04c565b4f2bedcbc281fd82a1aa034c4ead0a66",
   "key_registry_ref": "sha256:662ddb7e4279a3fd4408359f96b554dd35bf91f29442645ce9587963477c4c94",
-  "engagement_ref": "sha256:24f40ad4cf818ed30bb87c2badacd506e3abfd6fb20293f4d4fc643d16239479",
+  "engagement_ref": "sha256:a5535954fd965e7947fbe6b697b195ec8c52ccee9bbcfc3c8d5cd945630e855c",
   "config_refs": {
     "models": {
       "path": "docs/examples/models.yaml",
@@ -131,7 +131,7 @@
       "gate_record_id": "GR-G0a-0002",
       "outcome": "VERIFIED",
       "round": 1,
-      "subject_hash": "sha256:24f40ad4cf818ed30bb87c2badacd506e3abfd6fb20293f4d4fc643d16239479",
+      "subject_hash": "sha256:a5535954fd965e7947fbe6b697b195ec8c52ccee9bbcfc3c8d5cd945630e855c",
       "job_id": null,
       "opened_at": "2026-10-07T10:00:00+08:00",
       "decided_at": "2026-10-07T10:01:00+08:00"
@@ -206,27 +206,27 @@
   "audit_anchors": [
     {
       "seq": 7,
-      "line_sha256": "sha256:50956c896102822c42a4ece5bd2675b1ce4a194f3a6571d8a26742edce6674ef"
+      "line_sha256": "sha256:e4f1b0a147fefce848f8384baf7a9181a21c4688f7cde6b119915ef96cfe9dd9"
     },
     {
       "seq": 11,
-      "line_sha256": "sha256:053457e883da28cd77abc18f5b5a7cad6a0b8bbb4f25f757305c3fb70837def7"
+      "line_sha256": "sha256:f78924e0cc3ea06e042e4bc812ad194640e392dc48726f020f628895110a9c03"
     },
     {
       "seq": 14,
-      "line_sha256": "sha256:ca28dc5d4e6ab5b04f5a2ee03e3fc4d57414728712b100dea67d1d1f23e0bba0"
+      "line_sha256": "sha256:816e434b50f84c169d0d3294515cbe962b753657423391f7a77493b85bce12a9"
     },
     {
       "seq": 19,
-      "line_sha256": "sha256:377c604437a535bd6ee87c37cf9dce30d6716ae5acd877a8ba05fde97ec41059"
+      "line_sha256": "sha256:fcb78c235c4742f8cf553bc975c98343a75fc4b660fd0bc9ec97aecd01bc5363"
     },
     {
       "seq": 22,
-      "line_sha256": "sha256:ba3ff48cb96a064cee084d3dba305bf079d38f65d76dfec8869edeaccec3b131"
+      "line_sha256": "sha256:525002f746d99615ce5d029aa1e0339e9067c202c91f475956c4834f34140c76"
     },
     {
       "seq": 25,
-      "line_sha256": "sha256:57d2d676d5e5dcc37fd5e15788d0fac7755b9b23d6fe076ef61d68d7b6a231f9"
+      "line_sha256": "sha256:a3b23afc3e73c0d5fdde6e1d650e30811fc7dd51c852c6e2cdebb2b42b71554b"
     }
   ],
   "errors": [],

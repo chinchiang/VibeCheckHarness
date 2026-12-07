@@ -7,7 +7,7 @@ from datetime import date
 from enum import Enum, StrEnum
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, ConfigDict, Field, RootModel
+from pydantic import ConfigDict, Field, RootModel
 from vibecheck.models.base import SchemaModel
 
 
@@ -35,8 +35,8 @@ class Sha256OrNull(RootModel[Sha256 | None]):
     root: Sha256 | None
 
 
-class Datetime(RootModel[AwareDatetime]):
-    root: Annotated[AwareDatetime, Field(description='RFC 3339，必須帶時區位移')]
+class Datetime(RootModel[str]):
+    root: Annotated[str, Field(description='RFC 3339，必須帶時區位移')]
 
 
 class DatetimeOrNull(RootModel[Datetime | None]):

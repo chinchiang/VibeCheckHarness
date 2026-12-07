@@ -6,7 +6,7 @@ from __future__ import annotations
 from enum import Enum, StrEnum
 from typing import Annotated
 
-from pydantic import AwareDatetime, ConfigDict, Field, RootModel
+from pydantic import ConfigDict, Field, RootModel
 from vibecheck.models.base import SchemaModel
 
 
@@ -161,7 +161,7 @@ class Testresult(SchemaModel):
     job_id: Annotated[
         str | None, Field(description='B4 job ID（run.jobs 的鍵）；W4 為 null')
     ]
-    executed_at: AwareDatetime
+    executed_at: str
     target_ids: Annotated[
         list[TargetId],
         Field(
