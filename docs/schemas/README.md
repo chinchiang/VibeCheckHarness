@@ -126,7 +126,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 
 | 錯誤碼 | 規則 | 守住的測試 |
 |---|---|---|
-| `E-AUDIT-ACTOR` | `initiator_claim`／`run_resume`／`spot_check_result` 事件的 `actor.kind` 必須是 human；`actor.kind: human` 的 `actor.id` 必須是已登錄、非自動化帳號的人員；從 SUSPENDED 恢復的 `run_resume` 只能由該 run 的 `run_owner` 或發起者執行；審查 r12：`run_resume` 的 `payload.from_status` 必須是 `SUSPENDED` 或 `STOPPED`（之前缺了就當成 STOPPED） | `test_v04_round5_adjudication`、`test_v05_round6_group3`、`test_v05_round6_lowprio` 等 4 份 |
+| `E-AUDIT-ACTOR` | `initiator_claim`／`run_resume`／`spot_check_result` 事件的 `actor.kind` 必須是 human；`actor.kind: human` 的 `actor.id` 必須是已登錄、非自動化帳號的人員；從 SUSPENDED 恢復的 `run_resume` 只能由該 run 的 `run_owner` 或發起者執行；從 STOPPED 恢復的 `run_resume`，bundle 有 ROE 時 `actor.id` 必須是 ROE `signatories` 中 `role: test_lead` 的人（2026-12-07 審查：之前只由 `E-SIG-ROLE` 檢查金鑰登錄的角色，登錄是全組織共用的；沒有 ROE 的白箱委任仍只看登錄角色）；審查 r12：`run_resume` 的 `payload.from_status` 必須是 `SUSPENDED` 或 `STOPPED`（之前缺了就當成 STOPPED） | `test_validator_rule_gaps`、`test_v04_round5_adjudication`、`test_v05_round6_group3` 等 5 份 |
 | `E-AUDIT-ANCHOR` | 每個 `gate_decision` 之後緊接一個 `audit_anchor`；兩個錨點之間的事件數不超過 `toolkit.yaml` 的 `audit.anchor_interval_events`；`run.audit_anchors` 的每一項指名一個 `audit_anchor` 事件，且與稽核檔的錨點事件一一對應 | `test_v02_hardening` |
 | `E-AUDIT-ANCHOR-GAP` | Z3 對每個副簽的錨點編上本委任的遞增編號 `payload.anchor_counter`（在副簽範圍內）：所有 run 的錨點編號必須是 1、2、3…不重複、不缺號，而且依收件時間排序。只控制 Z1 的人把一個 run 截回較早的錨點（刪掉 B4 證據、G5、B5 裁決與報告）時，之後的錨點已經用過被刪掉的編號，所以會留下缺號 | `test_audit_log`、`test_v07_r9_anchor` |
 | `E-AUDIT-ANCHOR-MISMATCH` | `run.audit_anchors[].line_sha256` 必須等於稽核檔中該 `seq` 那一行原始位元組的 sha256，而且那一行是 `audit_anchor` 事件 | `test_v02_hardening` |
@@ -243,7 +243,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-ROE-SEED-MANIFEST` | （同一條規則也涵蓋 `E-SEED-SIDE-EFFECT`）ROE `db_access.seed_manifest_sha256` 等於 seed manifest 的內容 hash；W0 inventory 中 `writes: true` 的 GET／HEAD 端點都列在 `state_changing_reads`；審查 r7 1.5：W0 標為 `writes: true` 的端點不能列在 `read_only_endpoints` | `test_v04_round5_examples`、`test_v04_write_scope` |
 | `E-ROE-SIGNATORIES` | ROE 簽署人的角色必須涵蓋 G0b 的必要角色（test_lead、management、infrastructure_owner） | `test_bl66_run_gates` |
 | `E-ROE-SOD` | （同一條規則也涵蓋 `E-ROE-URL`、`E-ROE-PLATFORM`、`E-ROE-WHOAMI`、`E-ROE-RELAY-MODE`）https（http 只限 localhost），網址不得含反斜線或 userinfo（`user@host`），因為解析器對主機的讀法不一致；共用平台網域需 platform_project＋platform_policies；用到的角色需 whoami；adaptive relay 只在 full；ROE 簽署角色由不同人擔任；沒有 `technical_proof`（部署提供的 token 或回應標頭；資料庫用 `COMMENT ON DATABASE`）的共享平台目標只允許 S0 測試案例 | `test_v03_gates` |
-| `E-ROE-STOP` | `stop_conditions` 中與工具包預設同名的數值只能更嚴（`min_*` 不低於預設，其他不高於預設）；`contacts` 不能是空的 | `test_v06_r7_methodology` |
+| `E-ROE-STOP` | `stop_conditions` 中與工具包預設同名的數值只能更嚴：一律不高於預設（值越小越早停，包含 `min_window_requests`——視窗內累積多少請求才開始判定——與頂層的 `window_seconds`），唯一的例外是 `rate_limited_429.window_seconds` 不低於預設（計數 429 的時間越長越容易達到次數）；`rate_limited_429` 的三個欄位逐一比對，訊息指出子鍵；2026-12-07 審查之前只比對數值型的鍵（`rate_limited_429` 從未比對），並把 `min_*` 讀成不低於預設；`contacts` 不能是空的 | `test_v06_r7_methodology`、`test_validator_rule_gaps` |
 | `E-ROE-TARGETS` | ROE 目標的 ID 不重複；HTTP 目標只有 `base_url`、DB 目標只有 `endpoint`；所有權證明的方法與目標種類相符（DB 用 `db_comment`／`platform_project`） | `test_v05_round6_group4`、`test_v03_scope`、`test_validator_bypass_regressions` 等 4 份 |
 | `E-ROE-TOOLS` | `allowed_tools` 每一項都必須是 tools.yaml 中有 B4 可執行模式的工具；`denied_modes` 每一項都必須已登錄 | `test_bl66_run_gates` |
 | `E-ROE-TRANSFER` | （同一條規則也涵蓋 `E-ENG-TRANSFER`）data_class C 時，每個能收 C 級資料的雲端（非 Z4）家族有 `providers[].region` 與同區域的 `data_transfer.transfers[]`；跨出 `source_jurisdiction` 需要 `same_jurisdiction` 以外的機制與 reference；聲明者是委任設定簽署人。委任設定宣告跨境傳輸時，ROE `legal_review.scope.cross_border` 必須為 true | `test_jurisdictions_and_evidence_age`、`test_v04_legal_trust` |
@@ -292,19 +292,19 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-KR-REVOCATION` | `revoked_at` 與 `revocation_reason` 必須同時設定或同時為 null；`revoked_at` 不能晚於登錄的 `issued_at` | `test_bl66_trust` |
 | `E-KR-ROLLBACK` | 登錄的 `version` 必須是整數且 ≥ toolkit `key_registry.min_version`（防回滾）；審查 r12：也必須 ≥ 每個 run 已錨定的 `key_registry_loaded.version`——bundle 帶的登錄比 run 當時載入的舊，就是回滾（BL-43 不再只靠人記得調高 `min_version`） | `test_g0a_trust`、`test_v07_r12_run`、`test_validator` |
 | `E-KR-ROOT-PIN` | `org_root_public_key` 的指紋必須等於 toolkit `org_root_key.fingerprint` 的釘選值 | `test_g0a_trust`、`test_validator` |
-| `E-KR-ROOT-SIG` | 登錄必須恰好有一個由釘選根金鑰（`org_root`）做的簽章，且驗證通過 | `test_bl66_trust`、`test_g0a_trust` |
+| `E-KR-ROOT-SIG` | 登錄必須恰好有一個由釘選根金鑰（`org_root`）做的簽章，且驗證通過 | `test_bl66_trust`、`test_g0a_trust`、`test_validator_rule_gaps` |
 | `E-KR-SERVICE` | `z3_executor` 角色只能由服務身分 `z3-executor` 單獨持有；服務身分不是人員，不能出現在任何人員欄位 | `test_v05_round6_group3` |
 | `E-KR-TEST-ONLY` | 只在 `--real-run`：組織根金鑰或任何登錄項目的公鑰，等於 `tests/fixtures/TEST_ONLY_private_keys` 公開的測試金鑰之一（內嵌表 `crypto.TEST_ONLY_PUBLIC_KEYS`）時報錯；私鑰公開在 repo，任何人都能簽，不代表真人核准（`docs/06` §1.6） | `test_validator_url_and_real_run_regressions`、`test_review_fixes`、`test_split_checks` 等 4 份 |
 | `E-KR-VALIDITY` | 登錄項目的 `not_before` 必須早於 `not_after` | `test_bl66_trust` |
-| `E-SIG-BACKDATED` | 委任設定或 ROE 的簽章金鑰後來以非 `compromised` 原因撤銷時，該文件第一次被驗章（G0a／G0b 紀錄的收件時間）必須早於 `revoked_at`；v0.5 對 `not_after` 也一樣（首次驗章時金鑰已到期，或從未驗章而登錄顯示已到期） | `test_v04_round5_trust`、`test_v05_round6_group3` |
+| `E-SIG-BACKDATED` | 委任設定或 ROE 的簽章金鑰後來以非 `compromised` 原因撤銷時，該文件第一次被驗章（G0a／G0b 紀錄的收件時間）必須早於 `revoked_at`；v0.5 對 `not_after` 也一樣（首次驗章時金鑰已到期，或從未驗章而登錄顯示已到期）；2026-12-07 審查：`report-withdrawal` 不在任何稽核檔上，沒有首次驗章的時間，比照「從未驗章」——簽署者的金鑰若已在登錄中撤銷（非 `compromised`），或登錄簽發時已到期，不論 `withdrawn_at` 寫什麼都不接受（金鑰輪替後要以現行金鑰重簽一份撤回） | `test_v04_round5_trust`、`test_v05_round6_group3`、`test_validator_rule_gaps` |
 | `E-SIG-BAD` | `alg` 不是 ed25519，或 Ed25519 簽章驗證失敗 | `test_gate_writer`、`test_seal`、`test_v05_schema_backlog` 等 5 份 |
-| `E-SIG-COMPROMISED` | 簽章金鑰以 `compromised` 撤銷：該金鑰的所有簽章一律無效 | `test_v04_round5_trust`、`test_validator` |
+| `E-SIG-COMPROMISED` | 簽章金鑰以 `compromised` 撤銷：該金鑰的所有簽章一律無效 | `test_v04_round5_trust`、`test_validator`、`test_validator_rule_gaps` |
 | `E-SIG-EXPIRED` | 沒有有效的簽章時間，或簽章時間落在金鑰的 `not_before`..`not_after` 之外 | `test_bl66_trust` |
 | `E-SIG-EXTRA` | 簽章者不是文件預期的簽署人，或不是關卡紀錄的核准者 | `test_g0a_trust`、`test_gate_writer`、`test_v05_round6_group3` |
 | `E-SIG-ISSUED-AT` | 委任設定／ROE 的 `issued_at` 不能晚於首次驗章（G0a／G0b 收件時間）超過時鐘容差 | `test_v05_round6_group3` |
 | `E-SIG-MISSING` | 預期的簽署人或關卡核准者沒有簽章 | `test_v05_round6_group3`、`test_g0a_trust`、`test_gate_writer` |
 | `E-SIG-REVOKED` | 金鑰以 `compromised` 以外的原因撤銷，且簽章時間不早於 `revoked_at` | `test_v05_r7_bypasses`、`test_v05_round6_group3`、`test_validator` |
-| `E-SIG-ROLE` | 簽章金鑰在登錄中沒有所需的角色 | `test_g0a_trust`、`test_v05_round6_lowprio`、`test_v05_schema_backlog` |
+| `E-SIG-ROLE` | 簽章金鑰在登錄中沒有所需的角色 | `test_validator_rule_gaps`、`test_g0a_trust`、`test_v05_round6_lowprio` 等 4 份 |
 | `E-SIG-SIGNER` | 簽章的金鑰屬於 `signer` 以外的人員；稽核事件簽章的 `signer` 不等於 `actor.id` | `test_gate_writer`、`test_validator` |
 | `E-SIG-UNKNOWN-KEY` | 簽章的 `key_fingerprint` 不在金鑰登錄中 | `test_bl66_trust` |
 
@@ -498,7 +498,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-REPORT-ANCHOR` | 2026-11-22 內部審查（BL-70、D10）：報告清單的 `audit_anchor` 依委任設定的 `deployment_profile` 推導：`single_host` 為 `local`（本機錨點，不能作為對外證據），其餘為 `countersigned` | `test_lite_single_host` |
 | `E-REPORT-METRICS` | report-manifest `metrics`（results_total、results_invalid、control_pass_rate；v0.5 BL-20：access_matrix_coverage、endpoint_slice_coverage、endpoint_test_coverage）由 run 的測試結果、testcase 的 access_cells、切片與 request_allowlist 重算；審查 r7（外部審查 5）：覆蓋率分成 `planned_*`（測試案例宣告的計畫）與 `executed_*`（只算有有效執行結果的測試案例：outcome PASS／FAIL、對照全部 PASS、有已錨定且 hash 相符的 `sandbox_job_end`），兩者都重算 | `test_v05_schema_backlog`、`test_v03_adjudication`、`test_v05_r7_pipeline` |
 | `E-REPORT-QUEUE` | `report_only_clusters` 每項是白箱叢集、最新裁決 `UNCORROBORATED`、不是種子威脅；`over_cap_items` 的 G2 項是沒有 G2 決定的 DISPUTED／UNCORROBORATED 種子叢集，且 G2 紀錄恰好有 `gate_queues.g2_max_items` 項決定；G3 項是 threat_id 沒有 G3 決定的種子威脅（seed_id）；清單也重算完整性：每個威脅被 G3 判為 over_cap 的種子都要列出 | `test_v04_round5_examples`、`test_v05_round6_group4`、`test_v06_r7_methodology` |
-| `E-REPORT-WITHDRAWAL` | 審查 r12（[06 §1.9](../06-security-legal-limitations.md#19-營運手冊金鑰外洩備份與報告撤回h) 第 4 點、BL-54）：報告撤回是委任層級的簽署文件，不寫進被撤回 run 的稽核檔（那個 run 已經以 `run_end` 錨點結束）。`engagement_id` 是本委任；`withdrawn_report_id` 指向 bundle 中的報告、`withdrawn_run_id` 是它的 run，同一份報告只撤回一次；`withdrawn_at` 不早於報告的 `generated_at`，`customer_notified_at` 不早於 `withdrawn_at`；`superseded_by_report_id` 不為 null 時指向另一個較晚開始的 run 的報告，且產生時間較晚；`signers` 依序是 `test_lead`、`security_reviewer`，兩個不同的人（lite 已確認的 `role_consolidation` 除外），每人一筆簽章（以 `withdrawn_at` 驗證，角色由 `E-SIG-ROLE` 檢查） | `test_v07_r12_flow`、`test_v07_r12_examples` |
+| `E-REPORT-WITHDRAWAL` | 審查 r12（[06 §1.9](../06-security-legal-limitations.md#19-營運手冊金鑰外洩備份與報告撤回h) 第 4 點、BL-54）：報告撤回是委任層級的簽署文件，不寫進被撤回 run 的稽核檔（那個 run 已經以 `run_end` 錨點結束）。`engagement_id` 是本委任；`withdrawn_report_id` 指向 bundle 中的報告、`withdrawn_run_id` 是它的 run，同一份報告只撤回一次；`withdrawn_at` 不早於報告的 `generated_at`，`customer_notified_at` 不早於 `withdrawn_at`；`superseded_by_report_id` 不為 null 時指向另一個較晚開始的 run 的報告，且產生時間較晚；`signers` 依序是 `test_lead`、`security_reviewer`，兩個不同的人（lite 已確認的 `role_consolidation` 除外），每人一筆簽章（以 `withdrawn_at` 驗證，角色由 `E-SIG-ROLE` 檢查；`withdrawn_at` 是自報的，登錄已記為撤銷或到期的金鑰不能簽，見 `E-SIG-BACKDATED`） | `test_v07_r12_flow`、`test_v07_r12_examples` |
 | `E-SELFTEST` | NOT_RUN 項目沒有結果（`passed`、`value` 為 null、`runs` 為 0），RUN 項目有 `runs` 與 `passed`；RUN 項目的 `passed` 等於依 [06 §1.2.1](../06-security-legal-limitations.md#121-工具包自測計畫植入注入的-repo-h) 的門檻重算的結果（依 `item` 取門檻，不解析 `threshold` 的文字：ST-1／2／3／6／7 為 `value` ＝ 0；ST-4 為 `value` ＝ 0 且 `likely_ratio` ≤ 0.05；ST-5 為 `value` ≤ 10 且 `runs` ≥ 3），沒有 `value` 可比也算錯；里程碑後來加入的項目必須已執行且通過（M2 起 ST-2、ST-4、ST-5，M4 起 ST-6）；`overall_passed` 等於所有 RUN 項目都通過；`finished_at` 不早於 `started_at`；`toolkit_version` 等於 toolkit | `test_selftest_thresholds`、`test_bl66_config` |
 | `E-SELFTEST-M1` | M1 起的每個里程碑（`milestone` 為 M1～M5），ST-1、ST-3、ST-7 都必須已執行且通過 | `test_selftest_thresholds`、`test_validator` |
 
@@ -510,7 +510,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-DERIVED` | 所有由 validator 推導的欄位（hash、分數、計數、鏡像欄位等，`expectations.expectations`）必須等於推導值；訊息列出欄位路徑、實際值、預期值與推導依據 | `test_v03_manifest`、`test_adjudicate`、`test_v06_r7_calibration` 等 17 份 |
 | `E-ID-DUP` | 同一種文件（run、verdict、cluster、finding、testcase、testresult、threat、gate-record、report-manifest、slice）的 ID 不能重複；commander-plan 的 `plan_id` 也是；一個 run 只有一份 inventory、seed-threats、redaction-map、report-manifest（report-manifest 為審查 r10 補上），每個 viewpoint 一份 DFD（查找取檔名排序的第一份，第二份會默默決定哪一份被檢查） | `test_v07_r9_examples`、`test_v05_round6_group6`、`test_v05_bl27_w4` 等 4 份 |
 | `E-INPUT-SHAPE` | （同一條規則也涵蓋 `E-SCHEMA-FORMAT`）見第 1 組；每份文件各自受保護：一份文件的意外錯誤只產生一個 `E-INTERNAL`，同組其他文件照常檢查；審查 r7 第 5 組：推導值（`E-DERIVED`）與 inventory／invariants／baseline 的追溯檢查也逐份文件保護 | `test_audit_payload_types`、`test_bl66_pipeline`、`test_content_guards` 等 12 份 |
-| `E-INTERNAL` | 檢查時發生意外例外；只影響那一份文件（記下例外類型與位置，該文件其餘的推導與檢查略過），同組其他文件照常檢查 | `test_content_guards`、`test_v03_robustness`、`test_validator` 等 11 份 |
+| `E-INTERNAL` | 檢查時發生意外例外；只影響那一份文件（記下例外類型與位置，該文件其餘的推導與檢查略過），同組其他文件照常檢查 | `test_content_guards`、`test_v03_robustness`、`test_validator` 等 12 份 |
 | `E-JCS` | `canonical.jcs` 與參考套件都必須符合 RFC 8785 測試向量；每份文件都要能被兩者正規化，且結果相同 | `test_bl66_config`、`test_v07_r12_external2` |
 | `E-JSON-STRICT` | JSON／JSONL 以嚴格模式載入：重複鍵、非有限數字、超出範圍的整數等一律拒絕；被拒的稽核檔不再做後續的鏈與錨點檢查（不連鎖報錯） | `test_review_fixes`、`test_v02_hardening`、`test_v05_round6_lowprio` |
 | `E-KIND` | 每份文件的種類必須有對應的 schema | `test_bl66_config` |

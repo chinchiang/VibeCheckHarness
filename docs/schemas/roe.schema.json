@@ -31,7 +31,7 @@
   "denied_modes":{"type":"array","items":{"$ref":"common.schema.json#/$defs/tool_mode"},"description":"D13 tool:mode，精確比對、不允許萬用字元；只能在工具包拒絕清單之上再加"}},
   "required":["allowed_safety_classes","allowed_tools","denied_modes"]},
 "rate_limits":{"type":"object","additionalProperties":false,"properties":{"per_host_rps":{"type":"number","exclusiveMinimum":0},"max_concurrency":{"type":"integer","minimum":1},"s1_request_cap":{"type":"integer","minimum":1},"zap_delay_ms_min":{"type":"integer","minimum":0},"zap_max_scan_minutes":{"type":"integer","minimum":1}},"required":["per_host_rps","max_concurrency","s1_request_cap","zap_delay_ms_min","zap_max_scan_minutes"]},
-"stop_conditions":{"type":"object","additionalProperties":false,"description":"覆寫 toolkit.yaml 的預設（docs/03 §7.3）；沒寫的鍵用預設值。validator 檢查覆寫值不比預設寬鬆。",
+"stop_conditions":{"type":"object","additionalProperties":false,"description":"覆寫 toolkit.yaml 的預設（docs/03 §7.3）；沒寫的鍵用預設值。validator 檢查覆寫值不比預設寬鬆（E-ROE-STOP）：數值一律不高於預設，rate_limited_429 的三個欄位逐一比對，其中只有 rate_limited_429.window_seconds 是不低於預設。",
   "properties":{
   "window_seconds":{"type":"integer","minimum":1},"min_window_requests":{"type":"integer","minimum":1},
   "max_5xx_ratio":{"type":"number","minimum":0,"maximum":1},"max_consecutive_5xx":{"type":"integer","minimum":1},
