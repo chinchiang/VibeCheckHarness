@@ -122,4 +122,6 @@ SCHEMA_MODELS: dict[str, type[BaseModel]] = {
     "w4-testcase": W4Testcase,
 }
 
-__all__ = ["AgentRegistry", "AuditEvent", "Calibration", "CheckpointMetadata", "Cluster", "CommanderPlan", "Crosswalk", "Decisions", "Dfd", "Engagement", "Feedback", "Finding", "GateRecord", "Invariants", "Inventory", "KeyRegistry", "Licenses", "ModelRegistry", "RedactionMap", "ReportManifest", "ReportWithdrawal", "Requirement", "Roe", "Run", "SeedManifest", "SeedThreats", "SelftestReport", "Slice", "Testcase", "Testresult", "Threat", "ToolRegistry", "ToolkitConfig", "Verdict", "W4Testcase", "SCHEMA_MODELS"]
+__all__ = ["AgentRegistry", "AuditEvent", "Calibration", "CheckpointMetadata", "Cluster", "CommanderPlan", "Crosswalk", "Decisions", "Dfd", "Engagement", "Feedback", "Finding", "GateRecord", "Invariants", "Inventory", "KeyRegistry", "Licenses", "ModelRegistry", "RedactionMap", "ReportManifest", "ReportWithdrawal", "Requirement", "Roe", "Run", "SeedManifest", "SeedThreats", "SelftestReport", "Slice", "Testcase", "Testresult", "Threat", "ToolRegistry", "ToolkitConfig", "Verdict", "W4Testcase", "SCHEMA_MODELS", "RecordInvalid", "validate_record"]
+
+from .records import RecordInvalid, validate_record  # noqa: E402  (records reads SCHEMA_MODELS)

@@ -3,7 +3,7 @@
 
 The same inputs go through both copies and must give the same result, so the two cannot drift apart silently.
 Ported so far: canonical (JCS and the content hashes), yamlstrict and jsonstrict (#100), crypto (#109), and the
-registry signature check with its time parsing (#111), the cluster fingerprint and rubric tables (#103), and the G1 approval view of the invariants (#119).
+registry signature check with its time parsing (#111), the cluster fingerprint and rubric tables (#103), the G1 approval view of the invariants (#119), and the validator's format checks (#117).
 """
 
 import json
@@ -250,3 +250,27 @@ def test_both_copies_hash_the_invariants_approval_view_alike(path):
         assert canonical.invariants_approval_hash(variant) == ref_canonical.invariants_approval_hash(variant)
     assert canonical.invariants_approval_hash(resigned) == canonical.invariants_approval_hash(doc)
     assert canonical.invariants_approval_hash(edited) != canonical.invariants_approval_hash(doc)
+
+
+FORMAT_VALUES = [
+    "2026-10-20T10:00:00+08:00", "2026-10-20t10:00:00z", "2026-10-20T10:00:00.123456-03:30", "2026-10-20T10:00:00",
+    "2026-02-30T10:00:00Z", "2026-10-20 10:00:00+08:00", "2026-10-20", "2026-02-29", "2024-02-29", "2026-1-1",
+    "20261020", "https://example.com", "http://localhost:8080/x", "HTTPS://Example.COM", "https://", "mailto:",
+    "urn:isbn:0451450523", "relative/path", "https://exa mple.com", "https://[::1]/", "https://[::1", "1http://x",
+    "", " ", None, 20261020, ["2026-10-20"],
+]
+
+
+@pytest.mark.parametrize("value", FORMAT_VALUES, ids=repr)
+def test_both_copies_judge_the_formats_alike(value):
+    from vchlib import report, timeutil
+
+    from vibecheck.keys import formats
+
+    assert formats.is_datetime(value) is timeutil.is_datetime(value)
+    assert formats.is_date(value) is report.is_date(value)
+    assert formats.is_uri(value) is report.is_uri(value)
+    assert set(formats.FORMATS) == report.FORMATS
+    ours, theirs = formats.format_checker(), report.format_checker()
+    for name in formats.FORMATS:
+        assert ours.conforms(value, name) is theirs.conforms(value, name)

@@ -77,6 +77,20 @@
       "old": "    view = {**doc, \"invariants\": [strip(i, APPROVAL_EXCLUDED) if isinstance(i, dict) else i for i in items]} \\\n",
       "new": "    view = {**doc, \"invariants\": list(items)} \\\n",
       "k": "invariants_approval_view"
+    },
+    {
+      "name": "the ported date check accepts February 30",
+      "file": "src/vibecheck/keys/formats.py",
+      "old": "        dt.date.fromisoformat(value)\n        return True",
+      "new": "        return True",
+      "k": "formats"
+    },
+    {
+      "name": "the ported URI check accepts a URI without a host",
+      "file": "src/vibecheck/keys/formats.py",
+      "old": " and bool(u.hostname)",
+      "new": "",
+      "k": "formats"
     }
   ]
 }
