@@ -1,0 +1,75 @@
+{
+  "tests": "tests/test_artifact_lifecycle.py",
+  "mutations": [
+    {
+      "name": "a produced artifact is used without checking its hash",
+      "file": "src/vibecheck/runs/artifacts.py",
+      "old": "    if actual != ref[\"sha256\"]:\n",
+      "new": "    if False:\n",
+      "k": "hash_differs"
+    },
+    {
+      "name": "an unreadable artifact counts as produced",
+      "file": "src/vibecheck/runs/artifacts.py",
+      "old": "        return Missing(f\"{ref['path']} cannot be read: {exc}\")",
+      "new": "        return Produced(ref[\"path\"], ref[\"sha256\"])",
+      "k": "fakes_nothing"
+    },
+    {
+      "name": "a pending artifact whose producer finished stays pending",
+      "file": "src/vibecheck/runs/artifacts.py",
+      "old": "    if producer_finished(record, key) or record.get(\"status\") in COMPLETED_RUN_STATES:",
+      "new": "    if record.get(\"status\") in COMPLETED_RUN_STATES:",
+      "k": "still_pending_after_g1"
+    },
+    {
+      "name": "a completed run may leave an artifact pending",
+      "file": "src/vibecheck/runs/artifacts.py",
+      "old": "    if producer_finished(record, key) or record.get(\"status\") in COMPLETED_RUN_STATES:",
+      "new": "    if producer_finished(record, key):",
+      "k": "leaves_nothing_pending"
+    },
+    {
+      "name": "an aborted run counts as completed",
+      "file": "src/vibecheck/runs/artifacts.py",
+      "old": "COMPLETED_RUN_STATES = (\"COMPLETED\", \"COMPLETED_WITH_GAPS\")",
+      "new": "COMPLETED_RUN_STATES = (\"COMPLETED\", \"COMPLETED_WITH_GAPS\", \"ABORTED\")",
+      "k": "aborted"
+    },
+    {
+      "name": "a not applicable artifact is skipped even when its consumer is planned",
+      "file": "src/vibecheck/runs/artifacts.py",
+      "old": "    if isinstance(state, NotApplicable) and not planned:",
+      "new": "    if isinstance(state, NotApplicable):",
+      "k": "skips_only_unplanned"
+    },
+    {
+      "name": "a pending artifact may be consumed",
+      "file": "src/vibecheck/runs/artifacts.py",
+      "old": "    if isinstance(state, Produced):\n        return dict(",
+      "new": "    if not isinstance(state, Missing):\n        return dict(",
+      "k": "pending_and_block"
+    },
+    {
+      "name": "a Lane B run may skip its invariants",
+      "file": "src/vibecheck/runs/artifacts.py",
+      "old": "        if key == \"invariants\" and record.get(\"run_kind\") != \"lane_a\":",
+      "new": "        if False:",
+      "k": "never_not_applicable"
+    },
+    {
+      "name": "black-box content does not void a not applicable seed manifest",
+      "file": "src/vibecheck/runs/artifacts.py",
+      "old": "        if key == \"seed_manifest\" and producer_finished(record, key):",
+      "new": "        if False:",
+      "k": "black_box_content"
+    },
+    {
+      "name": "resume ignores missing artifacts",
+      "file": "src/vibecheck/runs/artifacts.py",
+      "old": "    if missing:\n        raise ResumeBlocked(missing)\n",
+      "new": "",
+      "k": "resume_is_blocked"
+    }
+  ]
+}
