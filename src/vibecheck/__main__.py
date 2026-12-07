@@ -23,6 +23,8 @@ def main(argv: list[str] | None = None) -> int:
     init.add_argument("--out", type=Path, required=True)
     init.add_argument("--audit-log", type=Path, help="also start the run's audit log: run_created and its first anchor")
     init.add_argument("--z3-key", type=Path, help="PEM of the Z3 executor key that countersigns anchors (with --audit-log)")
+    init.add_argument("--allow-test-keys", action="store_true",
+                      help="accept a published TEST ONLY key as --z3-key (tests and demos only: such an anchor proves nothing)")
     init.add_argument("--anchor-counter", type=int, help="the engagement's next Z3 anchor number (with --audit-log)")
     init.add_argument("--at", help="ISO 8601 time of run_created (with --audit-log; default: now)")
     args = parser.parse_args(argv)
@@ -37,12 +39,18 @@ def main(argv: list[str] | None = None) -> int:
 
             from .audit import AuditWriter
             from .keys.crypto import load_private_pem
+            from .keys.registry import test_only_private_name
             from .runs.manifest import start_audit_log
 
+            z3_key = load_private_pem(args.z3_key)
+            test_name = None if args.allow_test_keys else test_only_private_name(z3_key)
+            if test_name is not None:
+                parser.error(f"--z3-key is the published TEST ONLY key {test_name!r}: anyone can sign with it "
+                             "(--allow-test-keys for tests and demos)")
             at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])
-            start_audit_log(writer, record, at=at, anchor_counter=args.anchor_counter, key=load_private_pem(args.z3_key))
+            start_audit_log(writer, record, at=at, anchor_counter=args.anchor_counter, key=z3_key)
         write_run(args.out, record)
     return 0
 

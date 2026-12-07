@@ -83,7 +83,8 @@ def test_a_run_record_that_breaks_the_schema_is_not_written(tmp_path):
     path = run.examples / "run.gates.example.json"
     saved = path.read_bytes()
     verify_g0a(run.root, run.writer, run.record, gate_record_id="GR-G0a-gates", opened_at="not-a-date",
-               at="2026-10-20T10:01:00+08:00", anchor_counter=run.next_counter(), z3_key=key("z3_executor"))
+               at="2026-10-20T10:01:00+08:00", anchor_counter=run.next_counter(), z3_key=key("z3_executor"),
+               allow_test_keys=True)
 
     with pytest.raises(RecordInvalid) as refused:
         write_run(path, run.record)

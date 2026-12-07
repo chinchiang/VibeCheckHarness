@@ -46,7 +46,7 @@ def run_init(root, *extra):
         [sys.executable, "-m", "vibecheck", "run", "init", "--root", str(root), "--run-id", RUN_ID,
          "--repo-commit", "0123456789abcdef0123456789abcdef01234567", "--trigger", "manual", "--out", str(run_path),
          "--audit-log", str(log_path), "--z3-key", str(Z3_KEY), "--anchor-counter", str(next_anchor_counter(root)),
-         "--at", "2026-12-06T10:00:00+08:00", *extra],
+         "--at", "2026-12-06T10:00:00+08:00", "--allow-test-keys", *extra],
         cwd=root, env=env, capture_output=True, text=True, timeout=120)
     assert (result.returncode, result.stderr) == (0, ""), result.stdout + result.stderr
     return json.loads(run_path.read_text(encoding="utf-8")), [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]

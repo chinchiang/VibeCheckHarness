@@ -13,7 +13,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from ..audit import AuditWriter
 from ..keys import crypto, yamlstrict
 from ..keys.canonical import approval_hash, content_hash, invariants_approval_hash, signing_payload
-from ..keys.registry import parse_dt, signature_ok
+from ..keys.registry import (parse_dt, registry_problems, signatory_problems, signature_ok, test_only_keys,
+                             test_only_private_name)
 
 CONFIG_DIR = "docs/examples"
 RUN_CONTROLLER = {"kind": "system", "id": "run-controller"}
@@ -45,24 +46,56 @@ def _decide(writer: AuditWriter, record: dict[str, Any], gate_record: dict[str, 
     })
 
 
+def _refuse_test_keys(allow_test_keys: bool, **keys: Ed25519PrivateKey) -> None:
+    """A private key handed to a gate must not be one of the published TEST ONLY keys (anyone can sign with those)."""
+    for label, key in keys.items():
+        name = None if allow_test_keys else test_only_private_name(key)
+        if name is not None:
+            raise ValueError(f"{label} is the published TEST ONLY key {name!r}: it proves nothing (allow_test_keys is for tests)")
+
+
 def verify_g0a(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_record_id: str, opened_at: str, at: str,
-               anchor_counter: int, z3_key: Ed25519PrivateKey) -> dict[str, Any]:
-    """Verify the engagement's signatures, log the G0a decision and return the gate record (VERIFIED or VERIFY_FAILED)."""
+               anchor_counter: int, z3_key: Ed25519PrivateKey, allow_test_keys: bool = False) -> dict[str, Any]:
+    """Verify the engagement's signatures, log the G0a decision and return the gate record (VERIFIED or VERIFY_FAILED).
+
+    VERIFIED means what the validator means by it, and no less (2026-12-07 review R1-R3): the key registry is the one the
+    toolkit pins and the organisation root signed; every signatory of the engagement signed, with their own key, in their
+    role, and nobody else did; the keys were valid when the engagement was issued and, the first time this engagement is
+    verified, are still valid now (issued_at is self-declared: vchlib check_backdating); and, unless allow_test_keys,
+    the registry trusts none of the published TEST ONLY keys.
+
+    signer_results lists the signatures on the document with the outcome of each at issued_at, as the validator
+    recomputes it (E-GATE-G0-VERIFY). Anything else that fails the verification is a `reason`: on the signature it is
+    about, or on the first entry when it is about the registry or a signatory who did not sign."""
+    _refuse_test_keys(allow_test_keys, z3_key=z3_key)
     rid = record["run_id"]
-    engagement, registry = _load(root, "engagement.yaml"), _load(root, "key-registry.yaml")
-    signed_at = parse_dt(engagement.get("issued_at"))
-    results = [{"person_id": s.get("signer"), "key_fingerprint": s.get("key_fingerprint"),
-                "ok": signature_ok(registry, signing_payload(engagement), s, signed_at), "reason": None}
-               for s in engagement.get("signatures") or []]
-    verified = bool(results) and all(r["ok"] for r in results)
+    engagement, registry, toolkit = _load(root, "engagement.yaml"), _load(root, "key-registry.yaml"), _load(root, "toolkit.yaml")
+    signatures = [s for s in engagement.get("signatures") or [] if isinstance(s, dict)]
+    if not signatures:
+        raise ValueError("engagement.yaml carries no signature: there is nothing for G0a to verify")
+    payload, signed_at, now = signing_payload(engagement), parse_dt(engagement.get("issued_at")), parse_dt(at)
     subject = content_hash(engagement)
+    first_time = not any(g["gate"] == "G0a" and g["outcome"] == "VERIFIED" and g["subject_hash"] == subject
+                         for g in record["gate_records"])
+    reasons, missing = signatory_problems(registry, payload, signatures, engagement.get("signatories") or [], signed_at)
+    oks = [signature_ok(registry, payload, sig, signed_at) for sig in signatures]
+    for sig, ok, why in zip(signatures, oks, reasons):
+        if ok and first_time and not signature_ok(registry, payload, sig, now):
+            why.append("key_not_valid_at_verification")
+    general = registry_problems(registry, toolkit) + missing
+    general += [] if allow_test_keys else [f"test_only_key:{name}" for name in test_only_keys(registry)]
+    reasons[0] = general + reasons[0]
+    verified = all(oks) and not any(reasons)
+    trusted = [] if general else [sig.get("signer") for sig, ok, why in zip(signatures, oks, reasons) if ok and not why]
+    results = [{"person_id": sig.get("signer"), "key_fingerprint": sig.get("key_fingerprint"), "ok": ok,
+                "reason": "; ".join(why) or None} for sig, ok, why in zip(signatures, oks, reasons)]
     writer.append("config_loaded", ts=opened_at, actor=RUN_CONTROLLER, node="G0a", zone="Z1",
                   idempotency_key=f"{rid}:G0a:config_loaded:1", payload={"file": "toolkit.yaml"})
     writer.append("key_registry_loaded", ts=opened_at, actor=RUN_CONTROLLER, node="G0a", zone="Z1",
                   idempotency_key=f"{rid}:G0a:key_registry_loaded:1", payload={"version": registry["version"]})
     writer.append("engagement_verified", ts=at, actor=GATE_SERVICE, node="G0a", zone="Z1",
                   idempotency_key=f"{rid}:G0a:engagement_verified:1",
-                  payload={"engagement_id": engagement["engagement_id"], "signers": [r["person_id"] for r in results if r["ok"]]})
+                  payload={"engagement_id": engagement["engagement_id"], "signers": trusted})
     gate_record = {
         "gate_record_id": gate_record_id, "gate": "G0a", "engagement_id": engagement["engagement_id"], "run_id": rid,
         "round": 1, "artifact": {"kind": "engagement", "sha256": subject}, "job_id": None, "g4_gate_record_id": None,
@@ -91,7 +124,8 @@ class Approver:
 
 
 def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invariants: str, approvers: list[Approver],
-              gate_record_id: str, opened_at: str, at: str, anchor_counter: int, z3_key: Ed25519PrivateKey) -> dict[str, Any]:
+              gate_record_id: str, opened_at: str, at: str, anchor_counter: int, z3_key: Ed25519PrivateKey,
+              allow_test_keys: bool = False) -> dict[str, Any]:
     """Open G1 on the invariants at `invariants` (a path under `root`), record every item as accepted, have each approver
     sign the record, log the decision and return the APPROVED gate record.
 
@@ -99,6 +133,7 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
     #119), so what G1 approves does not depend on the record that approves it. Then each item and the invariants are
     signed off with the record (E-TRACE-INVARIANT). The file is rewritten as JSON (a YAML subset), and the run's
     config_refs.invariants and invariants_ref pin its final content."""
+    _refuse_test_keys(allow_test_keys, z3_key=z3_key, **{f"the key of approver {a.person_id}": a.key for a in approvers})
     rid = record["run_id"]
     path = root / invariants
     doc = yamlstrict.load(path.read_text(encoding="utf-8"))

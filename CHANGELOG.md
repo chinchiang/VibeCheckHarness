@@ -4,6 +4,24 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 修正：runtime 的 G0a 比 validator 寬鬆（2026-12-08）
+
+2026-12-07 全面審查的發現 R1～R3（核實成立的缺陷，附重現方式）。只改 runtime（`src/vibecheck`）；規格的規則、schema、validator 與 `rule_version` 都不變。
+
+- **缺陷**：`verify_g0a` 只檢查「委任設定上出現的簽章在 `issued_at` 都驗得過」。
+  - 金鑰登錄中**任何一個人**簽一次就得到 `VERIFIED`，而 gate record 的 `approvers` 仍列出全部簽署人（重現：只留 alice 的簽章，alice 不是簽署人）。validator 的 `check_signed_doc`（`E-SIG-MISSING`、`E-SIG-EXTRA`、`E-SIG-ROLE`）與 MVP-0a 自己的 G0a 都會拒絕。
+  - **金鑰登錄本身沒有驗證**：沒有比對 toolkit 釘選的根金鑰、根簽章、最低版本與位置（validator 的 `E-KR-ROOT-PIN`／`ROOT-SIG`／`ROLLBACK`／`LOCATION`）。換掉整份登錄（自己的根金鑰、自己的項目）就能讓任何簽章通過。
+  - 金鑰在自報的 `issued_at` 之後、驗證之前已過期或撤銷，仍然通過（validator 的 `check_backdating`）。
+  - 公開的 TEST ONLY 金鑰（私鑰在 repo 裡）一律被信任：`crypto.test_only_key_name` 在 `src/` 內沒有任何呼叫。
+- **修正**：
+  - `keys/registry.py` 新增 `registry_problems`、`signatory_problems`、`test_only_keys`、`test_only_private_name`，移植自 validator 的對應規則（[08 §2.4](docs/08-implementation-spec.md#24-參考實作) 補一列）。
+  - `verify_g0a`：`VERIFIED` 必須同時滿足——登錄通過 toolkit 的釘選與根簽章；每位簽署人都以自己的金鑰、在自己的角色簽了，沒有其他人簽；金鑰在 `issued_at` 有效，**第一次**驗證這份文件時在驗證當下也有效（同一份文件已有 `VERIFIED` 的 G0a 時不再檢查，與 `check_backdating` 一致）；登錄不信任 TEST ONLY 金鑰。不符的原因寫在 `signer_results[].reason`（屬於某個簽章的寫在該項；登錄與缺簽寫在第一項）。`signer_results` 的項目與 `ok` 不變，仍等於 validator 重算的結果（`E-GATE-G0-VERIFY`）。`engagement_verified` 的 `signers` 只列通過的人。
+  - 委任設定沒有任何簽章 → `ValueError`（寫不出合法的紀錄；之前是寫檔時才以 schema 錯誤失敗）。
+  - 預設拒絕 TEST ONLY 金鑰：`verify_g0a`、`decide_g1` 新增 `allow_test_keys=False`；傳入的 Z3 金鑰或核准者金鑰是測試金鑰時 `ValueError`。CLI `run init` 新增 `--allow-test-keys`，沒有它而 `--z3-key` 是測試金鑰時結束碼 2。
+- **回歸測試**：`tests/test_g0a_trust.py`（31 項；每個失敗情境都把 runtime 寫出的紀錄餵回 validator，確認沒有 `E-GATE-G0-VERIFY`）。修正前的 `3881b34` 上能執行的 17 項有 14 項失敗。突變清單 `tests/mutations/g0a_trust.json`（27 項）。沒有收緊過頭：合格的委任仍是 `VERIFIED`、沒有 `reason`；金鑰在第一次驗證之後才到期，再次驗證仍通過。
+- **受影響的既有測試**：`test_gate_writer.py`、`test_validate_record.py`、`test_audit_log.py` 用的是 TEST ONLY 金鑰，改為明確傳 `allow_test_keys=True`／`--allow-test-keys`；斷言沒有改。
+- **沒有處理**：稽核檔的鎖與原子寫入、`DispatchJournal.resolve` 的狀態檢查、加密的私鑰、G0b（runtime 尚未實作）。
+
 ## 登錄工具包自有的 w0:secrets 與 sca:offline（2026-12-07，使用者決定）
 
 依 [#118](https://github.com/chinchiang/VibeCheckHarness/issues/118)（#103 決定這兩個 adapter 先不進 run）：
