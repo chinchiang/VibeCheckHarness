@@ -150,6 +150,18 @@ tools:
     license_ref: vibecheck
     modes:
       exists: {description: "比對依 08 §11.20 提供的唯讀中繼資料，資料不足時回報缺口", base_class: null, b4_executable: false, toolkit_denied: false}
+  w0:
+    zone: Z2
+    description: "W0 的 secret 偵測器（工具包自有程式碼；結果以 W1 的 ToolResult kind secret 交出，值只留 HMAC；#118）"
+    license_ref: vibecheck
+    modes:
+      secrets: {description: "W0 遮罩時偵測到的 secret 字面值 → ToolResult kind secret（桶 secrets，CWE-798）", base_class: null, b4_executable: false, toolkit_denied: false}
+  sca:
+    zone: Z2
+    description: "W1 離線相依弱點比對（工具包自有程式碼；公告快照依 08 §11.20 由呼叫端提供；#118）"
+    license_ref: vibecheck
+    modes:
+      offline: {description: "以唯讀公告快照比對 lock 檔的套件版本 → ToolResult kind sca", base_class: null, b4_executable: false, toolkit_denied: false}
   hypothesis:
     zone: Z2
     description: "W4 性質測試（Python）"

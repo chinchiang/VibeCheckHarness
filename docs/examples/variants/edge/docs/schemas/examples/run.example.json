@@ -19,7 +19,7 @@
   "data_class": "C",
   "toolkit_config_ref": "sha256:143294486e4cf2129db888a3f04c565b4f2bedcbc281fd82a1aa034c4ead0a66",
   "key_registry_ref": "sha256:662ddb7e4279a3fd4408359f96b554dd35bf91f29442645ce9587963477c4c94",
-  "engagement_ref": "sha256:a5535954fd965e7947fbe6b697b195ec8c52ccee9bbcfc3c8d5cd945630e855c",
+  "engagement_ref": "sha256:6ece67a33fa11a55f8c2cb7d3d0cd0dce3213f20ea5113d0b317263e8ccbf09d",
   "config_refs": {
     "models": {
       "path": "docs/examples/models.yaml",
@@ -31,7 +31,7 @@
     },
     "tools": {
       "path": "docs/examples/tools.yaml",
-      "sha256": "sha256:51e53e30391b745133d9c6b7a1026472654751d440bcf30be7dfcc84aaa64c86"
+      "sha256": "sha256:1be2058d50fb063d3c64a8303563fd900e719e388513d944052d1443003ed46b"
     },
     "calibration": {
       "path": "docs/examples/calibration.yaml",
@@ -321,14 +321,14 @@
   "followup_drafts": [
     "FD-001"
   ],
-  "report_manifest_ref": "sha256:962f7d1f514ca97e2adf1f84becdb5353e1945a9990d41ffd3a79d1c321cf083",
+  "report_manifest_ref": "sha256:b13c63121892f884ce9aaaede09f97496503469f3b5407345250a16f3495e683",
   "gate_records": [
     {
       "gate": "G0a",
       "gate_record_id": "GR-G0a-0001",
       "outcome": "VERIFIED",
       "round": 1,
-      "subject_hash": "sha256:a5535954fd965e7947fbe6b697b195ec8c52ccee9bbcfc3c8d5cd945630e855c",
+      "subject_hash": "sha256:6ece67a33fa11a55f8c2cb7d3d0cd0dce3213f20ea5113d0b317263e8ccbf09d",
       "job_id": null,
       "opened_at": "2026-09-23T10:00:00+08:00",
       "decided_at": "2026-09-23T10:01:00+08:00"
@@ -449,47 +449,47 @@
   "audit_anchors": [
     {
       "seq": 7,
-      "line_sha256": "sha256:87a4c4bb6a5985f113cf70af99f36e4536db2f321f556825e7145cc0110c045e"
+      "line_sha256": "sha256:f63144552a39eab5b2854ee0c5a0b6bf9dc6cdb1068c9dd0b732c2a5be8ebb71"
     },
     {
       "seq": 13,
-      "line_sha256": "sha256:44eadfdc11ed4fd97494ab3dff368cf82c6dda345ebcca903e51b4c635bbd6f6"
+      "line_sha256": "sha256:f6a922400a5f2a9486ce23c0236f1a4a7798d2167be818a1bca7da1980b0853f"
     },
     {
       "seq": 27,
-      "line_sha256": "sha256:3da470381a2e07f5f56edb61fd5f255a0a7101709a4d608c0fb9dde767133bab"
+      "line_sha256": "sha256:7b382a2cf6ddf5727503607f23bbf7bfa1ac1df00b49434e5e66f58ab5c66fef"
     },
     {
       "seq": 29,
-      "line_sha256": "sha256:3d710a40c3191f57d425b8dcf391051764ae54d9cf4d1ff602ed19b03e195336"
+      "line_sha256": "sha256:6f40be70a705acf3b2a583d9b24a449aa84342af56d6e849ae08ed222040d9a6"
     },
     {
       "seq": 35,
-      "line_sha256": "sha256:96ca7793b55e65c6d403c326589652717c2dfcc2d3f3097bf35dc70902032516"
+      "line_sha256": "sha256:a7c2fcfbd6735b1f97bb149e89d6c1e27889749530d8543e3e656e01d48faf31"
     },
     {
       "seq": 38,
-      "line_sha256": "sha256:1c1a8a11c47a1a694d91789292b0fb7e6c365cc8617fde12d8659497d655f748"
+      "line_sha256": "sha256:d30aa50be9d8f7ed1dc84adef37bb6b1c6b37e2c75a8299baa43db192be4eb37"
     },
     {
       "seq": 44,
-      "line_sha256": "sha256:db295abd4dbc780042a8361d3365c8759237c99c7a0a42aa7190ad318165de16"
+      "line_sha256": "sha256:aeb81fefccdddd487a0cf702d2ac9f92153855850afefb789c934796fe408ea3"
     },
     {
       "seq": 49,
-      "line_sha256": "sha256:e6f8dbe4d6716f46bfda4af246bb89f100f075b520b9a6b929a8401992fcfee3"
+      "line_sha256": "sha256:65cb65c81ea4f005130d402d7b4981294d9415b004c005a6e43f1eee0a69fe91"
     },
     {
       "seq": 58,
-      "line_sha256": "sha256:1ad4c2ed67b6e03fa5b19a2963b58a49cc6b835a41a3633a97bf164b16860c37"
+      "line_sha256": "sha256:ce0bf6899714b32dee639f072e28825a305e1aa31bd280feb09056db7e5445dd"
     },
     {
       "seq": 63,
-      "line_sha256": "sha256:a26e21e13a097daaadccb62d9b179eca8122602afab218adc9c8643a0b792d74"
+      "line_sha256": "sha256:e205057ba0c473bb59a61f2fc9177e0701b41cc9d94fa771b220574901155299"
     },
     {
       "seq": 72,
-      "line_sha256": "sha256:8fd49e768133a1bb9caca4d8658877384e96943d802cc42e3af42f0a3b1a3cbb"
+      "line_sha256": "sha256:6b304e9090e85053a94b4029844daee06d6182d2457eb0c53b43549ed95e1b12"
     }
   ],
   "errors": [],

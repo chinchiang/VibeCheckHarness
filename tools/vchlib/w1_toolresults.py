@@ -30,6 +30,7 @@ _SCA = "sca:offline"
 # every client (CWE-200, secrets)
 _RLS_CWE = ("CWE-862",)
 _PUBLIC_CWE = ("CWE-200",)
+_SECRET_CWE = ("CWE-798",)          # #118: a credential written into the source (secrets bucket)
 _VERSION = "1.0.0"
 _PUBLIC_SENSITIVE = re.compile(r"SECRET|PRIVATE|SERVICE_ROLE|PASSWORD|_(?:KEY|TOKEN)$")
 _ARTIFACT_BINDING = re.compile(
@@ -389,7 +390,7 @@ def _secrets(
                 location = ToolLocation(file, line, last["line"], None)
             identifier = normal.add(
                 _SECRETS, "secret", f"vc.secret.{first['detector'].removeprefix('w0:')}",
-                fingerprint=fingerprint, bucket="secrets", location=location,
+                fingerprint=fingerprint, bucket="secrets", cwe=_SECRET_CWE, location=location,
             )
         normal.add_secret(identifier, file, line, first["value_hmac"])
 
