@@ -4,6 +4,16 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## run 產物生命週期的消費端與 resume（2026-12-07，使用者決定）
+
+依 [#102](https://github.com/chinchiang/VibeCheckHarness/issues/102)（BL-22 的讀取端，08 §11.13）：
+
+- **`vibecheck.runs.artifacts`**：純函式，輸入 run 紀錄與 bundle 根目錄，不修改紀錄。`artifact_state` 把 `config_refs` 的每個鍵判為四種狀態之一：`Pending`（產生節點未完成）、`NotApplicable`、`Produced`（檔案可讀、content hash 等於釘住的值）、`Missing`。
+- **不降級**：產生節點已完成（`invariants`：G1 已核准或已有切片／發現項；`seed_manifest`：已有 G0b、G3–G5 或 job），或 run 已正常完成，卻仍是 pending → `Missing`；中途結束（`ABORTED`、`FAILED`）的 run 只看到達的節點。`invariants` 只在 Lane A 可以不適用，`seed_manifest` 在 run 有 B 階段內容後就不能再不適用。進度依 run 紀錄的欄位判斷（validator 的 `_run_reached` 看 bundle 的關卡紀錄）。
+- **`require(key, consumer, planned)`**：只有 `Produced` 放行；`NotApplicable` 只在消費節點不在計畫內時略過（回傳 None），計畫擴大後一律阻擋，重新驗證前置條件。
+- **`check_resume`**：依已完成的節點重新檢查全部產物，任一 `Missing` → `ResumeBlocked`，不偽造空產物。
+- 驗收：08 §11.13 的三個案例（G1 前保存、純白箱 run 完成、缺必要產物時 resume 被阻擋）；runtime 判為 `Missing` 的鍵與 validator 回報 `E-RUN-CONFIG`／`E-DERIVED` 的鍵一致。「純白箱 run 完成」只驗證產物狀態，不要求整個 COMPLETED run 在 validator 上 0 個錯誤。
+
 ## 純工具路徑：W1 結果進入 run 與叢集（2026-12-06，使用者決定）
 
 依 [#103](https://github.com/chinchiang/VibeCheckHarness/issues/103)（BL-13 的執行期；前置 #109、#111）：
