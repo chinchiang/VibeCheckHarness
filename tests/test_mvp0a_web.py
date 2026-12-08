@@ -306,7 +306,7 @@ def test_web_closed_with_ctrl_c_during_a_scan_stops_it_and_exits_14(tmp_path, we
 
 
 # ================================================================ R13: the token is not on the browser's command line
-def test_the_browser_is_started_with_a_private_file_not_with_the_token(tmp_path, monkeypatch, capsys):
+def test_the_browser_is_started_with_a_private_file_not_with_the_token(tmp_path, web_socket, monkeypatch, capsys):
     """webbrowser.open(url) put the session token in the browser's command line, which every user of the machine can
     list, and the token is all it takes to start, stop and download a scan (2026-12-07 review R13)."""
     from vchlib import mvp0a_web
@@ -337,7 +337,7 @@ def test_the_browser_is_started_with_a_private_file_not_with_the_token(tmp_path,
     assert list(tmp_path.glob("vibecheck-mvp0a-*")) == []
 
 
-def test_without_a_place_for_the_file_the_browser_is_not_started_with_the_token(tmp_path, monkeypatch, capsys):
+def test_without_a_place_for_the_file_the_browser_is_not_started_with_the_token(tmp_path, web_socket, monkeypatch, capsys):
     from vchlib import mvp0a_web
     from vchlib.mvp0a import ScanRequest
 
@@ -345,9 +345,6 @@ def test_without_a_place_for_the_file_the_browser_is_not_started_with_the_token(
 
     def no_room(*args, **kwargs):
         raise OSError("no space left on device")
-
-    class Stop(Exception):
-        pass
 
     def stop(self):
         raise KeyboardInterrupt
