@@ -82,7 +82,7 @@ def test_ci_installs_every_requirement_file_with_require_hashes():
 
 
 def test_a_dependency_only_some_platforms_need_must_be_pinned(lh):
-    """The first hashed lock installed where it was made and failed on three of four CI platforms: referencing needs
+    """The first hashed lock installed where it was made and failed on three of the four CI platforms of the time: referencing needs
     typing_extensions below Python 3.13 and pytest needs colorama on Windows; neither was pinned."""
     requires = {"referencing": ["attrs>=22.2.0", 'typing-extensions>=4.4.0; python_version < "3.13"'],
                 "pytest": ['colorama>=0.4; sys_platform == "win32"', "pluggy<2,>=1.5", 'tomli>=1; python_version < "3.11"'],
@@ -90,9 +90,12 @@ def test_a_dependency_only_some_platforms_need_must_be_pinned(lh):
     lock = {"referencing": "0.37.0", "attrs": "26.1.0", "pytest": "9.1.1", "pluggy": "1.7.0"}
     got = lh.closure_problems([("requirements.lock", lock)], requires)
     assert got == ["requirements.lock: pytest needs colorama on python 3.11 / win32, which is not pinned in this file or an earlier one",
+                   "requirements.lock: pytest needs colorama on python 3.12 / win32, which is not pinned in this file or an earlier one",
                    "requirements.lock: pytest needs colorama on python 3.13 / win32, which is not pinned in this file or an earlier one",
                    "requirements.lock: referencing needs typing-extensions on python 3.11 / linux, which is not pinned in this file or an earlier one",
-                   "requirements.lock: referencing needs typing-extensions on python 3.11 / win32, which is not pinned in this file or an earlier one"]
+                   "requirements.lock: referencing needs typing-extensions on python 3.11 / win32, which is not pinned in this file or an earlier one",
+                   "requirements.lock: referencing needs typing-extensions on python 3.12 / linux, which is not pinned in this file or an earlier one",
+                   "requirements.lock: referencing needs typing-extensions on python 3.12 / win32, which is not pinned in this file or an earlier one"]
     full = dict(lock, typing_extensions="4.16.0", colorama="0.4.6")
     assert lh.closure_problems([("requirements.lock", full)], requires) == []
     # a later file may rely on an earlier one, not the other way round; an extra is not followed
@@ -109,6 +112,16 @@ def test_the_lock_pins_the_platform_dependent_requirements(lh):
     lint = workflow("validate.yml")["jobs"]["lint"]
     installs = [s["run"] for s in lint["steps"] if "pip install" in str(s.get("run"))]
     assert [("requirements.lock" in c, "requirements-dev.txt" in c) for c in installs] == [(True, False), (False, True)]    # lock first
+
+
+def test_the_closure_covers_every_platform_the_matrix_installs_on(lh):
+    """3.12 lay between the two tested versions and was never installed or run (2026-12-07 review). The matrix now has
+    it, and the closure check must evaluate markers for exactly the cells the matrix installs on, or a dependency only
+    one version needs is found by a failed CI run instead."""
+    matrix = workflow("validate.yml")["jobs"]["validate"]["strategy"]["matrix"]
+    assert matrix["python"] == ["3.11", "3.12", "3.13"]
+    platform = {"ubuntu-latest": "linux", "windows-latest": "win32"}
+    assert sorted(lh.CI_ENVIRONMENTS) == sorted((py, platform[o]) for py in matrix["python"] for o in matrix["os"])
 
 
 # ================================================================ E10: mutations run in CI

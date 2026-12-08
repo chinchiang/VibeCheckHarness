@@ -18,7 +18,7 @@ lock file then installs on every CI platform. Comment lines are kept.
 package has depends on the platform: referencing needs typing_extensions below Python 3.13, pytest needs colorama on
 Windows. A lock made with `pip freeze` on one machine misses those, and a dry run in an environment that already has the
 packages does not notice (this happened on 2026-11-22: the first hashed lock installed locally and failed on three of
-the four CI platforms). The check reads each pin's Requires-Dist from the index, evaluates the markers for every
+the six CI platforms). The check reads each pin's Requires-Dist from the index, evaluates the markers for every
 environment in CI_ENVIRONMENTS and reports requirements that no listed file pins or whose pin is outside the range. The
 files are taken together, in order: a file may rely on pins of the files before it, never on later ones.
 
@@ -79,7 +79,7 @@ def problems(text: str) -> list[str]:
 
 
 # The environments CI installs in (.github/workflows/validate.yml): python_version x sys_platform.
-CI_ENVIRONMENTS = [(py, plat) for py in ("3.11", "3.13") for plat in ("linux", "win32")]
+CI_ENVIRONMENTS = [(py, plat) for py in ("3.11", "3.12", "3.13") for plat in ("linux", "win32")]
 
 
 def norm(name: str) -> str:

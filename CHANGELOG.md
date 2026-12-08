@@ -4,6 +4,26 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## CI 加上 Python 3.12（2026-12-08）
+
+2026-12-07 全面審查留下的缺口：`requires-python` 是 `>=3.11`，CI 只測 3.11 與 3.13，中間的 3.12 沒有安裝過、也沒有跑過測試。
+
+- `validate.yml` 的矩陣改為 Ubuntu／Windows × 3.11／3.12／3.13（`validate` 從 4 格變 6 格）。`lint`、`coverage`、`mutations` 仍只在 3.13 跑。
+- `tools/lock_hashes.py` 的 `CI_ENVIRONMENTS` 同步加上 3.12，`--closure` 現在對 6 個環境求值。實際執行：49 個釘選、6 個環境、0 個問題。
+- 回歸測試 `test_the_closure_covers_every_platform_the_matrix_installs_on`（`tests/test_ci_supply_chain.py`）：矩陣含 3.12，且 `CI_ENVIRONMENTS` 與矩陣的每一格一一對應。修改前失敗、修改後通過；突變清單 `tests/mutations/ci_supply_chain.json` 加兩項、更新一個錨點，29 項全部 CAUGHT。
+- 本機驗證（Linux／Python 3.12.3，全新虛擬環境）：以 `--require-hashes` 安裝兩個鎖檔成功；完整測試 3746 passed。Windows／3.12 只能由 CI 驗證。
+- **過程中發現的測試問題**：`tests/test_packaging.py` 的 `installed` fixture 以 `--system-site-packages` 建虛擬環境，註解說相依套件「來自執行測試的直譯器」；但測試本身在虛擬環境中執行時，拿到的是底層直譯器的套件，兩個測試因找不到 `pydantic` 失敗。CI 不用虛擬環境，所以沒有出現過。fixture 改為另外寫一個 `.pth` 指向執行中直譯器的 site-packages；`tests/mutations/packaging.json` 20 項仍全部 CAUGHT。
+- 文件：README、08 §1.1 與 §8 的版本清單改為三個版本。
+
+## 文件同步：D14 與 MVP-0a 本機網頁的關係（2026-12-08）
+
+2026-12-07 全面審查的 N2。只改文件，程式不變。
+
+- **矛盾**：[07 §8](docs/07-roadmap.md#8-暫不規劃) 寫「儀表板與任何常駐的 Web UI」暫不規劃（D14），[03](docs/03-system-architecture.md) 兩處寫網頁介面不在範圍；但 `vibecheck-mvp0a web` 已實作一個本機網頁，文件沒有說明兩者如何並存。
+- **決定（使用者決定）**：D14 不變；MVP-0a 的本機網頁寫明為 D14 以外的例外，並列出界線——只聽 `127.0.0.1`、前景執行（Ctrl-C 結束）、每次啟動一個工作階段、只做 `scan` 做的事（確認、啟動、停止、下載）、不處理關卡簽核、不是儀表板。界線逐項對照 `tools/vchlib/mvp0a_web.py` 核實過（只有 `/api/state`、`/api/download/`、`/api/start`、`/api/cancel`、`/api/recheck` 五個端點）。
+- 寫在 07 §8，03 兩處與 [06 §3](docs/06-security-legal-limitations.md#3-做不到不承諾的事) #15 指向該處。超出界線的網頁功能（遠端或多人存取、常駐、在網頁上簽核）仍然不規劃。
+- 沒有新增測試：這次只同步文件。既有的 `tests/test_mvp0a_web.py` 檢查網址是 `127.0.0.1`；其餘界線（不處理簽核、沒有彙總頁）只寫在文件裡，沒有測試防止日後的程式越界。
+
 ## 文件同步：現況、程式位置、Python 版本、待辦清單與追蹤系統（2026-12-08）
 
 2026-12-07 全面審查的 N1、N3～N6（逐項在 `main` 上重新核實）。只改文件，程式、schema、範例與規則都不變。N2（D14「不做常駐 Web UI」與 `mvp0a web` 如何並存）沒有處理。
