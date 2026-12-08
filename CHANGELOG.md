@@ -4,6 +4,17 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 文件同步：現況、程式位置、Python 版本、待辦清單與追蹤系統（2026-12-08）
+
+2026-12-07 全面審查的 N1、N3～N6（逐項在 `main` 上重新核實）。只改文件，程式、schema、範例與規則都不變。N2（D14「不做常駐 Web UI」與 `mvp0a web` 如何並存）沒有處理。
+
+- **N1 文件仍說「工具包本身尚未實作」**：[00 總覽](docs/00-overview.md)開頭的「狀態」改為列出已有的部分（`tools/vchlib`、MVP-0a、runtime 的 run 紀錄／稽核／G0a 與 G1／W1 進入 run／job 帳本與派送日誌／金鑰／模型）與還沒有的部分（LangGraph 流程、LLM 節點、黑箱階段、Scope Proxy、Sandbox、Model Gateway）。README 的對照表與 [03](docs/03-system-architecture.md) 開頭改為「部分實作」並指向該處。
+- **N3 程式位置**：[08 §1.1](docs/08-implementation-spec.md#11-模組) 補上例外——MVP-0a 在 `tools/mvp0a_cli.py` 與 `tools/vchlib/mvp0a*.py`，不在安裝的套件內。程式沒有搬。
+- **N4 Python 版本（使用者決定：文件改成符合現況）**：08 §1.1 與 §8 原本寫「定為 3.12」；`pyproject.toml` 是 `>=3.11`，CI 跑 3.11 與 3.13，沒有 3.12。文件改為「最低 3.11；CI 測試 3.11 與 3.13」。CI 沒有動，所以 3.12 仍然沒有被測過。
+- **N5 [09 待辦清單](docs/09-backlog.md)的狀態過期**：BL-31 由「未實作」改為「部分實作」並分列已有與未有的部分；BL-36 註明 runtime 已以 v2 domain tag 副簽錨點、副簽服務本身未實作；BL-13、BL-22、BL-23 補上 runtime 的對應程式。各 BL 的規格內容、時點與編號都沒有改。
+- **N6 兩個追蹤系統（使用者決定）**：實作工作以 GitHub Issues 為準，`docs/09` 是設計層的待辦；寫在 09 開頭與 `docs/agents/issue-tracker.md`。另在 GitHub 建立里程碑 `MVP-0`，掛上 6 個開啟的 issue（#125～#130）；已關閉的 issue 沒有動。
+- 沒有新增測試：這次只同步文件，沒有要修的程式錯誤，所以沒有「先失敗／後通過」的回歸測試與突變清單。
+
 ## 修正：runtime 可以安裝；設定目錄可指定；MVP-0a 改名（2026-12-08）
 
 2026-12-07 全面審查的發現 R9、R10。做法由使用者決定（2026-12-08）：schema 在建置時打包進 wheel、加 `--config-dir`、MVP-0a 改名 `vibecheck-mvp0a`、發行名稱改為 `vibecheck-harness`。schema、範例與 validator 的規則都不變。
