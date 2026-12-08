@@ -1,0 +1,40 @@
+{
+  "tests": "tests/test_design_decisions_2026_12_08.py",
+  "mutations": [
+    {
+      "name": "the pilot switches the default again",
+      "file": "docs/07-roadmap.md",
+      "old": "現在 MVP-1 維持 `w2_review.strategy: multi_family`，預設值只由 M2 的正式檢定決定（M2-X13）。",
+      "new": "否則 MVP-1 起預設 `single_best_resampled`。",
+      "k": "does_not_switch_the_default"
+    },
+    {
+      "name": "the pilot result is written to recommended_defaults",
+      "file": "docs/07-roadmap.md",
+      "old": "**不寫入 `calibration.yaml` 的 `recommended_defaults`**，組態載入時不套用。",
+      "new": "寫入 `calibration.yaml` 的 `recommended_defaults`。",
+      "k": "does_not_switch_the_default"
+    },
+    {
+      "name": "the reason (a secondary comparison) is gone",
+      "file": "docs/07-roadmap.md",
+      "old": "說這是次要分析——",
+      "new": "有說明——",
+      "k": "says_why_it_is_only_a_reference"
+    },
+    {
+      "name": "the exit criterion asks for a default that follows the pilot",
+      "file": "docs/07-roadmap.md",
+      "old": "或依前導實驗的結果改了預設值 |",
+      "new": "或 MVP-1 的預設值與決定不符 |",
+      "k": "exit_criterion"
+    },
+    {
+      "name": "docs/05 does not name the pilot as the secondary comparison",
+      "file": "docs/05-bias-calibration.md",
+      "old": "的前導實驗比的就是這一項（③ 對 ②a），所以它也只是參考，不切換預設（2026-12-08，使用者決定）。",
+      "new": "另有說明。",
+      "k": "names_the_pilot_as_a_secondary_comparison"
+    }
+  ]
+}
