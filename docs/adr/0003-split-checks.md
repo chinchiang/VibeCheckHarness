@@ -21,7 +21,7 @@ status: accepted
 4. **ruff 的 `per-file-ignores`** 掛在檔名上：`pipeline_checks` 的 F841 搬走時，ignore 要跟著搬。
 5. **文件中的程式名稱**只同步引用，不動規則文字；歷史審查紀錄不改。
 
-## 驗收（純重構的等價證據，CONTRIBUTING「規格凍結」）
+## 驗收（純重構的等價證據，CONTRIBUTING「規格變更管制」，當時稱「規格凍結」）
 
 - `run_all` 對主範例、四個變體與一份刻意弄壞的 bundle 回報的 issue（等級、錯誤碼、位置、訊息、順序）、各群組的檢查數，搬移前後逐筆相同。
 - `sign_examples.py` 重算後 `docs/` 沒有差異；`build_variants.py --check`、`build_error_table.py --check` 通過（錯誤碼仍是 331 個）。

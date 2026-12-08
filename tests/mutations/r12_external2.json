@@ -135,11 +135,11 @@
       "k": "baas_targets"
     },
     {
-      "name": "specification freeze",
+      "name": "specification change control",
       "file": "CONTRIBUTING.md",
-      "old": "## 規格凍結（第十二輪第二次外部審查起）",
+      "old": "## 規格變更管制（第十二輪第二次外部審查起）",
       "new": "## 規格修訂",
-      "k": "specification_is_frozen"
+      "k": "specification_changes_are_under_change_control"
     },
     {
       "name": "a vote's observation is its independence key",
@@ -147,6 +147,34 @@
       "old": "    return c.ix.independence_key(vt.get(\"voter_model_key\")) or c.ix.lineage_root(m.get(\"lineage\"))",
       "new": "    return c.ix.lineage_root(m.get(\"lineage\"))",
       "k": "same_key"
+    },
+    {
+      "name": "the stated number of kinds is the number listed",
+      "file": "CONTRIBUTING.md",
+      "old": "之後的規格修改只接受下列三種：",
+      "new": "之後的規格修改只接受兩種：",
+      "k": "specification_changes_are_under_change_control"
+    },
+    {
+      "name": "a design change that alters the semantics bumps rule_version",
+      "file": "CONTRIBUTING.md",
+      "old": "改變規則語意時升 `rule_version`；",
+      "new": "",
+      "k": "specification_changes_are_under_change_control"
+    },
+    {
+      "name": "a design change records the options and the reasons",
+      "file": "CONTRIBUTING.md",
+      "old": "記下考慮過的選項與理由",
+      "new": "記下決定",
+      "k": "specification_changes_are_under_change_control"
+    },
+    {
+      "name": "the backlog names change control",
+      "file": "docs/09-backlog.md",
+      "old": "> **規格變更管制**：",
+      "new": "> **規格凍結**：",
+      "k": "specification_changes_are_under_change_control"
     }
   ]
 }
