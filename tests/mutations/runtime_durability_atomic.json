@@ -1,0 +1,33 @@
+{
+ "tests": "tests/test_atomic_write.py",
+ "mutations": [
+  {
+   "name": "R5: a failed write leaves its temporary file behind",
+   "file": "src/vibecheck/runs/atomic.py",
+   "old": "        with suppress(OSError):\n            os.unlink(temporary)\n        raise\n",
+   "new": "        raise\n",
+   "k": "leaves_the_old_record"
+  },
+  {
+   "name": "R5: the record is written in place instead of renamed over",
+   "file": "src/vibecheck/runs/atomic.py",
+   "old": "        os.replace(temporary, path)\n",
+   "new": "        Path(path).write_text(text, encoding=\"utf-8\"); os.replace(temporary, temporary)\n",
+   "k": "leaves_the_old_record or replaced_whole"
+  },
+  {
+   "name": "R5: the run record is truncated and rewritten in place",
+   "file": "src/vibecheck/runs/manifest.py",
+   "old": "    write_text_atomic(path, json.dumps(record, ensure_ascii=False, indent=2) + \"\\n\")",
+   "new": "    path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + \"\\n\", encoding=\"utf-8\")",
+   "k": "not_truncated"
+  },
+  {
+   "name": "R5: G1 anchors its decision before the invariants are signed off",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    write_text_atomic(path, json.dumps(doc, ensure_ascii=False, indent=2) + \"\\n\")\n    _decide(writer, record, gate_record, node=\"G1\", at=at, anchor_counter=anchor_counter, z3_key=z3_key)\n",
+   "new": "    _decide(writer, record, gate_record, node=\"G1\", at=at, anchor_counter=anchor_counter, z3_key=z3_key)\n    write_text_atomic(path, json.dumps(doc, ensure_ascii=False, indent=2) + \"\\n\")\n",
+   "k": "signs_off_the_invariants_before"
+  }
+ ]
+}

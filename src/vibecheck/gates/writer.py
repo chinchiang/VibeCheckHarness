@@ -15,6 +15,7 @@ from ..keys import crypto, yamlstrict
 from ..keys.canonical import approval_hash, content_hash, invariants_approval_hash, signing_payload
 from ..keys.registry import (parse_dt, registry_problems, signatory_problems, signature_ok, test_only_keys,
                              test_only_private_name)
+from ..runs.atomic import write_text_atomic
 
 CONFIG_DIR = "docs/examples"
 RUN_CONTROLLER = {"kind": "system", "id": "run-controller"}
@@ -153,11 +154,13 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
         "gb": None, "verification": None, "opened_at": opened_at, "timestamp": at,
     }
     gate_record["signatures"] = [crypto.sign_document(gate_record, a.person_id, a.key) for a in approvers]
-    _decide(writer, record, gate_record, node="G1", at=at, anchor_counter=anchor_counter, z3_key=z3_key)
     for item in doc.get("invariants") or []:
         item["signoff"] = {"gate": "G1", "gate_record_id": gate_record_id, "status": "ACCEPTED"}
     doc["signoff"] = {"gate_record_id": gate_record_id, "status": "ACCEPTED"}
-    path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # The signed-off file is in place before the decision is anchored: a crash in between leaves a signoff that no
+    # anchored decision backs (nothing is approved), never an anchored APPROVED over invariants that carry no signoff.
+    write_text_atomic(path, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+    _decide(writer, record, gate_record, node="G1", at=at, anchor_counter=anchor_counter, z3_key=z3_key)
     record["config_refs"]["invariants"] = {"path": invariants, "sha256": content_hash(doc)}
     record["invariants_ref"] = content_hash(doc)
     return gate_record

@@ -44,6 +44,10 @@ class OutcomeUnknown(Exception):
     """An earlier dispatch may have taken effect and its result was never recorded; it is not sent again automatically."""
 
 
+class NotReconcilable(ValueError):
+    """The operation has no unknown outcome to reconcile: it completed, or was already proven not executed."""
+
+
 @dataclass(frozen=True)
 class Operation:
     operation_id: str
@@ -131,9 +135,13 @@ class DispatchJournal:
     def status(self, operation_id: str) -> OperationStatus | None:
         with closing(self._connect()) as db:
             return _status(db, operation_id)
-            return None
+
     def resolve(self, operation_id: str, resolution: Resolution) -> None:
-        """Record how an outcome-unknown operation was reconciled."""
+        """Record how an outcome-unknown operation was reconciled.
+
+        Only an operation whose outcome is unknown, or that a person took over, can be reconciled. One that completed
+        or was already proven not executed is refused (NotReconcilable): resolving a completed operation as
+        NotExecuted would have it dispatched, and its side effect made, a second time."""
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             intent = db.execute(
@@ -144,6 +152,10 @@ class DispatchJournal:
             if intent is None:
                 db.execute("ROLLBACK")
                 raise KeyError(operation_id)
+            current = _status(db, operation_id)
+            if current is None or current.state not in ("outcome_unknown", "needs_human"):
+                db.execute("ROLLBACK")
+                raise NotReconcilable(f"{operation_id}: it is {getattr(current, 'state', None)}; there is no unknown outcome to reconcile")
             response_ref: str | None = None
             cost: float | None = None
             note: str | None = None

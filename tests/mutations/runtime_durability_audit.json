@@ -1,0 +1,47 @@
+{
+ "tests": "tests/test_audit_log.py",
+ "mutations": [
+  {
+   "name": "R4: a write does not take the log's lock",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "        with _locked(self._lock_path, self._lock_timeout):\n            seq, prev",
+   "new": "        if True:\n            seq, prev",
+   "k": "waits_for_the_lock"
+  },
+  {
+   "name": "R4: the next event is appended to an unfinished line",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "        if not text.endswith(\"\\n\"):\n",
+   "new": "        if False:\n",
+   "k": "damaged_log and cut_the_last_line_short"
+  },
+  {
+   "name": "R4: a log whose numbering is broken is extended",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "            if event.get(\"seq\") != number:\n",
+   "new": "            if False:\n",
+   "k": "damaged_log and drop_the_first_line"
+  },
+  {
+   "name": "R4: a log whose chain is broken is extended",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "            if event.get(\"prev_hash\") != prev:\n",
+   "new": "            if False:\n",
+   "k": "damaged_log and rewrite_the_first_line"
+  },
+  {
+   "name": "R4: a writer appends to another run's log",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "            if event.get(\"run_id\") != self._run_id:\n",
+   "new": "            if False:\n",
+   "k": "another_run"
+  },
+  {
+   "name": "R4: the next seq repeats the last one on disk",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "            event = build(seq + 1, prev)\n",
+   "new": "            event = build(seq, prev)\n",
+   "k": "continues_from_the_last_line"
+  }
+ ]
+}
