@@ -113,8 +113,8 @@ jobs:
           python-version: "3.13"
       - run: python -m pip install --require-hashes -r requirements.lock
       - run: python -m pip install --require-hashes -r requirements-dev.txt
-      - name: Coverage of tools/vchlib (report only)
-        run: python -m pytest -q -n auto --cov=tools/vchlib --cov-report=term tests
+      - name: Coverage of tools/vchlib and src/vibecheck (report only)
+        run: python -m pytest -q -n auto --cov=tools/vchlib --cov=src/vibecheck --cov-report=term tests
 
   # The mutation lists a pull request touched are run, not only anchor-checked (2026-11-22 review E10): a list whose
   # tests catch nothing used to pass CI. Lists the change did not touch run in the weekly workflow (mutations.yml).

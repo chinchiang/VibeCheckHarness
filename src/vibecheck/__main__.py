@@ -4,9 +4,33 @@
 from __future__ import annotations
 
 import argparse
+import getpass
+import os
+import sys
 from pathlib import Path
+from typing import Any
 
 from . import __version__
+
+PASSPHRASE_ENV = "VIBECHECK_KEY_PASSPHRASE"
+
+
+def load_key(path: Path, parser: argparse.ArgumentParser) -> tuple[Any, bool]:
+    """Load a private key PEM; the second value says whether the file was encrypted. An encrypted one takes its passphrase from the terminal, or from VIBECHECK_KEY_PASSPHRASE
+    when nobody is there to type it; never from the command line, which other processes can read."""
+    from .keys.crypto import KeyPassphraseRequired, load_private_pem
+
+    try:
+        try:
+            key = load_private_pem(path)
+        except KeyPassphraseRequired:
+            passphrase = os.environ.get(PASSPHRASE_ENV) or (getpass.getpass(f"Passphrase for {path}: ") if sys.stdin.isatty() else "")
+            if not passphrase:
+                parser.error(f"{path} is encrypted: type its passphrase at a terminal, or set {PASSPHRASE_ENV}")
+            return load_private_pem(path, passphrase.encode("utf-8")), True
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    return key, False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -22,7 +46,9 @@ def main(argv: list[str] | None = None) -> int:
     init.add_argument("--plan", choices=["white_box", "black_box"], default="white_box", help="black_box: B stages are planned")
     init.add_argument("--out", type=Path, required=True)
     init.add_argument("--audit-log", type=Path, help="also start the run's audit log: run_created and its first anchor")
-    init.add_argument("--z3-key", type=Path, help="PEM of the Z3 executor key that countersigns anchors (with --audit-log)")
+    init.add_argument("--z3-key", type=Path,
+                      help="PEM of the Z3 executor key that countersigns anchors (with --audit-log); the passphrase of an "
+                           f"encrypted key is asked for at the terminal, or read from {PASSPHRASE_ENV}")
     init.add_argument("--allow-test-keys", action="store_true",
                       help="accept a published TEST ONLY key as --z3-key (tests and demos only: such an anchor proves nothing)")
     init.add_argument("--anchor-counter", type=int, help="the engagement's next Z3 anchor number (with --audit-log)")
@@ -38,15 +64,17 @@ def main(argv: list[str] | None = None) -> int:
             from datetime import datetime, timezone
 
             from .audit import AuditWriter
-            from .keys.crypto import load_private_pem
             from .keys.registry import test_only_private_name
             from .runs.manifest import start_audit_log
 
-            z3_key = load_private_pem(args.z3_key)
+            z3_key, encrypted = load_key(args.z3_key, parser)
             test_name = None if args.allow_test_keys else test_only_private_name(z3_key)
             if test_name is not None:
                 parser.error(f"--z3-key is the published TEST ONLY key {test_name!r}: anyone can sign with it "
                              "(--allow-test-keys for tests and demos)")
+            if not encrypted and test_only_private_name(z3_key) is None:
+                print(f"warning: {args.z3_key} is not encrypted; docs/08 section 11.20 expects a passphrase-encrypted key file",
+                      file=sys.stderr)
             at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])

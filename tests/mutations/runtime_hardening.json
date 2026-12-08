@@ -1,0 +1,187 @@
+{
+ "tests": "tests/test_runtime_hardening.py",
+ "mutations": [
+  {
+   "name": "R8: the passphrase is never used (runtime)",
+   "file": "src/vibecheck/keys/crypto.py",
+   "old": "password=password if encrypted else None",
+   "new": "password=None",
+   "k": "opens_with_its_passphrase and runtime"
+  },
+  {
+   "name": "R8: the passphrase is never used (reference)",
+   "file": "tools/vchlib/crypto.py",
+   "old": "password=password if encrypted else None",
+   "new": "password=None",
+   "k": "opens_with_its_passphrase and reference"
+  },
+  {
+   "name": "R8: a missing passphrase is not told apart (runtime)",
+   "file": "src/vibecheck/keys/crypto.py",
+   "old": "    if encrypted and not password:\n",
+   "new": "    if False:\n",
+   "k": "without_a_passphrase_says_so and runtime"
+  },
+  {
+   "name": "R8: a missing passphrase is not told apart (reference)",
+   "file": "tools/vchlib/crypto.py",
+   "old": "    if encrypted and not password:\n",
+   "new": "    if False:\n",
+   "k": "without_a_passphrase_says_so and reference"
+  },
+  {
+   "name": "R8: a passphrase given for an unencrypted key breaks loading",
+   "file": "src/vibecheck/keys/crypto.py",
+   "old": "password=password if encrypted else None",
+   "new": "password=password",
+   "k": "unencrypted_key_still_opens and runtime"
+  },
+  {
+   "name": "R8: the legacy OpenSSL header is not seen as encrypted",
+   "file": "src/vibecheck/keys/crypto.py",
+   "old": " or b\"Proc-Type: 4,ENCRYPTED\" in data",
+   "new": "",
+   "k": "legacy_openssl_header"
+  },
+  {
+   "name": "R8: the CLI ignores the environment passphrase",
+   "file": "src/vibecheck/__main__.py",
+   "old": "passphrase = os.environ.get(PASSPHRASE_ENV) or (",
+   "new": "passphrase = (",
+   "k": "passphrase_from_the_environment"
+  },
+  {
+   "name": "R8: the CLI prompts although no terminal is attached",
+   "file": "src/vibecheck/__main__.py",
+   "old": " if sys.stdin.isatty() else \"\")",
+   "new": " if True else \"\")",
+   "k": "refuses_an_encrypted_key_it_cannot_open"
+  },
+  {
+   "name": "R8: the CLI never prompts",
+   "file": "src/vibecheck/__main__.py",
+   "old": " if sys.stdin.isatty() else \"\")",
+   "new": " if False else \"\")",
+   "k": "asks_for_the_passphrase_at_a_terminal"
+  },
+  {
+   "name": "R8: no warning for an unencrypted key",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            if not encrypted and test_only_private_name(z3_key) is None:\n",
+   "new": "            if False:\n",
+   "k": "warns_about_an_unencrypted_key"
+  },
+  {
+   "name": "R8: an encrypted key is warned about as unencrypted",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            if not encrypted and test_only_private_name(z3_key) is None:\n",
+   "new": "            if test_only_private_name(z3_key) is None:\n",
+   "k": "passphrase_from_the_environment"
+  },
+  {
+   "name": "R12: a negative lease is accepted",
+   "file": "src/vibecheck/executor/ledger.py",
+   "old": " or lease_seconds < 0:",
+   "new": ":",
+   "k": "lease_length_that_is_not"
+  },
+  {
+   "name": "R12: a bool is accepted as a lease length",
+   "file": "src/vibecheck/executor/ledger.py",
+   "old": "if isinstance(lease_seconds, bool) or not",
+   "new": "if not",
+   "k": "lease_length_that_is_not"
+  },
+  {
+   "name": "R12: a float or a string is accepted as a lease length",
+   "file": "src/vibecheck/executor/ledger.py",
+   "old": " or not isinstance(lease_seconds, int) or",
+   "new": " or",
+   "k": "lease_length_that_is_not"
+  },
+  {
+   "name": "R12: a zero lease is refused",
+   "file": "src/vibecheck/executor/ledger.py",
+   "old": "or lease_seconds < 0:",
+   "new": "or lease_seconds <= 0:",
+   "k": "whole_lease_lengths_are_accepted"
+  },
+  {
+   "name": "R7: the sender is not handed the lease",
+   "file": "src/vibecheck/executor/dispatch.py",
+   "old": "        sent = send(lease)\n",
+   "new": "        sent = send()\n",
+   "k": "sender_is_handed_the_lease"
+  },
+  {
+   "name": "R7: the egress check passes every lease",
+   "file": "src/vibecheck/executor/ledger.py",
+   "old": "            db.execute(\"BEGIN IMMEDIATE\")\n            self._current_for(db, lease)\n            db.execute(\"ROLLBACK\")\n",
+   "new": "            db.execute(\"BEGIN IMMEDIATE\")\n            db.execute(\"ROLLBACK\")\n",
+   "k": "egress_check_passes_only"
+  },
+  {
+   "name": "R7: the egress check ignores expiry",
+   "file": "src/vibecheck/executor/ledger.py",
+   "old": "                or not self._live(db, current)):",
+   "new": "                ):",
+   "k": "expired_lease_fails_the_egress_check"
+  },
+  {
+   "name": "R12: an operation ID is shared by every job",
+   "file": "src/vibecheck/executor/dispatch.py",
+   "old": "if recorded is not None and recorded != (lease.run_id, lease.job_id, int(operation.idempotent)):",
+   "new": "if False:",
+   "k": "reused_operation_id"
+  },
+  {
+   "name": "R12: the run is not part of the comparison",
+   "file": "src/vibecheck/executor/dispatch.py",
+   "old": "recorded != (lease.run_id, lease.job_id, int(operation.idempotent)):",
+   "new": "recorded[1:] != (lease.job_id, int(operation.idempotent)):",
+   "k": "reused_operation_id and another-run"
+  },
+  {
+   "name": "R12: the job is not part of the comparison",
+   "file": "src/vibecheck/executor/dispatch.py",
+   "old": "recorded != (lease.run_id, lease.job_id, int(operation.idempotent)):",
+   "new": "(recorded[0], recorded[2]) != (lease.run_id, int(operation.idempotent)):",
+   "k": "reused_operation_id and another-job"
+  },
+  {
+   "name": "R12: a write may come back as a read",
+   "file": "src/vibecheck/executor/dispatch.py",
+   "old": "recorded != (lease.run_id, lease.job_id, int(operation.idempotent)):",
+   "new": "recorded[:2] != (lease.run_id, lease.job_id):",
+   "k": "change_from_a_write_to_a_read"
+  },
+  {
+   "name": "R12: the same job is refused its own operation",
+   "file": "src/vibecheck/executor/dispatch.py",
+   "old": "if recorded is not None and recorded != (",
+   "new": "if recorded is not None and recorded == (",
+   "k": "same_job_still_gets"
+  },
+  {
+   "name": "R12: G1 follows a path out of the root",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "if Path(invariants).is_absolute() or not path.is_relative_to(root.resolve()):",
+   "new": "if False:",
+   "k": "outside_the_root"
+  },
+  {
+   "name": "R12: G1 checks the path before resolving links",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    path = (root / invariants).resolve()\n",
+   "new": "    path = root.resolve() / invariants\n",
+   "k": "outside_the_root and symlink"
+  },
+  {
+   "name": "R12: G1 refuses every path",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "or not path.is_relative_to(root.resolve()):",
+   "new": "or path.is_relative_to(root.resolve()):",
+   "k": "still_takes_a_path_under_the_root"
+  }
+ ]
+}

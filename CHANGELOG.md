@@ -4,6 +4,33 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 修正：runtime 的 fencing token、加密金鑰與輸入檢查（2026-12-08）
+
+2026-12-07 全面審查的發現 R7、R8、R11、R12（這次重新讀程式核實）。schema、範例與 validator 的規則都不變。R9、R10、R13 與 R12 的其餘兩點沒有改，原因見最後一項。
+
+- **R7 fencing token 只寫進派送日誌，送出副作用的程式拿不到**
+  - 文件：[08 §2.3](docs/08-implementation-spec.md#23-擴充介面)「出口元件在放行每個新請求前向帳本確認 token 與租約」、[03 §5.8](docs/03-system-architecture.md#58-節點邊界規則)「每次發出新的副作用都帶 token」。
+  - 修正前：`DispatchJournal.dispatch` 的 `send` 不帶任何參數，帳本也沒有給出口元件呼叫的檢查。
+  - 修正：`send` 改為 `send(lease)`（**介面變更**：呼叫端的 `send` 要多收一個參數）；`SqliteJobLedger.check(lease)` 在租約不是帳本目前有效的那一筆（token 被取代、持有者不同、已過期、job 已完成）時丟 `StaleLease`，不寫入任何資料。
+  - **沒有解決**：出口元件（Scope Proxy、SandboxRunner、ModelGateway）還不存在（M3），所以目前沒有任何程式在送出前呼叫 `check`；這次只把 token 與檢查交到它們會用到的位置。
+- **R8 私鑰只能是未加密的 PEM**
+  - 文件：[08 §11.20](docs/08-implementation-spec.md#1120-lite-的單機部署-profile-與-vibecheck-inith)「沒有 keychain 時用通行碼加密的金鑰檔」。
+  - 修正：`load_private_pem(path, password=None)`（`src/vibecheck/keys/crypto.py` 與 `tools/vchlib/crypto.py` 兩份維持相同）可開啟加密的 PEM；沒給通行碼 → `KeyPassphraseRequired`，通行碼錯誤 → `ValueError`（訊息不含通行碼）。
+  - CLI：`--z3-key` 是加密檔時，在終端機互動詢問通行碼；沒有終端機時讀環境變數 `VIBECHECK_KEY_PASSPHRASE`（[08 §5.3](docs/08-implementation-spec.md#53-環境變數與-secrets)）；兩者都沒有 → 結束碼 2，不寫任何檔案。通行碼不接受命令列參數。
+  - 未加密且不是公開測試金鑰的 `--z3-key` 現在會在 stderr 印一行警告；**仍然接受**（要不要改成拒絕是使用上的決定，沒有擅自收緊）。
+- **R12 `lease_seconds` 不驗證**：`SqliteJobLedger` 以 `int()` 轉換，`1.9` 變 1 秒、`True` 變 1 秒、負數變成已過期的租約。現在只接受不小於 0 的整數（0 保留，測試用它製造過期的租約），其餘丟 `ValueError`，且不建立資料庫檔。
+- **R12 `operation_id` 不分 run／job**
+  - 重現（修正前）：run-1/job-1 完成 `op-1` 後，run-2/job-1（或 run-1/job-2）以同一個 `op-1` 派送 → 不送出，直接拿到 run-1 的結果。另外，結果不明的寫入以同一個 ID 改標成 `idempotent=True` 再派送 → 不經對帳就重送。
+  - 修正：`operation_id` 第一次記錄時的 `run_id`、`job_id` 與 `idempotent` 和這次不同 → `OperationMismatch`，不送出。同一個 job 重送同一個 operation 的行為不變。
+- **R12 G1 的 invariants 路徑可以離開 `root`**：`decide_g1` 會**改寫**該檔（寫入簽核），`../x.yaml`、絕對路徑或指向外面的符號連結都會被讀取並改寫。現在解析連結後必須在 `root` 之內，否則 `ValueError`，不寫稽核事件、不動 run 紀錄。
+- **R11 覆蓋率只量 `tools/vchlib`**：CI 的 `coverage` job 加上 `--cov=src/vibecheck`（仍然只是報告，不設門檻；現值要等 CI 跑出來才知道，本機沒有量）。
+- **R12 缺產生器時靜默跳過**：`tests/test_generated_models.py` 在 `CI` 環境變數存在時，缺 `datamodel-code-generator` 會失敗而不是跳過；本機照舊跳過。
+- **回歸測試**：`tests/test_runtime_hardening.py`（30 項）。在修正前的 `8ee9c29` 上（補上不存在的名稱後）28 項失敗、2 項通過；其中 `test_the_same_job_still_gets_its_recorded_result` 與 `test_whole_lease_lengths_are_accepted` 這類「沒有收緊過頭」的測試，修正前的失敗有些只是因為 `send` 的新簽名，不代表舊行為有錯。突變清單 `tests/mutations/runtime_hardening.json`（26 項）全部 CAUGHT。`tests/test_dispatch_journal.py` 的 `send` 改收 `lease`，斷言沒有變。
+- **沒有改、需要決定的**：
+  - R9（無法安裝：沒有 `[build-system]`、schema 以 repo 相對路徑尋找、設定目錄寫死 `docs/examples`）與 R10（兩個程式都叫 `vibecheck`）牽涉套件名稱、schema 要不要搬進套件、MVP-0a 程式的去留，是結構上的決定。
+  - R13（MVP-0a 的 secrets 偵測範圍、相依弱點資料沒有簽章與新鮮度、session token 經 `webbrowser.open` 傳給瀏覽器）每一項都會改變產品行為或資料格式。
+  - R12 的錨點編號（`anchor_counter` 由呼叫者提供、沒有持久化）要等 [08 §11.19](docs/08-implementation-spec.md#1119-錨點副簽服務mvp-0-的最小-z3h) 的錨點副簽服務；`tests/test_w1_in_run.py` 在 Windows 跳過是因為 W0 讀取器需要 POSIX 的檔案描述元，不是測試的缺陷。
+
 ## 修正：validator 對測試金鑰的警告與 L-2 的金鑰效期（2026-12-08）
 
 2026-12-07 全面審查的發現 A4、A5（嚴重度低；這次重新讀程式核實）。schema 的結構、範例與 `rule_version` 都不變；新增一個警告代碼。

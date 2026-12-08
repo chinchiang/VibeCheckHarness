@@ -24,7 +24,7 @@ def test_an_operation_is_journalled_before_it_is_sent_and_its_result_is_reused(t
     journal = DispatchJournal(path)
     calls = []
 
-    def send():
+    def send(_lease):
         # the intent and its budget reservation are durable before anything leaves the worker
         calls.append(getattr(DispatchJournal(path).status("op-1"), "state", None))
         return Sent(response_ref="cas://response-1", cost_usd=0.25)
@@ -50,7 +50,7 @@ def crash_while_sending(path, operation, *, after_side_effect, job="job-1"):
     lease = SqliteJobLedger(path, lease_seconds=LONG).claim("run-1", job, "worker-a", None)
     effects = []
 
-    def send():
+    def send(_lease):
         if after_side_effect:
             effects.append("written")          # the external service has done the work ...
         raise Crash()                          # ... and the worker dies before the result is recorded
@@ -82,7 +82,7 @@ def test_a_non_idempotent_operation_with_an_unknown_outcome_is_not_sent_again(tm
     assert (status.state, status.response_ref, status.cost_usd, status.reserved_usd, status.cost_uncertain) == (
         "outcome_unknown", None, None, 2.0, True)
     resent = []
-    outcome = attempt(journal, lease, operation, lambda: resent.append("again") or Sent("cas://dup", 0.0))
+    outcome = attempt(journal, lease, operation, lambda _lease: resent.append("again") or Sent("cas://dup", 0.0))
     assert isinstance(outcome, OutcomeUnknown), outcome
     assert resent == []
 
@@ -93,7 +93,7 @@ def test_an_idempotent_operation_with_an_unknown_outcome_may_be_sent_again(tmp_p
     lease, _ = crash_while_sending(path, operation, after_side_effect=True)
 
     journal = DispatchJournal(path)
-    outcome = attempt(journal, lease, operation, lambda: Sent("cas://read-again", 0.1))
+    outcome = attempt(journal, lease, operation, lambda _lease: Sent("cas://read-again", 0.1))
     assert isinstance(outcome, Sent), outcome
     status = journal.status("op-read")
     assert status is not None and (status.state, status.response_ref) == ("completed", "cas://read-again")
@@ -118,7 +118,7 @@ def test_reconciling_an_unknown_outcome_decides_what_happens_next(tmp_path):
 
     # proven not to have run and authorised again: only then is it dispatched once more
     journal.resolve("op-absent", NotExecuted(reauthorized_by="gate-g5-2"))
-    outcome = attempt(journal, lease, absent, lambda: Sent("cas://absent-second-try", 0.3))
+    outcome = attempt(journal, lease, absent, lambda _lease: Sent("cas://absent-second-try", 0.3))
     assert isinstance(outcome, Sent), outcome
     status = journal.status("op-absent")
     assert status is not None and (status.state, status.response_ref) == ("completed", "cas://absent-second-try")
@@ -128,7 +128,7 @@ def test_reconciling_an_unknown_outcome_decides_what_happens_next(tmp_path):
     status = journal.status("op-unclear")
     assert status is not None and (status.state, status.cost_uncertain) == ("needs_human", True)
     resent = []
-    outcome = attempt(journal, unclear_lease, unclear, lambda: resent.append("again") or Sent("cas://dup", 0.0))
+    outcome = attempt(journal, unclear_lease, unclear, lambda _lease: resent.append("again") or Sent("cas://dup", 0.0))
     assert isinstance(outcome, OutcomeUnknown) and resent == [], outcome
 
 
@@ -139,7 +139,7 @@ def test_a_worker_whose_lease_was_taken_over_cannot_dispatch(tmp_path):
     sent = []
     try:
         outcome: object = DispatchJournal(path).dispatch(old, Operation("op-1", idempotent=True, reserved_usd=0.1),
-                                                         lambda: sent.append("sent") or Sent("cas://late", 0.0))
+                                                         lambda _lease: sent.append("sent") or Sent("cas://late", 0.0))
     except StaleLease as refused:
         outcome = refused
     assert isinstance(outcome, StaleLease), outcome
@@ -155,15 +155,15 @@ def test_an_unreconciled_write_on_a_job_holds_back_its_other_writes(tmp_path):
     journal = DispatchJournal(path)
 
     second = Operation("op-second-write", idempotent=False, reserved_usd=1.0)
-    blocked = attempt(journal, lease, second, lambda: Sent("cas://second", 0.1))
+    blocked = attempt(journal, lease, second, lambda _lease: Sent("cas://second", 0.1))
     assert isinstance(blocked, OutcomeUnknown), blocked
     assert journal.status("op-second-write") is None
 
-    read = attempt(journal, lease, Operation("op-read", idempotent=True, reserved_usd=0.1), lambda: Sent("cas://read", 0.0))
+    read = attempt(journal, lease, Operation("op-read", idempotent=True, reserved_usd=0.1), lambda _lease: Sent("cas://read", 0.0))
     assert isinstance(read, Sent), read
 
     journal.resolve("op-first-write", Executed(Sent("cas://first-found", 0.2)))
-    allowed = attempt(journal, lease, second, lambda: Sent("cas://second", 0.1))
+    allowed = attempt(journal, lease, second, lambda _lease: Sent("cas://second", 0.1))
     assert isinstance(allowed, Sent), allowed
 
 
@@ -177,7 +177,7 @@ def test_the_same_operation_dispatched_twice_at_once_is_sent_once(tmp_path):
     lock = threading.Lock()
     other_returned = threading.Event()
 
-    def send():
+    def send(_lease):
         with lock:
             sends.append("sent")
         # stay in flight until the other call has returned, so it meets the intent and not a finished result
@@ -222,12 +222,12 @@ def test_a_completed_operation_cannot_be_reconciled_into_being_sent_again(tmp_pa
     journal = DispatchJournal(path)
     operation = Operation("op-done", idempotent=False, reserved_usd=1.0)
     sent = []
-    journal.dispatch(lease, operation, lambda: sent.append("sent") or Sent("cas://done", 0.5))
+    journal.dispatch(lease, operation, lambda _lease: sent.append("sent") or Sent("cas://done", 0.5))
 
     with pytest.raises(NotReconcilable):
         journal.resolve("op-done", resolution)
     assert rows_of(path, "op-done") == [("intent",), ("outcome",)]
-    again = journal.dispatch(lease, operation, lambda: sent.append("again") or Sent("cas://dup", 0.5))
+    again = journal.dispatch(lease, operation, lambda _lease: sent.append("again") or Sent("cas://dup", 0.5))
     status = journal.status("op-done")
     assert (again.response_ref, sent, status.state, status.response_ref, status.cost_usd) == (
         "cas://done", ["sent"], "completed", "cas://done", 0.5)

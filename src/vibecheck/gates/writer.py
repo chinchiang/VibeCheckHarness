@@ -139,7 +139,10 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
     config_refs.invariants and invariants_ref pin its final content."""
     _refuse_test_keys(allow_test_keys, z3_key=z3_key, **{f"the key of approver {a.person_id}": a.key for a in approvers})
     rid = record["run_id"]
-    path = root / invariants
+    path = (root / invariants).resolve()
+    if Path(invariants).is_absolute() or not path.is_relative_to(root.resolve()):
+        # the file is rewritten with the signoffs, and the run record pins `invariants` as a path under the root
+        raise ValueError(f"{invariants!r} is not a path inside {root}")
     doc = yamlstrict.load(path.read_text(encoding="utf-8"))
     if doc.get("run_id") != rid:
         raise ValueError(f"{invariants} was drafted for run {doc.get('run_id')!r}, not {rid!r}")

@@ -679,6 +679,7 @@ class ToolAdapter(ABC):
 | `VIBECHECK_Z3_SECRET_STORE` | Z3 | 測試帳號與 DB 憑證的 secret store 參照。這些憑證**永遠不離開 Z3** |
 | `VIBECHECK_Z3_CA_KEY_REF` | Z3（只有 `scope_proxy`） | Scope Proxy 本地 CA 私鑰在 Z3 secret store 中的參照（§11.7）；私鑰不離開 Z3 |
 | `VIBECHECK_Z3_SESSION_KEK_REF` | Z3（只有 Session Provider） | 加密 storageState 的金鑰參照（§11.8） |
+| `VIBECHECK_KEY_PASSPHRASE` | 載入私鑰 PEM 的行程（目前是 `python -m vibecheck run init --z3-key`） | 加密金鑰檔的通行碼（secret）。有終端機時不必設定，CLI 會互動詢問；沒有人能輸入時（排程、CI）才用。通行碼不接受命令列參數（其他行程看得到） |
 | `VIBECHECK_PUBLISHER_TOKEN` | Z1（只有 `reporter` 的 publisher） | 程式碼託管平台的權杖，權限見 §11.16；預設不設定（publisher 關閉） |
 
 - `config_loaded` 事件只記錄變數**名稱**與是否存在，不記錄值。
