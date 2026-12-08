@@ -14,8 +14,7 @@ import json
 
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
-from test_audit_log import Z3_KEY, bundle_copy, errors_of
-from vchlib.bundle import load_bundle
+from test_audit_log import Z3_KEY, bundle_copy, errors_of, z3
 from vibecheck.audit import AuditWriter
 from vibecheck.gates import Approver, decide_g1, verify_g0a
 from vibecheck.runs.claim import claim_run
@@ -50,33 +49,26 @@ def semantic_errors(root):
     return [e for e in errors_of(root) if e[0] != "E-SCHEMA-NO-EXAMPLE"]
 
 
-def next_anchor_counter(root):
-    # the Z3 executor numbers every anchor of the engagement, across all runs (E-AUDIT-ANCHOR-GAP)
-    counters = [(e.get("payload") or {}).get("anchor_counter") for d in load_bundle(root).docs if d.kind == "audit-event"
-                for e in (d.data or []) if e.get("event_type") == "audit_anchor"]
-    return max((c for c in counters if isinstance(c, int)), default=0) + 1
-
-
 class Run:
     """A new white-box run on a bundle copy, its audit log open for writing."""
 
     def __init__(self, root):
         self.root, self.examples = root, root / "docs" / "schemas" / "examples"
-        self.counter = next_anchor_counter(root)
         self.record = init_run(root, run_id=RUN_ID, repo_commit="0123456789abcdef0123456789abcdef01234567", trigger="manual",
                                plan="white_box")
         self.log = self.examples / f"audit-event.{RUN_ID}.example.jsonl"
         self.writer = AuditWriter(self.log, run_id=RUN_ID, engagement_id=self.record["engagement_id"],
                                   data_class=self.record["data_class"])
-        start_audit_log(self.writer, self.record, at=T0, anchor_counter=self.next_counter(), key=key("z3_executor"))
+        start_audit_log(self.writer, self.record, at=T0, countersigner=self.z3())
 
-    def next_counter(self):
-        self.counter += 1
-        return self.counter - 1
+    def z3(self, z3_key=None):
+        """The engagement's countersigner: its state file sits beside the bundle copy, so a second Run on the same copy
+        (a node that runs again) meets the numbers the first one used."""
+        return z3(self.root, z3_key)
 
     def claim(self):
         claim_run(self.writer, self.record, person_id="alice", role="test_lead", key=key("alice"), at=T0,
-                  anchor_counter=self.next_counter(), z3_key=key("z3_executor"))
+                  countersigner=self.z3())
 
     def store(self, gate_record):
         path = self.examples / f"gate-record.{gate_record['gate_record_id'].lower()}.example.json"
@@ -85,13 +77,12 @@ class Run:
 
     def g0a(self):
         return self.store(verify_g0a(self.root, self.writer, self.record, gate_record_id="GR-G0a-gates", opened_at=T0, at=T1,
-                              anchor_counter=self.next_counter(), z3_key=key("z3_executor"), allow_test_keys=True))
+                              countersigner=self.z3(), allow_test_keys=True))
 
     def g1(self, signing_key="frank"):
         frank = Approver("frank", "app_owner", key(signing_key))  # engagement.yaml gate_approvers.G1
         return self.store(decide_g1(self.root, self.writer, self.record, invariants=INVARIANTS, approvers=[frank],
-                             gate_record_id="GR-G1-gates", opened_at=T2, at=T3, anchor_counter=self.next_counter(),
-                             z3_key=key("z3_executor"), allow_test_keys=True))
+                             gate_record_id="GR-G1-gates", opened_at=T2, at=T3, countersigner=self.z3(), allow_test_keys=True))
 
     def save(self):
         write_run(self.examples / "run.gates.example.json", self.record)
@@ -101,7 +92,7 @@ class Run:
 def test_a_person_claims_the_run(tmp_path):
     run = Run(bundle_copy(tmp_path))
     claim_run(run.writer, run.record, person_id="alice", role="test_lead", key=key("alice"), at=T0,
-              anchor_counter=run.next_counter(), z3_key=key("z3_executor"))
+              countersigner=run.z3())
     events = run.save()
 
     claim = next(e for e in events if e["event_type"] == "initiator_claim")
@@ -114,7 +105,7 @@ def test_g0a_verifies_the_signed_engagement(tmp_path):
     run = Run(bundle_copy(tmp_path))
     run.claim()
     run.store(verify_g0a(run.root, run.writer, run.record, gate_record_id="GR-G0a-gates", opened_at=T0, at=T1,
-                         anchor_counter=run.next_counter(), z3_key=key("z3_executor"), allow_test_keys=True))
+                         countersigner=run.z3(), allow_test_keys=True))
     events = run.save()
 
     decision = next(e for e in events if e["event_type"] == "gate_decision")
@@ -208,11 +199,9 @@ class Crash(BaseException):
     """The process dies; nothing after this point runs."""
 
 
-def run_to_g1(root, first_counter, monkeypatch, *, die_at=None):
-    """START, the claim, G0a and G1 with the same inputs every time (times, record ids and anchor numbers)."""
-    import test_gate_writer
-
-    monkeypatch.setattr(test_gate_writer, "next_anchor_counter", lambda _root: first_counter)
+def run_to_g1(root, monkeypatch, *, die_at=None):
+    """START, the claim, G0a and G1 with the same inputs every time (times and record ids); the countersigner numbers
+    the anchors from its state file, which a second call finds as the first one left it."""
     run = Run(root)
     append = run.writer.append
 
@@ -231,12 +220,11 @@ def run_to_g1(root, first_counter, monkeypatch, *, die_at=None):
 
 def test_the_whole_flow_run_again_writes_nothing_new(tmp_path, monkeypatch):
     root = fresh_engagement(tmp_path)
-    first_counter = next_anchor_counter(root)
-    first = run_to_g1(root, first_counter, monkeypatch)
+    first = run_to_g1(root, monkeypatch)
     log, record = first.log.read_bytes(), json.loads(json.dumps(first.record))
     assert semantic_errors(root) == []
 
-    again = run_to_g1(root, first_counter, monkeypatch)
+    again = run_to_g1(root, monkeypatch)
     assert again.log.read_bytes() == log
     assert again.record == record
     assert semantic_errors(root) == []
@@ -245,15 +233,14 @@ def test_the_whole_flow_run_again_writes_nothing_new(tmp_path, monkeypatch):
 def test_g1_that_died_before_its_decision_is_finished_by_running_it_again(tmp_path, monkeypatch):
     # the gap PR #133 left open: gate_opened is already in the log when G1 runs again
     root = fresh_engagement(tmp_path)
-    first_counter = next_anchor_counter(root)
     try:
-        run_to_g1(root, first_counter, monkeypatch, die_at="gate_decision")
+        run_to_g1(root, monkeypatch, die_at="gate_decision")
         died = False
     except Crash:
         died = True
     assert died
 
-    run = run_to_g1(root, first_counter, monkeypatch)
+    run = run_to_g1(root, monkeypatch)
     events = [json.loads(line) for line in run.log.read_text(encoding="utf-8").splitlines()]
     assert [e["event_type"] for e in events if e["node"] == "G1"] == ["gate_opened", "gate_decision", "audit_anchor"]
     assert [(g["gate"], g["outcome"]) for g in run.record["gate_records"]] == [("G0a", "VERIFIED"), ("G1", "APPROVED")]

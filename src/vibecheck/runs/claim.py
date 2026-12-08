@@ -12,15 +12,15 @@ from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from ..audit import AuditWriter
+from ..audit import AnchorCountersigner, AuditWriter
 
 
 def claim_run(writer: AuditWriter, record: dict[str, Any], *, person_id: str, role: str, key: Ed25519PrivateKey, at: str,
-              anchor_counter: int, z3_key: Ed25519PrivateKey) -> None:
+              countersigner: AnchorCountersigner) -> None:
     rid = record["run_id"]
     writer.append("initiator_claim", ts=at, actor={"kind": "human", "id": person_id}, node="claim_run", zone="Z1",
                   idempotency_key=f"{rid}:claim_run:claim:{person_id}", payload={"person_id": person_id, "role": role},
                   signer_key=key)
     record["audit_anchors"].append(writer.anchor(ts=at, node="claim_run", zone="Z1", reason="initiator_claim",
-                                                 anchor_counter=anchor_counter, key=z3_key))
+                                                 countersigner=countersigner))
     record["initiators"].append(person_id)

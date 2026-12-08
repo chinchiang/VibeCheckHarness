@@ -73,7 +73,7 @@ def test_a_uri_out_of_syntax_is_refused(value):
 
 def test_a_run_record_that_breaks_the_schema_is_not_written(tmp_path):
     """write_run validates every run record it writes: run_init's and each later update (here a G0a decision)."""
-    from test_gate_writer import Run, fresh_engagement, key
+    from test_gate_writer import Run, fresh_engagement
     from vibecheck.gates import verify_g0a
     from vibecheck.runs.manifest import write_run
 
@@ -83,7 +83,7 @@ def test_a_run_record_that_breaks_the_schema_is_not_written(tmp_path):
     path = run.examples / "run.gates.example.json"
     saved = path.read_bytes()
     verify_g0a(run.root, run.writer, run.record, gate_record_id="GR-G0a-gates", opened_at="not-a-date",
-               at="2026-10-20T10:01:00+08:00", anchor_counter=run.next_counter(), z3_key=key("z3_executor"),
+               at="2026-10-20T10:01:00+08:00", countersigner=run.z3(),
                allow_test_keys=True)
 
     with pytest.raises(RecordInvalid) as refused:

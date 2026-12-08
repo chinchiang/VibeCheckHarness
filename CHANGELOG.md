@@ -4,6 +4,19 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：錨點編號由副簽器產生並持久化（2026-12-09）
+
+2026-12-07 審查的 R12（嚴重度低，當時留待 [08 §11.19](docs/08-implementation-spec.md#1119-錨點副簽服務mvp-0-的最小-z3h) 的副簽服務）。`AuditWriter.anchor` 的 `anchor_counter` 原本由呼叫者傳入：沒有任何東西在兩次呼叫之間、或重新啟動之後記住委任用到第幾號，呼叫者可以重複或跳號（`E-AUDIT-ANCHOR-GAP`），Z3 金鑰也是給什麼號碼就簽什麼。這是實作規格既有的介面（08 §2.3 的 `AnchorCountersigner`），不是規格變更。
+
+- **新增 `vibecheck.audit.countersign`**：`CountersignRequest`／`CountersignResponse`／`AnchorCountersigner`（08 §2.3）、`AnchorRejected`、`Z3Unavailable`，以及本機實作 `LocalCountersigner`。副簽器的狀態檔記錄每個委任發到第幾號、每個 run 上一個錨點的 seq 與行雜湊；編號先寫入磁碟（fsync 後以 rename 取代）才回覆。
+- **副簽前重算鏈**：請求帶草稿錨點事件與上一個錨點之後的每一行；接不上就拒簽，理由為 `chain_mismatch`、`counter_regression`（要重寫已錨定的行）、`unknown_run`（狀態檔沒有這個 run 的紀錄，而送來的行不是從第 1 行開始）或 `malformed_request`。拒簽時不寫入任何行，也不消耗編號。
+- **冪等**：同一個請求（run、seq、草稿的雜湊）重送回傳同一個編號與簽章，所以寫入端在副簽器回覆之後、寫入之前當掉，重跑不會跳號。已在紀錄檔裡的錨點再寫一次時直接回傳原本那一行，不再問副簽器。
+- **呼叫端**：`AuditWriter.anchor`、`start_audit_log`、`claim_run`、`verify_g0a`、`decide_g1`、`record_w1` 的 `anchor_counter` 與 Z3 金鑰參數改為 `countersigner`。錨點的 `idempotency_key` 改為 `<run_id>:<node>:audit_anchor:<名稱>`（名稱預設是 reason；關卡用 `gate_record_id`），不再含編號。命令列的 `--anchor-counter` 改為 `--anchor-state <狀態檔>`。
+- **狀態檔壞掉或讀不到** → `Z3Unavailable`，不從 1 重新編號。
+- **沒有做的**：`LocalCountersigner` 與寫入端在同一個行程，Z3 金鑰沒有隔離。08 §11.19／§11.20 規定的傳輸（單機的子行程 stdin／stdout、三區的 mTLS）、`anchor_rejected` 稽核事件與 run 轉 `SUSPENDED`、§6.2 的重試都還沒寫。狀態檔遺失後，已錨定的 run 無法再錨定（`unknown_run`），沒有重建工具。
+- **過程中找到的一個錯誤**：狀態檔原本以排序後的鍵序寫入，重送時回傳的簽章鍵序與第一次不同，寫出的行雜湊就對不上副簽器記下的雜湊，下一個錨點被拒簽。由 `test_a_writer_that_died_after_the_answer_gets_the_same_number` 抓到，已改為保留鍵序並列入突變清單。
+- 回歸測試：`tests/test_anchor_countersigner.py`（26 項）；突變清單 `tests/mutations/anchor_countersigner.json`（20 項）全部 CAUGHT。既有測試改用副簽器（測試輔助函式以 bundle 中已用掉的編號建立狀態檔）；`test_a_skipped_anchor_number_is_a_gap` 改為讓狀態檔少一號。七份既有突變清單共 15 個錨點跟著程式更新。
+
 ## Lite 的 G2 改為確認已讀（2026-12-09，使用者決定）
 
 2026-12-07 審查的 B4。Lite 由一個人兼任所有角色，G2 原本可選 `accept`／`needs_info`，還能一次全部核准：紀錄上是「核准」，實際上沒有人審查。使用者在三個選項中選了「改成確認已讀」（另兩個是「禁止一次全部核准、每項寫理由」與「維持現狀、首頁加註」）。

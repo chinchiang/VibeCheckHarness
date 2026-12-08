@@ -10,7 +10,7 @@ from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from ..audit import AuditWriter
+from ..audit import AnchorCountersigner, AuditWriter
 from ..keys import crypto, yamlstrict
 from ..keys.canonical import approval_hash, content_hash, invariants_approval_hash, signing_payload
 from ..keys.registry import (parse_dt, registry_problems, signatory_problems, signature_ok, test_only_keys,
@@ -33,14 +33,21 @@ def _initiator(record: dict[str, Any]) -> str:
     return str(record["initiators"][0])
 
 
+def _local_key(countersigner: AnchorCountersigner) -> dict[str, Ed25519PrivateKey]:
+    """The Z3 key when the countersigner holds it in this process (LocalCountersigner), so that a published TEST ONLY key
+    is refused before anything is written; a countersigner in another process answers for its own key."""
+    key = getattr(countersigner, "key", None)
+    return {"z3_key": key} if isinstance(key, Ed25519PrivateKey) else {}
+
+
 def _decide(writer: AuditWriter, record: dict[str, Any], gate_record: dict[str, Any], *, node: str, at: str,
-            anchor_counter: int, z3_key: Ed25519PrivateKey) -> None:
+            countersigner: AnchorCountersigner) -> None:
     rid, gid = record["run_id"], gate_record["gate_record_id"]
     writer.append("gate_decision", ts=at, actor=GATE_SERVICE, node=node, zone="Z1", idempotency_key=f"{rid}:{node}:{gid}",
                   payload={"gate": gate_record["gate"], "gate_record_id": gid, "outcome": gate_record["outcome"],
                            "gate_record_sha256": content_hash(gate_record)})
     record["audit_anchors"].append(writer.anchor(ts=at, node=node, zone="Z1", reason="gate_decision",
-                                                 anchor_counter=anchor_counter, key=z3_key))
+                                                 countersigner=countersigner, anchor_id=gid))
     record["gate_records"].append({
         "gate": gate_record["gate"], "gate_record_id": gid, "outcome": gate_record["outcome"], "round": gate_record["round"],
         "subject_hash": gate_record["artifact"]["sha256"], "job_id": None, "opened_at": gate_record["opened_at"],
@@ -57,7 +64,7 @@ def _refuse_test_keys(allow_test_keys: bool, **keys: Ed25519PrivateKey) -> None:
 
 
 def verify_g0a(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_record_id: str, opened_at: str, at: str,
-               anchor_counter: int, z3_key: Ed25519PrivateKey, allow_test_keys: bool = False) -> dict[str, Any]:
+               countersigner: AnchorCountersigner, allow_test_keys: bool = False) -> dict[str, Any]:
     """Verify the engagement's signatures, log the G0a decision and return the gate record (VERIFIED or VERIFY_FAILED).
 
     VERIFIED means what the validator means by it, and no less (2026-12-07 review R1-R3): the key registry is the one the
@@ -69,7 +76,7 @@ def verify_g0a(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
     signer_results lists the signatures on the document with the outcome of each at issued_at, as the validator
     recomputes it (E-GATE-G0-VERIFY). Anything else that fails the verification is a `reason`: on the signature it is
     about, or on the first entry when it is about the registry or a signatory who did not sign."""
-    _refuse_test_keys(allow_test_keys, z3_key=z3_key)
+    _refuse_test_keys(allow_test_keys, **_local_key(countersigner))
     rid = record["run_id"]
     engagement, registry, toolkit = (_load(root, record, name) for name in ("engagement.yaml", "key-registry.yaml", "toolkit.yaml"))
     signatures = [s for s in engagement.get("signatures") or [] if isinstance(s, dict)]
@@ -115,7 +122,7 @@ def verify_g0a(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
         "verification": {"document_ref": subject, "key_registry_version": registry["version"], "signer_results": results},
         "opened_at": opened_at, "timestamp": at, "signatures": [],
     }
-    _decide(writer, record, gate_record, node="G0a", at=at, anchor_counter=anchor_counter, z3_key=z3_key)
+    _decide(writer, record, gate_record, node="G0a", at=at, countersigner=countersigner)
     return gate_record
 
 
@@ -129,7 +136,7 @@ class Approver:
 
 
 def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invariants: str, approvers: list[Approver],
-              gate_record_id: str, opened_at: str, at: str, anchor_counter: int, z3_key: Ed25519PrivateKey,
+              gate_record_id: str, opened_at: str, at: str, countersigner: AnchorCountersigner,
               allow_test_keys: bool = False) -> dict[str, Any]:
     """Open G1 on the invariants at `invariants` (a path under `root`), record every item as accepted, have each approver
     sign the record, log the decision and return the APPROVED gate record.
@@ -138,7 +145,7 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
     #119), so what G1 approves does not depend on the record that approves it. Then each item and the invariants are
     signed off with the record (E-TRACE-INVARIANT). The file is rewritten as JSON (a YAML subset), and the run's
     config_refs.invariants and invariants_ref pin its final content."""
-    _refuse_test_keys(allow_test_keys, z3_key=z3_key, **{f"the key of approver {a.person_id}": a.key for a in approvers})
+    _refuse_test_keys(allow_test_keys, **_local_key(countersigner), **{f"the key of approver {a.person_id}": a.key for a in approvers})
     rid = record["run_id"]
     path = (root / invariants).resolve()
     if Path(invariants).is_absolute() or not path.is_relative_to(root.resolve()):
@@ -167,7 +174,7 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
     # The signed-off file is in place before the decision is anchored: a crash in between leaves a signoff that no
     # anchored decision backs (nothing is approved), never an anchored APPROVED over invariants that carry no signoff.
     write_text_atomic(path, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
-    _decide(writer, record, gate_record, node="G1", at=at, anchor_counter=anchor_counter, z3_key=z3_key)
+    _decide(writer, record, gate_record, node="G1", at=at, countersigner=countersigner)
     record["config_refs"]["invariants"] = {"path": invariants, "sha256": content_hash(doc)}
     record["invariants_ref"] = content_hash(doc)
     return gate_record

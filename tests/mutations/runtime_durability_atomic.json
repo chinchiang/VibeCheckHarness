@@ -25,8 +25,8 @@
   {
    "name": "R5: G1 anchors its decision before the invariants are signed off",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    write_text_atomic(path, json.dumps(doc, ensure_ascii=False, indent=2) + \"\\n\")\n    _decide(writer, record, gate_record, node=\"G1\", at=at, anchor_counter=anchor_counter, z3_key=z3_key)\n",
-   "new": "    _decide(writer, record, gate_record, node=\"G1\", at=at, anchor_counter=anchor_counter, z3_key=z3_key)\n    write_text_atomic(path, json.dumps(doc, ensure_ascii=False, indent=2) + \"\\n\")\n",
+   "old": "    write_text_atomic(path, json.dumps(doc, ensure_ascii=False, indent=2) + \"\\n\")\n    _decide(writer, record, gate_record, node=\"G1\", at=at, countersigner=countersigner)\n",
+   "new": "    _decide(writer, record, gate_record, node=\"G1\", at=at, countersigner=countersigner)\n    write_text_atomic(path, json.dumps(doc, ensure_ascii=False, indent=2) + \"\\n\")\n",
    "k": "signs_off_the_invariants_before"
   }
  ]

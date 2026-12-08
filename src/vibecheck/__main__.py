@@ -54,7 +54,9 @@ def main(argv: list[str] | None = None) -> int:
                            f"encrypted key is asked for at the terminal, or read from {PASSPHRASE_ENV}")
     init.add_argument("--allow-test-keys", action="store_true",
                       help="accept a published TEST ONLY key as --z3-key (tests and demos only: such an anchor proves nothing)")
-    init.add_argument("--anchor-counter", type=int, help="the engagement's next Z3 anchor number (with --audit-log)")
+    init.add_argument("--anchor-state", type=Path,
+                      help="the local countersigner's state file: it numbers the engagement's anchors and is kept between "
+                           "runs (with --audit-log)")
     init.add_argument("--at", help="ISO 8601 time of run_created (with --audit-log; default: now)")
     args = parser.parse_args(argv)
     if args.command == "run":
@@ -67,11 +69,11 @@ def main(argv: list[str] | None = None) -> int:
         record = init_run(args.root, run_id=args.run_id, repo_commit=args.repo_commit, trigger=args.trigger, plan=args.plan,
                           config_dir=args.config_dir)
         if args.audit_log is not None:
-            if args.z3_key is None or args.anchor_counter is None:
-                parser.error("--audit-log needs --z3-key and --anchor-counter")
+            if args.z3_key is None or args.anchor_state is None:
+                parser.error("--audit-log needs --z3-key and --anchor-state")
             from datetime import datetime, timezone
 
-            from .audit import AuditWriter
+            from .audit import AuditWriter, LocalCountersigner
             from .keys.registry import test_only_private_name
             from .runs.manifest import start_audit_log
 
@@ -86,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
             at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])
-            start_audit_log(writer, record, at=at, anchor_counter=args.anchor_counter, key=z3_key)
+            start_audit_log(writer, record, at=at, countersigner=LocalCountersigner(args.anchor_state, z3_key))
         write_run(args.out, record)
     return 0
 

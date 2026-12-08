@@ -11,10 +11,9 @@ import copy
 
 import pytest
 
-from test_audit_log import Z3_KEY, bundle_copy, errors_of, next_anchor_counter
+from test_audit_log import bundle_copy, errors_of, z3
 from test_gate_writer import INVARIANTS, Run, fresh_engagement
 from vibecheck.audit import AuditWriter
-from vibecheck.keys.crypto import load_private_pem
 from vibecheck.runs import artifacts
 from vibecheck.runs.manifest import init_run, start_audit_log, write_run
 
@@ -28,8 +27,7 @@ def saved_run_init(root):
                       plan="white_box")
     writer = AuditWriter(examples / f"audit-event.{RUN_ID}.example.jsonl", run_id=RUN_ID,
                          engagement_id=record["engagement_id"], data_class=record["data_class"])
-    start_audit_log(writer, record, at="2026-10-20T10:00:00+08:00", anchor_counter=next_anchor_counter(root),
-                    key=load_private_pem(Z3_KEY))
+    start_audit_log(writer, record, at="2026-10-20T10:00:00+08:00", countersigner=z3(root))
     write_run(examples / "run.life.example.json", record)
     return record
 

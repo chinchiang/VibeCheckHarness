@@ -11,22 +11,22 @@
   {
    "name": "the caller gets the new event instead of the line already there",
    "file": "src/vibecheck/audit/writer.py",
-   "old": "                return earlier, earlier_line\n",
-   "new": "                return event, _line(event)\n",
+   "old": "        return earlier, earlier_line\n",
+   "new": "        return event, _line(event)\n",
    "k": "event_written_again"
   },
   {
    "name": "an anchor written again names a line that is not in the log",
    "file": "src/vibecheck/audit/writer.py",
-   "old": "                return earlier, earlier_line\n",
-   "new": "                return earlier, _line(event)\n",
+   "old": "        return earlier, earlier_line\n",
+   "new": "        return earlier, _line(event)\n",
    "k": "anchor_written_again"
   },
   {
    "name": "the same key with other content returns the old line silently",
    "file": "src/vibecheck/audit/writer.py",
-   "old": "                if _content(earlier) != _content(event):\n",
-   "new": "                if False:\n",
+   "old": "        if _content(earlier) != _content(event):\n",
+   "new": "        if False:\n",
    "k": "other_content"
   },
   {
@@ -39,7 +39,7 @@
   {
    "name": "an anchor's countersignature makes writing it again a conflict",
    "file": "src/vibecheck/audit/writer.py",
-   "old": "        payload = {key: value for key, value in payload.items() if key != \"z3_countersignature\"}\n",
+   "old": "        payload = {key: value for key, value in payload.items() if key not in (\"z3_countersignature\", \"anchor_counter\")}\n",
    "new": "        pass\n",
    "k": "anchor_written_again"
   },

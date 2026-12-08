@@ -29,11 +29,30 @@ def bundle_copy(tmp_path):
     return root
 
 
-def next_anchor_counter(root):
-    # the Z3 executor numbers every anchor of the engagement, across all runs (E-AUDIT-ANCHOR-GAP)
-    counters = [(e.get("payload") or {}).get("anchor_counter") for d in load_bundle(root).docs if d.kind == "audit-event"
-                for e in (d.data or []) if e.get("event_type") == "audit_anchor"]
-    return max(c for c in counters if isinstance(c, int)) + 1
+def anchor_state(root, *, skip=0):
+    """The state file of the bundle copy's local countersigner, beside the copy. A new one continues the numbering of the
+    logs already in the bundle: the Z3 executor numbers every anchor of an engagement, across all runs
+    (E-AUDIT-ANCHOR-GAP), and the example runs have used the first numbers. `skip` loses that many numbers."""
+    path = root.with_name(root.name + ".z3-state.json")
+    if not path.exists():
+        last = {}
+        for d in load_bundle(root).docs:
+            for e in (d.data or []) if d.kind == "audit-event" else []:
+                counter = (e.get("payload") or {}).get("anchor_counter")
+                if e.get("event_type") == "audit_anchor" and isinstance(counter, int):
+                    last[e["engagement_id"]] = max(counter, last.get(e["engagement_id"], 0))
+        path.write_text(json.dumps({"version": 1, "engagements": {k: v + skip for k, v in last.items()}, "runs": {}}),
+                        encoding="utf-8")
+    return path
+
+
+def z3(root, key=None):
+    """The bundle copy's local countersigner (docs/08 section 11.19), signing with the Z3 executor's TEST ONLY key."""
+    sys.path.insert(0, str(ROOT / "src"))
+    from vibecheck.audit import LocalCountersigner
+    from vibecheck.keys.crypto import load_private_pem
+
+    return LocalCountersigner(anchor_state(root), key or load_private_pem(Z3_KEY))
 
 
 def paths(root):
@@ -47,7 +66,7 @@ def run_init(root, *extra):
     result = subprocess.run(
         [sys.executable, "-m", "vibecheck", "run", "init", "--root", str(root), "--run-id", RUN_ID,
          "--repo-commit", "0123456789abcdef0123456789abcdef01234567", "--trigger", "manual", "--out", str(run_path),
-         "--audit-log", str(log_path), "--z3-key", str(Z3_KEY), "--anchor-counter", str(next_anchor_counter(root)),
+         "--audit-log", str(log_path), "--z3-key", str(Z3_KEY), "--anchor-state", str(anchor_state(root)),
          "--at", "2026-12-06T10:00:00+08:00", "--allow-test-keys", *extra],
         cwd=root, env=env, capture_output=True, text=True, timeout=120)
     assert (result.returncode, result.stderr) == (0, ""), result.stdout + result.stderr
@@ -101,7 +120,8 @@ def test_an_anchor_signed_with_another_key_is_refused(tmp_path):
 
 def test_a_skipped_anchor_number_is_a_gap(tmp_path):
     root = bundle_copy(tmp_path)
-    run_init(root, "--anchor-counter", str(next_anchor_counter(root) + 1))
+    anchor_state(root, skip=1)                   # the countersigner's state has lost a number
+    run_init(root)
     assert "E-AUDIT-ANCHOR-GAP" in {code for code, _, _ in errors_of(root)}
 
 
@@ -109,17 +129,15 @@ def test_a_reopened_log_continues_its_chain_and_numbering(tmp_path):
     # the next node opens the same log: seq and prev_hash continue from its last line, and a second anchor follows
     sys.path.insert(0, str(ROOT / "src"))
     from vibecheck.audit import AuditWriter
-    from vibecheck.keys.crypto import load_private_pem
 
     root = bundle_copy(tmp_path)
     run_path, log_path = paths(root)
-    counter = next_anchor_counter(root)
     run, _ = run_init(root)
     writer = AuditWriter(log_path, run_id=RUN_ID, engagement_id=run["engagement_id"], data_class=run["data_class"])
     writer.append("config_loaded", ts="2026-12-06T10:01:00+08:00", actor={"kind": "system", "id": "run-controller"},
                   node="G0a", zone="Z1", idempotency_key=f"{RUN_ID}:G0a:config_loaded:1", payload={"file": "toolkit.yaml"})
     run["audit_anchors"].append(writer.anchor(ts="2026-12-06T10:01:00+08:00", node="G0a", zone="Z1", reason="config_loaded",
-                                              anchor_counter=counter + 1, key=load_private_pem(Z3_KEY)))
+                                              countersigner=z3(root)))
     run_path.write_text(json.dumps(run, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     events = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
@@ -149,12 +167,9 @@ def note(writer, number):
                          idempotency_key=f"{RUN_ID}:G0a:config_loaded:{number}", payload={"file": f"file-{number}.yaml"})
 
 
-def close_with_an_anchor(root, run, writer, counter):
-    from vibecheck.keys.crypto import load_private_pem
-
+def close_with_an_anchor(root, run, writer):
     run_path, _ = paths(root)
-    run["audit_anchors"].append(writer.anchor(ts=T1, node="G0a", zone="Z1", reason="config_loaded", anchor_counter=counter,
-                                              key=load_private_pem(Z3_KEY)))
+    run["audit_anchors"].append(writer.anchor(ts=T1, node="G0a", zone="Z1", reason="config_loaded", countersigner=z3(root)))
     run_path.write_text(json.dumps(run, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
@@ -172,12 +187,11 @@ def test_two_writers_on_one_log_extend_one_chain(tmp_path):
     # Two nodes (or two processes) hold a writer each. Each write continues from the file, not from what the writer
     # remembers, so the second writer does not reuse the first one's seq and prev_hash and fork the chain.
     root = bundle_copy(tmp_path)
-    counter = next_anchor_counter(root)
     run, log_path, writer = open_log(root)
     first, second = writer(), writer()
     for number in range(1, 7):
         note(first if number % 2 else second, number)
-    close_with_an_anchor(root, run, second, counter + 1)
+    close_with_an_anchor(root, run, second)
 
     events = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
     assert [e["seq"] for e in events] == list(range(1, 10))
@@ -199,7 +213,6 @@ for number in range(int(count)):
 def test_processes_writing_at_once_leave_consecutive_unbroken_lines(tmp_path):
     # docs/08 T-05: two processes writing at the same time -> seq is consecutive and no line is interleaved
     root = bundle_copy(tmp_path)
-    counter = next_anchor_counter(root)
     run, log_path, writer = open_log(root)
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
     workers = [subprocess.Popen([sys.executable, "-c", APPEND_FROM_ANOTHER_PROCESS, str(log_path), RUN_ID, run["engagement_id"],
@@ -207,7 +220,7 @@ def test_processes_writing_at_once_leave_consecutive_unbroken_lines(tmp_path):
                for who in ("a", "b", "c")]
     failures = [(w.wait(timeout=120), w.stderr.read()) for w in workers]
     assert failures == [(0, "")] * 3
-    close_with_an_anchor(root, run, writer(), counter + 1)
+    close_with_an_anchor(root, run, writer())
 
     events = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
     assert [e["seq"] for e in events] == list(range(1, 2 + 75 + 1 + 1))
@@ -279,7 +292,6 @@ def test_a_writer_for_another_run_does_not_write_into_this_log(tmp_path):
 def test_an_event_written_again_is_not_a_new_line(tmp_path):
     # a node that runs again sends its events again; the log keeps one line per idempotency_key (E-AUDIT-IDEMPOTENCY)
     root = bundle_copy(tmp_path)
-    counter = next_anchor_counter(root)
     run, log_path, writer = open_log(root)
     first = note(writer(), 1)
     written = log_path.read_bytes()
@@ -289,23 +301,20 @@ def test_an_event_written_again_is_not_a_new_line(tmp_path):
     assert log_path.read_bytes() == written
 
     assert note(writer(), 2)["seq"] == 4         # another key is another event
-    close_with_an_anchor(root, run, writer(), counter + 1)
+    close_with_an_anchor(root, run, writer())
     assert errors_of(root) == []
 
 
 def test_an_anchor_written_again_is_the_anchor_already_there(tmp_path):
     from vibecheck.audit import AuditConflict
-    from vibecheck.keys.crypto import load_private_pem
 
     root = bundle_copy(tmp_path)
-    counter = next_anchor_counter(root)
     _, log_path, writer = open_log(root)
     note(writer(), 1)
 
     def anchor(at):
         try:
-            return writer().anchor(ts=at, node="G0a", zone="Z1", reason="config_loaded", anchor_counter=counter + 1,
-                                   key=load_private_pem(Z3_KEY))
+            return writer().anchor(ts=at, node="G0a", zone="Z1", reason="config_loaded", countersigner=z3(root))
         except AuditConflict as refused:
             return refused
 

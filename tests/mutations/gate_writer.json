@@ -11,7 +11,7 @@
     {
       "name": "a claim is not anchored",
       "file": "src/vibecheck/runs/claim.py",
-      "old": "    record[\"audit_anchors\"].append(writer.anchor(ts=at, node=\"claim_run\", zone=\"Z1\", reason=\"initiator_claim\",\n                                                 anchor_counter=anchor_counter, key=z3_key))\n",
+      "old": "    record[\"audit_anchors\"].append(writer.anchor(ts=at, node=\"claim_run\", zone=\"Z1\", reason=\"initiator_claim\",\n                                                 countersigner=countersigner))\n",
       "new": "",
       "k": "claims"
     },
@@ -32,7 +32,7 @@
     {
       "name": "a gate decision is not anchored",
       "file": "src/vibecheck/gates/writer.py",
-      "old": "    record[\"audit_anchors\"].append(writer.anchor(ts=at, node=node, zone=\"Z1\", reason=\"gate_decision\",\n                                                 anchor_counter=anchor_counter, key=z3_key))\n",
+      "old": "    record[\"audit_anchors\"].append(writer.anchor(ts=at, node=node, zone=\"Z1\", reason=\"gate_decision\",\n                                                 countersigner=countersigner, anchor_id=gid))\n",
       "new": "",
       "k": "g0a_verifies or g1_approves"
     },

@@ -4,8 +4,8 @@
   {
    "name": "R4: a write does not take the log's lock",
    "file": "src/vibecheck/audit/writer.py",
-   "old": "        with _locked(self._lock_path, self._lock_timeout):\n            seq, prev",
-   "new": "        if True:\n            seq, prev",
+   "old": "        with _locked(self._lock_path, self._lock_timeout):\n            seq, prev, written, _ = self._tail()",
+   "new": "        if True:\n            seq, prev, written, _ = self._tail()",
    "k": "waits_for_the_lock"
   },
   {

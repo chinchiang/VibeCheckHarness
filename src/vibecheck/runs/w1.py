@@ -15,10 +15,9 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import Any, Protocol
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ..aggregator.rules import base_severity, cluster_fingerprint
-from ..audit import AuditWriter
+from ..audit import AnchorCountersigner, AuditWriter
 from ..keys.canonical import jcs, sha256_ref
 
 W1_ACTOR = {"kind": "system", "id": "run-controller"}
@@ -109,8 +108,8 @@ def _by_adapter(results: Iterable[ToolResult]) -> dict[str, list[ToolResult]]:
     return dict(sorted(groups.items()))
 
 
-def record_w1(writer: AuditWriter, record: dict[str, Any], results: Sequence[ToolResult], *, at: str, anchor_counter: int,
-              key: Ed25519PrivateKey, next_cluster_number: int) -> list[dict[str, Any]]:
+def record_w1(writer: AuditWriter, record: dict[str, Any], results: Sequence[ToolResult], *, at: str,
+              countersigner: AnchorCountersigner, next_cluster_number: int) -> list[dict[str, Any]]:
     """Log W1's results in the run's audit log, anchor them, update `record` and return the run's tool_only clusters."""
     rid = record["run_id"]
     groups = _by_adapter(results)
@@ -134,7 +133,7 @@ def record_w1(writer: AuditWriter, record: dict[str, Any], results: Sequence[Too
     if not groups:
         return []
     record["audit_anchors"].append(writer.anchor(ts=at, node="W1", zone="Z2", reason="w1_tool_results",
-                                                 anchor_counter=anchor_counter, key=key))
+                                                 countersigner=countersigner))
     refs = sorted({_ref(r) for group in groups.values() for r in group})
     record["tool_results_ref"] = sha256_ref(jcs(refs))
     clusters = [_cluster(record, result, next_cluster_number + i)
