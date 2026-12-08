@@ -165,8 +165,8 @@
   {
    "name": "closure: Windows is not a CI environment",
    "file": "tools/lock_hashes.py",
-   "old": "for py in (\"3.11\", \"3.13\") for plat in (\"linux\", \"win32\")]",
-   "new": "for py in (\"3.11\", \"3.13\") for plat in (\"linux\",)]",
+   "old": "for py in (\"3.11\", \"3.12\", \"3.13\") for plat in (\"linux\", \"win32\")]",
+   "new": "for py in (\"3.11\", \"3.12\", \"3.13\") for plat in (\"linux\",)]",
    "k": "only_some_platforms_need"
   },
   {
@@ -189,6 +189,20 @@
    "old": "      - run: python -m pip install --require-hashes -r requirements-dev.txt\n      - name: Run the mutation lists",
    "new": "      - name: Run the mutation lists",
    "k": "install_the_development_tools_too"
+  },
+  {
+   "name": "the matrix drops Python 3.12",
+   "file": ".github/workflows/validate.yml",
+   "old": "python: [\"3.11\", \"3.12\", \"3.13\"]",
+   "new": "python: [\"3.11\", \"3.13\"]",
+   "k": "every_platform_the_matrix_installs_on"
+  },
+  {
+   "name": "the closure check skips Python 3.12",
+   "file": "tools/lock_hashes.py",
+   "old": "for py in (\"3.11\", \"3.12\", \"3.13\") for plat",
+   "new": "for py in (\"3.11\", \"3.13\") for plat",
+   "k": "every_platform_the_matrix_installs_on"
   }
  ]
 }

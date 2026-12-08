@@ -18,7 +18,7 @@
 
 ### 1.1 模組
 
-原始碼放在 `src/vibecheck/`（可建成 wheel 安裝，發行名稱 `vibecheck-harness`）。例外：MVP-0a 的確定性本機掃描（程式名稱 `vibecheck-mvp0a`，[mvp0a-local](mvp0a-local.md)）目前在 `tools/mvp0a_cli.py` 與 `tools/vchlib/mvp0a*.py`，與參考驗證器共用 `tools/vchlib`，不在安裝的套件內。Python 最低版本是 3.11（`pyproject.toml` 的 `requires-python`）[H]，CI 測試 3.11 與 3.13（最低與最新）；本文件提到的每個依賴套件都支援 3.10 以上（證據見各套件引用處的 [E:id]）。
+原始碼放在 `src/vibecheck/`（可建成 wheel 安裝，發行名稱 `vibecheck-harness`）。例外：MVP-0a 的確定性本機掃描（程式名稱 `vibecheck-mvp0a`，[mvp0a-local](mvp0a-local.md)）目前在 `tools/mvp0a_cli.py` 與 `tools/vchlib/mvp0a*.py`，與參考驗證器共用 `tools/vchlib`，不在安裝的套件內。Python 最低版本是 3.11（`pyproject.toml` 的 `requires-python`）[H]，CI 測試 3.11、3.12 與 3.13；本文件提到的每個依賴套件都支援 3.10 以上（證據見各套件引用處的 [E:id]）。
 
 「區」指該模組的程式碼**執行**在哪個信任區（[03 §2](03-system-architecture.md#2-部署與信任區)）。
 
@@ -897,7 +897,7 @@ $VIBECHECK_AUDIT_ROOT/<engagement_id>/
 
 | 層級 | 目錄 | 內容 | CI 線（§8.4） |
 |---|---|---|---|
-| 既有：文件驗證 | `tests/test_validator.py`、`tests/test_adjudicate.py`、`tests/test_review_fixes.py`、`tests/test_doc_tools.py`，以及各輪審查的回歸測試 `tests/test_v0<版本>_*.py`、`tests/fixtures/`、`tests/conftest.py`（pytest） | `test_validator.py`：validator 的負面案例、基準、denylist 檢查、RFC 8785 測試向量；`test_adjudicate.py`：05 §4.2 的 R0–R16 決定表與註記（`annotations`）；`test_v02_hardening.py`：v0.2 強化規則（推導 `diversity_degraded`／工具訊號、稽核錨點與尾端、保留期限、DB 範圍、佔位模型 ID、嚴格 JSON）；`test_review_fixes.py`：v0.2.1 的審查修正；`test_v03_adjudication.py`、`test_v03_datamodel.py`、`test_v03_scope.py`、`test_v03_gates.py`、`test_v03_manifest.py`、`test_v03_llm_schema.py`、`test_v03_robustness.py`：v0.3 的規則，每條都有正反案例；`test_doc_tools.py`：文件工具（兩個產生器、連結檢查、外部連結檢查） | 既有的 `.github/workflows/validate.yml`（ubuntu、windows × Python 3.11、3.13）；併入 `fast` |
+| 既有：文件驗證 | `tests/test_validator.py`、`tests/test_adjudicate.py`、`tests/test_review_fixes.py`、`tests/test_doc_tools.py`，以及各輪審查的回歸測試 `tests/test_v0<版本>_*.py`、`tests/fixtures/`、`tests/conftest.py`（pytest） | `test_validator.py`：validator 的負面案例、基準、denylist 檢查、RFC 8785 測試向量；`test_adjudicate.py`：05 §4.2 的 R0–R16 決定表與註記（`annotations`）；`test_v02_hardening.py`：v0.2 強化規則（推導 `diversity_degraded`／工具訊號、稽核錨點與尾端、保留期限、DB 範圍、佔位模型 ID、嚴格 JSON）；`test_review_fixes.py`：v0.2.1 的審查修正；`test_v03_adjudication.py`、`test_v03_datamodel.py`、`test_v03_scope.py`、`test_v03_gates.py`、`test_v03_manifest.py`、`test_v03_llm_schema.py`、`test_v03_robustness.py`：v0.3 的規則，每條都有正反案例；`test_doc_tools.py`：文件工具（兩個產生器、連結檢查、外部連結檢查） | 既有的 `.github/workflows/validate.yml`（ubuntu、windows × Python 3.11、3.12、3.13）；併入 `fast` |
 | 單元 | `tests/unit/` | 每個模組各自測試；外部相依以 Protocol 的假物件取代 | `fast` |
 | 性質 | `tests/property/` | Hypothesis：JCS 的穩定性、嚴格 YAML、稽核竄改偵測、Clusterer 與順序無關、Aggregator 的規則性質（例如 Lane A 的結果永遠不會是 `CONFIRMED_*`；R1 一定勝過投票） | `fast` |
 | 契約 | `tests/contract/` | schema 往返（§3）、adapter 註冊（§2.3）、`vchlib` 與 `vibecheck` 同一組測試向量的結果相同、RFC 8785 附錄的測試向量 | `fast` |
@@ -911,7 +911,7 @@ $VIBECHECK_AUDIT_ROOT/<engagement_id>/
   - 測試：`RecordedTransport`，以 §6.3 的 LLM 快取鍵讀取錄好的回應，並**計數**收到的請求數（用來證明 fail-closed 時送出 0 個請求）。
 - CI 只用 `RecordedTransport`。對真實供應商的冒煙測試放在 `manual` 線，需要金鑰（§10）。
 - `tests/` 目前只有上表「既有」一列的測試。上表其他目錄是 M1 起新增的；既有測試留在原位。
-- 正式程式支援 Python 3.11 以上（§1.1）；`fast` 線跑 3.11 與 3.13，與 `validate.yml` 的矩陣一致。
+- 正式程式支援 Python 3.11 以上（§1.1）；`fast` 線跑 3.11、3.12 與 3.13，與 `validate.yml` 的矩陣一致。
 
 ### 8.2 M1 必須拒絕清單（負面安全測試）
 

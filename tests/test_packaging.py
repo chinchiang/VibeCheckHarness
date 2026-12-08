@@ -10,6 +10,7 @@ import json
 import os
 import pathlib
 import shutil
+import site
 import subprocess
 import sys
 import zipfile
@@ -49,12 +50,17 @@ def wheel(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def installed(wheel, tmp_path_factory):
-    """A fresh virtual environment with the wheel in it; the dependencies come from the interpreter running the tests."""
+    """A fresh virtual environment with the wheel in it; the dependencies come from the interpreter running the tests.
+    --system-site-packages gives the base interpreter's packages, which is not the same thing when the tests themselves
+    run in a virtual environment: a .pth file adds the running interpreter's site-packages."""
     venv = tmp_path_factory.mktemp("venv")
     made = run([sys.executable, "-m", "venv", "--system-site-packages", venv])
     assert made.returncode == 0, made.stderr
     scripts = venv / ("Scripts" if os.name == "nt" else "bin")
     python = scripts / ("python.exe" if os.name == "nt" else "python")
+    purelib = run([python, "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"])
+    assert purelib.returncode == 0, purelib.stderr
+    pathlib.Path(purelib.stdout.strip(), "running_interpreter.pth").write_text("\n".join(site.getsitepackages()) + "\n", encoding="utf-8")
     done = run([python, "-m", "pip", "install", "--no-deps", "--no-index", wheel])
     assert done.returncode == 0, done.stdout + done.stderr
     return python, scripts / ("vibecheck.exe" if os.name == "nt" else "vibecheck")
