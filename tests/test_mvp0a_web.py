@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+import ast
 import contextlib
 import http.client
 import json
@@ -65,6 +66,7 @@ def web_process(tmp_path, case_id, *, edit_command=None, **prepare_options):
 
             # The caller reads the exit status after the context closes the service.
             request.process = process
+            request.url, request.token = url.geturl(), token
             yield request
         finally:
             process.send_signal(signal.SIGINT)
@@ -355,3 +357,107 @@ def test_without_a_place_for_the_file_the_browser_is_not_started_with_the_token(
     code = mvp0a_web.serve(ScanRequest(tmp_path / "approval", tmp_path / "project", "0" * 40, tmp_path / "out"))
     assert code == 0 and opened == []
     assert "#session=" in capsys.readouterr().out            # the printed URL is the way in
+
+
+# ================================================================ the limits that make this page an exception to D14
+# docs/07 section 8 does not plan a dashboard or a standing web UI (D14) and names this page as an exception, with
+# limits: loopback only, only what `scan` does, no gate sign-off. Until these tests the limits were prose.
+_WEB_SOURCE = _VCHLIB / "mvp0a_web.py"
+API = {"/api/state", "/api/download/", "/api/start", "/api/cancel", "/api/recheck"}
+SCAN_INTERFACE = {"ExitCode", "ScanFailure", "ScanOutcome", "ScanRequest", "check_approval", "scan"}
+
+
+def _string_constants(tree):
+    return {node.value for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+
+
+def test_the_service_listens_on_loopback_only(tmp_path, web_socket):
+    """The printed URL says 127.0.0.1 whatever the socket is bound to, so the URL alone proves nothing."""
+    from vchlib import mvp0a_web
+    from vchlib.mvp0a import ScanRequest
+
+    with mvp0a_web.LocalServer(ScanRequest(tmp_path / "approval", tmp_path / "project", "0" * 40, tmp_path / "out")) as server:
+        assert server.server_address[0] == "127.0.0.1", server.server_address
+        assert server.socket.getsockname()[0] == "127.0.0.1"
+        assert (server.host, server.origin) == (f"127.0.0.1:{server.server_port}", f"http://127.0.0.1:{server.server_port}")
+
+
+def test_the_service_has_exactly_the_scan_endpoints():
+    """Confirm, start, stop, download: what `scan` does. A new endpoint is a decision for docs/07, not a side effect."""
+    from vchlib import mvp0a_web
+
+    tree = ast.parse(_WEB_SOURCE.read_text(encoding="utf-8"))
+    assert {value for value in _string_constants(tree) if value.startswith("/api")} == API
+    assert sorted(name for name in vars(mvp0a_web.Handler) if name.startswith("do_")) == ["do_GET", "do_POST"]
+    assert mvp0a_web._CONTENT_TYPES.keys() == {"/", "/app.js", "/style.css"}
+
+
+def test_the_service_signs_nothing_and_writes_no_gate():
+    """Gate sign-off stays out of the browser: the module reaches the scan interface and nothing else of the project."""
+    tree = ast.parse(_WEB_SOURCE.read_text(encoding="utf-8"))
+    project = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and (node.level or (node.module or "").split(".")[0] in ("vchlib", "vibecheck")):
+            project.setdefault(node.module, set()).update(alias.name for alias in node.names)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                assert alias.name.split(".")[0] not in ("vchlib", "vibecheck", "cryptography"), alias.name
+    assert project == {"mvp0a": SCAN_INTERFACE}, project
+
+
+def test_the_page_calls_only_the_scan_endpoints():
+    script = (_VCHLIB / "mvp0a_assets/app.js").read_text(encoding="utf-8")
+    assert set(re.findall(r"""['"`](/api[^'"`]*)['"`]""", script)) == {"/api/state", "/api/", "/api/download/"}
+    assert set(re.findall(r"""\baction\(\s*['"]([^'"]+)['"]""", script)) == {"start", "cancel", "recheck"}
+    assert len(re.findall(r"\bfetch\(", script)) == 1                       # every call goes through request()
+
+
+def test_nothing_outside_the_scan_endpoints_is_served(tmp_path, web_socket):
+    with web_process(tmp_path, "findings") as request:
+        def send(method, path, body=None):
+            parts = urlsplit(request.url)
+            headers = {"Authorization": "Bearer " + request.token, "Origin": f"http://{parts.netloc}"}
+            with contextlib.closing(http.client.HTTPConnection(parts.hostname, parts.port, timeout=10)) as connection:
+                connection.request(method, path, body=body, headers=headers)
+                return connection.getresponse().status
+
+        assert request("/api/state")[0] == 200
+        for path in ("/api", "/api/", "/api/approve", "/api/gate", "/api/sign", "/api/runs", "/api/history",
+                     "/api/upload", "/api/state/", "/index.html", "/favicon.ico", "/api/download/"):
+            assert request(path)[0] == 404, path
+        for path in ("/api/approve", "/api/gate/g1", "/api/sign", "/api/upload", "/api/state", "/api/download/summary.json"):
+            assert send("POST", path) == 404, path
+        # no upload surface: a request body is refused before the path is looked at
+        for path in ("/api/start", "/api/recheck", "/api/upload"):
+            assert send("POST", path, body=b'{"approved": true}') == 400, path
+        for method in ("PUT", "PATCH", "DELETE"):
+            assert send(method, "/api/state") == 501, method
+        # none of the refused requests started a scan or produced anything
+        assert json.loads(request("/api/state")[1])["status"] == "READY"
+        assert not (tmp_path / "out").exists()
+
+
+def test_a_second_start_does_not_begin_a_second_scan(tmp_path, monkeypatch):
+    """One session, one scan at a time: start is refused while a scan runs, and so is recheck."""
+    import threading
+
+    from vchlib import mvp0a_web
+    from vchlib.mvp0a import ScanOutcome, ScanRequest
+
+    running, calls = threading.Event(), []
+
+    def scan_until_cancelled(request, cancel):
+        calls.append(request)
+        running.set()
+        cancel.wait(30)
+        return ScanOutcome(14, {"status": "ABORTED", "reason": "scan_cancelled", "downloads": []})
+
+    monkeypatch.setattr(mvp0a_web, "scan", scan_until_cancelled)
+    session = mvp0a_web.Session(ScanRequest(tmp_path / "approval", tmp_path / "project", "0" * 40, tmp_path / "out"))
+    try:
+        assert session.start() is True and running.wait(10)
+        assert (session.start(), session.recheck()) == (False, False)
+        assert session.cancel() is True
+    finally:
+        assert session.close() is True
+    assert len(calls) == 1

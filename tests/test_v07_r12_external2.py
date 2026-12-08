@@ -203,6 +203,18 @@ def test_baas_targets_expect_s0_s1():
     assert "託管 DB" in text("docs/07-roadmap.md") and "06-security-legal-limitations.md#3" in text("docs/07-roadmap.md")
 
 
-def test_the_specification_is_frozen():
+def test_specification_changes_are_under_change_control():
+    """B10 (2026-12-08, user decision): the section was called a freeze and said "two kinds" above a list of three. It
+    is change control: the stated count is the number of listed kinds, and a design change needs a decision record, a
+    rule_version bump when the semantics change, and a regression test."""
+    section = text("CONTRIBUTING.md").split("## 規格變更管制", 1)
+    assert len(section) == 2, "CONTRIBUTING.md has no 規格變更管制 section"
+    body = section[1].split("\n## ", 1)[0]
+    kinds = re.findall(r"^\d+\. \*\*", body, flags=re.M)
+    assert len(kinds) == 3 and "只接受下列三種" in body and "兩種" not in body
+    design_change = body.split("3. **", 1)[1].split("\n\n", 1)[0]
+    for needed in ("選項與理由", "rule_version", "使用者決定"):
+        assert needed in design_change, needed
+    assert "規格變更管制" in text("docs/09-backlog.md")
     for rel in ("CONTRIBUTING.md", "docs/09-backlog.md"):
-        assert "規格凍結" in text(rel), rel
+        assert "規格凍結**" not in text(rel) and "## 規格凍結" not in text(rel), rel

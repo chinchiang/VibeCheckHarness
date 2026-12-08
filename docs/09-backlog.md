@@ -4,7 +4,7 @@
 >
 > 本清單收錄 [2026-09-26 深度審查](evidence/review-2026-09-26.md) 中**本輪沒有修正**的項目：低優先（L）項目，以及刻意延後、需要更多資訊才能處理的部分。高、中優先項目本輪都已處理，或在此寫明延後的理由。
 >
-> **規格凍結**：第十二輪第二次外部審查的 PR 合併後設計規格凍結（規則見 [CONTRIBUTING](../CONTRIBUTING.md#規格凍結第十二輪第二次外部審查起)）；新的設計想法記在本清單，不直接改規格。
+> **規格變更管制**：第十二輪第二次外部審查的 PR 合併後，設計規格的修改受變更管制（原稱「規格凍結」；規則見 [CONTRIBUTING](../CONTRIBUTING.md#規格變更管制第十二輪第二次外部審查起)）；不屬於那三種修改的新設計想法記在本清單，不直接改規格。
 >
 > [第十四輪審查](evidence/review-2026-10-30-r14.md)的發現已處理，留下的 Lite 單機 profile、跨 bundle 釘選、投票對帳與校準人力（BL-70～73）在 §4.1。[第十二輪審查](evidence/review-2026-10-28-r12.md)的發現已處理，留下的量測與寫入端工作（BL-68、69）在 §4.1。[第十輪審查](evidence/review-2026-10-27-r10.md)的發現已處理，留下的契約、估算與營運工作（BL-61～65）在 §4.1。[第九輪審查](evidence/review-2026-10-27-r9.md)的發現已處理，留下的契約與範例工作（BL-58、59）在 §4.1，BL-60 已完成（`suspend` 變體補上 G4 逾時 → `SUSPENDED` 與抽查推翻 G5 的路徑）。BL-01、BL-05、BL-47、BL-66 已完成（§5）。[第八輪審查](evidence/review-2026-10-26-r8.md)的發現已處理，留下的執行期與營運項目（BL-53～57）也在 §4.1。[第七輪審查](evidence/review-2026-10-25-r7.md)的發現已處理，留下的執行期項目見 §4.1。[2026-10-25 設計審查](evidence/review-2026-10-25.md)（第六輪）的發現已全部處理（該審查紀錄 §7～§14）。其中只寫成規格、或 validator 只做靜態檢查的部分，連同處理時記下的限制，列在下方 §4（BL-36 起）。已處理的舊項目移到 §5，編號保留供追溯（BL-07～BL-09 從未配發：第一次編號時跳過，不是遺失的項目）。
 >
@@ -23,7 +23,7 @@ v0.5（[2026-10-25 審查](evidence/review-2026-10-25.md) §3）把 v0.5 分支�
 | BL-30 | 取樣與重播分開、每個 trial 的實際呼叫證據與快取紀錄、無法支持獨立同分布時不給上界 | [04 §4.4](04-threat-to-testcase.md#44-機率型測試的次數與上界) | 機率報告啟用之前 | 設計已補齊；trial 紀錄欄位與統計執行器未實作 |
 | BL-31 | job 原子領取、租約與 fencing token（在 Z3、Sandbox、Gateway 出口強制）、結果不明時不自動重送 | [03 §5.8](03-system-architecture.md#58-節點邊界規則) | MVP-0 派送之前；Z3 出口在 MVP-1 之前 | **部分實作**（runtime，`src/vibecheck/executor`）：`SqliteJobLedger` 的原子領取、租約與 fencing token；`DispatchJournal` 在結果不明時不自動重送，須先對帳（`resolve`）；`send(lease)` 把 token 交給送出端，`SqliteJobLedger.check` 是出口檢查。**未實作**：Z3、Sandbox、Gateway 出口元件本身（所以還沒有任何程式在放行前呼叫 `check`）、帳本每筆的 z3_executor 簽章、PostgreSQL |
 | BL-32 | Scope Proxy 選型前的原型關卡（U-13） | [08 §11.7](08-implementation-spec.md#117-scope-proxy-實作)（SP-01–SP-16）、07 MVP1-X5、MVP2-X5 | 第一段在 MVP-1 的 B4 之前；第二段在 MVP-2 之前 | 設計已補齊；原型未執行 |
-| BL-33 | 前導實驗加入純工具組、等費用比較、獨立標註與盲測紀律 | [07 §1.2](07-roadmap.md#12-前導實驗mvp-1-之前的預設值決策-h) | 對外宣稱效益之前 | 設計已補齊；語料與人力未定 |
+| BL-33 | 前導實驗加入純工具組、等費用比較、獨立標註與盲測紀律 | [07 §1.2](07-roadmap.md#12-前導實驗mvp-1-之前的參考量測-h) | 對外宣稱效益之前 | 設計已補齊；語料與人力未定 |
 | BL-34 | G2 駁回後新證據的報告契約（醒目呈現、去重、不覆寫歷史、已結束 run 建 followup 草稿）；裁決仍依 R10 | [02 B6](02-methodology.md#b6-報告) | MVP-0 報告交付之前 | 設計已補齊；報告欄位與去重未實作 |
 | BL-35 | `{created:}` 的執行期 ID 擷取（`id_pointer`、ID 格式限制、綁定 run／job／步驟／目標／宣告 hash）與 GraphQL document 解析 | [04 §5](04-threat-to-testcase.md#5-安全等級計算規則) | MVP-1 黑箱執行之前 | 靜態檢查已實作（`safety.created_resource_problem`、`created_path_allowed`）；執行期未實作 |
 

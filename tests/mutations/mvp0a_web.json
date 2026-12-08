@@ -84,6 +84,76 @@
       "old": "                if page is not None:          # without the file the printed URL is still there to open by hand\n                    webbrowser.open(page.as_uri())",
       "new": "                webbrowser.open(page.as_uri() if page is not None else url)",
       "k": "without_a_place_for_the_file"
+    },
+    {
+      "name": "D14: the service listens on every interface",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "super().__init__((\"127.0.0.1\", 0), Handler)",
+      "new": "super().__init__((\"0.0.0.0\", 0), Handler)",
+      "k": "listens_on_loopback_only"
+    },
+    {
+      "name": "D14: a gate approval endpoint is added",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "        elif self.path == \"/api/recheck\":\n            accepted = self.local.session.recheck()\n",
+      "new": "        elif self.path == \"/api/recheck\":\n            accepted = self.local.session.recheck()\n        elif self.path == \"/api/approve\":\n            accepted = True\n",
+      "k": "exactly_the_scan_endpoints"
+    },
+    {
+      "name": "D14: the service accepts PUT",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "    def do_POST(self) -> None:\n",
+      "new": "    def do_PUT(self) -> None:\n        self._json(200, {})\n\n    def do_POST(self) -> None:\n",
+      "k": "exactly_the_scan_endpoints"
+    },
+    {
+      "name": "D14: another static file is served",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "\"/style.css\": (\"style.css\", \"text/css\")}",
+      "new": "\"/style.css\": (\"style.css\", \"text/css\"), \"/index.html\": (\"index.html\", \"text/html\")}",
+      "k": "exactly_the_scan_endpoints"
+    },
+    {
+      "name": "D14: the service imports the signing code",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "from .mvp0a import ExitCode,",
+      "new": "from .crypto import sign_document  # noqa: F401\nfrom .mvp0a import ExitCode,",
+      "k": "signs_nothing"
+    },
+    {
+      "name": "D14: the service reaches past the scan interface",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "ScanRequest, check_approval, scan\n",
+      "new": "ScanRequest, check_approval, scan, _write_new  # noqa: F401\n",
+      "k": "signs_nothing"
+    },
+    {
+      "name": "D14: the page calls another endpoint",
+      "file": "tools/vchlib/mvp0a_assets/app.js",
+      "old": "get('recheck').addEventListener('click', () => action('recheck'));",
+      "new": "get('recheck').addEventListener('click', () => action('recheck'));\nget('recheck').addEventListener('dblclick', () => action('approve'));",
+      "k": "page_calls_only"
+    },
+    {
+      "name": "D14: a request body is accepted",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "        if self.headers.get_all(\"Content-Length\", []) not in ([], [\"0\"]) or self.headers.get(\"Transfer-Encoding\"):",
+      "new": "        if False:",
+      "k": "nothing_outside_the_scan_endpoints"
+    },
+    {
+      "name": "D14: an unknown POST path is accepted",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "        else:\n            self._json(404, {\"reason\": \"not_found\"})\n            return\n        self._json(202 if accepted else 409, {\"accepted\": accepted})",
+      "new": "        else:\n            accepted = True\n        self._json(202 if accepted else 409, {\"accepted\": accepted})",
+      "k": "nothing_outside_the_scan_endpoints"
+    },
+    {
+      "name": "D14: a second scan starts while one runs",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "    def start(self) -> bool:\n        with self.lock:\n            if self.worker is not None:\n                return False\n",
+      "new": "    def start(self) -> bool:\n        with self.lock:\n",
+      "k": "second_start"
     }
   ]
 }
