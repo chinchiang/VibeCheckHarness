@@ -7,6 +7,7 @@ import base64
 import binascii
 import hmac
 import re
+from datetime import datetime
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -422,6 +423,7 @@ def run_w1(
     dependencies = check_dependencies(
         root, package_snapshot=package_snapshot, advisory_snapshot=advisory_snapshot,
         excluded_files={item["path"] for item in facts["files"] if item["excluded"]}, expected_hashes=usable,
+        as_of=datetime.fromisoformat(facts["generated_at"].replace("Z", "+00:00")),
     )
     for gap in dependencies.gaps:
         if gap.package is not None and redacted.contains(gap.package):

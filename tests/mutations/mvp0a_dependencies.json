@@ -42,6 +42,76 @@
       "old": "                resolved.setdefault(PackageRef(name, version), locations[path])",
       "new": "                if len(names) == 1:\n                    resolved.setdefault(PackageRef(name, version), locations[path])",
       "k": "uncovered_advisory_version"
+    },
+    {
+      "name": "R13: a snapshot without a date leaves no gap",
+      "file": "tools/vchlib/w1_dependencies.py",
+      "old": "            if made is None or (as_of is not None and made > as_of):",
+      "new": "            if made is not None and (as_of is not None and made > as_of):",
+      "k": "old_or_undated_snapshot"
+    },
+    {
+      "name": "R13: a snapshot dated after the scan is accepted",
+      "file": "tools/vchlib/w1_dependencies.py",
+      "old": "            if made is None or (as_of is not None and made > as_of):",
+      "new": "            if made is None:",
+      "k": "old_or_undated_snapshot"
+    },
+    {
+      "name": "R13: an old snapshot leaves no gap",
+      "file": "tools/vchlib/w1_dependencies.py",
+      "old": "            elif as_of is not None and as_of - made > MAX_SNAPSHOT_AGE:",
+      "new": "            elif False:",
+      "k": "old_or_undated_snapshot"
+    },
+    {
+      "name": "R13: the thirtieth day is already stale",
+      "file": "tools/vchlib/w1_dependencies.py",
+      "old": "as_of - made > MAX_SNAPSHOT_AGE:",
+      "new": "as_of - made >= MAX_SNAPSHOT_AGE:",
+      "k": "old_or_undated_snapshot"
+    },
+    {
+      "name": "R13: a snapshot may be a year old",
+      "file": "tools/vchlib/w1_dependencies.py",
+      "old": "MAX_SNAPSHOT_AGE = timedelta(days=30)",
+      "new": "MAX_SNAPSHOT_AGE = timedelta(days=400)",
+      "k": "old_or_undated_snapshot"
+    },
+    {
+      "name": "R13: a date without an offset is accepted",
+      "file": "tools/vchlib/w1_dependencies.py",
+      "old": "(?:Z|[+-][0-9]{2}:[0-9]{2})\")",
+      "new": "(?:Z|[+-][0-9]{2}:[0-9]{2})?\")",
+      "k": "old_or_undated_snapshot"
+    },
+    {
+      "name": "R13: the date is not read from the snapshot",
+      "file": "tools/vchlib/w1_dependencies.py",
+      "old": "_timestamp(document.get(\"generated_at\"))",
+      "new": "_timestamp(None)",
+      "k": "old_or_undated_snapshot"
+    },
+    {
+      "name": "R13: an undated snapshot is discarded",
+      "file": "tools/vchlib/w1_dependencies.py",
+      "old": "        elif snapshot is not None:\n            made = snapshot.generated_at\n",
+      "new": "        elif snapshot is not None:\n            made = snapshot.generated_at\n            if made is None:\n                return DependencyReport((), (), (CheckGap(check, \"snapshot_undated\"),), None, None)\n",
+      "k": "old_or_undated_snapshot"
+    },
+    {
+      "name": "R13: run_w1 does not pass the scan time",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "        as_of=datetime.fromisoformat(facts[\"generated_at\"].replace(\"Z\", \"+00:00\")),\n",
+      "new": "",
+      "k": "scan_time_reaches"
+    },
+    {
+      "name": "R13: the page has no text for a stale snapshot",
+      "file": "tools/vchlib/mvp0a_assets/app.js",
+      "old": "  snapshot_stale: '離線快照超過 30 天',\n",
+      "new": "",
+      "k": "page_names_both"
     }
   ]
 }

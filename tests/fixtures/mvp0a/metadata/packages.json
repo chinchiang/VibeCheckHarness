@@ -2,6 +2,7 @@
   "ecosystem": "npm",
   "version": "a1-packages-1",
   "source": "synthetic-a1",
+  "generated_at": "2026-12-01T00:00:00Z",
   "coverage": [
     {
       "name": "next",

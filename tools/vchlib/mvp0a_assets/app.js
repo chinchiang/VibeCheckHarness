@@ -26,6 +26,8 @@ const reasons = {
   snapshot_missing: '缺少離線快照',
   snapshot_invalid: '離線快照無效',
   snapshot_outside_coverage: '離線快照涵蓋範圍不足',
+  snapshot_undated: '離線快照沒有可用的產生日期',
+  snapshot_stale: '離線快照超過 30 天',
   build_missing: '缺少前端產物',
   build_unverified: '前端產物未通過驗證',
   snapshot_files_excluded: '提交中有排除的檔案',
