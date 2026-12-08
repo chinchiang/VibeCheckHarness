@@ -64,8 +64,26 @@ def raw_public(key: Ed25519PrivateKey | Ed25519PublicKey) -> bytes:
     return pub.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
 
 
-def load_private_pem(path: pathlib.Path) -> Ed25519PrivateKey:
-    key = serialization.load_pem_private_key(path.read_bytes(), password=None)
+class KeyPassphraseRequired(ValueError):
+    """The PEM is encrypted and no passphrase was given."""
+
+
+def is_encrypted_pem(data: bytes) -> bool:
+    """PKCS#8 ("BEGIN ENCRYPTED PRIVATE KEY") or the legacy OpenSSL header ("Proc-Type: 4,ENCRYPTED")."""
+    return b"-----BEGIN ENCRYPTED PRIVATE KEY-----" in data or b"Proc-Type: 4,ENCRYPTED" in data
+
+
+def load_private_pem(path: pathlib.Path, password: bytes | None = None) -> Ed25519PrivateKey:
+    """Load an Ed25519 private key. `password` opens an encrypted PEM; it is ignored for an unencrypted one, so a caller
+    that always asks for a passphrase can pass it either way."""
+    data = path.read_bytes()
+    encrypted = is_encrypted_pem(data)
+    if encrypted and not password:
+        raise KeyPassphraseRequired(f"{path}: the private key is encrypted and needs a passphrase")
+    try:
+        key = serialization.load_pem_private_key(data, password=password if encrypted else None)
+    except ValueError as exc:
+        raise ValueError(f"{path}: not a readable private key" + (" (wrong passphrase?)" if encrypted else "")) from exc
     if not isinstance(key, Ed25519PrivateKey):
         raise ValueError(f"{path}: not an Ed25519 private key")
     return key

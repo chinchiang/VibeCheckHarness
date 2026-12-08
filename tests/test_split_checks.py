@@ -36,7 +36,7 @@ def test_the_checker_is_flat_modules_not_a_sub_package():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     codes = mod.validator_codes()
-    assert len(codes) == 332 and "E-KR-TEST-ONLY" in codes  # includes the real-run test-key guard
+    assert len(codes) == 333 and "E-KR-TEST-ONLY" in codes  # includes the real-run test-key guard
 
 
 def test_the_group_list_and_its_order_are_unchanged():

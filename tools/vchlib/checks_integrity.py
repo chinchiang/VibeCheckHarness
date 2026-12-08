@@ -150,16 +150,22 @@ def g_key_registry(R: Report, c: Ctx):
         root_fp = None
     pinned = (tk.get("org_root_key") or {}).get("fingerprint")
     R.check(root_fp is not None and root_fp == pinned, "E-KR-ROOT-PIN", w, f"org_root_public_key fingerprint {root_fp} != toolkit pin {pinned}")
+    # The published TEST ONLY private keys can sign anything; a registry that trusts one is not a real registry.
+    # --real-run refuses each of them. Without it they are what the examples and the tests use, so the bundle still
+    # validates, but it says so once: silence here read as "this registry is fine" (2026-12-07 review, A4).
+    root_name = crypto.test_only_key_name(root_pk) if isinstance(root_pk, str) else None
+    test_only = [(w, "org_root_public_key", root_name)] if root_name is not None else []
+    for e in c.entries:
+        public_key = e.get("public_key")
+        name = crypto.test_only_key_name(public_key) if isinstance(public_key, str) else None
+        if name is not None:
+            test_only.append((f"{w} {e.get('person_id')}", "public_key", name))
     if c.real_run:
-        # --real-run: the published TEST ONLY private keys can sign anything; a registry that trusts one is not a real registry
-        root_name = crypto.test_only_key_name(root_pk) if isinstance(root_pk, str) else None
-        if root_name is not None:
-            R.error("E-KR-TEST-ONLY", w, f"org_root_public_key is the published TEST ONLY key {root_name!r} [--real-run]")
-        for e in c.entries:
-            public_key = e.get("public_key")
-            name = crypto.test_only_key_name(public_key) if isinstance(public_key, str) else None
-            if name is not None:
-                R.error("E-KR-TEST-ONLY", f"{w} {e.get('person_id')}", f"public_key is the published TEST ONLY key {name!r} [--real-run]")
+        for where, field, name in test_only:
+            R.error("E-KR-TEST-ONLY", where, f"{field} is the published TEST ONLY key {name!r} [--real-run]")
+    elif test_only:
+        R.warn("W-KR-TEST-ONLY", w, f"the registry trusts the published TEST ONLY keys {sorted({name for _, _, name in test_only})}: "
+               "anyone can sign with them; --real-run refuses this registry (E-KR-TEST-ONLY)")
     sigs = kr.get("signatures") or []
     R.check(len(sigs) == 1 and sigs[0].get("signer") == "org_root" and sigs[0].get("key_fingerprint") == pinned,
             "E-KR-ROOT-SIG", w, "the registry must carry exactly one org_root signature by the pinned key")

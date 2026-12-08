@@ -28,7 +28,7 @@ def fp_of(keys, name):
 def test_examples_pass(b):
     R = run_all(b)
     assert not R.errors, [f"{i.code} {i.where} {i.msg}" for i in R.errors]
-    assert {w.code for w in R.warnings} == {"W-MODEL-PLACEHOLDER"}
+    assert {w.code for w in R.warnings} == {"W-MODEL-PLACEHOLDER", "W-KR-TEST-ONLY"}   # the example keys are TEST ONLY
 
 
 # ---------------------------------------------------------------- parsing

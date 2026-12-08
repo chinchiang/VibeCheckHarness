@@ -1,0 +1,145 @@
+{
+ "tests": "tests/test_packaging.py",
+ "mutations": [
+  {
+   "name": "R9: the old distribution name comes back",
+   "file": "pyproject.toml",
+   "old": "name = \"vibecheck-harness\"\n",
+   "new": "name = \"vibecheck-harness-design\"\n",
+   "k": "distribution_is_called"
+  },
+  {
+   "name": "R9: the wheel ships no schemas",
+   "file": "pyproject.toml",
+   "old": "[tool.hatch.build.targets.wheel.hooks.custom]\npath = \"hatch_build.py\"\n",
+   "new": "",
+   "k": "wheel_carries_exactly_the_schemas"
+  },
+  {
+   "name": "R9: the wheel ships the whole docs/schemas directory",
+   "file": "hatch_build.py",
+   "old": "glob(\"*.schema.json\"))",
+   "new": "rglob(\"*.json\"))",
+   "k": "wheel_carries_exactly_the_schemas"
+  },
+  {
+   "name": "R9: the wheel also packs the reference validator",
+   "file": "pyproject.toml",
+   "old": "packages = [\"src/vibecheck\"]",
+   "new": "packages = [\"src/vibecheck\", \"tools/vchlib\"]",
+   "k": "wheel_carries_exactly_the_schemas"
+  },
+  {
+   "name": "R9: no console script",
+   "file": "pyproject.toml",
+   "old": "[project.scripts]\nvibecheck = \"vibecheck.__main__:main\"\n",
+   "new": "",
+   "k": "installs_a_vibecheck_command"
+  },
+  {
+   "name": "R9: the installed package has no schemas to use",
+   "file": "pyproject.toml",
+   "old": "[tool.hatch.build.targets.wheel.hooks.custom]\npath = \"hatch_build.py\"\n",
+   "new": "",
+   "k": "runs_outside_the_repository"
+  },
+  {
+   "name": "R9: the checkout is preferred over the package",
+   "file": "src/vibecheck/models/records.py",
+   "old": "for candidate in (packaged, checkout):",
+   "new": "for candidate in (checkout, packaged):",
+   "k": "packaged_schemas_come_first"
+  },
+  {
+   "name": "R9: an empty package directory is taken",
+   "file": "src/vibecheck/models/records.py",
+   "old": "if candidate is not None and any(candidate.glob(\"*.schema.json\")):",
+   "new": "if candidate is not None and candidate.is_dir():",
+   "k": "empty_package_directory"
+  },
+  {
+   "name": "R9: a missing schema directory is returned anyway",
+   "file": "src/vibecheck/models/records.py",
+   "old": "    raise FileNotFoundError(f\"no JSON Schemas found: looked in {packaged} and {checkout}\")",
+   "new": "    return packaged",
+   "k": "no_schemas_anywhere"
+  },
+  {
+   "name": "R9: init_run reads the default directory whatever it is given",
+   "file": "src/vibecheck/runs/manifest.py",
+   "old": "engagement = _load(root, \"engagement.yaml\", config_dir)",
+   "new": "engagement = _load(root, \"engagement.yaml\")",
+   "k": "pins_the_configuration_directory"
+  },
+  {
+   "name": "R9: the hashes come from the default directory",
+   "file": "src/vibecheck/runs/manifest.py",
+   "old": "\"sha256\": content_hash(_load(root, name, config_dir))}",
+   "new": "\"sha256\": content_hash(_load(root, name))}",
+   "k": "pins_the_configuration_directory"
+  },
+  {
+   "name": "R9: the record always says docs/examples",
+   "file": "src/vibecheck/runs/manifest.py",
+   "old": "key: {\"path\": f\"{recorded}/{name}\",",
+   "new": "key: {\"path\": f\"{CONFIG_DIR}/{name}\",",
+   "k": "pins_the_configuration_directory"
+  },
+  {
+   "name": "R9: the configuration directory may leave the root",
+   "file": "src/vibecheck/runs/manifest.py",
+   "old": "    if Path(config_dir).is_absolute() or not path.is_relative_to(root.resolve()):\n        raise ValueError(f\"{config_dir!r} is not a directory inside {root}\")\n",
+   "new": "",
+   "k": "outside_the_root_is_refused"
+  },
+  {
+   "name": "R9: links are not resolved before the check",
+   "file": "src/vibecheck/runs/manifest.py",
+   "old": "    path = (root / config_dir).resolve()\n    if Path(config_dir).is_absolute()",
+   "new": "    path = root.resolve() / config_dir\n    if Path(config_dir).is_absolute()",
+   "k": "outside_the_root_is_refused and symlink"
+  },
+  {
+   "name": "R9: a missing directory or a file passes",
+   "file": "src/vibecheck/runs/manifest.py",
+   "old": "    if not path.is_dir():\n",
+   "new": "    if False:\n",
+   "k": "outside_the_root_is_refused"
+  },
+  {
+   "name": "R9: the CLI drops --config-dir",
+   "file": "src/vibecheck/__main__.py",
+   "old": "                          config_dir=args.config_dir)",
+   "new": "                          )",
+   "k": "cli_passes_the_configuration_directory"
+  },
+  {
+   "name": "R9: the CLI does not check --config-dir",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            config_path(args.root, args.config_dir)\n",
+   "new": "            pass\n",
+   "k": "outside_the_root_is_refused"
+  },
+  {
+   "name": "R9: G0a reads docs/examples whatever the run was started with",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "config_path(root, config_dir_of(record))",
+   "new": "config_path(root, \"docs/examples\")",
+   "k": "g0a_reads_the_directory"
+  },
+  {
+   "name": "R9: two configuration directories in one record pass",
+   "file": "src/vibecheck/runs/manifest.py",
+   "old": "    if len(paths) != 1:\n",
+   "new": "    if False:\n",
+   "k": "naming_two_configuration"
+  },
+  {
+   "name": "R10: MVP-0a calls itself vibecheck again",
+   "file": "tools/mvp0a_cli.py",
+   "old": "prog=\"vibecheck-mvp0a\")",
+   "new": "prog=\"vibecheck\")",
+   "k": "mvp0a_command"
+  }
+ ]
+}

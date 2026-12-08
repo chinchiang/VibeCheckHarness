@@ -5,6 +5,8 @@ The generated files are committed, and regenerating them must not change them; t
 example in docs/schemas/examples survives a trip through the models byte for byte (in JCS).
 """
 
+import importlib.util
+import os
 import pathlib
 import subprocess
 import sys
@@ -15,6 +17,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 def test_the_committed_models_are_what_the_schemas_generate():
+    if os.environ.get("CI"):
+        # a skip here used to look like a pass: on CI a missing generator is a broken job, not a reason to skip
+        assert importlib.util.find_spec("datamodel_code_generator") is not None, "datamodel-code-generator is not installed on CI"
     pytest.importorskip("datamodel_code_generator")
     result = subprocess.run([sys.executable, str(ROOT / "tools" / "generate_models.py"), "--check"],
                             cwd=ROOT, capture_output=True, text=True, timeout=600)

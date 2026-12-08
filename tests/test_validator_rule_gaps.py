@@ -9,7 +9,10 @@ A2  roe.schema: "the validator checks that an override is not looser than the de
     its ratios are judged) was read as "higher is stricter", the wrong way round.
 A3  A report withdrawal is not in any audit log, so its withdrawn_at is self-declared; the signatures were verified at
     that time and nothing else. Somebody whose key had been retired could back-date a withdrawal into the key's validity
-    (the engagement and the ROE have check_backdating for this)."""
+    (the engagement and the ROE have check_backdating for this).
+A4  Without --real-run a registry that trusts the published TEST ONLY keys raised nothing; with it, E-KR-TEST-ONLY.
+A5  docs/06 section 2.1.1 L-2: the legal reviewer's registry key is unrevoked and carries the role. Expiry was not
+    looked at, so the role could come from an expired key while another key of the same person signed (L-3)."""
 import copy
 
 import pytest
@@ -213,3 +216,100 @@ def test_the_engagement_and_the_roe_still_say_issued_at(b, keys):
     edit_registry(b, keys, lambda r: entry(r, "carol").update(revoked_at="2026-09-19T00:00:00+08:00", revocation_reason="retired"))
     found = [i.msg for i in errors(b, "E-SIG-BACKDATED", "engagement.yaml")]
     assert found and all("issued_at alone cannot prove" in m or "is after the first verification" in m for m in found)
+
+
+# ================================================================ A4: a registry of TEST ONLY keys says so
+def registry_warnings(b, real_run=False):
+    return [i.msg for i in run_all(b, real_run=real_run).warnings if i.code == "W-KR-TEST-ONLY"]
+
+
+def fresh_public_key():
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    return crypto.b64(crypto.raw_public(Ed25519PrivateKey.generate()))
+
+
+def test_a_registry_of_test_only_keys_is_warned_about_once(b):
+    found = registry_warnings(b)
+    assert len(found) == 1
+    assert found[0].startswith("the registry trusts the published TEST ONLY keys ['alice', 'carol', 'dave', ")
+    assert "'org_root'" in found[0] and found[0].endswith("--real-run refuses this registry (E-KR-TEST-ONLY)")
+    assert [i for i in run_all(b).errors if i.code == "E-KR-TEST-ONLY"] == []
+
+
+def test_with_real_run_it_is_the_error_and_not_also_the_warning(b):
+    report = run_all(b, real_run=True)
+    assert len([i for i in report.errors if i.code == "E-KR-TEST-ONLY"]) == 10        # the root and nine entries
+    assert [i for i in report.warnings if i.code == "W-KR-TEST-ONLY"] == []
+
+
+def test_one_test_only_key_left_in_a_registry_is_enough(b):
+    registry = doc(b, "key-registry.yaml").data
+    registry["org_root_public_key"] = fresh_public_key()
+    for e in registry["entries"]:
+        if e["person_id"] != "frank":
+            e["public_key"] = fresh_public_key()
+    assert [m.split(":")[0] for m in registry_warnings(b)] == ["the registry trusts the published TEST ONLY keys ['frank']"]
+
+
+def test_a_registry_without_test_only_keys_is_not_warned_about(b):
+    registry = doc(b, "key-registry.yaml").data
+    registry["org_root_public_key"] = fresh_public_key()
+    for e in registry["entries"]:
+        e["public_key"] = fresh_public_key()
+    assert registry_warnings(b) == []
+
+
+# ================================================================ A5: L-2 counts keys that are valid when the ROE is issued
+BEFORE_THE_ROE = ("2026-01-01T00:00:00+08:00", "2026-06-30T23:59:59+08:00")
+AFTER_THE_ROE = ("2027-06-01T00:00:00+08:00", "2027-12-31T23:59:59+08:00")
+AROUND_THE_ROE = ("2026-01-01T00:00:00+08:00", "2027-12-31T23:59:59+08:00")
+
+
+def l2(b):
+    report = run_all(b)
+    return ([i.msg for i in report.errors if i.code == "E-L2"], [i.code for i in report.warnings if i.code == "W-L2-MANAGEMENT"])
+
+
+def second_key_for_grace(b, keys, roles, validity, signing_key_roles):
+    """grace signs the ROE with the key she has; a second key of hers carries `roles` for `validity`."""
+    def change(registry):
+        mine = entry(registry, "grace")
+        other = dict(copy.deepcopy(mine), roles=roles, public_key=fresh_public_key(), not_before=validity[0], not_after=validity[1])
+        other["fingerprint"] = crypto.fingerprint(crypto.unb64(other["public_key"]))
+        mine["roles"] = signing_key_roles
+        registry["entries"].append(other)
+    edit_registry(b, keys, change)
+
+
+def test_the_example_legal_reviewer_passes_l2(b):
+    assert l2(b) == ([], [])
+
+
+@pytest.mark.parametrize("validity", [BEFORE_THE_ROE, AFTER_THE_ROE], ids=["expired", "early"])
+def test_the_role_does_not_come_from_a_key_that_is_not_valid_when_the_roe_is_issued(b, keys, validity):
+    second_key_for_grace(b, keys, ["legal_reviewer"], validity, signing_key_roles=["security_reviewer"])
+    assert l2(b) == (["grace has neither the legal_reviewer nor the management role"], [])
+
+
+def test_the_role_may_come_from_another_key_that_is_valid(b, keys):
+    second_key_for_grace(b, keys, ["legal_reviewer"], AROUND_THE_ROE, signing_key_roles=["security_reviewer"])
+    assert l2(b) == ([], [])
+
+
+def test_management_on_the_valid_key_is_still_the_warning(b, keys):
+    second_key_for_grace(b, keys, ["legal_reviewer"], BEFORE_THE_ROE, signing_key_roles=["management"])
+    assert l2(b) == ([], ["W-L2-MANAGEMENT"])
+
+
+def test_a_reviewer_whose_only_key_has_expired_has_no_key_for_l2(b, keys):
+    def change(registry):
+        entry(registry, "grace").update(not_before=BEFORE_THE_ROE[0], not_after=BEFORE_THE_ROE[1])
+    edit_registry(b, keys, change)
+    assert l2(b) == (["legal_review.attested_by 'grace' has no unrevoked registry key that is valid when the ROE is issued"], [])
+
+
+def test_the_last_moment_of_a_key_s_validity_counts(b, keys):
+    issued = doc(b, "roe.yaml").data["issued_at"]
+    edit_registry(b, keys, lambda registry: entry(registry, "grace").update(not_before=issued, not_after=issued))
+    assert l2(b) == ([], [])
+

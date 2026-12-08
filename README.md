@@ -166,7 +166,7 @@
 
 ```bash
 python -m pip install -r requirements.lock      # CI 用的精確版本；requirements.txt 是版本範圍
-python tools/validate_schemas.py      # 印出 "all checks passed (..., 1 warning(s))"：W-MODEL-PLACEHOLDER（nemotron_cloud，沒有 agent 會用到），屬預期
+python tools/validate_schemas.py      # 印出 "all checks passed (..., 2 warning(s))"：W-MODEL-PLACEHOLDER（nemotron_cloud，沒有 agent 會用到）與 W-KR-TEST-ONLY（範例金鑰是公開的測試金鑰），屬預期
 python -m pytest tests                 # 2059 個測試；單線執行約 22 分鐘
 python -m pip install -r requirements-dev.txt   # 選用：平行測試、覆蓋率與 lint（不是 validator 的相依）
 python -m pytest -n auto tests         # 平行執行，4 核約 5–6 分鐘
@@ -180,10 +180,23 @@ python tools/check_rule_version.py             # 文件裡「目前的規則版�
 python tools/check_platform_suffixes.py --check  # 選用，需要網路：手寫的共享平台清單對照 Public Suffix List
 ```
 
+### 安裝 runtime（`vibecheck` 指令）
+
+`src/vibecheck` 可以建成 wheel 安裝（發行名稱 `vibecheck-harness`）。wheel 只含 runtime 與 `docs/schemas/*.schema.json`（建置時放進 `vibecheck/schemas/`；`docs/schemas` 仍是唯一來源），不含 `tools/vchlib`、範例與測試。
+
+```bash
+python -m pip wheel --no-deps -w dist .   # 建置後端 hatchling 由 pip 下載（版本固定在 pyproject.toml）
+python -m pip install dist/vibecheck_harness-*.whl
+vibecheck --version
+vibecheck run init --root /path/to/engagement --config-dir config --run-id … --repo-commit … --trigger manual --out run.json
+```
+
+`--config-dir` 是 `--root` 之內的相對路徑，預設 `docs/examples`。目前 runtime 只有 `run init` 一個指令（[08 §4](docs/08-implementation-spec.md#4-cli) 的其餘指令尚未實作）。MVP-0a 是另一個程式，名稱是 `vibecheck-mvp0a`（[docs/mvp0a-local.md](docs/mvp0a-local.md)）。
+
 - **貢獻**：修正錯誤一定要附回歸測試，並證明拿掉修正時測試會失敗，見 [CONTRIBUTING.md](CONTRIBUTING.md)。
 - **Windows**：驗證器需要 `tzdata`（已列在 requirements.txt）；在 cp950 主控台上執行其他工具時請設定 `PYTHONUTF8=1`。
 - **簽章**：範例檔帶有真正的 Ed25519 簽章，但使用的是 `tests/fixtures/TEST_ONLY_private_keys/` 裡的 **TEST ONLY** 金鑰；這些簽章**不代表任何真實的核准**。
-- CI：[.github/workflows/validate.yml](.github/workflows/validate.yml)（Ubuntu／Windows × Python 3.11／3.13，測試以 `-n auto` 平行執行；另有 `lint`（ruff）與 `coverage`（覆蓋率報告）兩個 job；Actions 鎖 commit SHA、token 只有 `contents: read`；也跑上面四個 generator 的 `--check`）。PR 分支只由 `pull_request` 觸發，新的推送會取消進行中的舊一輪。外部連結檢查不在 CI 中，需要時手動執行 `python tools/check_external_links.py`。
+- CI：[.github/workflows/validate.yml](.github/workflows/validate.yml)（Ubuntu／Windows × Python 3.11／3.13，測試以 `-n auto` 平行執行；另有 `lint`（ruff）與 `coverage`（`tools/vchlib` 與 `src/vibecheck` 的覆蓋率報告，不設門檻）兩個 job；Actions 鎖 commit SHA、token 只有 `contents: read`；也跑上面四個 generator 的 `--check`）。PR 分支只由 `pull_request` 觸發，新的推送會取消進行中的舊一輪。外部連結檢查不在 CI 中，需要時手動執行 `python tools/check_external_links.py`。
 - 依賴與授權：`requirements.txt`、`pyproject.toml`；開發工具在 `requirements-dev.txt`（不屬於 validator 的相依，檔頭列出授權）；授權見 [examples/licenses.yaml](docs/examples/licenses.yaml) 與 [06 §2.3](docs/06-security-legal-limitations.md#23-授權登錄表)。
 
 ## 授權

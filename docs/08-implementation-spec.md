@@ -561,6 +561,7 @@ class ToolAdapter(ABC):
   - `--toolkit PATH`：預設讀環境變數 `VIBECHECK_TOOLKIT`，再退到 `/etc/vibecheck/toolkit.yaml`；
   - `--json`：機器可讀的輸出；
   - `--at ISO8601`：只給離線驗證使用，以指定時間判斷效期；
+  - `--config-dir DIR`（目前只有 `run init`）：設定檔所在的目錄，必須是 `--root` 之內的相對路徑（解析符號連結後檢查），預設 `docs/examples`；run 紀錄的 `config_refs.*.path` 記錄它，之後的節點從 run 紀錄取得，不另外指定；
   - `-v`。
 - **CLI 不能放寬任何安全設定**。旗標只用來選擇輸入檔、輸出格式與動作 [H]。
 - 每個會改變狀態的指令都寫稽核事件；`--json` 的輸出包含對應的稽核行 hash。
@@ -679,6 +680,7 @@ class ToolAdapter(ABC):
 | `VIBECHECK_Z3_SECRET_STORE` | Z3 | 測試帳號與 DB 憑證的 secret store 參照。這些憑證**永遠不離開 Z3** |
 | `VIBECHECK_Z3_CA_KEY_REF` | Z3（只有 `scope_proxy`） | Scope Proxy 本地 CA 私鑰在 Z3 secret store 中的參照（§11.7）；私鑰不離開 Z3 |
 | `VIBECHECK_Z3_SESSION_KEK_REF` | Z3（只有 Session Provider） | 加密 storageState 的金鑰參照（§11.8） |
+| `VIBECHECK_KEY_PASSPHRASE` | 載入私鑰 PEM 的行程（目前是 `python -m vibecheck run init --z3-key`） | 加密金鑰檔的通行碼（secret）。有終端機時不必設定，CLI 會互動詢問；沒有人能輸入時（排程、CI）才用。通行碼不接受命令列參數（其他行程看得到） |
 | `VIBECHECK_PUBLISHER_TOKEN` | Z1（只有 `reporter` 的 publisher） | 程式碼託管平台的權杖，權限見 §11.16；預設不設定（publisher 關閉） |
 
 - `config_loaded` 事件只記錄變數**名稱**與是否存在，不記錄值。

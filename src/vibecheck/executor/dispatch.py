@@ -44,6 +44,10 @@ class OutcomeUnknown(Exception):
     """An earlier dispatch may have taken effect and its result was never recorded; it is not sent again automatically."""
 
 
+class OperationMismatch(ValueError):
+    """The operation ID is already recorded for another job, or with other terms; its record is not this operation's."""
+
+
 class NotReconcilable(ValueError):
     """The operation has no unknown outcome to reconcile: it completed, or was already proven not executed."""
 
@@ -103,12 +107,20 @@ class DispatchJournal:
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self._path, isolation_level=None, timeout=30)
 
-    def dispatch(self, lease: JobLease, operation: Operation, send: Callable[[], Sent]) -> Sent:
+    def dispatch(self, lease: JobLease, operation: Operation, send: Callable[[JobLease], Sent]) -> Sent:
+        """`send` is handed the lease the intent was recorded under: the side effect carries its fencing token, so the
+        component that lets the request out can refuse a superseded one (docs/08 section 2.3, SqliteJobLedger.check)."""
         # Deciding whether to send and recording the intent are one immediate transaction, so two concurrent calls for
         # the same operation cannot both find it unsent.
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             current = _status(db, operation.operation_id)
+            recorded = _terms(db, operation.operation_id)
+            if recorded is not None and recorded != (lease.run_id, lease.job_id, int(operation.idempotent)):
+                # an ID reused by another run or job would be answered with that job's result, or blocked by its unknowns
+                db.execute("ROLLBACK")
+                raise OperationMismatch(f"{operation.operation_id}: already recorded for {recorded[0]}/{recorded[1]}"
+                                        f" (idempotent={bool(recorded[2])}); it is not this operation")
             if current is not None and current.state == "completed":
                 db.execute("ROLLBACK")
                 assert current.response_ref is not None and current.cost_usd is not None
@@ -127,7 +139,7 @@ class DispatchJournal:
                     raise OutcomeUnknown(f"{lease.run_id}/{lease.job_id}: reconcile {pending} before another write")
             _insert(db, lease, operation, "intent", None, None)
             db.execute("COMMIT")
-        sent = send()
+        sent = send(lease)
         with closing(self._connect()) as db:
             _insert(db, lease, operation, "outcome", sent.response_ref, sent.cost_usd)
         return sent
@@ -189,6 +201,13 @@ def _status(db: sqlite3.Connection, operation_id: str) -> OperationStatus | None
     if event == "needs_human":
         return OperationStatus("needs_human", reserved, None, None, True)
     return OperationStatus("outcome_unknown", reserved, None, None, True)
+
+
+def _terms(db: sqlite3.Connection, operation_id: str) -> tuple[str, str, int] | None:
+    """The job and the kind the operation ID was first recorded with."""
+    row = db.execute("SELECT run_id, job_id, idempotent FROM dispatch_journal WHERE operation_id = ? ORDER BY seq LIMIT 1",
+                     (operation_id,)).fetchone()
+    return None if row is None else (row[0], row[1], row[2])
 
 
 def _insert(db: sqlite3.Connection, lease: JobLease, operation: Operation, event: str, response_ref: str | None,

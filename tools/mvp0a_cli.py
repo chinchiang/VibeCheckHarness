@@ -12,7 +12,7 @@ from vchlib.mvp0a import ScanRequest, scan
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, prog="vibecheck")
+    parser = argparse.ArgumentParser(description=__doc__, prog="vibecheck-mvp0a")
     commands = parser.add_subparsers(dest="command", required=True)
     group = commands.add_parser("mvp0a")
     modes = group.add_subparsers(dest="mode", required=True)

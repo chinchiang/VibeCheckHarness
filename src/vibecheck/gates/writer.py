@@ -16,14 +16,15 @@ from ..keys.canonical import approval_hash, content_hash, invariants_approval_ha
 from ..keys.registry import (parse_dt, registry_problems, signatory_problems, signature_ok, test_only_keys,
                              test_only_private_name)
 from ..runs.atomic import write_text_atomic
+from ..runs.manifest import config_dir_of, config_path
 
-CONFIG_DIR = "docs/examples"
 RUN_CONTROLLER = {"kind": "system", "id": "run-controller"}
 GATE_SERVICE = {"kind": "system", "id": "gate-service"}
 
 
-def _load(root: Path, name: str) -> Any:
-    return yamlstrict.load((root / CONFIG_DIR / name).read_text(encoding="utf-8"))
+def _load(root: Path, record: dict[str, Any], name: str) -> Any:
+    # the directory the run was started with (config_refs), not a second, separately given one
+    return yamlstrict.load((config_path(root, config_dir_of(record)) / name).read_text(encoding="utf-8"))
 
 
 def _initiator(record: dict[str, Any]) -> str:
@@ -70,7 +71,7 @@ def verify_g0a(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
     about, or on the first entry when it is about the registry or a signatory who did not sign."""
     _refuse_test_keys(allow_test_keys, z3_key=z3_key)
     rid = record["run_id"]
-    engagement, registry, toolkit = _load(root, "engagement.yaml"), _load(root, "key-registry.yaml"), _load(root, "toolkit.yaml")
+    engagement, registry, toolkit = (_load(root, record, name) for name in ("engagement.yaml", "key-registry.yaml", "toolkit.yaml"))
     signatures = [s for s in engagement.get("signatures") or [] if isinstance(s, dict)]
     if not signatures:
         raise ValueError("engagement.yaml carries no signature: there is nothing for G0a to verify")
@@ -139,7 +140,10 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
     config_refs.invariants and invariants_ref pin its final content."""
     _refuse_test_keys(allow_test_keys, z3_key=z3_key, **{f"the key of approver {a.person_id}": a.key for a in approvers})
     rid = record["run_id"]
-    path = root / invariants
+    path = (root / invariants).resolve()
+    if Path(invariants).is_absolute() or not path.is_relative_to(root.resolve()):
+        # the file is rewritten with the signoffs, and the run record pins `invariants` as a path under the root
+        raise ValueError(f"{invariants!r} is not a path inside {root}")
     doc = yamlstrict.load(path.read_text(encoding="utf-8"))
     if doc.get("run_id") != rid:
         raise ValueError(f"{invariants} was drafted for run {doc.get('run_id')!r}, not {rid!r}")

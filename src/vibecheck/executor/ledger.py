@@ -76,8 +76,11 @@ def _lease_of(entry: JobLedgerEntry) -> JobLease:
 
 class SqliteJobLedger:
     def __init__(self, path: Path, *, lease_seconds: int) -> None:
+        # bool is an int and 1.9 would be truncated to 1: neither is a lease length anyone meant
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or lease_seconds < 0:
+            raise ValueError(f"lease_seconds must be a non-negative whole number of seconds, not {lease_seconds!r}")
         self._path = path
-        self._lease = f"+{int(lease_seconds)} seconds"
+        self._lease = f"+{lease_seconds} seconds"
         with closing(self._connect()) as db:
             db.executescript(_SCHEMA)
 
@@ -124,6 +127,14 @@ class SqliteJobLedger:
             db.execute("COMMIT")
         assert entry is not None
         return entry
+
+    def check(self, lease: JobLease) -> None:
+        """The egress check of docs/08 section 2.3: raise StaleLease unless `lease` is the ledger's live lease on its job.
+        A component that is about to let a new request out calls this with the token it was handed."""
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._current_for(db, lease)
+            db.execute("ROLLBACK")
 
     def _current_for(self, db: sqlite3.Connection, lease: JobLease) -> JobLedgerEntry:
         """The latest row, if `lease` is still the ledger's live lease on the job; otherwise roll back and refuse."""
