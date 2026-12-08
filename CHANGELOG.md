@@ -4,6 +4,26 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 修正：runtime 的稽核檔鎖、原子寫入與對帳的狀態檢查（2026-12-08）
+
+2026-12-07 全面審查的發現 R4～R6（核實成立的缺陷，附重現方式）。只改 runtime（`src/vibecheck`）；規格的規則、schema、validator 與 `rule_version` 都不變。
+
+- **R4 `AuditWriter` 沒有檔案鎖，也不看檔案現況**
+  - 文件：[08 §7.4](docs/08-implementation-spec.md#74-稽核檔配置) 的 `runs/<run_id>.lock`、§6.1 的 `AuditUnavailable`（fail-closed）、T-05「兩個行程同時寫入 → seq 連續、沒有交錯」。程式的 `seq` 與 `prev_hash` 只在建構時讀一次。
+  - 重現：兩個 writer 輪流寫同一個檔 → 檔案上的 `seq` 是 `[1, 1, 2, 2]`（鏈分叉）；最後一行少了換行（寫到一半當掉）→ 下一筆接在殘行後面，變成一行無法解析的內容。
+  - 修正：每次寫入都持有鎖檔（稽核檔旁、副檔名換成 `.lock`；POSIX 用 `flock`，Windows 用 `msvcrt.locking`），在鎖內從檔案重新讀出鏈的尾端、建立並簽署事件、寫入後 `fsync`。等鎖超過 `lock_timeout`（預設 10 秒）→ `AuditUnavailable`。
+  - 寫入前檢查檔案現況：以 `\n` 結尾、每行是 JSON 物件、`run_id` 相符、`seq` 從 1 連續、`prev_hash` 接得上。任何一項不成立 → `AuditUnavailable`，**不寫入也不修復**（稽核證據不由寫入端改動）。簽章與錨點的驗證仍屬 `audit verify`／validator。
+  - 代價：每次寫入會讀整個檔（一個 run 的稽核檔不輪替）；量大之後再改成只讀尾端並保留檢查點。
+- **R5 紀錄不是原子寫入；G1 先錨定決定才簽核 invariants**
+  - `write_run` 與 `decide_g1` 用 `Path.write_text`（先截斷再寫），中途當掉會留下空的或半份的紀錄。新增 `vibecheck.runs.atomic.write_text_atomic`：同目錄暫存檔 → `fsync` → `os.replace`（POSIX 再 `fsync` 目錄），失敗時原檔不變、不留暫存檔。行尾一律 `\n`；新檔的權限是暫存檔的 `0600`。
+  - `decide_g1` 改成**先**寫入簽核後的 invariants、**再**記錄並錨定 `gate_decision`。兩步之間當掉時，留下的是「檔案寫著已簽核、但沒有已錨定的決定」：run 沒有 `invariants_ref`，validator 報 `E-DERIVED`，沒有東西被核准。修正前的順序會留下「已錨定的 APPROVED＋沒有 signoff 的 invariants」。核准雜湊（`invariants_approval_hash`）不含 signoff，順序對調不影響它。這個順序文件沒寫，是這次的判斷。
+  - **沒有解決**：當掉後重跑 `decide_g1` 會再寫一次 `gate_opened`（重複的 `idempotency_key`），要等寫入端去重（[09 BL-37](docs/09-backlog.md)）才能直接接續。
+- **R6 `DispatchJournal.resolve` 不看目前狀態**
+  - 重現：對已完成的操作呼叫 `resolve(NotExecuted)` → 之後 `dispatch` 把它再送一次（副作用發生兩次）。
+  - 修正：只有結果不明（`outcome_unknown`）或已交給人處理（`needs_human`）的操作可以對帳；已完成或已證明未執行的 → `NotReconcilable`，不寫入任何列。
+- **回歸測試**：`tests/test_audit_log.py`（新增 10 項）、`tests/test_atomic_write.py`（4 項）、`tests/test_dispatch_journal.py`（新增 6 項）。突變清單 `tests/mutations/runtime_durability_audit.json`（6 項）、`runtime_durability_atomic.json`（4 項）、`runtime_durability_dispatch.json`（4 項）；`audit_log.json` 有兩項的錨點隨改寫更新。`fsync` 與等鎖逾時以外的行為都有突變；`fsync` 無法由測試觀察，沒有突變。
+- **既有測試**：沒有調整。
+
 ## 修正：validator 三個沒照文件檢查的規則（2026-12-08）
 
 2026-12-07 全面審查的發現 A1～A3（核實成立的缺陷，附重現方式）。schema 的結構、範例、錯誤碼清單與 `rule_version` 都不變；6 份 bundle 的 issue 清單與修正前相同。**原本通過的錯誤輸入現在不通過。**

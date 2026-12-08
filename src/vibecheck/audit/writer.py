@@ -6,13 +6,22 @@ sha256 of the previous raw line after that (the validator's E-AUDIT-CHAIN). An a
 countersignature over {domain, run_id, seq, prev_hash, event_sha256} (keys.crypto.anchor_payload). The signing key and
 the anchor counter come from the caller: the key until the Lite key store exists, the counter because it is Z3 state
 numbered across all runs of the engagement (E-AUDIT-ANCHOR-GAP).
+
+Every write holds the log's lock file (docs/08 section 7.4), re-reads the chain from the file and is flushed to disk
+before the lock is released, so two writers extend one chain instead of forking it. A log that does not end in a
+newline, or whose numbering or chain is already broken, is not written to and not repaired: the writer raises
+AuditUnavailable (docs/08 section 6.1; fail-closed) and the evidence stays as it was found.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Sequence
+import os
+import sys
+import time
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -31,41 +40,131 @@ def _line(event: dict[str, Any]) -> str:
     return json.dumps(event, ensure_ascii=False, separators=(",", ":"))
 
 
+class AuditUnavailable(Exception):
+    """The audit log cannot be written (lock held, log damaged or I/O error); the node fails rather than go on unaudited."""
+
+
+if sys.platform == "win32":
+    import msvcrt
+
+    def _try_lock(handle: Any) -> None:
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+
+    def _unlock(handle: Any) -> None:
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+else:
+    import fcntl
+
+    def _try_lock(handle: Any) -> None:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def _unlock(handle: Any) -> None:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+@contextmanager
+def _locked(path: Path, timeout: float) -> Iterator[None]:
+    """Hold the exclusive lock on `path`, waiting up to `timeout` seconds for another writer to release it."""
+    try:
+        handle = path.open("a+b")
+    except OSError as error:
+        raise AuditUnavailable(f"{path}: cannot open the lock file: {error}") from error
+    try:
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                _try_lock(handle)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise AuditUnavailable(f"{path}: another writer has held the lock for {timeout} s") from None
+                time.sleep(0.02)
+        try:
+            yield
+        finally:
+            _unlock(handle)
+    finally:
+        handle.close()
+
+
 class AuditWriter:
-    def __init__(self, path: Path, *, run_id: str, engagement_id: str, data_class: str) -> None:
+    def __init__(self, path: Path, *, run_id: str, engagement_id: str, data_class: str, lock_timeout: float = 10.0) -> None:
         self._path, self._run_id, self._engagement_id, self._data_class = path, run_id, engagement_id, data_class
-        lines = [line.rstrip("\r") for line in path.read_text(encoding="utf-8").split("\n") if line.strip()] if path.exists() else []
-        self._seq = len(lines)
-        self._prev = _sha256(lines[-1]) if lines else _sha256(run_id)
+        self._lock_path, self._lock_timeout = path.with_suffix(".lock"), lock_timeout
 
     def append(self, event_type: str, *, ts: str, actor: dict[str, str], node: str, zone: str, idempotency_key: str,
                payload: dict[str, Any], payload_refs: Sequence[str] = (),
                signer_key: Ed25519PrivateKey | None = None) -> dict[str, Any]:
         """Append one event; with `signer_key` the actor signs it (a human's initiator_claim, E-AUDIT-SIG)."""
-        event = self._event(event_type, ts, actor, node, zone, idempotency_key, payload, payload_refs)
-        if signer_key is not None:
-            event["signature"] = crypto.sign_event(event, actor["id"], signer_key)
-        self._write(event)
-        return event
+        def build(seq: int, prev: str) -> dict[str, Any]:
+            event = self._event(seq, prev, event_type, ts, actor, node, zone, idempotency_key, payload, payload_refs)
+            if signer_key is not None:
+                event["signature"] = crypto.sign_event(event, actor["id"], signer_key)
+            return event
+
+        return self._commit(build)[0]
 
     def anchor(self, *, ts: str, node: str, zone: str, reason: str, anchor_counter: int, key: Ed25519PrivateKey) -> dict[str, Any]:
         """Write an audit_anchor countersigned with `key`; returns the run record's audit_anchors entry {seq, line_sha256}."""
-        event = self._event("audit_anchor", ts, Z3_ACTOR, node, zone, f"{self._run_id}:{node}:audit_anchor:{anchor_counter}",
-                            {"reason": reason, "anchor_counter": anchor_counter, "z3_countersignature": None}, ())
-        event["payload"]["z3_countersignature"] = crypto.countersign_anchor(event, key)
-        line = self._write(event)
+        def build(seq: int, prev: str) -> dict[str, Any]:
+            event = self._event(seq, prev, "audit_anchor", ts, Z3_ACTOR, node, zone,
+                                f"{self._run_id}:{node}:audit_anchor:{anchor_counter}",
+                                {"reason": reason, "anchor_counter": anchor_counter, "z3_countersignature": None}, ())
+            event["payload"]["z3_countersignature"] = crypto.countersign_anchor(event, key)
+            return event
+
+        event, line = self._commit(build)
         return {"seq": event["seq"], "line_sha256": _sha256(line)}
 
-    def _event(self, event_type: str, ts: str, actor: dict[str, str], node: str, zone: str, idempotency_key: str,
-               payload: dict[str, Any], payload_refs: Sequence[str]) -> dict[str, Any]:
-        return {"seq": self._seq + 1, "ts": ts, "run_id": self._run_id, "engagement_id": self._engagement_id,
+    def _event(self, seq: int, prev: str, event_type: str, ts: str, actor: dict[str, str], node: str, zone: str,
+               idempotency_key: str, payload: dict[str, Any], payload_refs: Sequence[str]) -> dict[str, Any]:
+        return {"seq": seq, "ts": ts, "run_id": self._run_id, "engagement_id": self._engagement_id,
                 "event_type": event_type, "actor": actor, "node": node, "zone": zone, "data_class": self._data_class,
                 "idempotency_key": idempotency_key, "payload": payload, "payload_refs": list(payload_refs),
-                "prev_hash": self._prev, "signature": None}
+                "prev_hash": prev, "signature": None}
 
-    def _write(self, event: dict[str, Any]) -> str:
-        line = _line(event)
-        with self._path.open("a", encoding="utf-8", newline="\n") as log:
-            log.write(line + "\n")
-        self._seq, self._prev = event["seq"], _sha256(line)
-        return line
+    def _commit(self, build: Callable[[int, str], dict[str, Any]]) -> tuple[dict[str, Any], str]:
+        """Under the lock: read where the chain stands, build (and sign) the next event against it, write it durably."""
+        with _locked(self._lock_path, self._lock_timeout):
+            seq, prev = self._tail()
+            event = build(seq + 1, prev)
+            line = _line(event)
+            try:
+                with self._path.open("ab") as log:
+                    log.write((line + "\n").encode("utf-8"))
+                    log.flush()
+                    os.fsync(log.fileno())
+            except OSError as error:
+                raise AuditUnavailable(f"{self._path}: write failed: {error}") from error
+        return event, line
+
+    def _tail(self) -> tuple[int, str]:
+        """The last seq and the hash the next event chains to, after checking the log as it is on disk."""
+        prev = _sha256(self._run_id)
+        try:
+            text = self._path.read_bytes().decode("utf-8") if self._path.exists() else ""
+        except (OSError, UnicodeDecodeError) as error:
+            raise AuditUnavailable(f"{self._path}: cannot read the log: {error}") from error
+        if not text:
+            return 0, prev
+        if not text.endswith("\n"):
+            raise AuditUnavailable(f"{self._path}: the last line is unfinished (a write was cut short); not appending to it")
+        number = 0
+        for number, raw in enumerate(text[:-1].split("\n"), 1):     # lines end at \n only (docs/08 section 7.4)
+            line = raw.rstrip("\r")
+            try:
+                event = json.loads(line)
+            except ValueError:
+                event = None
+            if not isinstance(event, dict):
+                raise AuditUnavailable(f"{self._path}: line {number} is not a JSON object")
+            if event.get("run_id") != self._run_id:
+                raise AuditUnavailable(f"{self._path}: line {number} belongs to run {event.get('run_id')!r}, not {self._run_id!r}")
+            if event.get("seq") != number:
+                raise AuditUnavailable(f"{self._path}: line {number} has seq {event.get('seq')!r}")
+            if event.get("prev_hash") != prev:
+                raise AuditUnavailable(f"{self._path}: line {number} does not chain to the line before it")
+            prev = _sha256(line)
+        return number, prev

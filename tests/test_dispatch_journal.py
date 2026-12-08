@@ -11,7 +11,8 @@ import time
 
 import pytest
 
-from vibecheck.executor.dispatch import DispatchJournal, Executed, NeedsHuman, NotExecuted, Operation, OutcomeUnknown, Sent
+from vibecheck.executor.dispatch import (DispatchJournal, Executed, NeedsHuman, NotExecuted, NotReconcilable, Operation,
+                                         OutcomeUnknown, Sent)
 from vibecheck.executor.ledger import SqliteJobLedger, StaleLease
 
 LONG = 3600
@@ -203,3 +204,63 @@ def test_the_same_operation_dispatched_twice_at_once_is_sent_once(tmp_path):
 
     assert sends == ["sent"], sends
     assert sorted(type(outcome).__name__ for outcome in outcomes) == ["OutcomeUnknown", "Sent"], outcomes
+
+
+# --- R6: only an unknown outcome can be reconciled ---
+
+def rows_of(path, operation_id):
+    with sqlite3.connect(path) as db:
+        return db.execute("SELECT event FROM dispatch_journal WHERE operation_id = ? ORDER BY seq", (operation_id,)).fetchall()
+
+
+@pytest.mark.parametrize("resolution", [NotExecuted(reauthorized_by="gate-g5-9"), NeedsHuman("looked odd"),
+                                        Executed(Sent("cas://another-result", 9.0))])
+def test_a_completed_operation_cannot_be_reconciled_into_being_sent_again(tmp_path, resolution):
+    # resolve(NotExecuted) on an operation that completed would make dispatch send it, and repeat its side effect
+    path = tmp_path / "ledger.sqlite"
+    lease = SqliteJobLedger(path, lease_seconds=LONG).claim("run-1", "job-1", "worker-a", None)
+    journal = DispatchJournal(path)
+    operation = Operation("op-done", idempotent=False, reserved_usd=1.0)
+    sent = []
+    journal.dispatch(lease, operation, lambda: sent.append("sent") or Sent("cas://done", 0.5))
+
+    with pytest.raises(NotReconcilable):
+        journal.resolve("op-done", resolution)
+    assert rows_of(path, "op-done") == [("intent",), ("outcome",)]
+    again = journal.dispatch(lease, operation, lambda: sent.append("again") or Sent("cas://dup", 0.5))
+    status = journal.status("op-done")
+    assert (again.response_ref, sent, status.state, status.response_ref, status.cost_usd) == (
+        "cas://done", ["sent"], "completed", "cas://done", 0.5)
+
+
+def test_an_operation_proven_not_executed_is_not_reconciled_twice(tmp_path):
+    # after NotExecuted the operation is authorised to be dispatched again; calling it Executed now would record a
+    # result for a send that never happened
+    path = tmp_path / "ledger.sqlite"
+    crash_while_sending(path, Operation("op-absent", idempotent=False, reserved_usd=1.0), after_side_effect=False)
+    journal = DispatchJournal(path)
+    journal.resolve("op-absent", NotExecuted(reauthorized_by="gate-g5-2"))
+    with pytest.raises(NotReconcilable):
+        journal.resolve("op-absent", Executed(Sent("cas://made-up", 0.1)))
+    assert journal.status("op-absent").state == "not_executed"
+    assert rows_of(path, "op-absent") == [("intent",), ("not_executed",)]
+
+
+def test_an_operation_a_person_took_over_can_still_be_settled(tmp_path):
+    path = tmp_path / "ledger.sqlite"
+    crash_while_sending(path, Operation("op-unclear", idempotent=False, reserved_usd=1.0), after_side_effect=True)
+    journal = DispatchJournal(path)
+    journal.resolve("op-unclear", NeedsHuman("provider has no status lookup"))
+    try:
+        refused = journal.resolve("op-unclear", Executed(Sent("cas://found-by-hand", 0.7)))
+    except NotReconcilable as error:
+        refused = error
+    assert refused is None
+    status = journal.status("op-unclear")
+    assert (status.state, status.response_ref, status.cost_uncertain) == ("completed", "cas://found-by-hand", False)
+
+
+def test_an_operation_that_was_never_dispatched_cannot_be_reconciled(tmp_path):
+    with pytest.raises(KeyError):
+        DispatchJournal(tmp_path / "ledger.sqlite").resolve("op-unknown", NeedsHuman("no such operation"))
+

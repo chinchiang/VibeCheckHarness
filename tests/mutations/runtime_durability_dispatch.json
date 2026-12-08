@@ -1,0 +1,33 @@
+{
+ "tests": "tests/test_dispatch_journal.py",
+ "mutations": [
+  {
+   "name": "R6: a completed operation is reconciled as not executed and sent again",
+   "file": "src/vibecheck/executor/dispatch.py",
+   "old": "            if current is None or current.state not in (\"outcome_unknown\", \"needs_human\"):\n",
+   "new": "            if False:\n",
+   "k": "completed_operation_cannot"
+  },
+  {
+   "name": "R6: an operation already proven not executed is reconciled again",
+   "file": "src/vibecheck/executor/dispatch.py",
+   "old": "not in (\"outcome_unknown\", \"needs_human\"):",
+   "new": "not in (\"outcome_unknown\", \"needs_human\", \"not_executed\"):",
+   "k": "not_reconciled_twice"
+  },
+  {
+   "name": "R6: an operation a person took over can no longer be settled",
+   "file": "src/vibecheck/executor/dispatch.py",
+   "old": "not in (\"outcome_unknown\", \"needs_human\"):",
+   "new": "not in (\"outcome_unknown\",):",
+   "k": "took_over_can_still"
+  },
+  {
+   "name": "R6: the refusal still writes its row",
+   "file": "src/vibecheck/executor/dispatch.py",
+   "old": "            if current is None or current.state not in (\"outcome_unknown\", \"needs_human\"):\n                db.execute(\"ROLLBACK\")\n",
+   "new": "            if current is None or current.state not in (\"outcome_unknown\", \"needs_human\"):\n                db.execute(\"INSERT INTO dispatch_journal (operation_id, event, run_id, job_id, holder, fencing_token, idempotent, reserved_usd) VALUES (?, 'needs_human', ?, ?, ?, ?, ?, ?)\", (operation_id, *intent)); db.execute(\"COMMIT\")\n",
+   "k": "completed_operation_cannot"
+  }
+ ]
+}

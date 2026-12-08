@@ -20,6 +20,7 @@ from ..audit import AuditWriter
 from ..keys import yamlstrict
 from ..keys.canonical import content_hash
 from ..models import validate_record
+from .atomic import write_text_atomic
 
 CONFIG_DIR = "docs/examples"
 CONFIG_FILES = {"models": "models.yaml", "agents": "agents.yaml", "tools": "tools.yaml", "calibration": "calibration.yaml"}
@@ -119,4 +120,4 @@ def write_run(path: Path, record: dict[str, Any]) -> None:
     """Write the run record, after validate_record (model, schema and formats; #117): an invalid record is never
     written, whichever node produced it."""
     validate_record("run", record)
-    path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    write_text_atomic(path, json.dumps(record, ensure_ascii=False, indent=2) + "\n")

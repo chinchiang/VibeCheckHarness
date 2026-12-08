@@ -12,6 +12,8 @@ import shutil
 import subprocess
 import sys
 
+import pytest
+
 from vchlib.bundle import load_bundle
 from vchlib.checks import run_all
 
@@ -123,3 +125,150 @@ def test_a_reopened_log_continues_its_chain_and_numbering(tmp_path):
     events = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
     assert [(e["seq"], e["event_type"]) for e in events] == [(1, "run_created"), (2, "audit_anchor"), (3, "config_loaded"), (4, "audit_anchor")]
     assert errors_of(root) == []
+
+
+# --- R4: one chain under concurrent writers; a damaged log is refused, not extended (docs/08 sections 6.1, 7.4) ---
+
+CONTROLLER = {"kind": "system", "id": "run-controller"}
+T1 = "2026-12-06T10:01:00+08:00"
+
+
+def open_log(root, **options):
+    """A fresh run's log and run record, and a factory for more writers on that log (the next node, another process)."""
+    sys.path.insert(0, str(ROOT / "src"))
+    from vibecheck.audit import AuditWriter
+
+    run, _ = run_init(root)
+    _, log_path = paths(root)
+    return run, log_path, lambda **more: AuditWriter(log_path, run_id=RUN_ID, engagement_id=run["engagement_id"],
+                                                     data_class=run["data_class"], **{**options, **more})
+
+
+def note(writer, number):
+    return writer.append("config_loaded", ts=T1, actor=CONTROLLER, node="G0a", zone="Z1",
+                         idempotency_key=f"{RUN_ID}:G0a:config_loaded:{number}", payload={"file": f"file-{number}.yaml"})
+
+
+def close_with_an_anchor(root, run, writer, counter):
+    from vibecheck.keys.crypto import load_private_pem
+
+    run_path, _ = paths(root)
+    run["audit_anchors"].append(writer.anchor(ts=T1, node="G0a", zone="Z1", reason="config_loaded", anchor_counter=counter,
+                                              key=load_private_pem(Z3_KEY)))
+    run_path.write_text(json.dumps(run, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def test_the_next_event_continues_from_the_last_line_on_disk(tmp_path):
+    import hashlib
+
+    root = bundle_copy(tmp_path)
+    _, log_path, writer = open_log(root)
+    last = log_path.read_text(encoding="utf-8").splitlines()[-1]
+    event = note(writer(), 1)
+    assert (event["seq"], event["prev_hash"]) == (3, "sha256:" + hashlib.sha256(last.encode("utf-8")).hexdigest())
+
+
+def test_two_writers_on_one_log_extend_one_chain(tmp_path):
+    # Two nodes (or two processes) hold a writer each. Each write continues from the file, not from what the writer
+    # remembers, so the second writer does not reuse the first one's seq and prev_hash and fork the chain.
+    root = bundle_copy(tmp_path)
+    counter = next_anchor_counter(root)
+    run, log_path, writer = open_log(root)
+    first, second = writer(), writer()
+    for number in range(1, 7):
+        note(first if number % 2 else second, number)
+    close_with_an_anchor(root, run, second, counter + 1)
+
+    events = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+    assert [e["seq"] for e in events] == list(range(1, 10))
+    assert errors_of(root) == []
+
+
+APPEND_FROM_ANOTHER_PROCESS = """
+import pathlib, sys
+from vibecheck.audit import AuditWriter
+log, run_id, engagement_id, data_class, who, count = sys.argv[1:]
+writer = AuditWriter(pathlib.Path(log), run_id=run_id, engagement_id=engagement_id, data_class=data_class, lock_timeout=60)
+for number in range(int(count)):
+    writer.append("config_loaded", ts="2026-12-06T10:01:00+08:00", actor={"kind": "system", "id": "run-controller"},
+                  node="G0a", zone="Z1", idempotency_key=f"{run_id}:G0a:config_loaded:{who}-{number}",
+                  payload={"file": f"{who}-{number}.yaml"})
+"""
+
+
+def test_processes_writing_at_once_leave_consecutive_unbroken_lines(tmp_path):
+    # docs/08 T-05: two processes writing at the same time -> seq is consecutive and no line is interleaved
+    root = bundle_copy(tmp_path)
+    counter = next_anchor_counter(root)
+    run, log_path, writer = open_log(root)
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+    workers = [subprocess.Popen([sys.executable, "-c", APPEND_FROM_ANOTHER_PROCESS, str(log_path), RUN_ID, run["engagement_id"],
+                                 run["data_class"], who, "25"], env=env, stderr=subprocess.PIPE, text=True)
+               for who in ("a", "b", "c")]
+    failures = [(w.wait(timeout=120), w.stderr.read()) for w in workers]
+    assert failures == [(0, "")] * 3
+    close_with_an_anchor(root, run, writer(), counter + 1)
+
+    events = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+    assert [e["seq"] for e in events] == list(range(1, 2 + 75 + 1 + 1))
+    assert errors_of(root) == []
+
+
+def test_a_writer_waits_for_the_lock_and_gives_up_as_unavailable(tmp_path):
+    from vibecheck.audit import AuditUnavailable
+    from vibecheck.audit.writer import _locked
+
+    root = bundle_copy(tmp_path)
+    _, log_path, writer = open_log(root, lock_timeout=0.3)
+    before = log_path.read_bytes()
+    with _locked(log_path.with_suffix(".lock"), 5):          # another writer is in the middle of its write
+        with pytest.raises(AuditUnavailable):
+            note(writer(), 1)
+        assert log_path.read_bytes() == before
+    assert note(writer(), 1)["seq"] == 3                     # once the lock is free the write goes through
+
+
+def cut_the_last_line_short(data):
+    return data[:-1]
+
+
+def rewrite_the_first_line(data):
+    return data.replace(b"0123456789abcdef", b"fedcba9876543210", 1)
+
+
+def drop_the_first_line(data):
+    return data.split(b"\n", 1)[1]
+
+
+def end_with_a_line_that_is_not_an_event(data):
+    return data + b"not json\n"
+
+
+@pytest.mark.parametrize("damage, reason", [(cut_the_last_line_short, "the last line is unfinished"),
+                                            (rewrite_the_first_line, "line 2 does not chain"),
+                                            (drop_the_first_line, "line 1 has seq 2"),
+                                            (end_with_a_line_that_is_not_an_event, "line 3 is not a JSON object")])
+def test_a_damaged_log_is_refused_and_left_as_it_was(tmp_path, damage, reason):
+    # A write cut short leaves a line without its newline; appending would glue the next event onto it. A broken chain
+    # or numbering means the evidence was altered. The writer neither extends nor repairs such a log.
+    from vibecheck.audit import AuditUnavailable
+
+    root = bundle_copy(tmp_path)
+    _, log_path, writer = open_log(root)
+    log_path.write_bytes(damage(log_path.read_bytes()))
+    before = log_path.read_bytes()
+    with pytest.raises(AuditUnavailable, match=reason):
+        note(writer(), 1)
+    assert log_path.read_bytes() == before
+
+
+def test_a_writer_for_another_run_does_not_write_into_this_log(tmp_path):
+    from vibecheck.audit import AuditUnavailable, AuditWriter
+
+    root = bundle_copy(tmp_path)
+    run, log_path, _ = open_log(root)
+    before = log_path.read_bytes()
+    other = AuditWriter(log_path, run_id="run-2026-12-06-other", engagement_id=run["engagement_id"], data_class=run["data_class"])
+    with pytest.raises(AuditUnavailable, match="belongs to run 'run-2026-12-06-init'"):
+        note(other, 1)
+    assert log_path.read_bytes() == before

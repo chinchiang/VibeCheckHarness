@@ -4,16 +4,16 @@
     {
       "name": "a reopened log restarts its chain at the run id",
       "file": "src/vibecheck/audit/writer.py",
-      "old": "        self._prev = _sha256(lines[-1]) if lines else _sha256(run_id)\n",
-      "new": "        self._prev = _sha256(run_id)\n",
-      "k": "reopened"
+      "old": "            prev = _sha256(line)\n        return number, prev\n",
+      "new": "        return number, prev\n",
+      "k": "continues_from_the_last_line"
     },
     {
       "name": "a reopened log restarts its numbering",
       "file": "src/vibecheck/audit/writer.py",
-      "old": "        self._seq = len(lines)\n",
-      "new": "        self._seq = 0\n",
-      "k": "reopened"
+      "old": "        return number, prev\n",
+      "new": "        return 0, prev\n",
+      "k": "anchored_run_created"
     },
     {
       "name": "an anchor is written without the Z3 countersignature",
