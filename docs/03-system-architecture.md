@@ -66,7 +66,7 @@ flowchart LR
 - 里程碑欄與 [07 §2.1](07-roadmap.md#21-元件03-1) 一致；兩者不同時**以 07 為準**（ToolResult 正規化器在 07 §2.1 也有一列，同為 M2）。
 - **W0 盤點不用 LLM** [H]：Inventory 抽取器是各框架的確定性解析器（支援矩陣見 [08 §11.1](08-implementation-spec.md#111-w0-盤點抽取器與支援矩陣)）；遮罩是內容通往 LLM 的唯一路徑（§8.4）。
 
-**不在範圍內**：網頁儀表板。v0.2 起 M5 只交付靜態 HTML、SARIF 與 JSON 報告；Gate Service 以 CLI 為主。
+**不在範圍內**：網頁儀表板。v0.2 起 M5 只交付靜態 HTML、SARIF 與 JSON 報告；Gate Service 以 CLI 為主。MVP-0a 的本機網頁（`vibecheck-mvp0a web`，[08 §11.20](08-implementation-spec.md#1120-lite-的單機部署-profile-與-vibecheck-inith)、[mvp0a-local](mvp0a-local.md)）不屬於此限：它只聽回環位址、在前景執行、不處理關卡簽核（界線見 [07 §8](07-roadmap.md#8-暫不規劃)）。
 
 ## 2. 部署與信任區
 
@@ -774,7 +774,7 @@ stateDiagram-v2
 
 ## 6. 人工關卡服務
 
-- **介面**：CLI 優先（網頁介面不在本版範圍）。
+- **介面**：CLI 優先（網頁介面不在本版範圍；唯一的例外是 MVP-0a 只聽回環位址的本機網頁，見 [07 §8](07-roadmap.md#8-暫不規劃)）。
   - `vibecheck gate list`
   - `vibecheck gate show <gate-id>`：顯示已叢集、排序、附證據的項目（file:line、片段、CWE、殘餘風險）
   - `vibecheck gate approve <gate-id> --decisions decisions.yaml --sign`
