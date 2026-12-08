@@ -4,6 +4,19 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 修正：runtime 的稽核寫入端去重（BL-37，2026-12-08）
+
+[03 §5.8](docs/03-system-architecture.md#58-節點邊界規則) 與 [08 §6.3](docs/08-implementation-spec.md#63-冪等鍵) 規定去重在寫入端；`AuditWriter` 還沒做，節點重跑會寫出重複的 `idempotency_key`（validator 的 `E-AUDIT-IDEMPOTENCY`）。只改 runtime（`src/vibecheck/audit/writer.py`）；schema、validator 與 `rule_version` 都不變。
+
+- **去重**：寫入前（在鎖內）比對檔案中已有的 `idempotency_key`。已寫過 → 不寫新行，`append` 回傳原本那個事件，`anchor` 回傳原本錨點的 `{seq, line_sha256}`。
+  - 重現（修正前）：同一個事件寫兩次 → 檔案多一行；整個流程（START、claim、G0a、G1）以相同輸入重跑 → 稽核檔長出重複的事件。
+  - 結果：以相同輸入（時間、紀錄編號、`anchor_counter`）重跑一個節點，稽核檔的位元組不變；下一節「沒有解決」的那一點（`decide_g1` 在錨定決定前當掉）現在可以直接重跑完成，bundle 通過 validator。
+- **同鍵不同內容 → 拒絕**（`AuditConflict`，不寫入）：比對 `event_type`、`actor`、`node`、`zone`、`payload`、`payload_refs`；`ts`、`seq`、`prev_hash`、事件簽章與錨點的 `z3_countersignature` 不比（它們隨寫入的時間與位置而變）。文件只寫了「回傳原本那一行」，這一點是這次的判斷，與 08 §6.3 對 GateRecord 的規定（同一份 → 成功；不同 → 7）一致：靜默回傳舊行的話，呼叫端手上的新內容（例如重跑時時間不同的 gate record）會與已錨定的雜湊對不上，卻沒有人知道。08 §6.3 已補上這一句。
+  - **代價**：重跑必須帶相同的輸入；時間不同而 payload 含由時間推得的內容（例如 `gate_record_sha256`）時會被拒絕，要由呼叫端沿用原本的紀錄。
+- **G0a 的冪等鍵**：`verify_g0a` 的三個事件原本寫死序號 `:1`，同一個 run 第二次驗證（[02 §1.6](docs/02-methodology.md#16-執行種類與後續執行)：G0a 每次開始與每次 resume 都重新驗證）會寫出重複的鍵——修正前就有，去重之後會變成 `AuditConflict`。現在序號是「這個 run 的第幾次 G0a」：第一次仍是 `:1`（與範例相同），之後是 `:2`、`:3`；同一次驗證重跑則沿用同一組鍵。
+- **回歸測試**：`tests/test_audit_log.py` 新增 9 項、`tests/test_gate_writer.py` 新增 2 項；修正前的 `66cfb2b` 上這 11 項全部失敗（其中 6 項「同鍵不同內容」是因為 `AuditConflict` 還不存在）。突變清單 `tests/mutations/audit_dedupe.json`（13 項）、`audit_dedupe_gates.json`（1 項）；`audit_log.json` 有兩項的錨點隨改寫更新。
+- **既有測試**：`tests/test_g0a_trust.py::test_a_changed_engagement_is_verified_for_the_first_time_again` 加了斷言（第二次驗證的鍵不重複），沒有放寬原有的斷言。
+
 ## 修正：runtime 的稽核檔鎖、原子寫入與對帳的狀態檢查（2026-12-08）
 
 2026-12-07 全面審查的發現 R4～R6（核實成立的缺陷，附重現方式）。只改 runtime（`src/vibecheck`）；規格的規則、schema、validator 與 `rule_version` 都不變。

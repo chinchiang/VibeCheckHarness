@@ -24,6 +24,7 @@ from vchlib.checks_integrity import g_key_registry
 from vchlib.checks_signatures import check_signed_doc
 from vchlib.context import Ctx
 from vchlib.report import Report
+from vibecheck.audit import AuditConflict
 from vibecheck.gates import Approver, decide_g1, verify_g0a
 from vibecheck.keys import crypto, yamlstrict
 from vibecheck.keys.canonical import signing_payload
@@ -237,10 +238,17 @@ def test_a_changed_engagement_is_verified_for_the_first_time_again(tmp_path):
     run, first = g0a(root)
     expire("frank", "2026-10-21T00:00:00+08:00")(root)
     edit_engagement(root, lambda d: d.update(purpose="another engagement"))
-    again = verify_g0a(run.root, run.writer, run.record, gate_record_id="GR-G0a-again", opened_at=LATER, at=LATER,
-                       anchor_counter=run.next_counter(), z3_key=key("z3_executor"), allow_test_keys=True)
+    try:
+        again = verify_g0a(run.root, run.writer, run.record, gate_record_id="GR-G0a-again", opened_at=LATER, at=LATER,
+                           anchor_counter=run.next_counter(), z3_key=key("z3_executor"), allow_test_keys=True)
+    except AuditConflict as refused:      # the second verification reused the keys of the first one's events
+        again = refused
+    assert not isinstance(again, AuditConflict), again
     assert first["outcome"] == "VERIFIED" and again["outcome"] == "VERIFY_FAILED"
     assert reasons(again) == {"frank": "key_not_valid_at_verification", "carol": None}
+    # the second verification is not the first one written again: its events have their own idempotency keys
+    keys = [json.loads(line)["idempotency_key"] for line in run.log.read_text(encoding="utf-8").splitlines()]
+    assert len(keys) == len(set(keys)) and f"{run.record['run_id']}:G0a:engagement_verified:2" in keys
 
 
 # ---------------------------------------------------------------- the published TEST ONLY keys

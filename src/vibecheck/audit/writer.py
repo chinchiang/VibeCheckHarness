@@ -11,6 +11,11 @@ Every write holds the log's lock file (docs/08 section 7.4), re-reads the chain 
 before the lock is released, so two writers extend one chain instead of forking it. A log that does not end in a
 newline, or whose numbering or chain is already broken, is not written to and not repaired: the writer raises
 AuditUnavailable (docs/08 section 6.1; fail-closed) and the evidence stays as it was found.
+
+Deduplication is on the writing side (docs/03 section 5.8, docs/08 section 6.3; BL-37): an event whose idempotency_key is
+already in the log is not written again, and the caller gets the line that is there. A node that runs again with the
+same inputs therefore leaves the log as it was. The same key with other content is refused (AuditConflict): returning
+the old line would let the caller go on with content the log does not hold.
 """
 
 from __future__ import annotations
@@ -42,6 +47,19 @@ def _line(event: dict[str, Any]) -> str:
 
 class AuditUnavailable(Exception):
     """The audit log cannot be written (lock held, log damaged or I/O error); the node fails rather than go on unaudited."""
+
+
+class AuditConflict(Exception):
+    """The idempotency_key is already in the log with other content; nothing is written."""
+
+
+def _content(event: dict[str, Any]) -> dict[str, Any]:
+    """What an event says, without what depends on its place in the log or on when it was written: seq, prev_hash, ts
+    and the signatures over them (the event's own, and an anchor's Z3 countersignature)."""
+    payload = event.get("payload")
+    if event.get("event_type") == "audit_anchor" and isinstance(payload, dict):
+        payload = {key: value for key, value in payload.items() if key != "z3_countersignature"}
+    return {"payload": payload, **{key: event.get(key) for key in ("event_type", "actor", "node", "zone", "payload_refs")}}
 
 
 if sys.platform == "win32":
@@ -126,10 +144,18 @@ class AuditWriter:
                 "prev_hash": prev, "signature": None}
 
     def _commit(self, build: Callable[[int, str], dict[str, Any]]) -> tuple[dict[str, Any], str]:
-        """Under the lock: read where the chain stands, build (and sign) the next event against it, write it durably."""
+        """Under the lock: read where the chain stands, build (and sign) the next event against it, write it durably.
+        An event whose idempotency_key is already in the log is not written: the earlier event and its line come back."""
         with _locked(self._lock_path, self._lock_timeout):
-            seq, prev = self._tail()
+            seq, prev, written = self._tail()
             event = build(seq + 1, prev)
+            key = event["idempotency_key"]
+            if key in written:
+                earlier, earlier_line = written[key]
+                if _content(earlier) != _content(event):
+                    raise AuditConflict(f"{self._path}: idempotency_key {key!r} is already in the log (seq {earlier['seq']}) "
+                                        "with other content")
+                return earlier, earlier_line
             line = _line(event)
             try:
                 with self._path.open("ab") as log:
@@ -140,15 +166,17 @@ class AuditWriter:
                 raise AuditUnavailable(f"{self._path}: write failed: {error}") from error
         return event, line
 
-    def _tail(self) -> tuple[int, str]:
-        """The last seq and the hash the next event chains to, after checking the log as it is on disk."""
+    def _tail(self) -> tuple[int, str, dict[str, tuple[dict[str, Any], str]]]:
+        """The last seq, the hash the next event chains to and every idempotency_key's event and line, after checking
+        the log as it is on disk."""
         prev = _sha256(self._run_id)
         try:
             text = self._path.read_bytes().decode("utf-8") if self._path.exists() else ""
         except (OSError, UnicodeDecodeError) as error:
             raise AuditUnavailable(f"{self._path}: cannot read the log: {error}") from error
+        written: dict[str, tuple[dict[str, Any], str]] = {}
         if not text:
-            return 0, prev
+            return 0, prev, written
         if not text.endswith("\n"):
             raise AuditUnavailable(f"{self._path}: the last line is unfinished (a write was cut short); not appending to it")
         number = 0
@@ -167,4 +195,6 @@ class AuditWriter:
             if event.get("prev_hash") != prev:
                 raise AuditUnavailable(f"{self._path}: line {number} does not chain to the line before it")
             prev = _sha256(line)
-        return number, prev
+            if isinstance(event.get("idempotency_key"), str):
+                written.setdefault(event["idempotency_key"], (event, line))
+        return number, prev, written

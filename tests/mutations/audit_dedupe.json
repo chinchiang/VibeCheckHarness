@@ -1,0 +1,96 @@
+{
+ "tests": "tests/test_audit_log.py",
+ "mutations": [
+  {
+   "name": "a key already in the log is written again",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "            if key in written:\n",
+   "new": "            if False:\n",
+   "k": "event_written_again"
+  },
+  {
+   "name": "the caller gets the new event instead of the line already there",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "                return earlier, earlier_line\n",
+   "new": "                return event, _line(event)\n",
+   "k": "event_written_again"
+  },
+  {
+   "name": "an anchor written again names a line that is not in the log",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "                return earlier, earlier_line\n",
+   "new": "                return earlier, _line(event)\n",
+   "k": "anchor_written_again"
+  },
+  {
+   "name": "the same key with other content returns the old line silently",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "                if _content(earlier) != _content(event):\n",
+   "new": "                if False:\n",
+   "k": "other_content"
+  },
+  {
+   "name": "a later time makes the same event a conflict",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "for key in (\"event_type\", \"actor\", \"node\", \"zone\", \"payload_refs\")}}",
+   "new": "for key in (\"event_type\", \"actor\", \"node\", \"zone\", \"payload_refs\", \"ts\")}}",
+   "k": "later_time"
+  },
+  {
+   "name": "an anchor's countersignature makes writing it again a conflict",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "        payload = {key: value for key, value in payload.items() if key != \"z3_countersignature\"}\n",
+   "new": "        pass\n",
+   "k": "anchor_written_again"
+  },
+  {
+   "name": "the payload is not compared",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "    return {\"payload\": payload, **{",
+   "new": "    return {**{",
+   "k": "other_content and change0"
+  },
+  {
+   "name": "event_type is not compared",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "for key in (\"event_type\", \"actor\", \"node\", \"zone\", \"payload_refs\")}}",
+   "new": "for key in (\"actor\", \"node\", \"zone\", \"payload_refs\")}}",
+   "k": "other_content and change1"
+  },
+  {
+   "name": "node is not compared",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "for key in (\"event_type\", \"actor\", \"node\", \"zone\", \"payload_refs\")}}",
+   "new": "for key in (\"event_type\", \"actor\", \"zone\", \"payload_refs\")}}",
+   "k": "other_content and change2"
+  },
+  {
+   "name": "zone is not compared",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "for key in (\"event_type\", \"actor\", \"node\", \"zone\", \"payload_refs\")}}",
+   "new": "for key in (\"event_type\", \"actor\", \"node\", \"payload_refs\")}}",
+   "k": "other_content and change3"
+  },
+  {
+   "name": "actor is not compared",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "for key in (\"event_type\", \"actor\", \"node\", \"zone\", \"payload_refs\")}}",
+   "new": "for key in (\"event_type\", \"node\", \"zone\", \"payload_refs\")}}",
+   "k": "other_content and change4"
+  },
+  {
+   "name": "payload_refs is not compared",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "for key in (\"event_type\", \"actor\", \"node\", \"zone\", \"payload_refs\")}}",
+   "new": "for key in (\"event_type\", \"actor\", \"node\", \"zone\")}}",
+   "k": "other_content and change5"
+  },
+  {
+   "name": "a later line with the same key replaces the first one found",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "                written.setdefault(event[\"idempotency_key\"], (event, line))\n",
+   "new": "                pass\n",
+   "k": "event_written_again"
+  }
+ ]
+}

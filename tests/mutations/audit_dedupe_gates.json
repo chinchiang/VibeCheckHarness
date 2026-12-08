@@ -1,0 +1,12 @@
+{
+ "tests": "tests/test_gate_writer.py",
+ "mutations": [
+  {
+   "name": "a node that runs again writes its events a second time",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "            if key in written:\n",
+   "new": "            if False:\n",
+   "k": "run_again or running_it_again"
+  }
+ ]
+}

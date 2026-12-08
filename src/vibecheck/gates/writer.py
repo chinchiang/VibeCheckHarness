@@ -90,12 +90,15 @@ def verify_g0a(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
     trusted = [] if general else [sig.get("signer") for sig, ok, why in zip(signatures, oks, reasons) if ok and not why]
     results = [{"person_id": sig.get("signer"), "key_fingerprint": sig.get("key_fingerprint"), "ok": ok,
                 "reason": "; ".join(why) or None} for sig, ok, why in zip(signatures, oks, reasons)]
+    # G0a is verified again at every start and resume (docs/02 section 1.6): each verification of the run has its own
+    # number, so its events are new ones, while the same verification run again (a restarted node) repeats its keys.
+    nth = 1 + sum(1 for g in record["gate_records"] if g["gate"] == "G0a")
     writer.append("config_loaded", ts=opened_at, actor=RUN_CONTROLLER, node="G0a", zone="Z1",
-                  idempotency_key=f"{rid}:G0a:config_loaded:1", payload={"file": "toolkit.yaml"})
+                  idempotency_key=f"{rid}:G0a:config_loaded:{nth}", payload={"file": "toolkit.yaml"})
     writer.append("key_registry_loaded", ts=opened_at, actor=RUN_CONTROLLER, node="G0a", zone="Z1",
-                  idempotency_key=f"{rid}:G0a:key_registry_loaded:1", payload={"version": registry["version"]})
+                  idempotency_key=f"{rid}:G0a:key_registry_loaded:{nth}", payload={"version": registry["version"]})
     writer.append("engagement_verified", ts=at, actor=GATE_SERVICE, node="G0a", zone="Z1",
-                  idempotency_key=f"{rid}:G0a:engagement_verified:1",
+                  idempotency_key=f"{rid}:G0a:engagement_verified:{nth}",
                   payload={"engagement_id": engagement["engagement_id"], "signers": trusted})
     gate_record = {
         "gate_record_id": gate_record_id, "gate": "G0a", "engagement_id": engagement["engagement_id"], "run_id": rid,

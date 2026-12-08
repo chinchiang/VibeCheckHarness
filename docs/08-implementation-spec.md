@@ -806,7 +806,7 @@ class ToolAdapter(ABC):
 | B4 job | Z3 的 job 帳本（權威，v0.4）；`executed_jobs` 與 `JobStatus` 只是快取 | 帳本已有紀錄 → Executor 拒絕執行並回傳原結果，即使 checkpoint 回溯過；`EXECUTING` 但沒有結果 → `INTERRUPTED`（[03 §5.6](03-system-architecture.md#56-中止補償與-resume)） |
 | 開關卡 | `(run_id, gate, round)` | 不重複開啟、不重複通知 |
 | GateRecord | `approval_hash` | 同一份 → 成功；不同 → 7 |
-| 稽核事件 | `idempotency_key` ＝ `run_id:node:<上列鍵>` | Audit Writer 寫入端去重，不寫新行，回傳原本那一行的 `seq`；稽核檔中同一 run 的鍵唯一（`E-AUDIT-IDEMPOTENCY`，[03 §5.8](03-system-architecture.md#58-節點邊界規則)） |
+| 稽核事件 | `idempotency_key` ＝ `run_id:node:<上列鍵>` | Audit Writer 寫入端去重，不寫新行，回傳原本那一行的 `seq`；稽核檔中同一 run 的鍵唯一（`E-AUDIT-IDEMPOTENCY`，[03 §5.8](03-system-architecture.md#58-節點邊界規則)）。同一個鍵但內容不同（`event_type`、`actor`、`node`、`zone`、`payload`、`payload_refs` 任一項；`ts`、`seq`、`prev_hash` 與簽章不比）→ `AuditConflict`，不寫入 |
 
 ## 7. 持久化
 

@@ -53,7 +53,6 @@ v0.5（[2026-10-25 審查](evidence/review-2026-10-25.md) §3）把 v0.5 分支�
 | 編號 | 來源 | 工作 | 規格 | 時點 | 狀態 |
 |---|---|---|---|---|---|
 | BL-36 | T-9 | Z3 副簽前重算上一個錨點後的鏈，並核對 Z3 自己產生的事件（`tool_invocation_*`、`sandbox_job_*`、所有權結果）與 job 帳本；三種 z3 簽章各自的 domain tag（錨點已定為 `vibecheck/audit_anchor/v2`，所有權結果與 job 帳本另訂） | [03 §13.1](03-system-architecture.md#131-稽核事件格式audit-eventschemajsonh)、[08 §11.19](08-implementation-spec.md#1119-錨點副簽服務mvp-0-的最小-z3h) | 最小錨點副簽服務（鏈重算、編號）在 MVP-0；Z3 自產事件的核對在 MVP-1（第十三輪外部審查：MVP-0 沒有 Z3 自產事件） | validator 已驗 v2 副簽；服務未實作 |
-| BL-37 | T-8 | Audit Writer 寫入端去重：重複的 `idempotency_key` 不寫新行，回傳原本那一行的 `seq` | [03 §5.8](03-system-architecture.md#58-節點邊界規則)、[08 §6.3](08-implementation-spec.md#63-冪等鍵) | Audit Writer 實作時 | validator 已把重複當錯誤；寫入端未實作。2026-12-08：檔案鎖與寫入前的鏈檢查已有（R4）；去重未做，所以 G1 中途當掉後重跑會重複寫 `gate_opened`（R5） |
 | BL-38 | H-6、§4.3 | Scope Proxy 實作物件綁定與白名單比對，並與參考實作做 parity 測試：`safety.request_binding_problem`、`server_action_problem`、`allowlist_match` | [08 §11.7](08-implementation-spec.md#117-scope-proxy-實作) | MVP-1 黑箱執行之前（與 BL-32 同時） | 參考實作與單元測試已有；Proxy 未實作 |
 | BL-39 | M-1 | DB 目標的 `db_comment` 所有權驗證：Z3 以唯讀 oracle 憑證讀出 `COMMENT ON DATABASE` 中的 token，結果由 z3_executor 簽署 | [02 B0](02-methodology.md#b0-roe-與範圍g0b機器可驗證)、[06 §3 #18](06-security-legal-limitations.md#3-做不到不承諾的事) | MVP-1 之前 | validator 已檢查方法；Z3 端未實作 |
 | BL-41 | M-6 | G4 佇列上限的排序與「超出 G4 上限 → `MANUAL`」：B3 依序裁切，報告列出被裁掉的測試案例 | [02 B3](02-methodology.md#b3-威脅--需求--測試案例) | M4 之前 | `gate_queues.g4_max_items` 已加；裁切與報告欄位未實作，validator 未檢查 |
@@ -130,3 +129,4 @@ v0.5（[2026-10-25 審查](evidence/review-2026-10-25.md) §3）把 v0.5 分支�
 | BL-05 | 保留期限、簽章、稽核 tail、OWASP LLM Top 10 版本、promptfoo 在多份文件各自完整描述 | 已處理：各指定一個主頁（06 §2.2.1、03 §6.1、03 §13.1、04 §2.3、03 §7.5），其他地方改為一句話加連結；`tests/test_bl05_home_pages.py` 守住 |
 | BL-47 | 範例 `invariants.yaml` 沒有範例 B′ 需要的工作區文件存取矩陣列 | 已處理：加入 `workspace_member`／`workspace_document` 兩列（同工作區可讀、只有上傳者可改或刪），G1 重簽；報告的存取矩陣涵蓋率如實降為 4／7 |
 | BL-66 | r10：96 個 validator 錯誤碼沒有任何測試直接引用（BL-64 產生清單時發現；當時寫 97 個） | 已處理：`tests/test_bl66_*.py` 逐一觸發每個錯誤碼（列出的每個分支各一個測試），147 個突變全部抓到；`tests/test_bl66_coverage.py` 讓新錯誤碼沒有測試時失敗 |
+| BL-37 | Audit Writer 寫入端沒有去重：節點重跑會寫出重複的 `idempotency_key`（validator 的 `E-AUDIT-IDEMPOTENCY`） | 2026-12-08 已處理：`AuditWriter` 在鎖內比對已寫過的鍵，同鍵同內容不寫新行、回傳原本那一行（錨點回傳原本的 `{seq, line_sha256}`）；同鍵不同內容 → `AuditConflict`，不寫入（[03 §5.8](03-system-architecture.md#58-節點邊界規則)、[08 §6.3](08-implementation-spec.md#63-冪等鍵)） |

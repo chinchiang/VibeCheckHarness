@@ -4,15 +4,15 @@
     {
       "name": "a reopened log restarts its chain at the run id",
       "file": "src/vibecheck/audit/writer.py",
-      "old": "            prev = _sha256(line)\n        return number, prev\n",
-      "new": "        return number, prev\n",
+      "old": "            prev = _sha256(line)\n            if isinstance(",
+      "new": "            if isinstance(",
       "k": "continues_from_the_last_line"
     },
     {
       "name": "a reopened log restarts its numbering",
       "file": "src/vibecheck/audit/writer.py",
-      "old": "        return number, prev\n",
-      "new": "        return 0, prev\n",
+      "old": "        return number, prev, written\n",
+      "new": "        return 0, prev, written\n",
       "k": "anchored_run_created"
     },
     {

@@ -201,3 +201,61 @@ def test_g0a_fails_on_a_tampered_engagement_signature(tmp_path):
     g0a = run.g0a()
     assert g0a["outcome"] == "VERIFY_FAILED" and not any(r["ok"] for r in g0a["verification"]["signer_results"])
     assert "E-GATE-G0-VERIFY" not in codes(run)          # the validator agrees with the runtime's verification
+
+
+# ---------------------------------------------------------------- BL-37: a node that runs again leaves the log as it was
+class Crash(BaseException):
+    """The process dies; nothing after this point runs."""
+
+
+def run_to_g1(root, first_counter, monkeypatch, *, die_at=None):
+    """START, the claim, G0a and G1 with the same inputs every time (times, record ids and anchor numbers)."""
+    import test_gate_writer
+
+    monkeypatch.setattr(test_gate_writer, "next_anchor_counter", lambda _root: first_counter)
+    run = Run(root)
+    append = run.writer.append
+
+    def maybe_die(event_type, **fields):
+        if event_type == die_at:
+            raise Crash()
+        return append(event_type, **fields)
+
+    monkeypatch.setattr(run.writer, "append", maybe_die)
+    run.claim()
+    run.g0a()
+    run.g1()
+    run.save()
+    return run
+
+
+def test_the_whole_flow_run_again_writes_nothing_new(tmp_path, monkeypatch):
+    root = fresh_engagement(tmp_path)
+    first_counter = next_anchor_counter(root)
+    first = run_to_g1(root, first_counter, monkeypatch)
+    log, record = first.log.read_bytes(), json.loads(json.dumps(first.record))
+    assert semantic_errors(root) == []
+
+    again = run_to_g1(root, first_counter, monkeypatch)
+    assert again.log.read_bytes() == log
+    assert again.record == record
+    assert semantic_errors(root) == []
+
+
+def test_g1_that_died_before_its_decision_is_finished_by_running_it_again(tmp_path, monkeypatch):
+    # the gap PR #133 left open: gate_opened is already in the log when G1 runs again
+    root = fresh_engagement(tmp_path)
+    first_counter = next_anchor_counter(root)
+    try:
+        run_to_g1(root, first_counter, monkeypatch, die_at="gate_decision")
+        died = False
+    except Crash:
+        died = True
+    assert died
+
+    run = run_to_g1(root, first_counter, monkeypatch)
+    events = [json.loads(line) for line in run.log.read_text(encoding="utf-8").splitlines()]
+    assert [e["event_type"] for e in events if e["node"] == "G1"] == ["gate_opened", "gate_decision", "audit_anchor"]
+    assert [(g["gate"], g["outcome"]) for g in run.record["gate_records"]] == [("G0a", "VERIFIED"), ("G1", "APPROVED")]
+    assert semantic_errors(root) == []
+
