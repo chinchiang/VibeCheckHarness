@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
+import os
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -236,6 +237,7 @@ def test_an_old_or_undated_snapshot_leaves_a_gap_and_keeps_its_results(tmp_path,
         assert (report.packages, report.advisories) == (fresh.packages, fresh.advisories)
 
 
+@pytest.mark.skipif(not hasattr(os, "fwalk"), reason="W0 snapshot reader requires POSIX descriptors")
 def test_the_scan_time_reaches_the_dependency_check(tmp_path):
     """run_w1 measures the age against the inventory's own time, so the same inputs give the same gaps tomorrow."""
     from test_mvp0a_toolresults import CASES, run

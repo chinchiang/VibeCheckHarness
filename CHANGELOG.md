@@ -11,6 +11,7 @@
 - **secrets 偵測範圍窄**：W0 原本只遮「機密名稱 = 引號字串」與 PEM 私鑰。新增三個偵測器：`w0:connection-string`（連線字串中的密碼，只遮密碼）、`w0:jwt`（裸 JWT；指定給公開名稱的不遮）、`w0:token-prefix`（AWS、GitHub、Stripe、Slack 的固定前綴金鑰）。沒有做熵值式的通用偵測：誤報會讓整組產物停止發布。仍是盡力而為，[mvp0a-local](docs/mvp0a-local.md) 已照實寫明。測試 `tests/test_mvp0a_inventory.py`（新增 12 個案例，修正前 7 個失敗）；`tests/mutations/mvp0a_inventory.json` 32 項全部 CAUGHT（新增 8 項、更新 1 個錨點）。
 - **相依快照沒有日期**：套件與弱點快照可帶選填的 `generated_at`。沒有可用的日期列缺口 `snapshot_undated`，比掃描時間早超過 30 天列 `snapshot_stale`；結果照常列出。時間以掃描時間為準，不讀系統時鐘。**沒有做簽章**：快照由操作者自己從本機提供，沒有發行者可簽；文件寫明可信度由提供者負責。固定案例的兩個快照補上日期，四個案例的預期結果不變；以系統時間掃描的測試（CLI、網頁）改用日期為當下的副本，否則一個月後會失敗。測試 `tests/test_mvp0a_dependencies.py`（新增 12 個案例，修正前全部失敗）；`tests/mutations/mvp0a_dependencies.json` 16 項全部 CAUGHT（新增 10 項）。
 - **session token 在瀏覽器的命令列**：`webbrowser.open` 原本直接收到含 token 的網址，同一台機器的其他使用者可從行程清單讀到。改為寫一個權限 `0600` 的暫存轉址檔，瀏覽器開的是這個檔；服務結束時刪除。建不出暫存檔時不開瀏覽器，終端機印出的網址仍可手動開啟。測試 `tests/test_mvp0a_web.py`（新增 2 個，另更新既有的 Ctrl-C 測試）；`tests/mutations/mvp0a_web.json` 新增 5 項，全部 CAUGHT。另以 Chromium 實際開啟轉址檔，確認會落在含 `#session=` 的網址。
+- **我造成的 CI 失敗與修正**：`test_the_scan_time_reaches_the_dependency_check` 會經過 W0 盤點，而 W0 只支援 POSIX；它所在的測試檔原本沒有 POSIX 的跳過標記，Windows 三格的 `validate` 因此失敗。已替這一個測試加上與其他 W0 測試相同的標記；同檔其餘測試仍在 Windows 執行。
 - **與原計畫不同之處**：`snapshot_stale` 的缺口沒有寫出天數——缺口只有固定的原因代碼，沒有自由文字欄位。
 - 順帶修正：`CONTRIBUTING.md` 仍寫「四個 CI 環境」，加上 3.12 後是六個。
 
