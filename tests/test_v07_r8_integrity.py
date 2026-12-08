@@ -6,7 +6,7 @@ H4   verdict_changed pins the verdict's content, report_published the report man
 M1   toolkit.yaml is pinned by the engagement (E-ENG-CONFIG-PIN); queue caps are >= 1 (E-TOOLKIT);
 M4   an app_owner's false_positive stays underReview until a security_reviewer co-signs; the suppression lapses when the
      cluster is updated (E-FEEDBACK);
-M3   Lite G2 decides accept / needs_info only (E-GATE-OUTCOME);
+M3   Lite G2 cannot reject (E-GATE-OUTCOME; since 2026-12-08 it cannot accept either, tests/test_design_decisions_2026_12_08.py);
 ext5 a carried cluster is a new instance pointing at the parent's cluster (E-CLUSTER-CARRY);
 ext6 a W4 result declares where its observations came from; SUT-sourced observations are E_inc (E-W4-OBSERVATION).
 """
@@ -124,7 +124,7 @@ def test_lite_g2_cannot_reject(b, keys):
     make_lite(b)
     doc(b, "gate-record.g2.example.json").data["decisions"][0]["decision"] = "reject"
     rederive(b, keys)
-    assert any("lite: G2 decides accept / needs_info only" in m for m in msgs(b, "E-GATE-OUTCOME"))
+    assert any("lite: G2 is an acknowledgement" in m and "'reject'" in m for m in msgs(b, "E-GATE-OUTCOME"))
 
 
 def test_team_g2_can_reject(b, keys):

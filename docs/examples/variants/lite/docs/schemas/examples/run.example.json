@@ -303,7 +303,7 @@
   "followup_drafts": [
     "FD-001"
   ],
-  "report_manifest_ref": "sha256:cf19df0d13518e12e3302054ab02cae922a53c8e619c30ff309253d4a1c99306",
+  "report_manifest_ref": "sha256:8cc6c10bfba5890b35edb9909038eff5ec774bb233b3f9ab0d6624e4ce058376",
   "gate_records": [
     {
       "gate": "G0a",
@@ -438,31 +438,31 @@
     },
     {
       "seq": 29,
-      "line_sha256": "sha256:360d3b13e1303c4efe7bdc7758f44c5e4c2a0a3894d168a0441fa6a47d1b623a"
+      "line_sha256": "sha256:8d56ae95943a2b94f33976954e77ab5a0f9f1f476e0bb98ffcef29b10e334d15"
     },
     {
       "seq": 34,
-      "line_sha256": "sha256:1b4335ac7f67c16fcadc7ac09ddd04728e7ba3a5077278dfd14d16679ae99956"
+      "line_sha256": "sha256:797e44afbdd7398335e70c4a9ff294a2cf23cbbbfd9eb57a579ea51d2dd635f8"
     },
     {
       "seq": 37,
-      "line_sha256": "sha256:6c0154bbcdf2ef659540642429fa2378357548cee265689562bf1c50602fde93"
+      "line_sha256": "sha256:1b3edcdb7ab87c3831cceaf6f630fe92037de1ad6a0ef9fcbb3221e4490523b5"
     },
     {
       "seq": 43,
-      "line_sha256": "sha256:e6dd5ee5cc9b5a19f0f10e3fdd6260f91efdcd83f7b4642f0cd3066a0596f0c5"
+      "line_sha256": "sha256:ae91673b7e898d47d5820039114340bc4accc649c834f0ad4f57c1ea9828010d"
     },
     {
       "seq": 48,
-      "line_sha256": "sha256:ee23d51580757b6201f9b6a326f40d1de34c2aa9fe0d852593e170eec84d00df"
+      "line_sha256": "sha256:80eb483da5423d9a5af19c5f8402f164b2cdd977c173176006b94e478f627343"
     },
     {
       "seq": 55,
-      "line_sha256": "sha256:55e48aaf5d1fc15a6635474dd6ae7bad6e0ebcbe3b3f22baeff71169cdf1e55c"
+      "line_sha256": "sha256:64731fe59fb5be4dc842c62c52a68ebfe3a8cf70e6f62179bfe2d6c54618e98a"
     },
     {
       "seq": 63,
-      "line_sha256": "sha256:286972dce0a86db1be4540a73882ea85d7eed535b9790506c0e4031b364541a9"
+      "line_sha256": "sha256:b5030cff0647a0558c6e2cbacd311d5b5fe0f96c0b7a57c2d9a27f87506ca423"
     }
   ],
   "errors": [],
