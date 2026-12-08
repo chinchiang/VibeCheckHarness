@@ -137,8 +137,8 @@
     {
       "name": "source literals are no longer recorded in the redaction map",
       "file": "tools/vchlib/w0_inventory.py",
-      "old": "if _SENSITIVE_NAME.search(match[\"name\"]) and not match[\"name\"].upper().endswith(PUBLIC_ENV_SUFFIXES)",
-      "new": "if False",
+      "old": "            elif _SENSITIVE_NAME.search(match[\"name\"]):\n                matches.append((*match.span(\"value\"), \"literal\"))\n",
+      "new": "            elif False:\n                pass\n",
       "k": "inventory_is_relocatable"
     },
     {
@@ -168,6 +168,62 @@
       "old": "if source_path.suffix not in JS_SUFFIXES or path == bundle:",
       "new": "if source_path.suffix not in JS_SUFFIXES:",
       "k": "declared_bundle"
+    },
+    {
+      "name": "R13: a connection-string password is not detected",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "        matches.extend((*match.span(\"value\"), \"connection-string\") for match in _CONNECTION_PASSWORD.finditer(text))\n",
+      "new": "",
+      "k": "secret_shape_is_redacted"
+    },
+    {
+      "name": "R13: the whole connection string is masked, not the password",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "(*match.span(\"value\"), \"connection-string\")",
+      "new": "(*match.span(), \"connection-string\")",
+      "k": "secret_shape_is_redacted"
+    },
+    {
+      "name": "R13: a bare JWT is not detected",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "        matches.extend((*match.span(), \"jwt\") for match in _JWT.finditer(text)\n                       if not any(start <= match.start() and match.end() <= stop for start, stop in public))\n",
+      "new": "",
+      "k": "secret_shape_is_redacted"
+    },
+    {
+      "name": "R13: a prefixed key is not detected",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "        matches.extend((*match.span(), \"token-prefix\") for match in _PREFIXED_TOKEN.finditer(text))\n",
+      "new": "",
+      "k": "secret_shape_is_redacted"
+    },
+    {
+      "name": "R13: GitHub tokens are not a known prefix",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}",
+      "new": "AKIA[0-9A-Z]{16}",
+      "k": "each_prefixed_service_key"
+    },
+    {
+      "name": "R13: Stripe and Slack tokens are not a known prefix",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "    r\"|sk_live_[A-Za-z0-9]{16,}|xox[bap]-[A-Za-z0-9-]{10,})(?![A-Za-z0-9_-])\"",
+      "new": "    r\")(?![A-Za-z0-9_-])\"",
+      "k": "each_prefixed_service_key"
+    },
+    {
+      "name": "R13: a public anon key is redacted as a JWT",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "                       if not any(start <= match.start() and match.end() <= stop for start, stop in public))",
+      "new": "                       )",
+      "k": "placeholder_or_a_public_key"
+    },
+    {
+      "name": "R13: a placeholder counts as a password",
+      "file": "tools/vchlib/w0_inventory.py",
+      "old": "(?P<value>[^\\s:/@'\"`<>$%{}]{1,256})@",
+      "new": "(?P<value>[^\\s:/@'\"`]{1,256})@",
+      "k": "placeholder_or_a_public_key"
     }
   ]
 }
