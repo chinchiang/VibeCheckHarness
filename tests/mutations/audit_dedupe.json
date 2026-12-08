@@ -4,7 +4,7 @@
   {
    "name": "a key already in the log is written again",
    "file": "src/vibecheck/audit/writer.py",
-   "old": "            if key in written:\n",
+   "old": "            if event[\"idempotency_key\"] in written:\n",
    "new": "            if False:\n",
    "k": "event_written_again"
   },
