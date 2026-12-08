@@ -2,6 +2,14 @@
 
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
 
+## Issues and the design backlog
+
+There are two lists, with different jobs (decided 2026-12-08):
+
+- **GitHub Issues are authoritative for implementation work**: anything an agent or a person can pick up and build. Open issues carry a milestone (`MVP-0`, ...).
+- **`docs/09-backlog.md` is the design-level backlog**: low-priority and deferred design items (`BL-nn`), each with its spec reference and delivery point.
+- When a `BL-nn` row starts being built, open an issue for it and note the issue number in that row; when the issue closes, update the row's status. Where the two disagree, read progress from the issue and scope from the backlog.
+
 ## Conventions
 
 - **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.

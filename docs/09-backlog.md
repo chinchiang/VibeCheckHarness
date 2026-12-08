@@ -10,17 +10,18 @@
 >
 > - **需要使用者決定的事項**（金鑰、GPU、法務關卡、保留期限等）不在這裡，見 [08 §10](08-implementation-spec.md#10-尚未決定需使用者決定)。
 > - **狀態**：`待辦`＝尚未處理；`延後`＝有意留到之後的里程碑。
+> - **與 GitHub Issues 的分工**（2026-12-08，使用者決定）：可執行的**實作工作以 [GitHub Issues](https://github.com/chinchiang/VibeCheckHarness/issues) 為準**（里程碑 `MVP-0` 等）；本清單是**設計層**的待辦與延後項目。某一列開始實作時開 issue，並在該列註明 issue 編號；issue 完成後回頭更新該列的狀態。兩邊不一致時，實作進度看 issue，規格與範圍看本清單。
 
 ## 0. v0.5 的實作前置項目
 
-v0.5（[2026-10-25 審查](evidence/review-2026-10-25.md) §3）把 v0.5 分支的設計契約併入 v0.4。下列項目只有規格（或只有靜態檢查），執行期尚未實作；交付時點見 [07 §1.4](07-roadmap.md#14-實作前置工作與驗收順序-h)。「設計已補齊」不等於功能完成。v0.5 提升為高優先的既有項目 BL-04、BL-13、BL-21、BL-22、BL-23 已完成（§5）。
+v0.5（[2026-10-25 審查](evidence/review-2026-10-25.md) §3）把 v0.5 分支的設計契約併入 v0.4。下列項目只有規格（或只有靜態檢查），執行期尚未實作（狀態欄註明「部分實作」的除外）；交付時點見 [07 §1.4](07-roadmap.md#14-實作前置工作與驗收順序-h)。「設計已補齊」不等於功能完成。v0.5 提升為高優先的既有項目 BL-04、BL-13、BL-21、BL-22、BL-23 已完成（§5）。
 
 | 編號 | 工作 | 規格 | 時點 | 狀態 |
 |---|---|---|---|---|
 | BL-28 | 還原範圍的排他租約（資料庫層級、跨 job／run、目標別名共用一把鎖、外部寫入隔離） | [03 §5.8](03-system-architecture.md#58-節點邊界規則)、§7.6 | 任何 `snapshot_restore` 之前 | 設計已補齊；未實作 |
 | BL-29 | CAS 依委任隔離、hash 不是授權、每個 run 一筆生命週期參照 | [08 §7.3](08-implementation-spec.md#73-cas-配置)、§7.5 | CAS 實作之前 | 設計已補齊；未實作 |
 | BL-30 | 取樣與重播分開、每個 trial 的實際呼叫證據與快取紀錄、無法支持獨立同分布時不給上界 | [04 §4.4](04-threat-to-testcase.md#44-機率型測試的次數與上界) | 機率報告啟用之前 | 設計已補齊；trial 紀錄欄位與統計執行器未實作 |
-| BL-31 | job 原子領取、租約與 fencing token（在 Z3、Sandbox、Gateway 出口強制）、結果不明時不自動重送 | [03 §5.8](03-system-architecture.md#58-節點邊界規則) | MVP-0 派送之前；Z3 出口在 MVP-1 之前 | 設計已補齊；未實作 |
+| BL-31 | job 原子領取、租約與 fencing token（在 Z3、Sandbox、Gateway 出口強制）、結果不明時不自動重送 | [03 §5.8](03-system-architecture.md#58-節點邊界規則) | MVP-0 派送之前；Z3 出口在 MVP-1 之前 | **部分實作**（runtime，`src/vibecheck/executor`）：`SqliteJobLedger` 的原子領取、租約與 fencing token；`DispatchJournal` 在結果不明時不自動重送，須先對帳（`resolve`）；`send(lease)` 把 token 交給送出端，`SqliteJobLedger.check` 是出口檢查。**未實作**：Z3、Sandbox、Gateway 出口元件本身（所以還沒有任何程式在放行前呼叫 `check`）、帳本每筆的 z3_executor 簽章、PostgreSQL |
 | BL-32 | Scope Proxy 選型前的原型關卡（U-13） | [08 §11.7](08-implementation-spec.md#117-scope-proxy-實作)（SP-01–SP-16）、07 MVP1-X5、MVP2-X5 | 第一段在 MVP-1 的 B4 之前；第二段在 MVP-2 之前 | 設計已補齊；原型未執行 |
 | BL-33 | 前導實驗加入純工具組、等費用比較、獨立標註與盲測紀律 | [07 §1.2](07-roadmap.md#12-前導實驗mvp-1-之前的預設值決策-h) | 對外宣稱效益之前 | 設計已補齊；語料與人力未定 |
 | BL-34 | G2 駁回後新證據的報告契約（醒目呈現、去重、不覆寫歷史、已結束 run 建 followup 草稿）；裁決仍依 R10 | [02 B6](02-methodology.md#b6-報告) | MVP-0 報告交付之前 | 設計已補齊；報告欄位與去重未實作 |
@@ -52,7 +53,7 @@ v0.5（[2026-10-25 審查](evidence/review-2026-10-25.md) §3）把 v0.5 分支�
 
 | 編號 | 來源 | 工作 | 規格 | 時點 | 狀態 |
 |---|---|---|---|---|---|
-| BL-36 | T-9 | Z3 副簽前重算上一個錨點後的鏈，並核對 Z3 自己產生的事件（`tool_invocation_*`、`sandbox_job_*`、所有權結果）與 job 帳本；三種 z3 簽章各自的 domain tag（錨點已定為 `vibecheck/audit_anchor/v2`，所有權結果與 job 帳本另訂） | [03 §13.1](03-system-architecture.md#131-稽核事件格式audit-eventschemajsonh)、[08 §11.19](08-implementation-spec.md#1119-錨點副簽服務mvp-0-的最小-z3h) | 最小錨點副簽服務（鏈重算、編號）在 MVP-0；Z3 自產事件的核對在 MVP-1（第十三輪外部審查：MVP-0 沒有 Z3 自產事件） | validator 已驗 v2 副簽；服務未實作 |
+| BL-36 | T-9 | Z3 副簽前重算上一個錨點後的鏈，並核對 Z3 自己產生的事件（`tool_invocation_*`、`sandbox_job_*`、所有權結果）與 job 帳本；三種 z3 簽章各自的 domain tag（錨點已定為 `vibecheck/audit_anchor/v2`，所有權結果與 job 帳本另訂） | [03 §13.1](03-system-architecture.md#131-稽核事件格式audit-eventschemajsonh)、[08 §11.19](08-implementation-spec.md#1119-錨點副簽服務mvp-0-的最小-z3h) | 最小錨點副簽服務（鏈重算、編號）在 MVP-0；Z3 自產事件的核對在 MVP-1（第十三輪外部審查：MVP-0 沒有 Z3 自產事件） | validator 已驗 v2 副簽；runtime 的 `AuditWriter.anchor` 以 `vibecheck/audit_anchor/v2` 副簽錨點（金鑰與 `anchor_counter` 由呼叫端提供）。副簽服務本身未實作：副簽前的鏈重算、編號的持久化、Z3 自產事件的核對，以及所有權結果與 job 帳本的 domain tag |
 | BL-38 | H-6、§4.3 | Scope Proxy 實作物件綁定與白名單比對，並與參考實作做 parity 測試：`safety.request_binding_problem`、`server_action_problem`、`allowlist_match` | [08 §11.7](08-implementation-spec.md#117-scope-proxy-實作) | MVP-1 黑箱執行之前（與 BL-32 同時） | 參考實作與單元測試已有；Proxy 未實作 |
 | BL-39 | M-1 | DB 目標的 `db_comment` 所有權驗證：Z3 以唯讀 oracle 憑證讀出 `COMMENT ON DATABASE` 中的 token，結果由 z3_executor 簽署 | [02 B0](02-methodology.md#b0-roe-與範圍g0b機器可驗證)、[06 §3 #18](06-security-legal-limitations.md#3-做不到不承諾的事) | MVP-1 之前 | validator 已檢查方法；Z3 端未實作 |
 | BL-41 | M-6 | G4 佇列上限的排序與「超出 G4 上限 → `MANUAL`」：B3 依序裁切，報告列出被裁掉的測試案例 | [02 B3](02-methodology.md#b3-威脅--需求--測試案例) | M4 之前 | `gate_queues.g4_max_items` 已加；裁切與報告欄位未實作，validator 未檢查 |
@@ -115,10 +116,10 @@ v0.5（[2026-10-25 審查](evidence/review-2026-10-25.md) §3）把 v0.5 分支�
 | BL-40 | seed manifest 不能登記外洩類 oracle 要比對的結構化欄位 | v0.5 已處理：seed `sensitive_fields` 與參考比對 `safety.sensitive_leaks`（NFKC、摺疊、去分隔、數字序列；`E-SEED-SENSITIVE`；[04 §4.3](04-threat-to-testcase.md#43-binding-表)） |
 | BL-27 | `testcase.schema.json` 只描述黑箱測試；W4 測試案例只記在 run manifest 與 CAS，W4 結果只能借用黑箱測試案例 | v0.5 已處理：`w4-testcase.schema.json`（unit／property／local_rls／fake_model、Z2 環境、對照、oracle 引用的 G1 條目；`E-W4-TC`）；W4 結果以 `testcase_id` 指向它、`target_ids` 為空（`E-RESULT-TARGETS`）。範例：K-015 的本地 RLS 測試 WTC-015-01 → V-015-2（R1 `CONFIRMED_EXECUTABLE`；[02 W4](02-methodology.md#w4-白箱測試oracle-只取自-g1-規格)） |
 | BL-04 | G4／G5 的職責分離只在同一個 run 內檢查；G5 沒有指回核准它的 G4 | v0.5 已處理：G5 的 `g4_gate_record_id` 指向本 run 中該測試案例最新且 accept 的 G4，G4 與 G5 的實際核准者不能重疊（`E-G5-G4`；[03 §6.3](03-system-architecture.md#63-核准者來源與逐項核准)）；G4／G5 每個 run 重新核准 |
-| BL-13 | `cluster.schema` 無法表示純工具叢集；`run.schema` 沒有 ToolResult 清單的參照 | v0.5 已處理：叢集 `origin: tool_only` 與 `tool_report_refs`（回報不算佐證，`E-CLUSTER-ORIGIN`、`E-SARIF-REF`）；run 的 `tool_results_ref` 由 W1 稽核事件導出（`E-DERIVED`；[08 §11.2](08-implementation-spec.md#112-工具結果正規化與合併)） |
+| BL-13 | `cluster.schema` 無法表示純工具叢集；`run.schema` 沒有 ToolResult 清單的參照 | v0.5 已處理：叢集 `origin: tool_only` 與 `tool_report_refs`（回報不算佐證，`E-CLUSTER-ORIGIN`、`E-SARIF-REF`）；run 的 `tool_results_ref` 由 W1 稽核事件導出（`E-DERIVED`；[08 §11.2](08-implementation-spec.md#112-工具結果正規化與合併)）。runtime：`src/vibecheck/runs/w1.py` 的 `record_w1` 寫入 W1 事件並建立 `tool_only` 叢集 |
 | BL-21 | 跨 run 沿用 G1／G3 核准沒有記錄來源，validator 不檢查 | v0.5 已處理並重新啟用：`decisions[].carried_from`；validator 核對祖先 run、同項目同 hash、來源簽章與角色、G3 的 ROE（`E-GATE-CARRY`；[02 §1.6](02-methodology.md#16-執行種類與後續執行)） |
-| BL-22 | `config_refs` 無法表示「尚未產生」 | v0.5 已處理：`{state: pending, expected_node}` 與 `{state: not_applicable, reason}`，validator 依 run 已到達的節點檢查（`E-RUN-CONFIG`；[08 §11.13](08-implementation-spec.md#1113-run-manifest-與-prompt-範本登錄)） |
-| BL-23 | 只做白箱的 Lane B run 也必須參照 `seed_manifest` | v0.5 已處理：沒有 B 階段內容的 run 可以把 `seed_manifest` 標為 not_applicable（同 BL-22） |
+| BL-22 | `config_refs` 無法表示「尚未產生」 | v0.5 已處理：`{state: pending, expected_node}` 與 `{state: not_applicable, reason}`，validator 依 run 已到達的節點檢查（`E-RUN-CONFIG`；[08 §11.13](08-implementation-spec.md#1113-run-manifest-與-prompt-範本登錄)）。runtime：`init_run` 寫出這兩種狀態，`src/vibecheck/runs/artifacts.py` 在消費端檢查（`require`、`check_resume`） |
+| BL-23 | 只做白箱的 Lane B run 也必須參照 `seed_manifest` | v0.5 已處理：沒有 B 階段內容的 run 可以把 `seed_manifest` 標為 not_applicable（同 BL-22）。runtime：`init_run` 在 `plan=white_box` 時寫出 |
 | BL-15 | ROE `targets[]` 的 CDN 邊緣 IP 範圍欄位 | v0.4 已處理：ROE `targets[].edge_ip_ranges`（`E-ROE-EDGE-RANGE`）、`safety.ip_in_ranges`（[08 §11.7](08-implementation-spec.md#117-scope-proxy-實作)） |
 | BL-24 | 種子綁定只看路徑；GraphQL mutation 的物件 ID 在 variables 裡，無法綁定 | v0.4 已處理：見 [04 §5](04-threat-to-testcase.md#5-安全等級計算規則)（`object_refs`＋Scope Proxy 的 body ID 綁定）；v0.5 補強 query 字串、ID 鍵下的陣列與物件、整表寫入與 Server Action（審查 2026-10-25 H-6；執行期見 BL-38） |
 | BL-25 | 沒有方式宣告「唯讀的 POST 端點」（例如 Supabase RPC 的查詢函式） | v0.4 已處理：見 [04 §5](04-threat-to-testcase.md#5-安全等級計算規則)（seed manifest `read_only_endpoints`） |

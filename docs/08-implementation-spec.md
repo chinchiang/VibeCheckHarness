@@ -18,7 +18,7 @@
 
 ### 1.1 模組
 
-原始碼放在 `src/vibecheck/`。Python 版本定為 3.12 [H]；本文件提到的每個依賴套件都支援 3.10 以上（證據見各套件引用處的 [E:id]）。
+原始碼放在 `src/vibecheck/`（可建成 wheel 安裝，發行名稱 `vibecheck-harness`）。例外：MVP-0a 的確定性本機掃描（程式名稱 `vibecheck-mvp0a`，[mvp0a-local](mvp0a-local.md)）目前在 `tools/mvp0a_cli.py` 與 `tools/vchlib/mvp0a*.py`，與參考驗證器共用 `tools/vchlib`，不在安裝的套件內。Python 最低版本是 3.11（`pyproject.toml` 的 `requires-python`）[H]，CI 測試 3.11 與 3.13（最低與最新）；本文件提到的每個依賴套件都支援 3.10 以上（證據見各套件引用處的 [E:id]）。
 
 「區」指該模組的程式碼**執行**在哪個信任區（[03 §2](03-system-architecture.md#2-部署與信任區)）。
 
@@ -911,7 +911,7 @@ $VIBECHECK_AUDIT_ROOT/<engagement_id>/
   - 測試：`RecordedTransport`，以 §6.3 的 LLM 快取鍵讀取錄好的回應，並**計數**收到的請求數（用來證明 fail-closed 時送出 0 個請求）。
 - CI 只用 `RecordedTransport`。對真實供應商的冒煙測試放在 `manual` 線，需要金鑰（§10）。
 - `tests/` 目前只有上表「既有」一列的測試。上表其他目錄是 M1 起新增的；既有測試留在原位。
-- 正式程式使用 Python 3.12（§1.1），`fast` 線另跑 3.11 與 3.13，與 `validate.yml` 的矩陣一致。
+- 正式程式支援 Python 3.11 以上（§1.1）；`fast` 線跑 3.11 與 3.13，與 `validate.yml` 的矩陣一致。
 
 ### 8.2 M1 必須拒絕清單（負面安全測試）
 
