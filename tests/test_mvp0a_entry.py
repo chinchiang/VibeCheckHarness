@@ -32,6 +32,17 @@ def git(repo, *args):
     return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
 
 
+def dated_snapshot(root, relative):
+    """A copy of a fixture snapshot made now. These tests scan at the time of the clock, and a snapshot more than 30
+    days old leaves a gap (review R13), so the date in the fixture file would fail them a month after it was written."""
+    document = json.loads((FIXTURES / relative).read_text(encoding="utf-8"))
+    document["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    target = root / "snapshots" / Path(relative).name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(document), encoding="utf-8")
+    return target
+
+
 def prepare(root, case_id, *, expired=False, static_only=False, customize_project=None, signer_dates=None,
             path_blacklist=None, deployment_profile="single_host", mvp0a_scope=True):
     case = CASES[case_id]
@@ -106,11 +117,11 @@ def prepare(root, case_id, *, expired=False, static_only=False, customize_projec
     command = [
         sys.executable, str(ROOT / "tools/mvp0a_cli.py"), "mvp0a", "scan", "--dir", str(config),
         "--repo", str(repo), "--commit", commit, "--out", str(root / "out"), "--json",
-        "--advisory-snapshot", str(FIXTURES / case["advisory_snapshot"]),
+        "--advisory-snapshot", str(dated_snapshot(root, case["advisory_snapshot"])),
         "--build-provenance", "prebuilt/provenance.json",
     ]
     if case["package_snapshot"]:
-        command += ["--package-snapshot", str(FIXTURES / case["package_snapshot"])]
+        command += ["--package-snapshot", str(dated_snapshot(root, case["package_snapshot"]))]
     return command, repo, commit
 
 
@@ -343,8 +354,8 @@ def test_cancellation_after_staging_keeps_reports_private(tmp_path, monkeypatch)
 
     _, repo, commit = prepare(tmp_path, "findings")
     request = mvp0a.ScanRequest(
-        tmp_path / "approval", repo, commit, tmp_path / "out", FIXTURES / "metadata/packages.json",
-        FIXTURES / "metadata/advisories.json", "prebuilt/provenance.json",
+        tmp_path / "approval", repo, commit, tmp_path / "out", dated_snapshot(tmp_path, "metadata/packages.json"),
+        dated_snapshot(tmp_path, "metadata/advisories.json"), "prebuilt/provenance.json",
     )
     signal = threading.Event()
     write_new = mvp0a._write_new

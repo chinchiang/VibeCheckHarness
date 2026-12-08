@@ -4,9 +4,12 @@
 from __future__ import annotations
 
 import hmac
+import html
 import json
+import os
 import secrets
 import stat
+import tempfile
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -198,6 +201,21 @@ class Handler(BaseHTTPRequestHandler):
         self._json(202 if accepted else 409, {"accepted": accepted})
 
 
+def _redirect_page(url: str) -> Path | None:
+    """A private file that sends the browser to `url`. The browser is started with this file's name: started with the
+    URL itself, the session token would sit in its command line, which other users of the machine can list
+    (2026-12-07 review R13). mkstemp creates the file readable by its owner only."""
+    try:
+        handle, name = tempfile.mkstemp(prefix="vibecheck-mvp0a-", suffix=".html")
+    except OSError:
+        return None
+    target = html.escape(url, quote=True)
+    with os.fdopen(handle, "w", encoding="utf-8") as stream:
+        stream.write(f'<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url={target}">'
+                     f'<title>VibeCheck MVP-0a</title><a href="{target}">VibeCheck MVP-0a</a>\n')
+    return Path(name)
+
+
 def serve(request: ScanRequest, *, open_browser: bool = True) -> int:
     try:
         server = LocalServer(request)
@@ -208,13 +226,18 @@ def serve(request: ScanRequest, *, open_browser: bool = True) -> int:
         url = f"{server.origin}/#session={server.session.token}"
         print(url, flush=True)
         interrupted = False
+        page: Path | None = None
         try:
             if open_browser:
-                webbrowser.open(url)
+                page = _redirect_page(url)
+                if page is not None:          # without the file the printed URL is still there to open by hand
+                    webbrowser.open(page.as_uri())
             server.serve_forever()
         except KeyboardInterrupt:
             interrupted = True
         finally:
             scan_stopped = server.session.close()
+            if page is not None:
+                page.unlink(missing_ok=True)
     # Ctrl-C is the documented way to close the service; only an interrupted scan counts as cancelled.
     return ExitCode.ABORTED if interrupted and scan_stopped else ExitCode.OK

@@ -49,6 +49,41 @@
       "old": "return ExitCode.ABORTED if interrupted and scan_stopped else ExitCode.OK",
       "new": "return ExitCode.OK",
       "k": "during_a_scan"
+    },
+    {
+      "name": "R13: the browser is started with the URL",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "                    webbrowser.open(page.as_uri())",
+      "new": "                    webbrowser.open(url)",
+      "k": "private_file_not_with_the_token"
+    },
+    {
+      "name": "R13: the redirect file is readable by everyone",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "    target = html.escape(url, quote=True)\n",
+      "new": "    target = html.escape(url, quote=True)\n    os.chmod(name, 0o644)\n",
+      "k": "private_file_not_with_the_token"
+    },
+    {
+      "name": "R13: the redirect file is left behind",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "                page.unlink(missing_ok=True)",
+      "new": "                pass",
+      "k": "private_file_not_with_the_token"
+    },
+    {
+      "name": "R13: the file does not redirect",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "<meta http-equiv=\"refresh\" content=\"0;url={target}\">",
+      "new": "",
+      "k": "private_file_not_with_the_token"
+    },
+    {
+      "name": "R13: with no file the browser gets the URL",
+      "file": "tools/vchlib/mvp0a_web.py",
+      "old": "                if page is not None:          # without the file the printed URL is still there to open by hand\n                    webbrowser.open(page.as_uri())",
+      "new": "                webbrowser.open(page.as_uri() if page is not None else url)",
+      "k": "without_a_place_for_the_file"
     }
   ]
 }

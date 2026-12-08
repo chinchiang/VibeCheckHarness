@@ -396,3 +396,51 @@ def test_a_declared_bundle_missing_from_the_snapshot_is_not_reported_as_skipped(
 
     inventory = scan(root, build_provenance="prebuilt/provenance.json").inventory
     assert [spot for spot in inventory["blind_spots"] if spot["kind"] == "generated_code"] == []
+
+
+# ================================================================ R13: values recognised by their own shape
+# Built at run time so that no scanner mistakes these synthetic strings for live credentials.
+JWT = ".".join(("eyJ" + "hbGciOiJIUzI1NiJ9", "eyJ" + "yb2xlIjoic2VydmljZV9yb2xlIn0", "c2lnbmF0dXJlLXN5bnRoZXRpYy0wMDAx"))
+SHAPED = {
+    "connection-string": ("const url = 'postgres://app:{}@db.internal:5432/app';\n", "Tr0ub4dor-3xample"),
+    "jwt": ("const headers = {{ Authorization: 'Bearer {}' }};\n", JWT),
+    "token-prefix": ("const client = connect('{}');\n", "AK" + "IA" + "Q3EXAMPLE7SYNTH0"),
+}
+
+
+@pytest.mark.parametrize("detector", sorted(SHAPED))
+def test_a_value_with_a_secret_shape_is_redacted_under_any_name(tmp_path, detector):
+    """Only a quoted value under a sensitive name, or a PEM key, was detected: a password inside a connection string, a
+    bare JWT and a prefixed service key reached the inventory and the report unmasked (2026-12-07 review R13)."""
+    template, value = SHAPED[detector]
+    (tmp_path / "src.ts").write_text(template.format(value), encoding="utf-8")
+    try:
+        result = scan(tmp_path)
+    except InventoryError as error:
+        pytest.fail(str(error))
+    entries = result.redaction_map["entries"]
+    assert [(entry["detector"], entry["kind"]) for entry in entries] == [(f"w0:{detector}", "secret")], entries
+    assert entries[0]["value_hmac"] == "hmac-sha256:" + hmac.digest(b"x" * 32, value.encode(), "sha256").hex()
+    assert entries[0]["col_end"] - entries[0]["col_start"] + 1 == len(value)      # the value, not the text around it
+    validate_schema("redaction-map", result.redaction_map)
+
+
+@pytest.mark.parametrize("prefix", ["gh" + "p_" + "a1B2" * 9, "github" + "_pat_" + "a1B2_" * 8, "sk" + "_live_" + "a1B2" * 4,
+                                    "xo" + "xb-" + "1234567890-abcdef"])
+def test_each_prefixed_service_key_is_redacted(tmp_path, prefix):
+    (tmp_path / "src.ts").write_text(f"const client = connect('{prefix}');\n", encoding="utf-8")
+    entries = scan(tmp_path).redaction_map["entries"]
+    assert [entry["detector"] for entry in entries] == ["w0:token-prefix"], entries
+    assert entries[0]["value_hmac"] == "hmac-sha256:" + hmac.digest(b"x" * 32, prefix.encode(), "sha256").hex()
+
+
+@pytest.mark.parametrize("source", [
+    "const url = `postgres://app:${process.env.DB_PASS}@db.internal/app`;\n",        # a placeholder is not a value
+    "const url = 'postgres://app:<password>@db.internal/app';\n",
+    "const url = 'https://example.com:8443/path?to=a@b';\n",                         # a port, then a path
+    f"const NEXT_PUBLIC_SUPABASE_ANON_KEY = '{JWT}';\n",                             # public by design
+    "const label = 'eyJ.eyJ.short';\nconst id = 'AKIA-not-a-key';\n",
+])
+def test_a_placeholder_or_a_public_key_is_not_redacted(tmp_path, source):
+    (tmp_path / "src.ts").write_text(source, encoding="utf-8")
+    assert scan(tmp_path).redaction_map["entries"] == []

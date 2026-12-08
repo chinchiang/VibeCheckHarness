@@ -16,7 +16,7 @@
 
 每個案例用 `project` 取得 `project_files` 的輸入清單，清單中的路徑相對於該專案目錄。`findings` 與 `missing-data` 引用同一份專案清單。`build` 指向前端來源與產物的對應紀錄，`package_snapshot` 與 `advisory_snapshot` 指向專案目錄外的快照。`null` 表示該來源刻意缺席。
 
-`metadata/` 內的兩個快照都有版本、來源及明列的 `coverage`。套件快照以生態系、名稱、版本作為涵蓋範圍。涵蓋且未列在 `packages` 的例子是 `vch-fixture-unlisted`，範圍外的資料應視為未知。相依弱點快照包含一筆適用於未被案例安裝的版本的合成紀錄。
+`metadata/` 內的兩個快照都有版本、來源、產生時間（`generated_at`）及明列的 `coverage`。以系統時間掃描的測試（CLI 與網頁）使用把 `generated_at` 改成當下的副本，因為超過 30 天的快照會多一項缺口。套件快照以生態系、名稱、版本作為涵蓋範圍。涵蓋且未列在 `packages` 的例子是 `vch-fixture-unlisted`，範圍外的資料應視為未知。相依弱點快照包含一筆適用於未被案例安裝的版本的合成紀錄。
 
 原始碼、SQL、鎖檔及套件版本皆用於靜態讀取。鎖檔是本機手工固定資料，前端 `prebuilt/client.js` 是合成的建置產物替身，每個案例的 `prebuilt/provenance.json` 記錄原始檔與產物的 SHA-256。測試字串皆為無效憑證，BaaS 程式碼只含回環位址。重跑資料契約測試只需 Python 與 pytest。
 

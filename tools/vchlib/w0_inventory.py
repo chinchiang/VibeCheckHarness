@@ -41,6 +41,18 @@ _LITERAL_ASSIGNMENT = re.compile(
 )
 _SENSITIVE_NAME = re.compile(r"(?:PASSWORD|PASSWD|SECRET|PRIVATE_KEY|SERVICE_ROLE|API_?KEY|ACCESS_?TOKEN|AUTH_?TOKEN|TOKEN$|_KEY$)", re.I)
 _PRIVATE_KEY = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----")
+# Values recognised by their own shape, whatever they are assigned to (2026-12-07 review R13). Best effort: a value in
+# none of these shapes under a name _SENSITIVE_NAME does not match is still missed.
+# scheme://user:PASSWORD@host - the password only. A placeholder (${VAR}, <password>, %s, {{x}}) is not a value.
+_CONNECTION_PASSWORD = re.compile(
+    r"""(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{1,31}://[^\s:/@'"`<>$%{}]{1,128}:"""
+    r"""(?P<value>[^\s:/@'"`<>$%{}]{1,256})@(?=[A-Za-z0-9\[])"""
+)
+_JWT = re.compile(r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])")
+_PREFIXED_TOKEN = re.compile(
+    r"(?<![A-Za-z0-9_-])(?:AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}"
+    r"|sk_live_[A-Za-z0-9]{16,}|xox[bap]-[A-Za-z0-9-]{10,})(?![A-Za-z0-9_-])"
+)
 _VERSION = re.compile(r"[0-9][0-9A-Za-z.+-]{0,79}")
 
 
@@ -223,11 +235,19 @@ def _redact(
     values = set()
     masked = {}
     for path, text in sorted(texts.items()):
-        matches = [
-            (*match.span("value"), "literal") for match in _LITERAL_ASSIGNMENT.finditer(text)
-            if _SENSITIVE_NAME.search(match["name"]) and not match["name"].upper().endswith(PUBLIC_ENV_SUFFIXES)
-        ]
+        matches = []
+        public: list[tuple[int, int]] = []          # values assigned to a name that is public by design
+        for match in _LITERAL_ASSIGNMENT.finditer(text):
+            if match["name"].upper().endswith(PUBLIC_ENV_SUFFIXES):
+                public.append(match.span("value"))
+            elif _SENSITIVE_NAME.search(match["name"]):
+                matches.append((*match.span("value"), "literal"))
         matches.extend((*match.span(), "private-key") for match in _PRIVATE_KEY.finditer(text))
+        matches.extend((*match.span("value"), "connection-string") for match in _CONNECTION_PASSWORD.finditer(text))
+        # a Supabase anon key is a JWT and ships to the browser: the name says so, as it does for the literal detector
+        matches.extend((*match.span(), "jwt") for match in _JWT.finditer(text)
+                       if not any(start <= match.start() and match.end() <= stop for start, stop in public))
+        matches.extend((*match.span(), "token-prefix") for match in _PREFIXED_TOKEN.finditer(text))
         pieces: list[str] = []
         cursor = 0
         for start, stop, detector in sorted(matches, key=lambda match: (match[0], -match[1])):

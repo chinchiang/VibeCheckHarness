@@ -4,6 +4,17 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## MVP-0a：審查 R13 的三項（2026-12-08）
+
+2026-12-07 全面審查的 R13（嚴重度低）。三項各一個 commit，各有回歸測試（還原修正後失敗、套用後通過）與突變清單。
+
+- **secrets 偵測範圍窄**：W0 原本只遮「機密名稱 = 引號字串」與 PEM 私鑰。新增三個偵測器：`w0:connection-string`（連線字串中的密碼，只遮密碼）、`w0:jwt`（裸 JWT；指定給公開名稱的不遮）、`w0:token-prefix`（AWS、GitHub、Stripe、Slack 的固定前綴金鑰）。沒有做熵值式的通用偵測：誤報會讓整組產物停止發布。仍是盡力而為，[mvp0a-local](docs/mvp0a-local.md) 已照實寫明。測試 `tests/test_mvp0a_inventory.py`（新增 12 個案例，修正前 7 個失敗）；`tests/mutations/mvp0a_inventory.json` 32 項全部 CAUGHT（新增 8 項、更新 1 個錨點）。
+- **相依快照沒有日期**：套件與弱點快照可帶選填的 `generated_at`。沒有可用的日期列缺口 `snapshot_undated`，比掃描時間早超過 30 天列 `snapshot_stale`；結果照常列出。時間以掃描時間為準，不讀系統時鐘。**沒有做簽章**：快照由操作者自己從本機提供，沒有發行者可簽；文件寫明可信度由提供者負責。固定案例的兩個快照補上日期，四個案例的預期結果不變；以系統時間掃描的測試（CLI、網頁）改用日期為當下的副本，否則一個月後會失敗。測試 `tests/test_mvp0a_dependencies.py`（新增 12 個案例，修正前全部失敗）；`tests/mutations/mvp0a_dependencies.json` 16 項全部 CAUGHT（新增 10 項）。
+- **session token 在瀏覽器的命令列**：`webbrowser.open` 原本直接收到含 token 的網址，同一台機器的其他使用者可從行程清單讀到。改為寫一個權限 `0600` 的暫存轉址檔，瀏覽器開的是這個檔；服務結束時刪除。建不出暫存檔時不開瀏覽器，終端機印出的網址仍可手動開啟。測試 `tests/test_mvp0a_web.py`（新增 2 個，另更新既有的 Ctrl-C 測試）；`tests/mutations/mvp0a_web.json` 新增 5 項，全部 CAUGHT。另以 Chromium 實際開啟轉址檔，確認會落在含 `#session=` 的網址。
+- **我造成的 CI 失敗與修正**：`test_the_scan_time_reaches_the_dependency_check` 會經過 W0 盤點，而 W0 只支援 POSIX；它所在的測試檔原本沒有 POSIX 的跳過標記，Windows 三格的 `validate` 因此失敗。已替這一個測試加上與其他 W0 測試相同的標記；同檔其餘測試仍在 Windows 執行。
+- **與原計畫不同之處**：`snapshot_stale` 的缺口沒有寫出天數——缺口只有固定的原因代碼，沒有自由文字欄位。
+- 順帶修正：`CONTRIBUTING.md` 仍寫「四個 CI 環境」，加上 3.12 後是六個。
+
 ## CI 加上 Python 3.12（2026-12-08）
 
 2026-12-07 全面審查留下的缺口：`requires-python` 是 `>=3.11`，CI 只測 3.11 與 3.13，中間的 3.12 沒有安裝過、也沒有跑過測試。

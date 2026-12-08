@@ -8,6 +8,7 @@ import select
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import time
 from datetime import timedelta
@@ -277,7 +278,10 @@ def test_web_closed_with_ctrl_c_during_a_scan_stops_it_and_exits_14(tmp_path, we
         observed["cancelled"] = cancel.wait(30)
         return ScanOutcome(14, {"status": "ABORTED", "reason": "scan_cancelled", "downloads": []})
 
-    def operator(url):
+    def operator(page):
+        # the browser is given a private file that redirects to the session URL (review R13); follow it as it would
+        url = re.search(r'href="([^"]+)"', Path(urlsplit(page).path).read_text(encoding="utf-8"))[1]
+
         def press_ctrl_c_during_the_scan():
             try:
                 parts = urlsplit(url)
@@ -299,3 +303,55 @@ def test_web_closed_with_ctrl_c_during_a_scan_stops_it_and_exits_14(tmp_path, we
     monkeypatch.setattr(mvp0a_web.webbrowser, "open", operator)
     code = mvp0a_web.serve(ScanRequest(tmp_path / "approval", tmp_path / "project", "0" * 40, tmp_path / "out"))
     assert (observed, code) == ({"start": 202, "started": True, "cancelled": True}, 14)
+
+
+# ================================================================ R13: the token is not on the browser's command line
+def test_the_browser_is_started_with_a_private_file_not_with_the_token(tmp_path, web_socket, monkeypatch, capsys):
+    """webbrowser.open(url) put the session token in the browser's command line, which every user of the machine can
+    list, and the token is all it takes to start, stop and download a scan (2026-12-07 review R13)."""
+    from vchlib import mvp0a_web
+    from vchlib.mvp0a import ScanRequest
+
+    seen = {}
+
+    def browser(target):
+        path = Path(urlsplit(target).path)
+        seen.update(target=target, scheme=urlsplit(target).scheme, path=path, exists=path.is_file(),
+                    mode=stat.S_IMODE(path.stat().st_mode) if path.is_file() else None,
+                    text=path.read_text(encoding="utf-8") if path.is_file() else "")
+        raise KeyboardInterrupt                 # the operator closes the service; nothing was scanning
+
+    monkeypatch.setattr(mvp0a_web.webbrowser, "open", browser)
+    monkeypatch.setattr(mvp0a_web.tempfile, "tempdir", str(tmp_path))
+    code = mvp0a_web.serve(ScanRequest(tmp_path / "approval", tmp_path / "project", "0" * 40, tmp_path / "out"))
+    url = capsys.readouterr().out.split()[0]
+    token = url.partition("#session=")[2]
+    assert code == 0 and len(token) >= 32 and url.startswith("http://127.0.0.1:")
+    assert seen, "the browser was not started"
+    assert token not in seen["target"] and "session" not in seen["target"], seen["target"]
+    assert (seen["scheme"], seen["exists"]) == ("file", True)
+    if os.name == "posix":
+        assert seen["mode"] == 0o600, oct(seen["mode"])
+    assert f'content="0;url={url}"' in seen["text"] and f'href="{url}"' in seen["text"]
+    assert not seen["path"].exists(), "the file with the token outlived the service"
+    assert list(tmp_path.glob("vibecheck-mvp0a-*")) == []
+
+
+def test_without_a_place_for_the_file_the_browser_is_not_started_with_the_token(tmp_path, web_socket, monkeypatch, capsys):
+    from vchlib import mvp0a_web
+    from vchlib.mvp0a import ScanRequest
+
+    opened = []
+
+    def no_room(*args, **kwargs):
+        raise OSError("no space left on device")
+
+    def stop(self):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(mvp0a_web.tempfile, "mkstemp", no_room)
+    monkeypatch.setattr(mvp0a_web.webbrowser, "open", opened.append)
+    monkeypatch.setattr(mvp0a_web.LocalServer, "serve_forever", stop)
+    code = mvp0a_web.serve(ScanRequest(tmp_path / "approval", tmp_path / "project", "0" * 40, tmp_path / "out"))
+    assert code == 0 and opened == []
+    assert "#session=" in capsys.readouterr().out            # the printed URL is the way in

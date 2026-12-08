@@ -14,6 +14,7 @@ import stat
 from bisect import bisect_left
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, TypeGuard
 
@@ -31,6 +32,10 @@ _VERSION = re.compile(
 _LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 _RANGE = re.compile(r"([~^])((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))")
 _MAX_INPUT = 32 * 1024 * 1024
+# A snapshot says when it was made in an optional `generated_at`. Results from old or undated data are still reported,
+# with a gap, so that a year-old advisory list does not read like today's (2026-12-07 review R13).
+MAX_SNAPSHOT_AGE = timedelta(days=30)
+_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})")
 
 Status = Literal["found", "absent", "unknown"]
 
@@ -83,6 +88,7 @@ class DependencyReport:
 @dataclass(frozen=True)
 class _Snapshot:
     provenance: SnapshotSource
+    generated_at: datetime | None
     coverage: frozenset[PackageRef]
     records: dict[PackageRef, tuple[str, ...]]
 
@@ -168,6 +174,16 @@ def _valid(value: object, pattern: re.Pattern[str], limit: int = 214) -> TypeGua
     return isinstance(value, str) and len(value) <= limit and pattern.fullmatch(value) is not None
 
 
+def _timestamp(value: object) -> datetime | None:
+    """An RFC 3339 time with an offset, or None: a date nobody can place is no date."""
+    if not isinstance(value, str) or _TIMESTAMP.fullmatch(value) is None:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
 def _snapshot(path: Path | None, *, advisory: bool) -> tuple[_Snapshot | None, str | None]:
     document, problem = _read_document(path)
     if document is None:
@@ -203,7 +219,7 @@ def _snapshot(path: Path | None, *, advisory: bool) -> tuple[_Snapshot | None, s
                 if not _valid(item, _VERSION):
                     return None, "invalid"
                 records[PackageRef(name, item)] = {"present"}
-    return _Snapshot(SnapshotSource(version, source), frozenset(covered), {
+    return _Snapshot(SnapshotSource(version, source), _timestamp(document.get("generated_at")), frozenset(covered), {
         package: tuple(sorted(items)) for package, items in records.items()
     }), None
 
@@ -319,14 +335,22 @@ def _check_declarations(
 def check_dependencies(
     root: Path, *, package_snapshot: Path | None, advisory_snapshot: Path | None,
     excluded_files: Collection[str] = (), expected_hashes: Mapping[str, str] | None = None,
+    as_of: datetime | None = None,
 ) -> DependencyReport:
-    """Check npm dependencies. Exclusions are the caller's policy-filtered relative filenames."""
+    """Check npm dependencies. Exclusions are the caller's policy-filtered relative filenames. `as_of` is the time of
+    the scan; snapshot age is measured against it, never against the clock."""
     packages, package_problem = _snapshot(package_snapshot, advisory=False)
     advisories, advisory_problem = _snapshot(advisory_snapshot, advisory=True)
     gaps: list[CheckGap] = []
-    for check, problem in ((_EXISTS, package_problem), (_SCA, advisory_problem)):
+    for check, problem, snapshot in ((_EXISTS, package_problem, packages), (_SCA, advisory_problem, advisories)):
         if problem:
             gaps.append(CheckGap(check, f"snapshot_{problem}"))
+        elif snapshot is not None:
+            made = snapshot.generated_at
+            if made is None or (as_of is not None and made > as_of):
+                gaps.append(CheckGap(check, "snapshot_undated"))
+            elif as_of is not None and as_of - made > MAX_SNAPSHOT_AGE:
+                gaps.append(CheckGap(check, "snapshot_stale"))
 
     def read_project_file(
         path: str, locations: dict[str, int], groups: tuple[str, ...] = _GROUPS,
