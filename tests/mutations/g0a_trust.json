@@ -189,6 +189,13 @@
    "old": "            test_name = None if args.allow_test_keys else test_only_private_name(z3_key)",
    "new": "            test_name = None",
    "k": "cli_refuses"
+  },
+  {
+   "name": "BL-37: a second verification of the run reuses the first one's idempotency keys",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    nth = 1 + sum(1 for g in record[\"gate_records\"] if g[\"gate\"] == \"G0a\")\n",
+   "new": "    nth = 1\n",
+   "k": "changed_engagement_is_verified"
   }
  ]
 }

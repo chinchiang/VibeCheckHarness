@@ -272,3 +272,83 @@ def test_a_writer_for_another_run_does_not_write_into_this_log(tmp_path):
     with pytest.raises(AuditUnavailable, match="belongs to run 'run-2026-12-06-init'"):
         note(other, 1)
     assert log_path.read_bytes() == before
+
+
+# --- BL-37: deduplication on the writing side (docs/03 section 5.8, docs/08 section 6.3) ---
+
+def test_an_event_written_again_is_not_a_new_line(tmp_path):
+    # a node that runs again sends its events again; the log keeps one line per idempotency_key (E-AUDIT-IDEMPOTENCY)
+    root = bundle_copy(tmp_path)
+    counter = next_anchor_counter(root)
+    run, log_path, writer = open_log(root)
+    first = note(writer(), 1)
+    written = log_path.read_bytes()
+
+    again = note(writer(), 1)                    # by another writer: the restarted process
+    assert (again["seq"], again["prev_hash"]) == (3, first["prev_hash"])
+    assert log_path.read_bytes() == written
+
+    assert note(writer(), 2)["seq"] == 4         # another key is another event
+    close_with_an_anchor(root, run, writer(), counter + 1)
+    assert errors_of(root) == []
+
+
+def test_an_anchor_written_again_is_the_anchor_already_there(tmp_path):
+    from vibecheck.audit import AuditConflict
+    from vibecheck.keys.crypto import load_private_pem
+
+    root = bundle_copy(tmp_path)
+    counter = next_anchor_counter(root)
+    _, log_path, writer = open_log(root)
+    note(writer(), 1)
+
+    def anchor(at):
+        try:
+            return writer().anchor(ts=at, node="G0a", zone="Z1", reason="config_loaded", anchor_counter=counter + 1,
+                                   key=load_private_pem(Z3_KEY))
+        except AuditConflict as refused:
+            return refused
+
+    first = anchor(T1)
+    written = log_path.read_bytes()
+    note(writer(), 2)
+    with_a_later_event = log_path.read_bytes()
+    # written again after the log has grown: the entry is the one of the line already there, not of a new line
+    assert anchor("2026-12-06T10:05:00+08:00") == first == {"seq": 4, "line_sha256": first["line_sha256"]}
+    assert log_path.read_bytes() == with_a_later_event and with_a_later_event.startswith(written)
+
+
+@pytest.mark.parametrize("change", [{"payload": {"file": "another.yaml"}}, {"event_type": "key_registry_loaded"},
+                                    {"node": "G1"}, {"zone": "Z2"}, {"actor": {"kind": "system", "id": "gate-service"}},
+                                    {"payload_refs": ["sha256:" + "0" * 64]}])
+def test_the_same_key_with_other_content_is_refused(tmp_path, change):
+    # Returning the old line here would let the caller go on with content the log does not hold.
+    from vibecheck.audit import AuditConflict
+
+    root = bundle_copy(tmp_path)
+    _, log_path, writer = open_log(root)
+    fields = {"event_type": "config_loaded", "ts": T1, "actor": CONTROLLER, "node": "G0a", "zone": "Z1",
+              "idempotency_key": f"{RUN_ID}:G0a:config_loaded:1", "payload": {"file": "toolkit.yaml"}, "payload_refs": []}
+    writer().append(fields.pop("event_type"), **fields)
+    written = log_path.read_bytes()
+
+    changed = {"event_type": "config_loaded", **fields, **change}
+    with pytest.raises(AuditConflict, match="already in the log .seq 3. with other content"):
+        writer().append(changed.pop("event_type"), **changed)
+    assert log_path.read_bytes() == written
+
+
+def test_the_same_event_at_a_later_time_is_still_the_same_event(tmp_path):
+    from vibecheck.audit import AuditConflict
+
+    root = bundle_copy(tmp_path)
+    _, log_path, writer = open_log(root)
+    first = note(writer(), 1)
+    written = log_path.read_bytes()
+    try:
+        later = writer().append("config_loaded", ts="2026-12-06T11:00:00+08:00", actor=CONTROLLER, node="G0a", zone="Z1",
+                                idempotency_key=f"{RUN_ID}:G0a:config_loaded:1", payload={"file": "file-1.yaml"})
+    except AuditConflict as refused:
+        later = refused
+    assert later == first and log_path.read_bytes() == written
+
