@@ -561,6 +561,7 @@ class ToolAdapter(ABC):
   - `--toolkit PATH`：預設讀環境變數 `VIBECHECK_TOOLKIT`，再退到 `/etc/vibecheck/toolkit.yaml`；
   - `--json`：機器可讀的輸出；
   - `--at ISO8601`：只給離線驗證使用，以指定時間判斷效期；
+  - `--config-dir DIR`（目前只有 `run init`）：設定檔所在的目錄，必須是 `--root` 之內的相對路徑（解析符號連結後檢查），預設 `docs/examples`；run 紀錄的 `config_refs.*.path` 記錄它，之後的節點從 run 紀錄取得，不另外指定；
   - `-v`。
 - **CLI 不能放寬任何安全設定**。旗標只用來選擇輸入檔、輸出格式與動作 [H]。
 - 每個會改變狀態的指令都寫稽核事件；`--json` 的輸出包含對應的稽核行 hash。

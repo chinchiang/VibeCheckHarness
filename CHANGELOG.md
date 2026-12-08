@@ -4,9 +4,26 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 修正：runtime 可以安裝；設定目錄可指定；MVP-0a 改名（2026-12-08）
+
+2026-12-07 全面審查的發現 R9、R10。做法由使用者決定（2026-12-08）：schema 在建置時打包進 wheel、加 `--config-dir`、MVP-0a 改名 `vibecheck-mvp0a`、發行名稱改為 `vibecheck-harness`。schema、範例與 validator 的規則都不變。
+
+- **R9 無法安裝**
+  - 修正前：`pyproject.toml` 沒有 `[build-system]` 與 console script；`models/records.py` 以 repo 相對路徑（`parents[3]/docs/schemas`）找 schema，裝進 site-packages 後找不到。
+  - 打包：建置後端 hatchling（版本固定 `1.33.0`）；wheel 只含 `src/vibecheck`，`hatch_build.py` 在建置時把 `docs/schemas/*.schema.json`（36 個）放進 `vibecheck/schemas/`。不含範例、README、`tools/vchlib` 與測試。安裝後有 `vibecheck` 指令。
+  - schema 的尋找（`schema_dir`）：先找套件內的 `vibecheck/schemas/`，沒有才用 repo 的 `docs/schemas`；都沒有 → `FileNotFoundError`，訊息列出找過的兩個位置。checkout 裡沒有套件內那個目錄，所以不會有兩份副本。
+  - **發行名稱**由 `vibecheck-harness-design` 改為 `vibecheck-harness`（`import vibecheck` 與指令名稱不變）。舊名稱在 repo 中只出現在 `pyproject.toml`。
+  - **沒有解決**：建置後端只固定版本、沒有固定雜湊（`requirements*.txt` 的其他相依有）；`requirements.lock` 不含它，因為它不是執行期相依。沒有發佈到任何套件庫。
+- **R9 設定目錄寫死 `docs/examples`**
+  - `init_run(..., config_dir=)` 與 CLI 的 `--config-dir`；預設仍是 `docs/examples`，不指定時輸出不變。必須是 root 之內、存在的目錄（`..`、絕對路徑、指向外面的符號連結、不存在、是檔案 → `ValueError`；CLI 結束碼 2，不寫檔）。
+  - `config_refs.*.path` 記錄實際的目錄。`verify_g0a` 不再自己假設目錄，改從 run 紀錄的 `config_refs` 取（`config_dir_of`）；紀錄裡出現兩個不同目錄 → `ValueError`。
+  - **沒有解決**：validator（`tools/vchlib`）仍只讀 `docs/examples`，所以設定放在別處的 run 目前不能用 `validate_schemas.py` 驗證；這次沒有動 validator。
+- **R10 兩個程式都叫 `vibecheck`**：`tools/mvp0a_cli.py` 的程式名稱改為 `vibecheck-mvp0a`；執行方式（`python tools/mvp0a_cli.py …`）與行為不變，程式沒有搬動。
+- **回歸測試**：`tests/test_packaging.py`（20 項）實際建 wheel、裝進新的虛擬環境、在 repo 以外的目錄執行 `vibecheck --version` 與 `run init`（輸出與 checkout 產生的 run 紀錄相同）。在修正前的 `2cd7152` 上 20 項全部失敗。建 wheel 需要網路下載建置後端：CI 上失敗就是失敗，本機沒有網路時這幾項跳過並印出 pip 的訊息。突變清單 `tests/mutations/packaging.json`（20 項）全部 CAUGHT；`run_init.json` 一個錨點隨程式更新。
+
 ## 修正：runtime 的 fencing token、加密金鑰與輸入檢查（2026-12-08）
 
-2026-12-07 全面審查的發現 R7、R8、R11、R12（這次重新讀程式核實）。schema、範例與 validator 的規則都不變。R9、R10、R13 與 R12 的其餘兩點沒有改，原因見最後一項。
+2026-12-07 全面審查的發現 R7、R8、R11、R12（這次重新讀程式核實）。schema、範例與 validator 的規則都不變。R13 與 R12 的其餘兩點沒有改，原因見最後一項；R9、R10 見上一節。
 
 - **R7 fencing token 只寫進派送日誌，送出副作用的程式拿不到**
   - 文件：[08 §2.3](docs/08-implementation-spec.md#23-擴充介面)「出口元件在放行每個新請求前向帳本確認 token 與租約」、[03 §5.8](docs/03-system-architecture.md#58-節點邊界規則)「每次發出新的副作用都帶 token」。

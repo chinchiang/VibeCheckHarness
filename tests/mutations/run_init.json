@@ -18,7 +18,7 @@
     {
       "name": "a configuration file is hashed from the wrong content",
       "file": "src/vibecheck/runs/manifest.py",
-      "old": "\"sha256\": content_hash(_load(root, name))}",
+      "old": "\"sha256\": content_hash(_load(root, name, config_dir))}",
       "new": "\"sha256\": content_hash({})}",
       "k": "validator_accepts"
     },

@@ -10,7 +10,7 @@ before it is written.
 from __future__ import annotations
 
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -41,23 +41,44 @@ _EMPTY_LISTS = (
 _ZERO_COUNTERS = ("g1_round", "cmd2_rounds", "w4_iteration", "g3_round", "g4_round")
 
 
-def _load(root: Path, name: str) -> Any:
-    return yamlstrict.load((root / CONFIG_DIR / name).read_text(encoding="utf-8"))
+def config_path(root: Path, config_dir: str) -> Path:
+    """The configuration directory: a relative path that, with links resolved, stays inside `root` (the run record
+    stores it relative to the root, and a path that leaves the root would read someone else's files)."""
+    path = (root / config_dir).resolve()
+    if Path(config_dir).is_absolute() or not path.is_relative_to(root.resolve()):
+        raise ValueError(f"{config_dir!r} is not a directory inside {root}")
+    if not path.is_dir():
+        raise ValueError(f"{config_dir!r} is not a directory inside {root}: it does not exist")
+    return path
+
+
+def config_dir_of(record: dict[str, Any]) -> str:
+    """The configuration directory a run was started with: where its pinned config files are (config_refs)."""
+    paths = {str(PurePosixPath(record["config_refs"][key]["path"]).parent) for key in CONFIG_FILES}
+    if len(paths) != 1:
+        raise ValueError(f"run {record.get('run_id')}: config_refs name more than one configuration directory: {sorted(paths)}")
+    return paths.pop()
+
+
+def _load(root: Path, name: str, config_dir: str = CONFIG_DIR) -> Any:
+    return yamlstrict.load((config_path(root, config_dir) / name).read_text(encoding="utf-8"))
 
 
 def _phase_budget(caps: dict[str, Any]) -> dict[str, Any]:
     return {**caps, "spent_input_tokens": 0, "spent_output_tokens": 0, "spent_cost_usd": 0, "compute_minutes": 0}
 
 
-def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, plan: str) -> dict[str, Any]:
-    """The run record of a new initial Lane B run of the engagement under `root`."""
+def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, plan: str, config_dir: str = CONFIG_DIR) -> dict[str, Any]:
+    """The run record of a new initial Lane B run of the engagement whose configuration is in `config_dir` under `root`."""
     if plan not in PLANS:
         raise ValueError(f"plan must be one of {PLANS}")
-    engagement = _load(root, "engagement.yaml")
-    toolkit = _load(root, "toolkit.yaml")
-    calibration = _load(root, "calibration.yaml")
+    engagement = _load(root, "engagement.yaml", config_dir)
+    toolkit = _load(root, "toolkit.yaml", config_dir)
+    calibration = _load(root, "calibration.yaml", config_dir)
+    recorded = PurePosixPath(Path(config_dir).as_posix()).as_posix()      # as given, with forward slashes, no trailing slash
     config_refs: dict[str, Any] = {
-        key: {"path": f"{CONFIG_DIR}/{name}", "sha256": content_hash(_load(root, name))} for key, name in CONFIG_FILES.items()
+        key: {"path": f"{recorded}/{name}", "sha256": content_hash(_load(root, name, config_dir))}
+        for key, name in CONFIG_FILES.items()
     }
     config_refs["invariants"] = {"state": "pending", "expected_node": "G1"}
     config_refs["seed_manifest"] = (
@@ -81,7 +102,7 @@ def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, plan: s
         "resume_deadline": None,
         "data_class": engagement["data_class"],
         "toolkit_config_ref": content_hash(toolkit),
-        "key_registry_ref": content_hash(_load(root, "key-registry.yaml")),
+        "key_registry_ref": content_hash(_load(root, "key-registry.yaml", config_dir)),
         "engagement_ref": content_hash(engagement),
         "config_refs": config_refs,
         "rule_version": RULE_VERSION,

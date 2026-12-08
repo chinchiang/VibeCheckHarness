@@ -20,6 +20,8 @@ G0a 依金鑰登錄同時檢查委任宣告的簽署時間 `issued_at` 與每次
 
 ## 啟動
 
+MVP-0a 的程式名稱是 `vibecheck-mvp0a`（`--help` 顯示的名稱），以 `python tools/mvp0a_cli.py` 執行；`vibecheck` 指的是 runtime（`src/vibecheck`），兩者是不同的程式。
+
 將範例路徑替換為本機檔案。從命令列下載檢查結果使用 `scan`，一般操作使用 `web`。
 
 ```sh

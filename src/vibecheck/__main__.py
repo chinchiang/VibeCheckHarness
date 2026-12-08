@@ -13,6 +13,7 @@ from typing import Any
 from . import __version__
 
 PASSPHRASE_ENV = "VIBECHECK_KEY_PASSPHRASE"
+CONFIG_DIR = "docs/examples"
 
 
 def load_key(path: Path, parser: argparse.ArgumentParser) -> tuple[Any, bool]:
@@ -39,7 +40,9 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command")
     run = commands.add_parser("run", help="run records").add_subparsers(dest="action", required=True)
     init = run.add_parser("init", help="write the run record at run_init (docs/08 section 11.13)")
-    init.add_argument("--root", type=Path, required=True, help="repository root holding docs/examples")
+    init.add_argument("--root", type=Path, required=True, help="directory the run's paths are relative to (the repository root)")
+    init.add_argument("--config-dir", default=CONFIG_DIR,
+                      help=f"configuration directory, relative to --root and inside it (default: {CONFIG_DIR})")
     init.add_argument("--run-id", required=True)
     init.add_argument("--repo-commit", required=True)
     init.add_argument("--trigger", required=True, choices=["manual", "schedule", "merge", "pull_request"])
@@ -55,9 +58,14 @@ def main(argv: list[str] | None = None) -> int:
     init.add_argument("--at", help="ISO 8601 time of run_created (with --audit-log; default: now)")
     args = parser.parse_args(argv)
     if args.command == "run":
-        from .runs.manifest import init_run, write_run
+        from .runs.manifest import config_path, init_run, write_run
 
-        record = init_run(args.root, run_id=args.run_id, repo_commit=args.repo_commit, trigger=args.trigger, plan=args.plan)
+        try:
+            config_path(args.root, args.config_dir)
+        except ValueError as exc:
+            parser.error(f"--config-dir: {exc}")
+        record = init_run(args.root, run_id=args.run_id, repo_commit=args.repo_commit, trigger=args.trigger, plan=args.plan,
+                          config_dir=args.config_dir)
         if args.audit_log is not None:
             if args.z3_key is None or args.anchor_counter is None:
                 parser.error("--audit-log needs --z3-key and --anchor-counter")

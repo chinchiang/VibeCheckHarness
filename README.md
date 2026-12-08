@@ -180,6 +180,19 @@ python tools/check_rule_version.py             # 文件裡「目前的規則版�
 python tools/check_platform_suffixes.py --check  # 選用，需要網路：手寫的共享平台清單對照 Public Suffix List
 ```
 
+### 安裝 runtime（`vibecheck` 指令）
+
+`src/vibecheck` 可以建成 wheel 安裝（發行名稱 `vibecheck-harness`）。wheel 只含 runtime 與 `docs/schemas/*.schema.json`（建置時放進 `vibecheck/schemas/`；`docs/schemas` 仍是唯一來源），不含 `tools/vchlib`、範例與測試。
+
+```bash
+python -m pip wheel --no-deps -w dist .   # 建置後端 hatchling 由 pip 下載（版本固定在 pyproject.toml）
+python -m pip install dist/vibecheck_harness-*.whl
+vibecheck --version
+vibecheck run init --root /path/to/engagement --config-dir config --run-id … --repo-commit … --trigger manual --out run.json
+```
+
+`--config-dir` 是 `--root` 之內的相對路徑，預設 `docs/examples`。目前 runtime 只有 `run init` 一個指令（[08 §4](docs/08-implementation-spec.md#4-cli) 的其餘指令尚未實作）。MVP-0a 是另一個程式，名稱是 `vibecheck-mvp0a`（[docs/mvp0a-local.md](docs/mvp0a-local.md)）。
+
 - **貢獻**：修正錯誤一定要附回歸測試，並證明拿掉修正時測試會失敗，見 [CONTRIBUTING.md](CONTRIBUTING.md)。
 - **Windows**：驗證器需要 `tzdata`（已列在 requirements.txt）；在 cp950 主控台上執行其他工具時請設定 `PYTHONUTF8=1`。
 - **簽章**：範例檔帶有真正的 Ed25519 簽章，但使用的是 `tests/fixtures/TEST_ONLY_private_keys/` 裡的 **TEST ONLY** 金鑰；這些簽章**不代表任何真實的核准**。

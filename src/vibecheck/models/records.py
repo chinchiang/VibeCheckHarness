@@ -19,7 +19,19 @@ from referencing import Registry, Resource
 
 from ..keys.formats import format_checker
 
-SCHEMAS = Path(__file__).resolve().parents[3] / "docs" / "schemas"
+def schema_dir(module_file: Path) -> Path:
+    """Where the JSON Schemas are: inside the installed package (vibecheck/schemas, put there when the wheel is built),
+    otherwise docs/schemas of the repository this file runs from. docs/schemas is the single source of truth; the
+    package directory exists only in a built wheel, so a checkout never has two copies."""
+    packaged = module_file.parents[1] / "schemas"
+    checkout = module_file.parents[3] / "docs" / "schemas" if len(module_file.parents) > 3 else None
+    for candidate in (packaged, checkout):
+        if candidate is not None and any(candidate.glob("*.schema.json")):
+            return candidate
+    raise FileNotFoundError(f"no JSON Schemas found: looked in {packaged} and {checkout}")
+
+
+SCHEMAS = schema_dir(Path(__file__).resolve())
 
 
 class RecordInvalid(ValueError):

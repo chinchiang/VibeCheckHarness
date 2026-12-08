@@ -16,14 +16,15 @@ from ..keys.canonical import approval_hash, content_hash, invariants_approval_ha
 from ..keys.registry import (parse_dt, registry_problems, signatory_problems, signature_ok, test_only_keys,
                              test_only_private_name)
 from ..runs.atomic import write_text_atomic
+from ..runs.manifest import config_dir_of, config_path
 
-CONFIG_DIR = "docs/examples"
 RUN_CONTROLLER = {"kind": "system", "id": "run-controller"}
 GATE_SERVICE = {"kind": "system", "id": "gate-service"}
 
 
-def _load(root: Path, name: str) -> Any:
-    return yamlstrict.load((root / CONFIG_DIR / name).read_text(encoding="utf-8"))
+def _load(root: Path, record: dict[str, Any], name: str) -> Any:
+    # the directory the run was started with (config_refs), not a second, separately given one
+    return yamlstrict.load((config_path(root, config_dir_of(record)) / name).read_text(encoding="utf-8"))
 
 
 def _initiator(record: dict[str, Any]) -> str:
@@ -70,7 +71,7 @@ def verify_g0a(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
     about, or on the first entry when it is about the registry or a signatory who did not sign."""
     _refuse_test_keys(allow_test_keys, z3_key=z3_key)
     rid = record["run_id"]
-    engagement, registry, toolkit = _load(root, "engagement.yaml"), _load(root, "key-registry.yaml"), _load(root, "toolkit.yaml")
+    engagement, registry, toolkit = (_load(root, record, name) for name in ("engagement.yaml", "key-registry.yaml", "toolkit.yaml"))
     signatures = [s for s in engagement.get("signatures") or [] if isinstance(s, dict)]
     if not signatures:
         raise ValueError("engagement.yaml carries no signature: there is nothing for G0a to verify")
