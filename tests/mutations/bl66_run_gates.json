@@ -200,8 +200,8 @@
     {
       "name": "E-L2: attester has an unrevoked key",
       "file": "tools/vchlib/checks_roe.py",
-      "old": "    R.check(bool(live), \"E-L2\", w, f\"legal_review.attested_by {att!r} has no unrevoked registry key\")",
-      "new": "    R.check(True, \"E-L2\", w, f\"legal_review.attested_by {att!r} has no unrevoked registry key\")",
+      "old": "    R.check(bool(live), \"E-L2\", w, f\"legal_review.attested_by {att!r} has no unrevoked registry key that is valid when the ROE is issued\")",
+      "new": "    R.check(True, \"E-L2\", w, f\"legal_review.attested_by {att!r} has no unrevoked registry key that is valid when the ROE is issued\")",
       "k": "e_l2_attester_has_no_registry_key"
     },
     {

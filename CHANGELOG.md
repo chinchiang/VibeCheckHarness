@@ -4,6 +4,21 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.17`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 修正：validator 對測試金鑰的警告與 L-2 的金鑰效期（2026-12-08）
+
+2026-12-07 全面審查的發現 A4、A5（嚴重度低；這次重新讀程式核實）。schema 的結構、範例與 `rule_version` 都不變；新增一個警告代碼。
+
+- **A4 沒加 `--real-run` 時，信任測試金鑰的登錄沒有任何 issue**（新警告 `W-KR-TEST-ONLY`）
+  - 修正前只有 `--real-run` 會看登錄是否信任公開的 TEST ONLY 金鑰（`E-KR-TEST-ONLY`）；不加時 issue 清單裡什麼都沒有（CLI 結尾有一行說明文字，但以函式庫呼叫 `run_all` 的人看不到）。佔位模型有對應的 `W-MODEL-PLACEHOLDER`，測試金鑰沒有。
+  - 修正：不加 `--real-run` 時發一則 `W-KR-TEST-ONLY`（一個登錄一則，列出金鑰名稱）；`--real-run` 維持逐把報 `E-KR-TEST-ONLY`，不再另發警告。
+  - **看得到的變化**：主範例與四個變體本來就用測試金鑰，預期警告各多這一則（`validate_schemas.py` 由 `1 warning(s)` 變 `2 warning(s)`）。6 份 bundle 的 issue 清單在修正前後的差異只有這一則警告，錯誤與檢查數相同。
+- **A5 L-2 不看金鑰效期**（`E-L2`）
+  - 文件：[06 §2.1.1](docs/06-security-legal-limitations.md#211-roe-的法務審查聲明legal_reviewg0b-檢查h) L-2「在金鑰登錄中、未撤銷，且角色含 `legal_reviewer`」。validator 把 `attested_by` 所有未撤銷金鑰的角色聯集起來。
+  - 重現：grace 有兩把金鑰——已過期（或尚未生效）的那把有 `legal_reviewer`，簽 ROE 的那把沒有 → 修正前 L-2 靠前者的角色通過、L-3 靠後者的簽章通過，沒有錯誤。
+  - 修正：L-2 只算在 ROE `issued_at`（L-3 驗章用的同一個時間）落在 `not_before`..`not_after` 之內的未撤銷金鑰，角色只從這些金鑰取。唯一的金鑰已過期時，訊息是「沒有未撤銷且在 ROE 簽發時有效的金鑰」。**文件原文只寫「未撤銷」，把效期納入是這次的判斷**；06 的 L-2 列與 README 的 `E-L2` 列已補上。
+- **回歸測試**：`tests/test_validator_rule_gaps.py` 新增 11 項。修正前的 `d97aff9` 上有 6 項失敗（A4：2、A5：4）；其餘 5 項確認沒有收緊過頭（沒有測試金鑰的登錄不警告、另一把有效金鑰上的角色仍算、只有 `management` 仍是 `W-L2-MANAGEMENT`、效期的邊界時刻算有效、範例照常通過）。突變清單 `tests/mutations/validator_rule_gaps_2.json`（10 項）。
+- **既有測試**：斷言「警告集合恰為…」的三個檔加入 `W-KR-TEST-ONLY`（`tests/test_validator.py`、`tests/test_bl60_suspend.py`、`tests/test_bl60_variants.py`）；`tests/test_split_checks.py` 的代碼總數 332 → 333。沒有放寬其他斷言。`bl66_run_gates.json` 與 `fix_bypasses_2.json` 共 4 項突變的錨點隨改寫更新。
+
 ## 修正：runtime 的稽核寫入端去重（BL-37，2026-12-08）
 
 [03 §5.8](docs/03-system-architecture.md#58-節點邊界規則) 與 [08 §6.3](docs/08-implementation-spec.md#63-冪等鍵) 規定去重在寫入端；`AuditWriter` 還沒做，節點重跑會寫出重複的 `idempotency_key`（validator 的 `E-AUDIT-IDEMPOTENCY`）。只改 runtime（`src/vibecheck/audit/writer.py`）；schema、validator 與 `rule_version` 都不變。

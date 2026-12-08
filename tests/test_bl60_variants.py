@@ -24,8 +24,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import build_variants  # noqa: E402
 
-EXPECTED_WARNINGS = {"lite": {"W-L5-LITE", "W-MODEL-PLACEHOLDER"}, "edge": {"W-MODEL-PLACEHOLDER"}, "suspend": {"W-MODEL-PLACEHOLDER"},
-                     "regression": {"W-MODEL-PLACEHOLDER"}}
+EVERY_VARIANT = {"W-MODEL-PLACEHOLDER", "W-KR-TEST-ONLY"}      # a placeholder model nobody calls; the TEST ONLY keys
+EXPECTED_WARNINGS = {"lite": {"W-L5-LITE"} | EVERY_VARIANT, "edge": EVERY_VARIANT, "suspend": EVERY_VARIANT,
+                     "regression": EVERY_VARIANT}
 
 
 @pytest.fixture(scope="module")

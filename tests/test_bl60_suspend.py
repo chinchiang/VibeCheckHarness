@@ -37,7 +37,7 @@ def events(b):
 
 def test_the_variant_validates_cleanly(s):
     R = run_all(s)
-    assert R.errors == [] and {w.code for w in R.warnings} == {"W-MODEL-PLACEHOLDER"}
+    assert R.errors == [] and {w.code for w in R.warnings} == {"W-MODEL-PLACEHOLDER", "W-KR-TEST-ONLY"}
 
 
 def test_g4_expires_unsigned_with_only_needs_info(s):

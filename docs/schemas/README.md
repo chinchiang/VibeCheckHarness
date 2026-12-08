@@ -118,7 +118,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 
 下表由 [`tools/build_error_table.py`](../../tools/build_error_table.py) 維護：每個 validator 會回報的錯誤碼與警告碼恰好一列（`tools/vchlib` 中所有 `E-…`／`W-…` 字串），依家族分組、組內依字母排序；「守住的測試」欄由 `tests/` 中提到該碼的測試檔自動產生（最多列 3 份）。規則欄是手寫的說明；新增錯誤碼時先在表中補上規則，再執行 `python tools/build_error_table.py`。CI 以 `--check` 確認表格與程式一致。標「—」的錯誤碼目前沒有測試直接引用它。
 
-目前範例的預期警告只有一個：`nemotron_cloud` 的 litellm 是佔位模型 ID（`W-MODEL-PLACEHOLDER`；沒有 agent 會用到，`--real-run` 不因它報 `E-MODEL-PLACEHOLDER`；但範例的金鑰都是公開的 TEST ONLY 金鑰，`--real-run` 會報 `E-KR-TEST-ONLY`，所以範例本來就不能通過 `--real-run`）。U-11 已把 `claude_haiku` 換成 `claude_opus_48`（最早 2027-05-28 退役，不在委任期間內 [V][E:providers-52]）；U-12 已把 `gpt_flagship` 換成 `gpt-6-sol` [V][E:providers-46]。
+目前範例的預期警告有兩個。一是 `nemotron_cloud` 的 litellm 是佔位模型 ID（`W-MODEL-PLACEHOLDER`；沒有 agent 會用到，`--real-run` 不因它報 `E-MODEL-PLACEHOLDER`）。二是範例的金鑰都是公開的 TEST ONLY 金鑰（`W-KR-TEST-ONLY`，一個登錄一則；`--real-run` 改為逐把報 `E-KR-TEST-ONLY`，所以範例本來就不能通過 `--real-run`）。U-11 已把 `claude_haiku` 換成 `claude_opus_48`（最早 2027-05-28 退役，不在委任期間內 [V][E:providers-52]）；U-12 已把 `gpt_flagship` 換成 `gpt-6-sol` [V][E:providers-46]。
 
 <!-- error-table:start -->
 
@@ -222,7 +222,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | 錯誤碼 | 規則 | 守住的測試 |
 |---|---|---|
 | `E-L1` | ROE 必須有 `legal_review`（L-1）；`legal_review.scope` 每一項必須是 true，或帶 `not_applicable_reason` | `test_bl66_run_gates` |
-| `E-L2` | `legal_review.attested_by` 必須有未撤銷的登錄金鑰（L-2），且具有 legal_reviewer 或 management 角色（只有 management 時改報 `W-L2-MANAGEMENT`） | `test_bl66_run_gates` |
+| `E-L2` | `legal_review.attested_by` 必須有未撤銷、且在 ROE `issued_at` 時有效（`not_before`..`not_after`）的登錄金鑰（L-2），角色只從這些金鑰取，且具有 legal_reviewer 或 management 角色（只有 management 時改報 `W-L2-MANAGEMENT`） | `test_bl66_run_gates`、`test_validator_rule_gaps` |
 | `E-L3` | `legal_review.attested_by` 必須在這份 ROE 上有有效簽章（L-3） | `test_bl66_run_gates` |
 | `E-L4` | `legal_review.attested_at` 不晚於 ROE `not_before`，`expires_at` 不早於 ROE `not_after`（L-4） | `test_validator` |
 | `E-L5` | `legal_review.attested_by` 不能是 ROE 的 test_lead（L-5；lite＋已確認的角色合併例外，改報 `W-L5-LITE`） | `test_v03_gates`、`test_validator` |
@@ -251,7 +251,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-ROE-VALIDITY` | ROE 的 `not_before` 必須早於 `not_after`，且有效期間落在委任有效期間內 | `test_bl66_run_gates` |
 | `E-ROE-WHOAMI` | （同一條規則也涵蓋 `E-ROE-URL`、`E-ROE-PLATFORM`、`E-ROE-RELAY-MODE`、`E-ROE-SOD`）https（http 只限 localhost），網址不得含反斜線或 userinfo（`user@host`），因為解析器對主機的讀法不一致；共用平台網域需 platform_project＋platform_policies；用到的角色需 whoami；adaptive relay 只在 full；ROE 簽署角色由不同人擔任；沒有 `technical_proof`（部署提供的 token 或回應標頭；資料庫用 `COMMENT ON DATABASE`）的共享平台目標只允許 S0 測試案例 | `test_v03_gates` |
 | `E-ROE-WINDOW` | 每個 `windows[]` 的時區與 HH:MM 時間必須可解析，start 不等於 end，`days` 非空且都是合法的星期 | `test_v03_robustness`、`test_content_guards` |
-| `W-L2-MANAGEMENT` | `legal_review.attested_by` 沒有 legal_reviewer 角色而以 management 身分證明：報告中必須標示 | `test_bl66_run_gates` |
+| `W-L2-MANAGEMENT` | `legal_review.attested_by` 沒有 legal_reviewer 角色而以 management 身分證明：報告中必須標示 | `test_validator_rule_gaps`、`test_bl66_run_gates` |
 | `W-L5-LITE` | Lite 委任中法務審查聲明由兼任測試負責人的同一人簽署（警告）；報告首頁必須寫明聲明為自行簽署 | `test_v03_gates`、`test_bl60_variants` |
 
 **委任**
@@ -294,7 +294,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-KR-ROOT-PIN` | `org_root_public_key` 的指紋必須等於 toolkit `org_root_key.fingerprint` 的釘選值 | `test_g0a_trust`、`test_validator` |
 | `E-KR-ROOT-SIG` | 登錄必須恰好有一個由釘選根金鑰（`org_root`）做的簽章，且驗證通過 | `test_bl66_trust`、`test_g0a_trust`、`test_validator_rule_gaps` |
 | `E-KR-SERVICE` | `z3_executor` 角色只能由服務身分 `z3-executor` 單獨持有；服務身分不是人員，不能出現在任何人員欄位 | `test_v05_round6_group3` |
-| `E-KR-TEST-ONLY` | 只在 `--real-run`：組織根金鑰或任何登錄項目的公鑰，等於 `tests/fixtures/TEST_ONLY_private_keys` 公開的測試金鑰之一（內嵌表 `crypto.TEST_ONLY_PUBLIC_KEYS`）時報錯；私鑰公開在 repo，任何人都能簽，不代表真人核准（`docs/06` §1.6） | `test_validator_url_and_real_run_regressions`、`test_review_fixes`、`test_split_checks` 等 4 份 |
+| `E-KR-TEST-ONLY` | 只在 `--real-run`：組織根金鑰或任何登錄項目的公鑰，等於 `tests/fixtures/TEST_ONLY_private_keys` 公開的測試金鑰之一（內嵌表 `crypto.TEST_ONLY_PUBLIC_KEYS`）時報錯；私鑰公開在 repo，任何人都能簽，不代表真人核准（`docs/06` §1.6） | `test_validator_rule_gaps`、`test_validator_url_and_real_run_regressions`、`test_review_fixes` 等 5 份 |
 | `E-KR-VALIDITY` | 登錄項目的 `not_before` 必須早於 `not_after` | `test_bl66_trust` |
 | `E-SIG-BACKDATED` | 委任設定或 ROE 的簽章金鑰後來以非 `compromised` 原因撤銷時，該文件第一次被驗章（G0a／G0b 紀錄的收件時間）必須早於 `revoked_at`；v0.5 對 `not_after` 也一樣（首次驗章時金鑰已到期，或從未驗章而登錄顯示已到期）；2026-12-07 審查：`report-withdrawal` 不在任何稽核檔上，沒有首次驗章的時間，比照「從未驗章」——簽署者的金鑰若已在登錄中撤銷（非 `compromised`），或登錄簽發時已到期，不論 `withdrawn_at` 寫什麼都不接受（金鑰輪替後要以現行金鑰重簽一份撤回） | `test_v04_round5_trust`、`test_v05_round6_group3`、`test_validator_rule_gaps` |
 | `E-SIG-BAD` | `alg` 不是 ed25519，或 Ed25519 簽章驗證失敗 | `test_gate_writer`、`test_seal`、`test_v05_schema_backlog` 等 5 份 |
@@ -342,7 +342,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-MODEL-UNKNOWN` | 委任設定 `allowed_models` 與 agents.yaml 引用的模型必須在 models.yaml 中，而且能接收該資料等級 | `test_content_guards`、`test_validator` |
 | `E-PROVENANCE` | （同一條規則也涵蓋 `E-MODEL-FALLBACK-CLASS`、`E-MODEL-RETIREMENT-DATE`、`E-RESULT-ANALYST-ROLE`）threat.modeled_by／invariants.drafted_by 對應登錄；fallback 鏈上的模型都能收該資料等級且在允許清單；退役日期格式；Result Analyst 必須是 result_analyst 角色 | `test_v03_manifest` |
 | `W-DIVERSITY` | 能收該資料等級的 reviewer 家族少於 2 個：多樣性降級（裁決受上限限制） | `test_bl66_pipeline` |
-| `W-MODEL-PLACEHOLDER` | models.yaml 有標示 `placeholder: true` 的模型 ID（警告）；真實 run 前必須換成真實 ID | `test_bl60_variants`、`test_v02_hardening`、`test_bl60_suspend` 等 6 份 |
+| `W-MODEL-PLACEHOLDER` | models.yaml 有標示 `placeholder: true` 的模型 ID（警告）；真實 run 前必須換成真實 ID | `test_v02_hardening`、`test_bl60_suspend`、`test_bl60_variants` 等 6 份 |
 | `W-MODEL-RETIREMENT` | 被代理使用或在允許清單中的模型，其 `earliest_retirement` 落在委任有效期間內 | `test_validator` |
 
 **白箱產物：盤點、計畫、發現項、切片、叢集、W4、種子**
@@ -542,6 +542,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | 錯誤碼 | 規則 | 守住的測試 |
 |---|---|---|
 | `W-JCS-REFERENCE-MISSING` | 第十二輪第二次外部審查：沒有安裝參考套件 `rfc8785` 時，`canonical.jcs` 只對 RFC 8785 測試向量檢查，不與參考套件逐份比對（警告）；之前 `checks.py` 在模組層級載入它，缺套件時整個 validator 直接崩潰。CI 安裝 `requirements.lock`，比對一定執行（測試確認主範例沒有這個警告）。`cryptography`、`jsonschema`、`referencing`、`yaml` 是驗章與 schema 的核心，缺少時 CLI 以結束碼 2 指名缺少的套件 | `test_v07_r12_external2` |
+| `W-KR-TEST-ONLY` | 沒加 `--real-run` 時：組織根金鑰或任何登錄項目的公鑰是公開的測試金鑰（與 `E-KR-TEST-ONLY` 同一張表）→ 一個登錄一則警告，列出金鑰名稱；`--real-run` 時改報 `E-KR-TEST-ONLY`，不再發這則 | `test_validator_rule_gaps`、`test_bl60_suspend`、`test_bl60_variants` 等 4 份 |
 | `W-RESULT-G4-WITHDRAWN` | 外部審查：B4 結果在有效的 G4 核准下執行，之後的 G4 round 以 reject／needs_info 撤銷了這個核准。結果保留事先登記（仍可為 E_proof），該測試案例不再列在 `approved_testcase_ids`、不得再派送（警告；規則見 03 §6.6） | `test_v07_r11_external`、`test_v07_r12_examples` |
 
 <!-- error-table:end -->

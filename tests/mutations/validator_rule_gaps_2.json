@@ -1,0 +1,75 @@
+{
+ "tests": "tests/test_validator_rule_gaps.py",
+ "mutations": [
+  {
+   "name": "A4: a registry of TEST ONLY keys raises nothing without --real-run",
+   "file": "tools/vchlib/checks_integrity.py",
+   "old": "    elif test_only:\n",
+   "new": "    elif False:\n",
+   "k": "warned_about_once"
+  },
+  {
+   "name": "A4: with --real-run the warning comes on top of the errors",
+   "file": "tools/vchlib/checks_integrity.py",
+   "old": "    elif test_only:\n",
+   "new": "    if test_only:\n",
+   "k": "with_real_run"
+  },
+  {
+   "name": "A4: one TEST ONLY key in a registry is not reported",
+   "file": "tools/vchlib/checks_integrity.py",
+   "old": "    elif test_only:\n",
+   "new": "    elif len(test_only) > 1:\n",
+   "k": "one_test_only_key_left"
+  },
+  {
+   "name": "A4: the warning leaves out the organisation root",
+   "file": "tools/vchlib/checks_integrity.py",
+   "old": "    test_only = [(w, \"org_root_public_key\", root_name)] if root_name is not None else []\n",
+   "new": "    test_only = []\n",
+   "k": "warned_about_once"
+  },
+  {
+   "name": "A4: every key is warned about, whichever key it is",
+   "file": "tools/vchlib/checks_integrity.py",
+   "old": "        if name is not None:\n            test_only.append(",
+   "new": "        if True:\n            test_only.append(",
+   "k": "without_test_only_keys or one_test_only_key_left"
+  },
+  {
+   "name": "A5: L-2 takes the role from a key whatever its validity",
+   "file": "tools/vchlib/checks_roe.py",
+   "old": " and not x.get(\"revoked_at\") and _valid_at(x, issued)]",
+   "new": " and not x.get(\"revoked_at\")]",
+   "k": "role_does_not_come"
+  },
+  {
+   "name": "A5: a key that has expired still counts",
+   "file": "tools/vchlib/checks_roe.py",
+   "old": "nb <= at <= na\n",
+   "new": "nb <= at\n",
+   "k": "role_does_not_come and expired"
+  },
+  {
+   "name": "A5: a key that is not valid yet already counts",
+   "file": "tools/vchlib/checks_roe.py",
+   "old": "nb <= at <= na\n",
+   "new": "at <= na\n",
+   "k": "role_does_not_come and early"
+  },
+  {
+   "name": "A5: the first and last moment of a key's validity do not count",
+   "file": "tools/vchlib/checks_roe.py",
+   "old": "nb <= at <= na\n",
+   "new": "nb < at < na\n",
+   "k": "last_moment"
+  },
+  {
+   "name": "A5: a reviewer whose only key has expired passes L-2",
+   "file": "tools/vchlib/checks_roe.py",
+   "old": " and not x.get(\"revoked_at\") and _valid_at(x, issued)]",
+   "new": " and not x.get(\"revoked_at\")]",
+   "k": "only_key_has_expired"
+  }
+ ]
+}

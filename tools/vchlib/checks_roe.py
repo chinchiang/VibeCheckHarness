@@ -281,6 +281,14 @@ def incident_rules(R: Report, c: Ctx):
     R.check(not miss, "E-ROE-INCIDENT", w, f"incident_response.covers misses {miss}")
 
 
+def _valid_at(entry: dict, at: dt.datetime | None) -> bool:
+    """`at` is inside the key's not_before..not_after. An unreadable time or bound is not decided here: the signature
+    checks report it (E-SIG-EXPIRED), as verify_signature does."""
+    scratch = Report()
+    nb, na = ts(scratch, entry.get("not_before"), "", "not_before"), ts(scratch, entry.get("not_after"), "", "not_after")
+    return at is None or nb is None or na is None or nb <= at <= na
+
+
 def legal(R: Report, c: Ctx):
     r, w = c.roe, "roe.yaml"
     lr = r.get("legal_review")
@@ -303,9 +311,13 @@ def legal(R: Report, c: Ctx):
                 "(the engagement's data_transfer names it as the source jurisdiction or a transfer region)")
     # L-2
     att = lr.get("attested_by")  # type: ignore[union-attr]  # R.check above returned when legal_review is not a dict
-    live = [x for x in c.entries if x.get("person_id") == att and not x.get("revoked_at")]
+    # A5 (2026-12-07 review): a role counts only from a key that is valid when the ROE is issued, the time its
+    # signatures are verified at (L-3). Otherwise an expired key that carried legal_reviewer satisfied L-2 while another
+    # key of the same person, without the role, signed for L-3.
+    issued = ts(Report(), r.get("issued_at"), w)
+    live = [x for x in c.entries if x.get("person_id") == att and not x.get("revoked_at") and _valid_at(x, issued)]
     roles = {ro for x in live for ro in x.get("roles", [])}
-    R.check(bool(live), "E-L2", w, f"legal_review.attested_by {att!r} has no unrevoked registry key")
+    R.check(bool(live), "E-L2", w, f"legal_review.attested_by {att!r} has no unrevoked registry key that is valid when the ROE is issued")
     if live and "legal_reviewer" not in roles:
         if "management" in roles:
             R.warn("W-L2-MANAGEMENT", w, f"{att} attests as management (no legal_reviewer role): flag this in the report")

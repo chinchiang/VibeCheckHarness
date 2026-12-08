@@ -18,22 +18,22 @@
   {
    "name": "--real-run does not check the org root key",
    "file": "tools/vchlib/checks_integrity.py",
-   "old": "        if root_name is not None:",
-   "new": "        if False:",
+   "old": "    test_only = [(w, \"org_root_public_key\", root_name)] if root_name is not None else []\n",
+   "new": "    test_only = []\n",
    "k": "org_root_key_is_checked or exactly_e_kr_test_only"
   },
   {
    "name": "--real-run does not check registry entries",
    "file": "tools/vchlib/checks_integrity.py",
-   "old": "            if name is not None:",
-   "new": "            if False:",
+   "old": "        if name is not None:\n            test_only.append(",
+   "new": "        if False:\n            test_only.append(",
    "k": "refuses_the_test_only_keys or exactly_e_kr_test_only"
   },
   {
    "name": "the TEST ONLY check runs without --real-run",
    "file": "tools/vchlib/checks_integrity.py",
-   "old": "    if c.real_run:\n        # --real-run: the published TEST ONLY",
-   "new": "    if True:\n        # --real-run: the published TEST ONLY",
+   "old": "    if c.real_run:\n        for where, field, name in test_only:",
+   "new": "    if True:\n        for where, field, name in test_only:",
    "k": "design_run_with_test_only_keys_is_fine"
   },
   {

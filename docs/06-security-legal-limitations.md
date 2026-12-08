@@ -306,7 +306,7 @@ signatures:                       # 見 §1.6；value 是對移除 signatures �
 | # | 規則 | 違反時 |
 |---|---|---|
 | L-1 | `legal_review` 存在，且 `scope` 的每一項都是 `true`，或附 `not_applicable_reason` | `VERIFY_FAILED`（`roe_verify_failed`，理由 `legal_review_missing`） |
-| L-2 | `attested_by` 在金鑰登錄中、未撤銷，且角色含 `legal_reviewer`。沒有法務人員的組織可以用 `management` 角色代理 | 不在登錄、已撤銷或兩種角色都沒有 → `VERIFY_FAILED`；以 `management` 通過時 → 警告 `W-L2-MANAGEMENT`（不是錯誤），報告首頁標示「未經法務人員審查」 |
+| L-2 | `attested_by` 在金鑰登錄中、未撤銷、在 ROE 簽發（`issued_at`）時有效，且**這樣的金鑰**的角色含 `legal_reviewer`（過期或尚未生效的金鑰上的角色不算）。沒有法務人員的組織可以用 `management` 角色代理 | 不在登錄、已撤銷、簽發時不在效期內，或兩種角色都沒有 → `VERIFY_FAILED`；以 `management` 通過時 → 警告 `W-L2-MANAGEMENT`（不是錯誤），報告首頁標示「未經法務人員審查」 |
 | L-3 | `attested_by` 的簽章有效（與其他 ROE 簽章同一套流程，D11） | `VERIFY_FAILED` |
 | L-4 | `attested_at` ≤ ROE 的 `not_before`；`expires_at` ≥ ROE 的 `not_after` | `VERIFY_FAILED`；到期時執行中的 run → `SUSPENDED`（`B4_preflight` 檢查，`suspended_wait`；checkpoint 保留，resume 需要一份新的有效 ROE） |
 | L-5 | `attested_by` 不是 ROE 的 `test_lead`（職責分離） | `VERIFY_FAILED`（理由 `legal_attester_is_test_lead`），但 run 不中止：`SUSPENDED`（`suspended_wait`）等 ROE 修正後重新驗章。**例外（Lite）**：engagement 為 `lite`、`role_consolidation` 已聲明，且簽署者就是該人時，改為警告 `W-L5-LITE`，報告首頁標示「法務聲明由測試負責人本人簽署」（[02 §1.7](02-methodology.md#17-保證等級liteteamfull)） |
