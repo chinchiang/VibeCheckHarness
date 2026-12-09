@@ -16,7 +16,10 @@ first anchor) and refuses a request that does not continue it:
   chain_mismatch      a line does not chain to the one before it, or the draft does not follow the last line.
 
 The same request sent again gets the same number and signature (the idempotency key is run_id, seq and the hash of the
-draft), so a writer that crashed after the countersigner answered does not use up a number (E-AUDIT-ANCHOR-GAP).
+draft without its ts), so a writer that crashed after the countersigner answered does not use up a number
+(E-AUDIT-ANCHOR-GAP). The response carries the ts the countersigner signed, and the writer writes that ts: a node that
+runs again stamps its draft with a new time, and before 2026-12-09 (security review S1) that made the retry a new
+request, refused as counter_regression, after which every later anchor of the run was refused as chain_mismatch.
 
 LocalCountersigner is the in-process form: the single_host profile's local anchor (docs/08 section 11.20) and the tests.
 It holds the Z3 key in the caller's process, so it separates nothing: the transport that keeps the key in another
@@ -76,6 +79,12 @@ class CountersignRequest:
 class CountersignResponse:
     anchor_counter: int
     countersignature: dict[str, Any]
+    ts: str                             # the anchor's ts as signed; the writer writes this one, not its own
+
+
+def request_key(draft: dict[str, Any]) -> str:
+    """The idempotency key of a request within its run: the seq and the hash of the draft without its ts (S1)."""
+    return f"{draft.get('seq')}:{sha256_text(event_line({key: value for key, value in draft.items() if key != 'ts'}))}"
 
 
 class AnchorCountersigner(Protocol):
@@ -85,6 +94,7 @@ class AnchorCountersigner(Protocol):
 def complete(draft: dict[str, Any], response: CountersignResponse) -> dict[str, Any]:
     """The anchor event as it is written: the draft with the countersigner's number and signature."""
     event = copy.deepcopy(draft)
+    event["ts"] = response.ts
     event["payload"]["anchor_counter"] = response.anchor_counter
     event["payload"]["z3_countersignature"] = response.countersignature
     return event
@@ -113,14 +123,15 @@ class LocalCountersigner:
                 and draft.get("engagement_id") == eid and draft.get("seq") == request.seq
                 and isinstance(request.seq, int) and not isinstance(request.seq, bool)
                 and payload.get("anchor_counter") is None and payload.get("z3_countersignature") is None
+                and isinstance(draft.get("ts"), str)
                 and all(isinstance(x, str) for x in (rid, eid, *request.lines_since_last_anchor))):
             raise AnchorRejected("malformed_request", "not a draft audit_anchor of the run and engagement the request names")
-        request_key = f"{request.seq}:{sha256_text(event_line(draft))}"
+        key = request_key(draft)
         last = state["runs"].get(rid)
         if last is not None and last["engagement_id"] != eid:
             raise AnchorRejected("malformed_request", f"run {rid} belongs to engagement {last['engagement_id']}, not {eid}")
-        if last is not None and last["request"] == request_key:
-            return CountersignResponse(last["anchor_counter"], last["countersignature"]), state
+        if last is not None and last["request"] == key and isinstance(last.get("ts"), str):
+            return CountersignResponse(last["anchor_counter"], last["countersignature"], last["ts"]), state
         if last is not None and request.seq <= last["seq"]:
             raise AnchorRejected("counter_regression", f"run {rid} is already anchored at seq {last['seq']}; "
                                                        f"an anchor at seq {request.seq} would rewrite it")
@@ -145,10 +156,11 @@ class LocalCountersigner:
         counter = state["engagements"].get(eid, 0) + 1
         event = copy.deepcopy(draft)
         event["payload"]["anchor_counter"] = counter
-        response = CountersignResponse(counter, crypto.countersign_anchor(event, self.key))
+        response = CountersignResponse(counter, crypto.countersign_anchor(event, self.key), draft["ts"])
         state["engagements"][eid] = counter
         state["runs"][rid] = {"engagement_id": eid, "seq": request.seq, "line_sha256": sha256_text(event_line(complete(draft, response))),
-                              "request": request_key, "anchor_counter": counter, "countersignature": response.countersignature}
+                              "request": key, "anchor_counter": counter, "countersignature": response.countersignature,
+                              "ts": response.ts}
         return response, state
 
     def _load(self) -> dict[str, Any]:

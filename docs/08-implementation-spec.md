@@ -439,10 +439,11 @@ class CountersignRequest(BaseModel):
 class CountersignResponse(BaseModel):
     anchor_counter: int
     countersignature: dict             # common.schema.json 的 signature；簽的是 crypto.anchor_payload
+    ts: str                            # Z3 簽下的錨點 ts；寫入端寫這個 ts，不寫自己的（2026-12-09 安全審查 S1）
 
 class AnchorCountersigner(Protocol):
     def countersign(self, request: CountersignRequest, timeout_s: float) -> CountersignResponse: ...
-    # 冪等鍵 (run_id, seq, event_sha256)：同一個鍵重送回傳同一個 response。
+    # 冪等鍵 (run_id, seq, 不含 ts 的草稿雜湊)：同一個鍵重送回傳同一個 response（含當初簽下的 ts）。
     # Z3 拒簽 → AnchorRejected(reason)，reason 是 chain_mismatch、counter_regression、unknown_run、malformed_request 之一；
     # 連不上或逾時 → Z3Unavailable（§6.2 重試）。兩者不可混用：拒簽重試也不會成功
 ```
@@ -2194,7 +2195,7 @@ W4 需要安裝相依並建置受測程式 [H]：
 |---|---|
 | 身分 | 金鑰登錄中 `person_id: z3-executor`、角色只有 `z3_executor`（`E-KR-SERVICE`：服務身分不得兼任任何人員角色，不能當發起者或核准者） |
 | 金鑰存放 | 獨立行程，以不同的 OS 使用者（或作業系統 keychain）持有私鑰；Z1（Run Controller、Audit Writer）的行程讀不到。Team／Full 放在另一台主機；`three_zone` 的 Lite 可以在同一台機器，但仍是獨立行程與使用者。例外：`deployment_profile: single_host` 的 Lite 用本機錨點（同一個 OS 使用者的子行程，[§11.20](#1120-lite-的單機部署-profile-與-vibecheck-inith)），報告標示 `audit_anchor: local` |
-| 介面 | RPC `countersign(request) → response`（第十四輪內部審查 C5 改寫）：request＝`{engagement_id, run_id, seq, draft_anchor_event, lines_since_last_anchor}`（`draft_anchor_event` 是還沒有 `anchor_counter` 與副簽的錨點事件）；response＝`{anchor_counter, countersignature}`。Z3 以 `(run_id, seq, event_sha256)` 為冪等鍵：同一個請求重送回傳同一個計數與簽章（Z3 簽了、Z1 當掉再重送時不會多消耗編號，否則錨點編號會出現缺口、`E-AUDIT-ANCHOR-GAP` 誤報）；計數器與每個 run 上一個錨點的 hash 都持久化在 Z3。Z3 重算這段的 `prev_hash` 鏈與錨點事件的 `event_sha256`（`anchor_counter` 在被簽的 hash 內，所以由 Z3 編號並一起回傳），以 `vibecheck/audit_anchor/v2` domain tag 簽 `{domain, run_id, seq, prev_hash, event_sha256}`。鏈接不上或編號倒退 → 拒簽；Z1 寫稽核事件 `anchor_rejected`（[03 §13.2](03-system-architecture.md#132-事件類型enum)，payload 帶 Z3 回傳的理由），run 進 `SUSPENDED`。**傳輸**（2026-11-22 內部審查）：`three_zone` 走 §1.3 的 Z1→Z3 mTLS HTTP JSON API（`POST /v1/anchors/countersign`，呼叫者以 Z1 控制平面憑證認證）；`single_host` 由 CLI 啟動子行程，以 stdin／stdout 各傳一份相同的 JSON。型別與例外見 §2.3 的 `AnchorCountersigner`：拒簽是 `AnchorRejected`（理由 `chain_mismatch`／`counter_regression`／`unknown_run`／`malformed_request`），不重試；單次呼叫逾時 10 秒（§6.2） |
+| 介面 | RPC `countersign(request) → response`（第十四輪內部審查 C5 改寫）：request＝`{engagement_id, run_id, seq, draft_anchor_event, lines_since_last_anchor}`（`draft_anchor_event` 是還沒有 `anchor_counter` 與副簽的錨點事件）；response＝`{anchor_counter, countersignature, ts}`。Z3 以 `(run_id, seq, 不含 ts 的草稿雜湊)` 為冪等鍵：同一個請求重送回傳同一個計數、簽章與當初簽下的 `ts`，Z1 寫入的是這個 `ts`（Z3 簽了、Z1 當掉再重送時不會多消耗編號，否則錨點編號會出現缺口、`E-AUDIT-ANCHOR-GAP` 誤報；重跑的節點會帶新的時間，2026-12-09 安全審查 S1 之前冪等鍵含 `ts`，重送被當成新請求而以 `counter_regression` 拒簽，之後該 run 的每個錨點都 `chain_mismatch`）；計數器與每個 run 上一個錨點的 hash 都持久化在 Z3。Z3 重算這段的 `prev_hash` 鏈與錨點事件的 `event_sha256`（`anchor_counter` 在被簽的 hash 內，所以由 Z3 編號並一起回傳），以 `vibecheck/audit_anchor/v2` domain tag 簽 `{domain, run_id, seq, prev_hash, event_sha256}`。鏈接不上或編號倒退 → 拒簽；Z1 寫稽核事件 `anchor_rejected`（[03 §13.2](03-system-architecture.md#132-事件類型enum)，payload 帶 Z3 回傳的理由），run 進 `SUSPENDED`。**傳輸**（2026-11-22 內部審查）：`three_zone` 走 §1.3 的 Z1→Z3 mTLS HTTP JSON API（`POST /v1/anchors/countersign`，呼叫者以 Z1 控制平面憑證認證）；`single_host` 由 CLI 啟動子行程，以 stdin／stdout 各傳一份相同的 JSON。型別與例外見 §2.3 的 `AnchorCountersigner`：拒簽是 `AnchorRejected`（理由 `chain_mismatch`／`counter_regression`／`unknown_run`／`malformed_request`），不重試；單次呼叫逾時 10 秒（§6.2） |
 | 不做 | MVP-0 沒有 Z3 自產的事件（`tool_invocation_*` 在 Z2、沒有 `sandbox_job_*`、沒有所有權驗證），所以 03 §13.1 的「核對 Z3 自己產生的事件」留到 MVP-1 的完整 Z3（[09 BL-36](09-backlog.md)）。副簽服務不得主動對外連線。三區部署接受 Z1 的內部 mTLS 請求，單機部署以 stdin／stdout 傳輸 |
 | 信任界線 | 副簽只證明「這些行在簽章時已存在、之後沒被改」。Lite 的一人同時持有 Z1 與 Z3 的金鑰，整條鏈仍可重寫（[06 §3](06-security-legal-limitations.md#3-做不到不承諾的事) #16、#26），報告維持 `evidential: self_attested`；Team／Full 的 Z3 主機由不同的人管理才有對外證據力 |
 | 可用性 | 服務不可用時 Audit Writer 不能寫錨點，依 §6.1 的 `Z3Unavailable` 處理（唯一的一版；第十四輪內部審查之前這裡寫「等待」、§6.1 寫 `SUSPENDED`）：依 §6.2 重試，用盡 → run `SUSPENDED`，寫 `run_status_changed`，結束碼 9；需要錨定的事件（關卡決定、階段結束、`audit.anchor_interval_events` 的計數到期）在 Z3 恢復並寫入錨點之前**不寫入**（fail-closed，[03 §13.1](03-system-architecture.md#131-稽核事件格式audit-eventschemajsonh)），所以關卡決定在 Z3 不可用期間不會生效 |
