@@ -18,8 +18,8 @@
     {
       "name": "the runtime records another rule version",
       "file": "src/vibecheck/aggregator/rules.py",
-      "old": "RULE_VERSION = \"05-v0.17\"",
-      "new": "RULE_VERSION = \"05-v0.18\"",
+      "old": "RULE_VERSION = \"05-v0.18\"",
+      "new": "RULE_VERSION = \"05-v0.17\"",
       "k": "reference_rule_version"
     },
     {

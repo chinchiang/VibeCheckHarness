@@ -12,7 +12,7 @@ from typing import Any
 
 from ..keys.canonical import jcs, sha256_ref
 
-RULE_VERSION = "05-v0.17"
+RULE_VERSION = "05-v0.18"
 
 # docs/08 section 11.17 severity rubric, ported from tools/vchlib/derive.py
 RUBRIC_BASE = {"authz": 3, "authn": 3, "injection": 3, "secrets": 3, "llm_specific": 3, "deserialization": 3,

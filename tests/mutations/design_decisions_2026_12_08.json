@@ -91,6 +91,97 @@
       "old": "Lite 的 G2 項目標為「未經審查（使用者已讀）」：",
       "new": "",
       "k": "documents_describe_the_acknowledgement"
+    },
+    {
+      "name": "the other bucket is not uncertain",
+      "file": "tools/vchlib/derive.py",
+      "old": "    return cluster.get(\"cwe_bucket\") == UNCERTAIN_BUCKET or len(member_buckets(ix, cluster)) >= 2\n",
+      "new": "    return len(member_buckets(ix, cluster)) >= 2\n",
+      "k": "other_bucket"
+    },
+    {
+      "name": "two member buckets are not uncertain",
+      "file": "tools/vchlib/derive.py",
+      "old": "    return cluster.get(\"cwe_bucket\") == UNCERTAIN_BUCKET or len(member_buckets(ix, cluster)) >= 2\n",
+      "new": "    return cluster.get(\"cwe_bucket\") == UNCERTAIN_BUCKET\n",
+      "k": "two_buckets"
+    },
+    {
+      "name": "one member bucket counts as uncertain",
+      "file": "tools/vchlib/derive.py",
+      "old": "len(member_buckets(ix, cluster)) >= 2\n",
+      "new": "len(member_buckets(ix, cluster)) >= 1\n",
+      "k": "not_protected"
+    },
+    {
+      "name": "an unlisted CWE counts as its own bucket",
+      "file": "tools/vchlib/derive.py",
+      "old": "                out.add(facets.CWE_BUCKETS[x])\n",
+      "new": "                out.add(facets.CWE_BUCKETS[x])\n            elif isinstance(x, str):\n                out.add(x)\n",
+      "k": "not_protected"
+    },
+    {
+      "name": "the floor ignores the uncertain bucket",
+      "file": "tools/vchlib/derive.py",
+      "old": "    return rubric_severity(ix, cluster) in HIGH_SEVERITIES or bucket_uncertain(ix, cluster)\n",
+      "new": "    return rubric_severity(ix, cluster) in HIGH_SEVERITIES\n",
+      "k": "protected or other_bucket"
+    },
+    {
+      "name": "the verdict input uses the rubric only",
+      "file": "tools/vchlib/verdict.py",
+      "old": "    return derive.protected_high_severity(c.ix, cluster)\n",
+      "new": "    return derive.rubric_severity(c.ix, cluster) in HIGH_SEVERITIES\n",
+      "k": "protected or other_bucket"
+    },
+    {
+      "name": "G2 routing ignores the uncertain bucket",
+      "file": "tools/vchlib/checks_trace.py",
+      "old": "(w3_status == \"UNCORROBORATED\" and (sev in HIGH_SEVERITIES or uncertain))",
+      "new": "(w3_status == \"UNCORROBORATED\" and sev in HIGH_SEVERITIES)",
+      "k": "routes"
+    },
+    {
+      "name": "the G2 message does not name the uncertain bucket",
+      "file": "tools/vchlib/checks_trace.py",
+      "old": "{', uncertain cwe_bucket' if uncertain else ''}",
+      "new": "",
+      "k": "routes"
+    },
+    {
+      "name": "the reported severity uses the floor",
+      "file": "tools/vchlib/expectations.py",
+      "old": "exp(d, [\"severity\"], rubric_severity(ix, d.data),",
+      "new": "exp(d, [\"severity\"], \"critical\" if __import__(\"vchlib.derive\", fromlist=[\"_\"]).bucket_uncertain(ix, d.data) else rubric_severity(ix, d.data),",
+      "k": "reported_severity"
+    },
+    {
+      "name": "docs/05 R0 row loses the floor",
+      "file": "docs/05-bias-calibration.md",
+      "old": "| 達到保護下限（[08 §11.17]",
+      "new": "| 達到 rubric 嚴重度（[08 §11.17]",
+      "k": "documents_describe_the_protection"
+    },
+    {
+      "name": "docs/05 has no B3 rule-version entry",
+      "file": "docs/05-bias-calibration.md",
+      "old": "`rule_version` 升為 `05-v0.18`",
+      "new": "`rule_version` 不變",
+      "k": "documents_describe_the_protection"
+    },
+    {
+      "name": "docs/08 drops the known limitation",
+      "file": "docs/08-implementation-spec.md",
+      "old": "- **桶由模型回報（已知限制）**：",
+      "new": "- **桶**：",
+      "k": "documents_describe_the_protection"
+    },
+    {
+      "name": "docs/02 G2 routing loses the floor",
+      "file": "docs/02-methodology.md",
+      "old": "     - 達到保護下限（",
+      "new": "     - 達到 rubric 嚴重度（",
+      "k": "documents_describe_the_protection"
     }
   ]
 }

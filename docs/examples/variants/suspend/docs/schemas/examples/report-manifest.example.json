@@ -52,52 +52,52 @@
     {
       "kind": "verdict",
       "ref": "V-005-1",
-      "sha256": "sha256:375f7e8fa3dc37fd93f2fc5f0f6f393565016f035abf970a6d3ca52eb41aaf70"
+      "sha256": "sha256:33e2192cb6e4f74aff910589307460e4428fefc3128e62f75fc43892d7db2046"
     },
     {
       "kind": "verdict",
       "ref": "V-011-1",
-      "sha256": "sha256:6e97f20f4e5006c0de3867cb1d50305c2a95cd302c6380a0c6818ca1a2fcd1d9"
+      "sha256": "sha256:36fb185d8a1a7d5f7e72e18dd173d8d58faca4aaec9c8134cd9578ac22a476f3"
     },
     {
       "kind": "verdict",
       "ref": "V-005-2",
-      "sha256": "sha256:553d84bffcf1f06905b623fedd4df147eb3fd0b93fc2e9ac7ceb7355435b6bf0"
+      "sha256": "sha256:4fa7e859fa9a094240642a76daf6b904e1a739df62fdf1a9507ed5e8b2c91769"
     },
     {
       "kind": "verdict",
       "ref": "V-011-2",
-      "sha256": "sha256:ee95e3d27c7066d2348d278f5a6e44034c5a28269cb7675af156e5ce434d98c0"
+      "sha256": "sha256:96c049cc00f57778aa1d7164a9a33c377a75da6e37448a1de8f21bb2a1ed6c74"
     },
     {
       "kind": "verdict",
       "ref": "V-015-1",
-      "sha256": "sha256:44f0c24e468e8bc954ce8babfaab40992751ec65c296a6d1d8d8fb6f27ec018f"
+      "sha256": "sha256:4cf4b3eb331cc49b32c3f8d4ab53034325f8c386e16c3a9c6067815d5794604a"
     },
     {
       "kind": "verdict",
       "ref": "V-201-1",
-      "sha256": "sha256:34091e3c1f67650027015c074fec6c3b1ff694244740858e4f46d4aea7c8d53c"
+      "sha256": "sha256:2d618d9a11f6b65e698426c3e3c4d606469f44926d5b5b9f8332c40f8d6a9bdc"
     },
     {
       "kind": "verdict",
       "ref": "V-202-1",
-      "sha256": "sha256:39fac91b3879791299e2d049f4ee861fb0ad59b4e1a50019ef2a36fa80dd3cd5"
+      "sha256": "sha256:14e050ff193de163161aae9b27991c365ce1b9c64f1e849cb4d47f15df4baf1e"
     },
     {
       "kind": "verdict",
       "ref": "V-014-1",
-      "sha256": "sha256:9b5dc81044ae9870b0aaa20908834ab0aa31a1eb2179c8eb368a42f35bea4a0f"
+      "sha256": "sha256:862ea6873f1bce37d5a2b451359b78e6996fe63e79888bb9bfef80339c9dba83"
     },
     {
       "kind": "verdict",
       "ref": "V-015-2",
-      "sha256": "sha256:7999a49af35ef18156010934e278b4d725a16efe676a807397940e21c8fa6b66"
+      "sha256": "sha256:65a55a619406c9ce5ad9c3407463f945c3b6365134cf79ccd6df57411b53dc68"
     },
     {
       "kind": "verdict",
       "ref": "V-016-1",
-      "sha256": "sha256:7a8ed7cd5068a5417e6b09a7e90f5df9a3f26e97efc526fa8e014fb3d2ba1e91"
+      "sha256": "sha256:c97ce9507e6f988aedb2b06fd88522efbb5fd4e9532d104b42099c8804d7e1ac"
     },
     {
       "kind": "gate_record",
@@ -142,7 +142,7 @@
     {
       "kind": "audit_log",
       "ref": "docs/schemas/examples/audit-event.run-2026-09-23-001.example.jsonl",
-      "sha256": "sha256:d5347b3887535e8eebc82fcc7a8a8a5ecdc9122b2d0aaf06ca71fb93eb560e37"
+      "sha256": "sha256:72f4000e6df86480dff216c7e353bc472b6377c86ae526ea91fccf28eb9de9c9"
     },
     {
       "kind": "followup_draft",

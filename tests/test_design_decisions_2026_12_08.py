@@ -11,7 +11,14 @@ B4  In Lite one person holds every role. G2 offered accept / needs_info, so the 
     becomes a seed threat, docs/02 W3 step 7); only the record differed. A Lite G2 record is now an acknowledgement:
     every decision is needs_info, and the report lists the items as not reviewed.
 
-Each test fails on the text or code before the edit and passes after.
+B3  The rubric severity is computed by code, but its base score comes from the cluster's cwe_bucket, which a model reports.
+    A model that files an authorization defect under `other` (base score 1) let rule R0 / R4 row 8 / R9 reject it and kept
+    it out of G2. The protection decisions (automatic rejection, G2 routing) now use a floor: rubric critical / high, or an
+    uncertain bucket (`other`, or member CWEs in two or more buckets). The severity a report shows is unchanged
+    (rule_version 05-v0.18).
+
+Each test fails on the text or code before the edit and passes after, except those named `..._is_unchanged` /
+`..._is_not_protected`, which check that nothing else moved.
 """
 import pathlib
 
@@ -124,3 +131,97 @@ def test_the_documents_describe_the_acknowledgement():
     table = next(x for x in doc("schemas/README.md").splitlines() if x.startswith("| `E-GATE-OUTCOME` |"))
     assert "只能是 needs_info" in table and "accept／needs_info" not in table
     assert "Lite 的 G2 項目標為「未經審查（使用者已讀）」" in doc("08-implementation-spec.md")
+
+
+# ================================================================ B3: the protection floor
+K015, F061, V015 = "cluster.k-015.example.json", "finding.f-061.example.json", "verdict.k-015-w3.example.json"
+G2 = "gate-record.g2.example.json"
+
+
+def low_rubric(monkeypatch):
+    from vchlib import derive
+    monkeypatch.setattr(derive, "rubric_severity", lambda ix, cluster: "low")
+
+
+def k015_inputs(b):
+    from vchlib import verdict
+    from vchlib.context import Ctx
+    c = Ctx(b)
+    return verdict.verdict_inputs(c, bundle_doc(b, V015).data, c.ix.first("cluster", cluster_id="K-015").data)
+
+
+def test_a_cluster_in_the_other_bucket_is_protected(b, monkeypatch):
+    low_rubric(monkeypatch)
+    assert k015_inputs(b).high_severity is False
+    bundle_doc(b, K015).data["cwe_bucket"] = "other"
+    assert k015_inputs(b).high_severity is True
+
+
+def test_a_cluster_whose_members_span_two_buckets_is_protected(b, monkeypatch):
+    low_rubric(monkeypatch)
+    bundle_doc(b, F061).data["cwe"] = ["CWE-862", "CWE-89"]            # authz and injection
+    assert k015_inputs(b).high_severity is True
+
+
+def test_a_certain_low_bucket_is_not_protected(b, monkeypatch):
+    from vchlib import derive
+    from vchlib.context import Ctx
+    low_rubric(monkeypatch)
+    bundle_doc(b, F061).data["cwe"] = ["CWE-862", "CWE-639", "CWE-1234"]   # one bucket; an unlisted CWE adds none
+    assert k015_inputs(b).high_severity is False
+    cl = Ctx(b).ix.first("cluster", cluster_id="K-015").data
+    assert derive.member_buckets(Ctx(b).ix, cl) == {"authz"} and not derive.bucket_uncertain(Ctx(b).ix, cl)
+
+
+def test_r0_does_not_reject_a_cluster_in_the_other_bucket(b, monkeypatch):
+    from vchlib.adjudicate import adjudicate
+    low_rubric(monkeypatch)
+    bundle_doc(b, F061).data["evidence"][0]["match"] = "NOT_FOUND"
+    out = adjudicate(k015_inputs(b))
+    assert (out.status, out.rules) == ("REJECTED", ["R0"])
+    bundle_doc(b, K015).data["cwe_bucket"] = "other"
+    out = adjudicate(k015_inputs(b))
+    assert (out.status, out.row, out.rules) == ("DISPUTED", 17, ["R0"])
+
+
+def without_k015_g2(b):
+    g2 = bundle_doc(b, G2).data
+    g2["decisions"] = [x for x in g2["decisions"] if x["item_id"] != "K-015"]
+    bundle_doc(b, "verdict.k-015-w4.example.json").data["g2_decision_ref"] = None
+
+
+def pipeline_messages(b) -> list[str]:
+    return [i.msg for i in run_all(b).issues if i.code == "E-PIPELINE"]
+
+
+def test_an_uncertain_bucket_routes_an_uncorroborated_cluster_to_g2(b, keys, monkeypatch):
+    low_rubric(monkeypatch)
+    without_k015_g2(b)
+    rederive(b, keys)
+    assert not any("K-015" in m for m in pipeline_messages(b))          # low and certain: no G2 needed
+    bundle_doc(b, F061).data["cwe"] = ["CWE-862", "CWE-89"]
+    rederive(b, keys)
+    msgs = [m for m in pipeline_messages(b) if "K-015" in m]
+    assert msgs and "uncertain cwe_bucket" in msgs[0] and "rubric severity low" in msgs[0], msgs
+
+
+def test_the_reported_severity_is_unchanged(b, keys):
+    from vchlib import derive
+    from vchlib.context import Ctx
+    bundle_doc(b, F061).data["cwe"] = ["CWE-862", "CWE-89"]
+    rederive(b, keys)
+    cl = bundle_doc(b, K015).data
+    assert derive.bucket_uncertain(Ctx(b).ix, cl)
+    assert cl["severity"] == derive.rubric_severity(Ctx(b).ix, cl) == "critical"
+    assert not [i for i in run_all(b).issues if i.code == "E-CLUSTER-SEVERITY"]
+
+
+def test_the_documents_describe_the_protection_floor():
+    rules = doc("05-bias-calibration.md")
+    r0 = next(line for line in rules.splitlines() if line.startswith("| B 證據 | R0 |"))
+    assert "保護下限" in r0 and "`other`" in r0 and "兩個以上的桶" in r0, r0
+    assert "rubric 嚴重度為 critical／high（[08 §11.17](08-implementation-spec.md#1117-確定性輔助規則)，由程式依 inventory 計算" not in rules
+    assert "使用者決定 B3" in rules and "`rule_version` 升為 `05-v0.18`" in rules
+    spec = doc("08-implementation-spec.md")
+    assert "**桶由模型回報（已知限制）**" in spec and "`derive.protected_high_severity`" in spec
+    assert "達到保護下限" in doc("02-methodology.md")

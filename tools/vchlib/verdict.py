@@ -606,13 +606,15 @@ def verdict_inputs(c: Ctx, v: dict, cluster: dict) -> adj.Inputs:
     )
 
 
-HIGH_SEVERITIES = ("critical", "high")
+HIGH_SEVERITIES = derive.HIGH_SEVERITIES
 
 
 def high_severity(c: Ctx, cluster: dict) -> bool:
     """D2 (05-v0.16, user decision): the rubric severity (derive.rubric_severity, computed from the inventory, never the
-    severity a model reported) is critical or high; such a cluster is not rejected by R0 / R4 row 8 / R9 without a person."""
-    return derive.rubric_severity(c.ix, cluster) in HIGH_SEVERITIES
+    severity a model reported) is critical or high; such a cluster is not rejected by R0 / R4 row 8 / R9 without a person.
+    B3 (05-v0.18, user decision): the rubric's base score comes from the model-reported cwe_bucket, so a cluster whose
+    bucket is uncertain (`other`, or members in two or more buckets) is protected the same way (derive.protected_high_severity)."""
+    return derive.protected_high_severity(c.ix, cluster)
 
 
 def analyst_disagrees(c: Ctx, v: dict, cluster: dict) -> bool:
