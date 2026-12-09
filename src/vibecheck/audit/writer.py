@@ -3,9 +3,10 @@
 
 Each line is the compact JSON of one event. seq counts from 1; prev_hash is sha256(run_id) on the first line and the
 sha256 of the previous raw line after that (the validator's E-AUDIT-CHAIN). An audit_anchor carries the Z3 executor's
-countersignature over {domain, run_id, seq, prev_hash, event_sha256} (keys.crypto.anchor_payload). The signing key and
-the anchor counter come from the caller: the key until the Lite key store exists, the counter because it is Z3 state
-numbered across all runs of the engagement (E-AUDIT-ANCHOR-GAP).
+countersignature over {domain, run_id, seq, prev_hash, event_sha256} (keys.crypto.anchor_payload). The countersigner
+(audit.countersign; docs/08 section 11.19) numbers the anchor and signs it: the writer sends it the draft event and the
+lines since the run's last anchor, and writes the anchor only after it answers. The number is Z3 state, counted across
+all runs of the engagement and kept on disk (E-AUDIT-ANCHOR-GAP); until 2026-12-09 the caller passed it in.
 
 Every write holds the log's lock file (docs/08 section 7.4), re-reads the chain from the file and is flushed to disk
 before the lock is released, so two writers extend one chain instead of forking it. A log that does not end in a
@@ -20,7 +21,6 @@ the old line would let the caller go on with content the log does not hold.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import sys
@@ -33,16 +33,11 @@ from typing import Any
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ..keys import crypto
+from .countersign import AnchorCountersigner, CountersignRequest, complete
+from .countersign import event_line as _line
+from .countersign import sha256_text as _sha256
 
 Z3_ACTOR = {"kind": "system", "id": crypto.ANCHOR_SIGNER}
-
-
-def _sha256(text: str) -> str:
-    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def _line(event: dict[str, Any]) -> str:
-    return json.dumps(event, ensure_ascii=False, separators=(",", ":"))
 
 
 class AuditUnavailable(Exception):
@@ -55,10 +50,10 @@ class AuditConflict(Exception):
 
 def _content(event: dict[str, Any]) -> dict[str, Any]:
     """What an event says, without what depends on its place in the log or on when it was written: seq, prev_hash, ts
-    and the signatures over them (the event's own, and an anchor's Z3 countersignature)."""
+    and the signatures over them (the event's own, and an anchor's Z3 number and countersignature)."""
     payload = event.get("payload")
     if event.get("event_type") == "audit_anchor" and isinstance(payload, dict):
-        payload = {key: value for key, value in payload.items() if key != "z3_countersignature"}
+        payload = {key: value for key, value in payload.items() if key not in ("z3_countersignature", "anchor_counter")}
     return {"payload": payload, **{key: event.get(key) for key in ("event_type", "actor", "node", "zone", "payload_refs")}}
 
 
@@ -124,16 +119,28 @@ class AuditWriter:
 
         return self._commit(build)[0]
 
-    def anchor(self, *, ts: str, node: str, zone: str, reason: str, anchor_counter: int, key: Ed25519PrivateKey) -> dict[str, Any]:
-        """Write an audit_anchor countersigned with `key`; returns the run record's audit_anchors entry {seq, line_sha256}."""
-        def build(seq: int, prev: str) -> dict[str, Any]:
-            event = self._event(seq, prev, "audit_anchor", ts, Z3_ACTOR, node, zone,
-                                f"{self._run_id}:{node}:audit_anchor:{anchor_counter}",
-                                {"reason": reason, "anchor_counter": anchor_counter, "z3_countersignature": None}, ())
-            event["payload"]["z3_countersignature"] = crypto.countersign_anchor(event, key)
-            return event
+    def anchor(self, *, ts: str, node: str, zone: str, reason: str, countersigner: AnchorCountersigner,
+               anchor_id: str | None = None, timeout_s: float = 10.0) -> dict[str, Any]:
+        """Write an audit_anchor numbered and countersigned by `countersigner`; returns the run record's audit_anchors
+        entry {seq, line_sha256}.
 
-        event, line = self._commit(build)
+        `anchor_id` names the anchor within its node (default: the reason) and makes it idempotent: an anchor that is
+        already in the log under that name comes back as it is and the countersigner is not asked, so a node that runs
+        again uses up no number. A node that anchors more than once for one reason gives each anchor its own name (a
+        gate passes its gate_record_id). AnchorRejected and Z3Unavailable from the countersigner pass through, and
+        nothing is written."""
+        key = f"{self._run_id}:{node}:audit_anchor:{anchor_id or reason}"
+        with _locked(self._lock_path, self._lock_timeout):
+            seq, prev, written, since = self._tail()
+            draft = self._event(seq + 1, prev, "audit_anchor", ts, Z3_ACTOR, node, zone, key,
+                                {"reason": reason, "anchor_counter": None, "z3_countersignature": None}, ())
+            if key in written:
+                event, line = self._earlier(written, draft)
+            else:
+                response = countersigner.countersign(
+                    CountersignRequest(self._engagement_id, self._run_id, seq + 1, draft, since), timeout_s)
+                event = complete(draft, response)
+                line = self._write(event)
         return {"seq": event["seq"], "line_sha256": _sha256(line)}
 
     def _event(self, seq: int, prev: str, event_type: str, ts: str, actor: dict[str, str], node: str, zone: str,
@@ -147,36 +154,43 @@ class AuditWriter:
         """Under the lock: read where the chain stands, build (and sign) the next event against it, write it durably.
         An event whose idempotency_key is already in the log is not written: the earlier event and its line come back."""
         with _locked(self._lock_path, self._lock_timeout):
-            seq, prev, written = self._tail()
+            seq, prev, written, _ = self._tail()
             event = build(seq + 1, prev)
-            key = event["idempotency_key"]
-            if key in written:
-                earlier, earlier_line = written[key]
-                if _content(earlier) != _content(event):
-                    raise AuditConflict(f"{self._path}: idempotency_key {key!r} is already in the log (seq {earlier['seq']}) "
-                                        "with other content")
-                return earlier, earlier_line
-            line = _line(event)
-            try:
-                with self._path.open("ab") as log:
-                    log.write((line + "\n").encode("utf-8"))
-                    log.flush()
-                    os.fsync(log.fileno())
-            except OSError as error:
-                raise AuditUnavailable(f"{self._path}: write failed: {error}") from error
-        return event, line
+            if event["idempotency_key"] in written:
+                return self._earlier(written, event)
+            return event, self._write(event)
 
-    def _tail(self) -> tuple[int, str, dict[str, tuple[dict[str, Any], str]]]:
-        """The last seq, the hash the next event chains to and every idempotency_key's event and line, after checking
-        the log as it is on disk."""
+    def _earlier(self, written: dict[str, tuple[dict[str, Any], str]], event: dict[str, Any]) -> tuple[dict[str, Any], str]:
+        key = event["idempotency_key"]
+        earlier, earlier_line = written[key]
+        if _content(earlier) != _content(event):
+            raise AuditConflict(f"{self._path}: idempotency_key {key!r} is already in the log (seq {earlier['seq']}) "
+                                "with other content")
+        return earlier, earlier_line
+
+    def _write(self, event: dict[str, Any]) -> str:
+        line = _line(event)
+        try:
+            with self._path.open("ab") as log:
+                log.write((line + "\n").encode("utf-8"))
+                log.flush()
+                os.fsync(log.fileno())
+        except OSError as error:
+            raise AuditUnavailable(f"{self._path}: write failed: {error}") from error
+        return line
+
+    def _tail(self) -> tuple[int, str, dict[str, tuple[dict[str, Any], str]], list[str]]:
+        """The last seq, the hash the next event chains to, every idempotency_key's event and line and the lines since
+        the last audit_anchor, after checking the log as it is on disk."""
         prev = _sha256(self._run_id)
         try:
             text = self._path.read_bytes().decode("utf-8") if self._path.exists() else ""
         except (OSError, UnicodeDecodeError) as error:
             raise AuditUnavailable(f"{self._path}: cannot read the log: {error}") from error
         written: dict[str, tuple[dict[str, Any], str]] = {}
+        since: list[str] = []
         if not text:
-            return 0, prev, written
+            return 0, prev, written, since
         if not text.endswith("\n"):
             raise AuditUnavailable(f"{self._path}: the last line is unfinished (a write was cut short); not appending to it")
         number = 0
@@ -197,4 +211,5 @@ class AuditWriter:
             prev = _sha256(line)
             if isinstance(event.get("idempotency_key"), str):
                 written.setdefault(event["idempotency_key"], (event, line))
-        return number, prev, written
+            since = [] if event.get("event_type") == "audit_anchor" else [*since, line]
+        return number, prev, written, since

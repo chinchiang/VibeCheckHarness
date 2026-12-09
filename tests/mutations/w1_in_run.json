@@ -11,7 +11,7 @@
     {
       "name": "W1's tool results are not anchored",
       "file": "src/vibecheck/runs/w1.py",
-      "old": "    record[\"audit_anchors\"].append(writer.anchor(ts=at, node=\"W1\", zone=\"Z2\", reason=\"w1_tool_results\",\n                                                 anchor_counter=anchor_counter, key=key))\n",
+      "old": "    record[\"audit_anchors\"].append(writer.anchor(ts=at, node=\"W1\", zone=\"Z2\", reason=\"w1_tool_results\",\n                                                 countersigner=countersigner))\n",
       "new": "",
       "k": "passes_the_validator"
     },

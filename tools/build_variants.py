@@ -156,6 +156,10 @@ def v_lite(b: Bundle, keys) -> None:
     # r12: the MANUAL testcase is on the untested list (docs/02 B6, E-RUN-GAPS); a MANUAL entry keeps the run COMPLETED
     run["gaps"] = run.get("gaps", []) + [{"kind": "manual", "ref": "TC-027-01", "reason": "Lite 只允許 S0／S1：S2 的主動掃描改為人工執行"}]
     rm["gaps"] = run["gaps"]
+    # B4 (2026-12-08): a Lite G2 record is an acknowledgement, not a review (E-GATE-OUTCOME); the items stay in the report
+    for x in doc(b, "gate-record.g2.example.json").data["decisions"]:
+        x["decision"] = "needs_info"
+        x["note"] = "已讀，未經資安審查：" + (x.get("note") or "列入報告")
     _refresh_report(b, run["run_id"])
 
 

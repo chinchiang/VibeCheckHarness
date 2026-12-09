@@ -35,6 +35,62 @@
       "old": "的前導實驗比的就是這一項（③ 對 ②a），所以它也只是參考，不切換預設（2026-12-08，使用者決定）。",
       "new": "另有說明。",
       "k": "names_the_pilot_as_a_secondary_comparison"
+    },
+    {
+      "name": "a Lite G2 record may accept again",
+      "file": "tools/vchlib/checks_gates.py",
+      "old": "                    decided = sorted({x for x in decs if x != \"needs_info\"}, key=str)",
+      "new": "                    decided = sorted({x for x in decs if x not in (\"needs_info\", \"accept\")}, key=str)",
+      "k": "cannot_decide"
+    },
+    {
+      "name": "a Lite G2 record may reject again",
+      "file": "tools/vchlib/checks_gates.py",
+      "old": "                    decided = sorted({x for x in decs if x != \"needs_info\"}, key=str)",
+      "new": "                    decided = sorted({x for x in decs if x not in (\"needs_info\", \"reject\")}, key=str)",
+      "k": "cannot_decide"
+    },
+    {
+      "name": "the Lite rule refuses needs_info as well",
+      "file": "tools/vchlib/checks_gates.py",
+      "old": "                    decided = sorted({x for x in decs if x != \"needs_info\"}, key=str)",
+      "new": "                    decided = sorted(set(decs), key=str)",
+      "k": "needs_info_is_accepted"
+    },
+    {
+      "name": "the acknowledgement rule applies outside Lite",
+      "file": "tools/vchlib/checks_gates.py",
+      "old": "                if profile(c) == \"lite\":\n                    decided = sorted(",
+      "new": "                if True:\n                    decided = sorted(",
+      "k": "team_g2_record_still_decides"
+    },
+    {
+      "name": "the Lite variant keeps its accepts",
+      "file": "tools/build_variants.py",
+      "old": "        x[\"decision\"] = \"needs_info\"\n        x[\"note\"] = \"已讀，未經資安審查：\"",
+      "new": "        x[\"note\"] = \"已讀，未經資安審查：\"",
+      "k": "lite_variant_acknowledges"
+    },
+    {
+      "name": "docs/02 offers accept in Lite",
+      "file": "docs/02-methodology.md",
+      "old": "| G2 的決定 | **確認已讀**，只有 `needs_info`（",
+      "new": "| G2 的決定 | 只有 `accept`／`needs_info`（",
+      "k": "documents_describe_the_acknowledgement"
+    },
+    {
+      "name": "docs/07 allows approving everything at once",
+      "file": "docs/07-roadmap.md",
+      "old": "| **每次 run** | 確認已讀 W3 的待決叢集清單（",
+      "new": "| **每次 run** | 逐項決定 W3 的待決叢集（可一次全部核准；",
+      "k": "documents_describe_the_acknowledgement"
+    },
+    {
+      "name": "the report does not mark the Lite items",
+      "file": "docs/08-implementation-spec.md",
+      "old": "Lite 的 G2 項目標為「未經審查（使用者已讀）」：",
+      "new": "",
+      "k": "documents_describe_the_acknowledgement"
     }
   ]
 }

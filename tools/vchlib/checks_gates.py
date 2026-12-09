@@ -259,10 +259,15 @@ def g_gates(R: Report, c: Ctx):
                 R.check(rec.get("outcome") in ("APPROVED", "EXPIRED"), "E-GATE-OUTCOME", w,
                         f"G2 whole-gate outcome must be APPROVED or EXPIRED (per-item REJECTED/NEEDS_INFO live in decisions), not {rec.get('outcome')}")
                 # v0.7 (review r8 M3): in Lite the one person is not equipped to make a final rejection (R10 makes it final
-                # against votes and SARIF, and Lite has no S2 proof to overturn it): a dispute stays visible in the report
+                # against votes and SARIF, and Lite has no S2 proof to overturn it): a dispute stays visible in the report.
+                # B4 (2026-12-08, user decision): nor is an accept a review. accept and needs_info have the same effect
+                # downstream (the cluster keeps its status and becomes a seed threat), so an accept only made the record
+                # look reviewed. A Lite G2 record is an acknowledgement: the person confirms having read the queue.
                 if profile(c) == "lite":
-                    R.check("reject" not in decs, "E-GATE-OUTCOME", w,
-                            "assurance_profile lite: G2 decides accept / needs_info only; a reject is final and needs a security reviewer (docs/02 §1.7)")
+                    decided = sorted({x for x in decs if x != "needs_info"}, key=str)
+                    R.check(not decided, "E-GATE-OUTCOME", w,
+                            f"assurance_profile lite: G2 is an acknowledgement, every decision is needs_info (read, not reviewed), "
+                            f"not {', '.join(repr(x) for x in decided)}; accepting or rejecting a cluster needs a security reviewer (docs/02 §1.7)")
             if gate in ("G1", "G5") and rec.get("outcome") == "APPROVED":
                 R.check(all(x == "accept" for x in decs), "E-GATE-OUTCOME", w, "APPROVED with non-accept decisions")
             if gate == "GB":

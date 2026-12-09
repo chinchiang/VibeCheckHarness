@@ -11,14 +11,14 @@
     {
       "name": "a reopened log restarts its numbering",
       "file": "src/vibecheck/audit/writer.py",
-      "old": "        return number, prev, written\n",
-      "new": "        return 0, prev, written\n",
+      "old": "        return number, prev, written, since\n",
+      "new": "        return 0, prev, written, since\n",
       "k": "anchored_run_created"
     },
     {
       "name": "an anchor is written without the Z3 countersignature",
-      "file": "src/vibecheck/audit/writer.py",
-      "old": "        event[\"payload\"][\"z3_countersignature\"] = crypto.countersign_anchor(event, key)\n",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "    event[\"payload\"][\"z3_countersignature\"] = response.countersignature\n",
       "new": "",
       "k": "anchored_run_created"
     },

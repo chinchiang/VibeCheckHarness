@@ -13,7 +13,7 @@ import os
 import shutil
 
 import pytest
-from test_gate_writer import RUN_ID, Run, fresh_engagement, key, semantic_errors
+from test_gate_writer import RUN_ID, Run, fresh_engagement, semantic_errors
 from test_mvp0a_toolresults import CASES, FIXTURES, run as run_mvp0a_w1
 from vchlib.bundle import load_bundle
 from vchlib.sarif import export_sarif
@@ -39,8 +39,8 @@ def w1_run(tmp_path, results):
     run.claim()
     run.g0a()
     run.g1()
-    clusters = record_w1(run.writer, run.record, results, at=W1_AT, anchor_counter=run.next_counter(),
-                         key=key("z3_executor"), next_cluster_number=next_cluster_number(run.root))
+    clusters = record_w1(run.writer, run.record, results, at=W1_AT, countersigner=run.z3(),
+                         next_cluster_number=next_cluster_number(run.root))
     for cluster in clusters:
         (run.examples / f"cluster.{cluster['cluster_id'].lower()}.example.json").write_text(
             json.dumps(cluster, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

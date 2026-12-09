@@ -1,0 +1,145 @@
+{
+  "tests": "tests/test_anchor_countersigner.py",
+  "mutations": [
+    {
+      "name": "the engagement's number is not stored",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "        state[\"engagements\"][eid] = counter\n",
+      "new": "",
+      "k": "numbers_an_engagements_anchors"
+    },
+    {
+      "name": "the state is not saved",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "                self._save(state)\n",
+      "new": "",
+      "k": "survives_a_restart"
+    },
+    {
+      "name": "one numbering for every engagement",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "        counter = state[\"engagements\"].get(eid, 0) + 1",
+      "new": "        counter = max(state[\"engagements\"].values(), default=0) + 1",
+      "k": "each_engagement_has_its_own_numbering"
+    },
+    {
+      "name": "the number is added after signing",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "        event[\"payload\"][\"anchor_counter\"] = counter\n        response = CountersignResponse(counter, crypto.countersign_anchor(event, self.key))",
+      "new": "        response = CountersignResponse(counter, crypto.countersign_anchor(event, self.key))",
+      "k": "countersignature_is_over_the_numbered_event"
+    },
+    {
+      "name": "the stored signature is reordered",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "json.dump(state, handle, ensure_ascii=False)",
+      "new": "json.dump(state, handle, ensure_ascii=False, sort_keys=True)",
+      "k": "died_after_the_answer"
+    },
+    {
+      "name": "a repeated request is not recognised",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "        if last is not None and last[\"request\"] == request_key:",
+      "new": "        if False:",
+      "k": "same_request_gets_the_same_answer"
+    },
+    {
+      "name": "an anchor before the last one is not a regression",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "        if last is not None and request.seq <= last[\"seq\"]:",
+      "new": "        if False:",
+      "k": "would_rewrite_an_anchored_line"
+    },
+    {
+      "name": "the lines are not chained",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "            if event.get(\"seq\") != seq + 1 or event.get(\"prev_hash\") != prev:",
+      "new": "            if False:",
+      "k": "do_not_follow_the_last_anchor"
+    },
+    {
+      "name": "the anchor need not follow the last line",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "        if request.seq != seq + 1 or draft.get(\"prev_hash\") != prev:",
+      "new": "        if request.seq != seq + 1:",
+      "k": "do_not_follow_the_last_anchor"
+    },
+    {
+      "name": "an unknown run is not told apart",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "        if last is None and seq == 0 and request.seq != 1:",
+      "new": "        if False:",
+      "k": "must_start_at_the_first_line"
+    },
+    {
+      "name": "a draft may carry a number",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "                and payload.get(\"anchor_counter\") is None and payload.get(\"z3_countersignature\") is None",
+      "new": "                and payload.get(\"z3_countersignature\") is None",
+      "k": "not_a_draft_anchor_of_its_run"
+    },
+    {
+      "name": "the draft's run is not compared",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "draft.get(\"event_type\") == \"audit_anchor\" and draft.get(\"run_id\") == rid",
+      "new": "draft.get(\"event_type\") == \"audit_anchor\"",
+      "k": "not_a_draft_anchor_of_its_run"
+    },
+    {
+      "name": "a run may change its engagement",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "        if last is not None and last[\"engagement_id\"] != eid:",
+      "new": "        if False:",
+      "k": "cannot_move_to_another_engagement"
+    },
+    {
+      "name": "any state file version is read",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "state.get(\"version\") == STATE_VERSION and isinstance(state.get(\"engagements\"), dict)",
+      "new": "isinstance(state.get(\"engagements\"), dict)",
+      "k": "damaged_state_file"
+    },
+    {
+      "name": "an unreadable state file starts again from 1",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "            raise Z3Unavailable(f\"{self._path}: cannot read the countersigner's state: {error}\") from error",
+      "new": "            return {\"version\": STATE_VERSION, \"engagements\": {}, \"runs\": {}}",
+      "k": "damaged_state_file"
+    },
+    {
+      "name": "the writer asks for a number it already has",
+      "file": "src/vibecheck/audit/writer.py",
+      "old": "            if key in written:\n                event, line = self._earlier(written, draft)",
+      "new": "            if False:\n                event, line = self._earlier(written, draft)",
+      "k": "does_not_ask_the_countersigner"
+    },
+    {
+      "name": "the number counts as the caller's content",
+      "file": "src/vibecheck/audit/writer.py",
+      "old": "if key not in (\"z3_countersignature\", \"anchor_counter\")}",
+      "new": "if key != \"z3_countersignature\"}",
+      "k": "does_not_ask_the_countersigner"
+    },
+    {
+      "name": "the writer sends the whole log",
+      "file": "src/vibecheck/audit/writer.py",
+      "old": "            since = [] if event.get(\"event_type\") == \"audit_anchor\" else [*since, line]",
+      "new": "            since = [*since, line]",
+      "k": "sends_the_lines_since_the_last_anchor"
+    },
+    {
+      "name": "every anchor of a node has the same name",
+      "file": "src/vibecheck/audit/writer.py",
+      "old": "        key = f\"{self._run_id}:{node}:audit_anchor:{anchor_id or reason}\"",
+      "new": "        key = f\"{self._run_id}:{node}:audit_anchor:{reason}\"",
+      "k": "names_each_of_its_anchors"
+    },
+    {
+      "name": "the command line does not ask for the state file",
+      "file": "src/vibecheck/__main__.py",
+      "old": "            if args.z3_key is None or args.anchor_state is None:",
+      "new": "            if args.z3_key is None:",
+      "k": "command_line_takes_the_state_file"
+    }
+  ]
+}

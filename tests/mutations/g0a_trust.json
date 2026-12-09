@@ -74,29 +74,29 @@
   {
    "name": "G0a takes a TEST ONLY Z3 key",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    _refuse_test_keys(allow_test_keys, z3_key=z3_key)\n    rid = record[\"run_id\"]\n    engagement, registry, toolkit",
+   "old": "    _refuse_test_keys(allow_test_keys, **_local_key(countersigner))\n    rid = record[\"run_id\"]\n    engagement, registry, toolkit",
    "new": "    rid = record[\"run_id\"]\n    engagement, registry, toolkit",
    "k": "refused_by_default"
   },
   {
    "name": "G1 takes TEST ONLY keys",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    _refuse_test_keys(allow_test_keys, z3_key=z3_key, **{f\"the key of approver {a.person_id}\": a.key for a in approvers})\n",
+   "old": "    _refuse_test_keys(allow_test_keys, **_local_key(countersigner), **{f\"the key of approver {a.person_id}\": a.key for a in approvers})\n",
    "new": "",
    "k": "refused_by_default"
   },
   {
    "name": "G1 does not look at the approvers' keys",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    _refuse_test_keys(allow_test_keys, z3_key=z3_key, **{f\"the key of approver {a.person_id}\": a.key for a in approvers})\n",
-   "new": "    _refuse_test_keys(allow_test_keys, z3_key=z3_key)\n",
+   "old": "    _refuse_test_keys(allow_test_keys, **_local_key(countersigner), **{f\"the key of approver {a.person_id}\": a.key for a in approvers})\n",
+   "new": "    _refuse_test_keys(allow_test_keys, **_local_key(countersigner))\n",
    "k": "refused_by_default"
   },
   {
    "name": "G0a allows TEST ONLY keys by default",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "z3_key: Ed25519PrivateKey, allow_test_keys: bool = False) -> dict[str, Any]:\n    \"\"\"Verify the engagement",
-   "new": "z3_key: Ed25519PrivateKey, allow_test_keys: bool = True) -> dict[str, Any]:\n    \"\"\"Verify the engagement",
+   "old": "countersigner: AnchorCountersigner, allow_test_keys: bool = False) -> dict[str, Any]:\n    \"\"\"Verify the engagement",
+   "new": "countersigner: AnchorCountersigner, allow_test_keys: bool = True) -> dict[str, Any]:\n    \"\"\"Verify the engagement",
    "k": "refused_by_default"
   },
   {

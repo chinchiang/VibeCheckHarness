@@ -13,10 +13,9 @@ import json
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ..aggregator.rules import RULE_VERSION
-from ..audit import AuditWriter
+from ..audit import AnchorCountersigner, AuditWriter
 from ..keys import yamlstrict
 from ..keys.canonical import content_hash
 from ..models import validate_record
@@ -126,7 +125,7 @@ def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, plan: s
     return record
 
 
-def start_audit_log(writer: AuditWriter, record: dict[str, Any], *, at: str, anchor_counter: int, key: Ed25519PrivateKey) -> None:
+def start_audit_log(writer: AuditWriter, record: dict[str, Any], *, at: str, countersigner: AnchorCountersigner) -> None:
     """Write run_created (it pins the commit and the baseline, E-RUN-COMMIT) and anchor it; the run record names the anchor."""
     rid = record["run_id"]
     writer.append("run_created", ts=at, actor={"kind": "system", "id": "run-controller"}, node="START", zone="Z1",
@@ -134,7 +133,7 @@ def start_audit_log(writer: AuditWriter, record: dict[str, Any], *, at: str, anc
                   payload={"run_kind": record["run_kind"], "trigger": record["trigger"], "repo_commit": record["repo_commit"],
                            "baseline_run_id": record["baseline_run_id"]})
     record["audit_anchors"].append(writer.anchor(ts=at, node="START", zone="Z1", reason="run_created",
-                                                 anchor_counter=anchor_counter, key=key))
+                                                 countersigner=countersigner))
 
 
 def write_run(path: Path, record: dict[str, Any]) -> None:

@@ -90,7 +90,7 @@ def cli_run_init(root, tmp_path, key_path, capsys):
     log = tmp_path / "audit.jsonl"
     argv = ["run", "init", "--root", str(root), "--run-id", "run-2026-12-08-key", "--repo-commit", "0" * 40,
             "--trigger", "manual", "--out", str(tmp_path / "run.json"), "--audit-log", str(log), "--z3-key", str(key_path),
-            "--anchor-counter", "1", "--at", "2026-10-20T10:00:00+08:00"]
+            "--anchor-state", str(tmp_path / "z3-state.json"), "--at", "2026-10-20T10:00:00+08:00"]
     code = None
     try:
         cli.main(argv)
@@ -262,8 +262,7 @@ def test_the_same_job_still_gets_its_recorded_result(tmp_path):
 
 def g1(run, invariants):
     return decide_g1(run.root, run.writer, run.record, invariants=invariants, approvers=[Approver("frank", "app_owner", key("frank"))],
-                     gate_record_id="GR-G1-gates", opened_at=T2, at=T3, anchor_counter=run.next_counter(),
-                     z3_key=key("z3_executor"), allow_test_keys=True)
+                     gate_record_id="GR-G1-gates", opened_at=T2, at=T3, countersigner=run.z3(), allow_test_keys=True)
 
 
 @pytest.mark.parametrize("how", ["dotdot", "absolute", "symlink"])

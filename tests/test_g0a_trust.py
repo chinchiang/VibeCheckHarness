@@ -74,7 +74,7 @@ def g0a(root, **options):
     run = Run(root)
     run.claim()
     record = run.store(verify_g0a(run.root, run.writer, run.record, gate_record_id="GR-G0a-gates", opened_at=T0, at=T1,
-                                  anchor_counter=run.next_counter(), z3_key=options.pop("z3_key", key("z3_executor")),
+                                  countersigner=run.z3(options.pop("z3_key", None)),
                                   **{"allow_test_keys": True, **options}))
     return run, record
 
@@ -147,7 +147,7 @@ def test_an_engagement_without_a_signature_cannot_be_verified(tmp_path):
     run.claim()
     try:
         got = verify_g0a(run.root, run.writer, run.record, gate_record_id="GR-G0a-gates", opened_at=T0, at=T1,
-                         anchor_counter=run.next_counter(), z3_key=key("z3_executor"), allow_test_keys=True)
+                         countersigner=run.z3(), allow_test_keys=True)
     except Exception as exc:  # noqa: BLE001 - the test is about which exception
         got = exc
     assert isinstance(got, ValueError) and "carries no signature" in str(got), repr(got)
@@ -219,7 +219,7 @@ def test_a_key_that_ends_after_the_first_verification_does_not_undo_it(tmp_path,
     assert first["outcome"] == "VERIFIED"
     change(root)
     again = verify_g0a(run.root, run.writer, run.record, gate_record_id="GR-G0a-again", opened_at=LATER, at=LATER,
-                       anchor_counter=run.next_counter(), z3_key=key("z3_executor"), allow_test_keys=True)
+                       countersigner=run.z3(), allow_test_keys=True)
     assert again["outcome"] == "VERIFIED" and reasons(again) == {"frank": None, "carol": None}
 
 
@@ -228,7 +228,7 @@ def test_a_failed_verification_is_not_a_first_verification(tmp_path):
     expire("frank", "2026-10-01T00:00:00+08:00")(root)
     run, first = g0a(root)
     again = verify_g0a(run.root, run.writer, run.record, gate_record_id="GR-G0a-again", opened_at=LATER, at=LATER,
-                       anchor_counter=run.next_counter(), z3_key=key("z3_executor"), allow_test_keys=True)
+                       countersigner=run.z3(), allow_test_keys=True)
     assert first["outcome"] == again["outcome"] == "VERIFY_FAILED"
     assert reasons(again) == {"frank": "key_not_valid_at_verification", "carol": None}
 
@@ -240,7 +240,7 @@ def test_a_changed_engagement_is_verified_for_the_first_time_again(tmp_path):
     edit_engagement(root, lambda d: d.update(purpose="another engagement"))
     try:
         again = verify_g0a(run.root, run.writer, run.record, gate_record_id="GR-G0a-again", opened_at=LATER, at=LATER,
-                           anchor_counter=run.next_counter(), z3_key=key("z3_executor"), allow_test_keys=True)
+                           countersigner=run.z3(), allow_test_keys=True)
     except AuditConflict as refused:      # the second verification reused the keys of the first one's events
         again = refused
     assert not isinstance(again, AuditConflict), again
@@ -266,7 +266,7 @@ def test_test_keys_are_refused_by_default(tmp_path):
     run.claim()
     with pytest.raises(ValueError, match="z3_key is the published TEST ONLY key 'z3_executor'"):
         verify_g0a(run.root, run.writer, run.record, gate_record_id="GR-G0a-gates", opened_at=T0, at=T1,
-                   anchor_counter=run.next_counter(), z3_key=key("z3_executor"))
+                   countersigner=run.z3())
     assert run.record["gate_records"] == []
     run.g0a()
     frank, real = Approver("frank", "app_owner", key("frank")), Ed25519PrivateKey.generate()
@@ -274,7 +274,7 @@ def test_test_keys_are_refused_by_default(tmp_path):
                                   (Approver("frank", "app_owner", real), key("z3_executor"), "z3_key is the published TEST ONLY key")):
         with pytest.raises(ValueError, match=message):
             decide_g1(run.root, run.writer, run.record, invariants=INVARIANTS, approvers=[approver], gate_record_id="GR-G1-gates",
-                      opened_at=T2, at=T3, anchor_counter=run.counter, z3_key=z3)
+                      opened_at=T2, at=T3, countersigner=run.z3(z3))
     assert [g["gate"] for g in run.record["gate_records"]] == ["G0a"]
 
 
@@ -294,7 +294,7 @@ def cli(tmp_path, *extra):
     return subprocess.run(
         [sys.executable, "-m", "vibecheck", "run", "init", "--root", str(ROOT), "--run-id", "run-2026-12-07-keys",
          "--repo-commit", "0123456789abcdef0123456789abcdef01234567", "--trigger", "manual", "--out", str(tmp_path / "run.json"),
-         "--audit-log", str(tmp_path / "audit.jsonl"), "--z3-key", str(Z3_KEY), "--anchor-counter", "1",
+         "--audit-log", str(tmp_path / "audit.jsonl"), "--z3-key", str(Z3_KEY), "--anchor-state", str(tmp_path / "z3-state.json"),
          "--at", "2026-12-07T10:00:00+08:00", *extra], cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
 
 
