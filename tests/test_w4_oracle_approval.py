@@ -63,9 +63,9 @@ def gate_errors(b):
 
 # ================================================================ the rule
 def test_the_rule_version_is_05_v0_17_and_the_examples_are_clean(b):
-    assert adj.RULE_VERSION == "05-v0.17"
+    assert adj.RULE_VERSION == "05-v0.18"
     assert run_all(b).errors == []
-    assert {d.data.get("rule_version") for d in b.docs if d.kind in ("verdict", "run")} == {"05-v0.17"}
+    assert {d.data.get("rule_version") for d in b.docs if d.kind in ("verdict", "run")} == {"05-v0.18"}
 
 
 def test_g2_acceptance_alone_does_not_make_an_llm_written_w4_fail_proof(b):

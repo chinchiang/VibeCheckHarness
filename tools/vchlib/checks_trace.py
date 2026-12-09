@@ -620,7 +620,7 @@ def check_report_queues(R: Report, c: Ctx, w: str, rm: dict, status: dict):
                     f"over_cap_items: seed {sd.get('seed_id')} (threat {sd.get('threat_id')}) is over_cap at G3 but not listed")
 
 
-HIGH_SEVERITIES = ("critical", "high")
+HIGH_SEVERITIES = derive.HIGH_SEVERITIES
 EMPTY_DOC = Doc("", "", {}, None)
 
 
@@ -676,14 +676,17 @@ def pipeline_checks(R: Report, c: Ctx):
                     continue
                 w_status = w_status_of.get(k)
                 w3_status, sev = w3_status_of.get(k), derive.rubric_severity(c.ix, cl)
+                # B3 (05-v0.18): the protection floor, not the reported severity, routes G2; an uncertain bucket
+                # (`other`, or members in two or more buckets) counts as high (derive.protected_high_severity)
+                uncertain = derive.bucket_uncertain(c.ix, cl)
                 # r11: a cluster nobody outside its families can check (no_eligible_verifier) is decided by people too:
                 # its LIKELY (R6) rests on reporters alone, and a same-family member can have voided a refute (R15)
                 no_elig = w3_status not in (None, "REJECTED") and derived_no_eligible_verifier(c, cl)
-                if w3_status == "DISPUTED" or (w3_status == "UNCORROBORATED" and sev in HIGH_SEVERITIES) or no_elig:
+                if w3_status == "DISPUTED" or (w3_status == "UNCORROBORATED" and (sev in HIGH_SEVERITIES or uncertain)) or no_elig:
                     rec, _ = g2_latest(c, cl)
                     R.check(rec is not None or k in over_cap_g2, "E-PIPELINE", w,
-                            f"{k} is {w3_status} after W3 (rubric severity {sev}{', no eligible verifier' if no_elig else ''}) "
-                            "but has no G2 decision and is not over_cap")
+                            f"{k} is {w3_status} after W3 (rubric severity {sev}{', uncertain cwe_bucket' if uncertain else ''}"
+                            f"{', no eligible verifier' if no_elig else ''}) but has no G2 decision and is not over_cap")
                 status = (heads.get(k) or {}).get("status")
                 if status != "REJECTED":
                     R.check(k in seeded or k in report_only, "E-PIPELINE", w,

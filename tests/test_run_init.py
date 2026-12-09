@@ -50,7 +50,7 @@ def test_a_white_box_run_starts_with_a_manifest_the_validator_accepts(tmp_path):
     assert run["config_refs"]["invariants"] == {"state": "pending", "expected_node": "G1"}
     assert run["config_refs"]["seed_manifest"]["state"] == "not_applicable"
     assert run["config_refs"]["models"]["path"] == "docs/examples/models.yaml"
-    assert (run["rule_version"], run["status"], run["current_node"]) == ("05-v0.17", "RUNNING", "run_init")
+    assert (run["rule_version"], run["status"], run["current_node"]) == ("05-v0.18", "RUNNING", "run_init")
     assert errors_of(root) == []
 
 

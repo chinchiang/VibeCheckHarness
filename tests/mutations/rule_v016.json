@@ -6,8 +6,8 @@
     {"name": "D2: Lane A rejects a high-severity cluster", "file": "tools/vchlib/adjudicate.py", "old": "        if r0_applies(x) and not x.high_severity:", "new": "        if r0_applies(x):", "k": "lane_a_reports_a_high_severity"},
     {"name": "D2: high severity sends everything to DISPUTED", "file": "tools/vchlib/adjudicate.py", "old": "    if r0_applies(x):\n        if x.high_severity:", "new": "    if r0_applies(x) or x.high_severity:\n        if x.high_severity:", "k": "high_severity_changes_nothing_else"},
     {"name": "D2: the severity is never derived", "file": "tools/vchlib/verdict.py", "old": "        high_severity=high_severity(c, cluster),", "new": "        high_severity=False,", "k": "severity_is_the_rubric_severity"},
-    {"name": "D2: only critical counts", "file": "tools/vchlib/verdict.py", "old": "HIGH_SEVERITIES = (\"critical\", \"high\")", "new": "HIGH_SEVERITIES = (\"critical\",)", "k": "severity_is_the_rubric_severity"},
-    {"name": "D2: medium counts as high", "file": "tools/vchlib/verdict.py", "old": "HIGH_SEVERITIES = (\"critical\", \"high\")", "new": "HIGH_SEVERITIES = (\"critical\", \"high\", \"medium\")", "k": "severity_is_the_rubric_severity"},
+    {"name": "D2: only critical counts", "file": "tools/vchlib/derive.py", "old": "HIGH_SEVERITIES = (\"critical\", \"high\")", "new": "HIGH_SEVERITIES = (\"critical\",)", "k": "severity_is_the_rubric_severity"},
+    {"name": "D2: medium counts as high", "file": "tools/vchlib/derive.py", "old": "HIGH_SEVERITIES = (\"critical\", \"high\")", "new": "HIGH_SEVERITIES = (\"critical\", \"high\", \"medium\")", "k": "severity_is_the_rubric_severity"},
     {"name": "D2: row 17 is provisional", "file": "tools/vchlib/verdict.py", "old": "(1, 2, 3, 4, 5, 10, 14, 15, 16, 17)", "new": "(1, 2, 3, 4, 5, 10, 14, 15, 16)", "k": "row_17_is_not_provisional"},
     {"name": "D4: the disagreement vetoes again", "file": "tools/vchlib/derive.py", "old": "    noted = f\"; {ANALYST_DISAGREES}: {disagreement}\" if disagreement else \"\"\n", "new": "    noted = \"\"\n    if disagreement:\n        return \"E_inc\", disagreement\n", "k": "disagreeing_analyst_keeps"},
     {"name": "D4: an unregistered result survives a disagreement", "file": "tools/vchlib/derive.py", "old": "    return \"E_inc\", disagreement or \"no pre-registered interpretation, independent authors or eligible analyst\"", "new": "    return cls, \"qualified PASS\"", "k": "still_makes_an_unregistered"},
@@ -26,6 +26,6 @@
     {"name": "D6: only p_u is recognised", "file": "tools/vchlib/checks_calibration.py", "old": "BOUND_CLAIM_RE = re.compile(r\"p_u|上界|upper\\s+bound|信賴\", re.IGNORECASE)", "new": "BOUND_CLAIM_RE = re.compile(r\"p_u\", re.IGNORECASE)", "k": "stated_bound_on_a_weak_pass"},
     {"name": "D6: every reason is refused", "file": "tools/vchlib/checks_calibration.py", "old": "BOUND_CLAIM_RE = re.compile(r\"p_u|上界|upper\\s+bound|信賴\", re.IGNORECASE)", "new": "BOUND_CLAIM_RE = re.compile(r\"\", re.IGNORECASE)", "k": "plain_reason_on_a_weak_pass"},
     {"name": "D6: the schema forgets the class", "file": "docs/schemas/verdict.schema.json", "old": "                \"E_pass\",\n                \"E_pass_weak\",\n", "new": "                \"E_pass\",\n", "k": "schema_knows"},
-    {"name": "the rule version is 05-v0.15 again", "file": "tools/vchlib/adjudicate.py", "old": "RULE_VERSION = \"05-v0.17\"", "new": "RULE_VERSION = \"05-v0.15\"", "k": "rule_version_and_the_examples"}
+    {"name": "the rule version is 05-v0.15 again", "file": "tools/vchlib/adjudicate.py", "old": "RULE_VERSION = \"05-v0.18\"", "new": "RULE_VERSION = \"05-v0.15\"", "k": "rule_version_and_the_examples"}
   ]
 }

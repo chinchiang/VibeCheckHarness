@@ -415,6 +415,34 @@ def rubric_severity(ix: Index, cluster: dict) -> str:
     return RUBRIC_LEVELS[max(0, min(4, score))]
 
 
+HIGH_SEVERITIES = ("critical", "high")
+UNCERTAIN_BUCKET = "other"
+
+
+def member_buckets(ix: Index, cluster: dict) -> set[str]:
+    """The CWE buckets (facets.CWE_BUCKETS) of the CWEs the cluster's member findings list; a CWE not listed there adds none."""
+    from . import facets
+    out: set[str] = set()
+    for fid in cluster.get("member_finding_ids") or []:
+        for x in (ix.finding(fid) or {}).get("cwe") or []:
+            if isinstance(x, str) and x in facets.CWE_BUCKETS:
+                out.add(facets.CWE_BUCKETS[x])
+    return out
+
+
+def bucket_uncertain(ix: Index, cluster: dict) -> bool:
+    """B3 (05-v0.18, user decision 2026-12-08): the cluster's cwe_bucket is reported by a model, and the rubric's base score
+    comes from it. The bucket is uncertain when it is `other` (base score 1) or the members' CWEs fall in two or more buckets."""
+    return cluster.get("cwe_bucket") == UNCERTAIN_BUCKET or len(member_buckets(ix, cluster)) >= 2
+
+
+def protected_high_severity(ix: Index, cluster: dict) -> bool:
+    """B3 (05-v0.18): the protection floor. A cluster counts as high severity for automatic rejection (R0 / R4 row 8 / R9)
+    and G2 routing when its rubric severity is critical / high, or its bucket is uncertain (bucket_uncertain). The
+    severity a report shows stays rubric_severity (E-CLUSTER-SEVERITY); only the protection decisions use this floor."""
+    return rubric_severity(ix, cluster) in HIGH_SEVERITIES or bucket_uncertain(ix, cluster)
+
+
 def slice_identity(files, redaction_map_sha256, prompt_template_sha256) -> str:
     """E6 (H-E3): slice_id = sha256(JCS({files, redaction_map_sha256, prompt_template_sha256}))."""
     return sha256_ref(jcs({"files": files, "redaction_map_sha256": redaction_map_sha256,

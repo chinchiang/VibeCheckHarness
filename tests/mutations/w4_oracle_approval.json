@@ -144,7 +144,7 @@
   {
    "name": "the rule version is 05-v0.16 again",
    "file": "tools/vchlib/adjudicate.py",
-   "old": "RULE_VERSION = \"05-v0.17\"",
+   "old": "RULE_VERSION = \"05-v0.18\"",
    "new": "RULE_VERSION = \"05-v0.16\"",
    "k": "rule_version_is_05_v0_17"
   },

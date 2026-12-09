@@ -68,7 +68,7 @@
       "image_digest": "sha256:1e258df8ecd74dbdd562b48004a062673323a48c986c945049e63c119a346867"
     }
   ],
-  "rule_version": "05-v0.17",
+  "rule_version": "05-v0.18",
   "roe_ref": "sha256:f5c5bf4e931362fa29f6dc7329fe8250ba427cab60fa85bd5123b88031dcf1c1",
   "repo_commit": "7d3e1a0c4b2e9f6d1a8c3b5e7f9a2d4c6e8b0f1a",
   "owasp_llm_version": "2026",
@@ -297,15 +297,15 @@
     },
     {
       "seq": 26,
-      "line_sha256": "sha256:c6d96a7e0f05e474a1c2a8d6a2725c3154d1223ea469304de5b741799492ef53"
+      "line_sha256": "sha256:e3a093c759fca26957f0a1d02398f8e999c634006186a1271bb236a9bd39468d"
     },
     {
       "seq": 29,
-      "line_sha256": "sha256:a524fa0d320a7f5248bddc35f4e574bbba3d6567b0540fba175f9ce9dd40c962"
+      "line_sha256": "sha256:96811c596eb8253b61faef3a40f5a9cdbfd5b8b6bcd75adb9dd21c6a9b6f3184"
     },
     {
       "seq": 34,
-      "line_sha256": "sha256:362384901dadab8a59f9ec1a398b477798069675aa688ac3f35c3826091de85e"
+      "line_sha256": "sha256:8d3454530aca2e9edc27362422aa41faca3e52b2fd9ee6f9aba2aead0d6bda8c"
     }
   ],
   "errors": [],

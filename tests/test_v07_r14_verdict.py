@@ -53,8 +53,8 @@ def text(rel):
 
 
 def test_the_examples_are_clean_and_the_rule_version_is_05_v0_15(b):
-    assert adj.RULE_VERSION == "05-v0.17" and run_all(b).errors == []
-    assert {d.data.get("rule_version") for d in b.docs if d.kind in ("verdict", "run")} == {"05-v0.17"}
+    assert adj.RULE_VERSION == "05-v0.18" and run_all(b).errors == []
+    assert {d.data.get("rule_version") for d in b.docs if d.kind in ("verdict", "run")} == {"05-v0.18"}
 
 
 # ================================================================ B1. the required testcases follow the carried_from chain

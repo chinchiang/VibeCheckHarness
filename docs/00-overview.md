@@ -2,7 +2,7 @@
 
 > 這份總覽給第一次讀的人：這套工具包要做什麼、流程怎麼走、哪些步驟是程式、哪些是 LLM、哪些一定要人，以及依角色該先讀哪幾份文件。細節都在後面的文件裡，這裡只放連結，不重複規則。標記說明見 [README](../README.md#標記說明)。
 >
-> **狀態**：設計文件 v0.5（第十四輪審查與 2026-11-22 內部審查後，裁決規則版本 `05-v0.17`）。工具包**部分實作**：repo 內有資料模型、驗證程式與參考演算法（`tools/vchlib`）、MVP-0a 的確定性本機掃描（`vibecheck-mvp0a`，[mvp0a-local](mvp0a-local.md)），以及 runtime（`src/vibecheck`）的一部分——run 紀錄與 `vibecheck run init`、稽核寫入與錨定、G0a／G1 的關卡紀錄、W1 工具結果進入 run、Z3 的 job 帳本與派送日誌、金鑰與正規化、由 schema 產生的模型。LangGraph 流程、所有用到 LLM 的節點、W0／W2～W5 在 run 內的串接、黑箱階段（B0～B6）、Scope Proxy、Sandbox 與 Model Gateway 都還沒有；各項的狀態見 [09 待辦清單](09-backlog.md) 與 GitHub Issues。
+> **狀態**：設計文件 v0.5（第十四輪審查與 2026-11-22 內部審查後，裁決規則版本 `05-v0.18`）。工具包**部分實作**：repo 內有資料模型、驗證程式與參考演算法（`tools/vchlib`）、MVP-0a 的確定性本機掃描（`vibecheck-mvp0a`，[mvp0a-local](mvp0a-local.md)），以及 runtime（`src/vibecheck`）的一部分——run 紀錄與 `vibecheck run init`、稽核寫入與錨定、G0a／G1 的關卡紀錄、W1 工具結果進入 run、Z3 的 job 帳本與派送日誌、金鑰與正規化、由 schema 產生的模型。LangGraph 流程、所有用到 LLM 的節點、W0／W2～W5 在 run 內的串接、黑箱階段（B0～B6）、Scope Proxy、Sandbox 與 Model Gateway 都還沒有；各項的狀態見 [09 待辦清單](09-backlog.md) 與 GitHub Issues。
 
 ## 1. 它是什麼、不是什麼
 
