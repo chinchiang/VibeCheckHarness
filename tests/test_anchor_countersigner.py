@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from vibecheck import __main__ as cli  # noqa: E402
 from vibecheck.audit import (AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, CountersignRequest, LocalCountersigner,  # noqa: E402
                              Z3Unavailable)
-from vibecheck.audit.countersign import event_line, sha256_text  # noqa: E402
+from vibecheck.audit.countersign import complete, event_line, sha256_text  # noqa: E402
 from vibecheck.keys import crypto  # noqa: E402
 
 Z3_KEY = ROOT / "tests" / "fixtures" / "TEST_ONLY_private_keys" / "z3_executor.TEST_ONLY.pem"
@@ -170,6 +170,82 @@ def test_a_writer_that_died_after_the_answer_gets_the_same_number(tmp_path, monk
     anchor(writer(tmp_path), countersigner(tmp_path), "one")
     note(log, "two"), must_anchor(log, z3, "two")
     assert counters(tmp_path) == [1, 2]
+
+
+LATER = "2026-12-09T10:05:00+08:00"
+
+
+def test_a_writer_that_died_gets_the_same_number_when_it_runs_again_later(tmp_path, monkeypatch):
+    """Security review S1 (2026-12-09): a node that runs again stamps its draft with a new ts. The retry was a new
+    request (the key hashed the ts), refused as counter_regression, and every later anchor as chain_mismatch."""
+    z3, log = countersigner(tmp_path), writer(tmp_path)
+    note(log, "one")
+
+    def dies(self, event):
+        raise AuditUnavailable("the process died before the write")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(AuditWriter, "_write", dies)
+        with pytest.raises(AuditUnavailable):
+            anchor(log, z3, "one")
+    try:
+        writer(tmp_path).anchor(ts=LATER, node="G0a", zone="Z1", reason="config_loaded", countersigner=countersigner(tmp_path),
+                                anchor_id="one")
+    except AnchorRejected as refused:
+        pytest.fail(f"the retry of an answered anchor was refused: {refused}")
+    note(log, "two"), must_anchor(log, z3, "two")
+    assert counters(tmp_path) == [1, 2]
+
+
+def test_the_retried_anchor_carries_the_ts_that_was_signed(tmp_path):
+    z3 = countersigner(tmp_path)
+    first = z3.countersign(CountersignRequest("eng-1", "run-a", 1, draft("run-a", "eng-1", 1, sha256_text("run-a")), []))
+    later = draft("run-a", "eng-1", 1, sha256_text("run-a"))
+    later["ts"] = LATER
+    try:
+        again = countersigner(tmp_path).countersign(CountersignRequest("eng-1", "run-a", 1, later, []))
+    except AnchorRejected as refused:
+        pytest.fail(f"a retry that differs only in ts was refused: {refused}")
+    assert again == first and again.ts == AT
+    event = complete(later, again)
+    assert event["ts"] == AT
+    assert crypto.verify_bytes(crypto.b64(crypto.raw_public(KEY)), crypto.anchor_payload(event), again.countersignature["value"])
+
+
+def test_the_written_anchor_line_is_the_one_the_countersigner_recorded(tmp_path, monkeypatch):
+    """The anchor written on the retry has the signed ts, so its line hash is the one the countersigner chains from."""
+    z3, log = countersigner(tmp_path), writer(tmp_path)
+    note(log, "one")
+    with monkeypatch.context() as patched:
+        patched.setattr(AuditWriter, "_write", lambda self, event: (_ for _ in ()).throw(AuditUnavailable("died")))
+        with pytest.raises(AuditUnavailable):
+            anchor(log, z3, "one")
+    try:
+        entry = writer(tmp_path).anchor(ts=LATER, node="G0a", zone="Z1", reason="config_loaded",
+                                        countersigner=countersigner(tmp_path), anchor_id="one")
+    except AnchorRejected as refused:
+        pytest.fail(f"the retry of an answered anchor was refused: {refused}")
+    state = json.loads((tmp_path / "z3-state.json").read_text(encoding="utf-8"))
+    assert events(tmp_path)[-1]["ts"] == AT and entry["line_sha256"] == state["runs"]["run-a"]["line_sha256"]
+
+
+def test_a_retry_with_other_content_is_still_refused(tmp_path):
+    """Only the ts may differ: another reason, actor or prev_hash at the anchored seq still rewrites history."""
+    z3 = countersigner(tmp_path)
+    z3.countersign(CountersignRequest("eng-1", "run-a", 1, draft("run-a", "eng-1", 1, sha256_text("run-a")), []))
+    other = draft("run-a", "eng-1", 1, sha256_text("run-a"))
+    other["ts"], other["payload"]["reason"] = LATER, "something else"
+    assert rejection(countersigner(tmp_path), CountersignRequest("eng-1", "run-a", 1, other, [])) == "counter_regression"
+
+
+def test_a_draft_without_a_ts_is_malformed(tmp_path):
+    bare = draft("run-a", "eng-1", 1, sha256_text("run-a"))
+    del bare["ts"]
+    try:
+        reason = rejection(countersigner(tmp_path), CountersignRequest("eng-1", "run-a", 1, bare, []))
+    except KeyError as missing:
+        pytest.fail(f"a draft without a ts got past the request check: {missing!r}")
+    assert reason == "malformed_request"
 
 
 def test_the_same_request_gets_the_same_answer(tmp_path):

@@ -89,8 +89,8 @@ def test_the_public_env_rule_has_one_home_and_an_allowlist():
 # ================================================================ C5. the countersign service
 def test_the_countersign_rpc_is_idempotent_and_anchor_rejected_is_an_event():
     s8 = doc("08-implementation-spec.md")
-    assert "RPC `countersign(request) → response`" in s8 and "以 `(run_id, seq, event_sha256)` 為冪等鍵" in s8
-    assert "response＝`{anchor_counter, countersignature}`" in s8
+    assert "RPC `countersign(request) → response`" in s8 and "以 `(run_id, seq, 不含 ts 的草稿雜湊)` 為冪等鍵" in s8
+    assert "response＝`{anchor_counter, countersignature, ts}`" in s8
     assert "`audit_anchor_interval`" not in s8 and "`audit.anchor_interval_events`" in s8
     assert "依 §6.1 的 `Z3Unavailable` 處理（唯一的一版" in s8
     enum = json.loads(text("docs/schemas/audit-event.schema.json"))["properties"]["event_type"]["enum"]

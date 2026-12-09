@@ -25,8 +25,8 @@
     {
       "name": "the number is added after signing",
       "file": "src/vibecheck/audit/countersign.py",
-      "old": "        event[\"payload\"][\"anchor_counter\"] = counter\n        response = CountersignResponse(counter, crypto.countersign_anchor(event, self.key))",
-      "new": "        response = CountersignResponse(counter, crypto.countersign_anchor(event, self.key))",
+      "old": "        event[\"payload\"][\"anchor_counter\"] = counter\n        response = CountersignResponse(counter, crypto.countersign_anchor(event, self.key), draft[\"ts\"])",
+      "new": "        response = CountersignResponse(counter, crypto.countersign_anchor(event, self.key), draft[\"ts\"])",
       "k": "countersignature_is_over_the_numbered_event"
     },
     {
@@ -39,7 +39,7 @@
     {
       "name": "a repeated request is not recognised",
       "file": "src/vibecheck/audit/countersign.py",
-      "old": "        if last is not None and last[\"request\"] == request_key:",
+      "old": "        if last is not None and last[\"request\"] == key and isinstance(last.get(\"ts\"), str):",
       "new": "        if False:",
       "k": "same_request_gets_the_same_answer"
     },
@@ -140,6 +140,48 @@
       "old": "            if args.z3_key is None or args.anchor_state is None:",
       "new": "            if args.z3_key is None:",
       "k": "command_line_takes_the_state_file"
+    },
+    {
+      "name": "S1: the key hashes the ts again",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "    return f\"{draft.get('seq')}:{sha256_text(event_line({key: value for key, value in draft.items() if key != 'ts'}))}\"",
+      "new": "    return f\"{draft.get('seq')}:{sha256_text(event_line(draft))}\"",
+      "k": "runs_again_later or retried_anchor or recorded"
+    },
+    {
+      "name": "S1: the key drops more than the ts",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "if key != 'ts'}))}\"",
+      "new": "if key not in ('ts', 'payload')}))}\"",
+      "k": "other_content"
+    },
+    {
+      "name": "S1: complete writes the writer's own ts",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "    event[\"ts\"] = response.ts\n",
+      "new": "",
+      "k": "retried_anchor or recorded"
+    },
+    {
+      "name": "S1: a replay returns the draft's ts",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "            return CountersignResponse(last[\"anchor_counter\"], last[\"countersignature\"], last[\"ts\"]), state",
+      "new": "            return CountersignResponse(last[\"anchor_counter\"], last[\"countersignature\"], draft[\"ts\"]), state",
+      "k": "retried_anchor or recorded"
+    },
+    {
+      "name": "S1: the state does not keep the signed ts",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": ",\n                              \"ts\": response.ts}",
+      "new": "}",
+      "k": "runs_again_later or retried_anchor or recorded"
+    },
+    {
+      "name": "S1: a draft without a ts is accepted",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "                and isinstance(draft.get(\"ts\"), str)\n",
+      "new": "",
+      "k": "without_a_ts"
     }
   ]
 }
