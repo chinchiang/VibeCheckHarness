@@ -19,7 +19,9 @@ This repo uses a single-context layout:
 ├── GLOSSARY.md
 ├── docs/adr/
 │   ├── 0001-verdict-derivation-module.md
-│   └── 0002-reseal-module.md
+│   ├── 0002-reseal-module.md
+│   └── 0003-split-checks.md
+├── src/
 └── tools/
 ```
 
