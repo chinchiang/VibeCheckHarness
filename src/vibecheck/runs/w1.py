@@ -16,7 +16,7 @@ from collections.abc import Iterable, Sequence
 from typing import Any, Protocol
 
 
-from ..aggregator.rules import base_severity, cluster_fingerprint
+from ..aggregator.rules import base_severity, cluster_fingerprint, rubric_severity
 from ..audit import AnchorCountersigner, AuditWriter
 from ..keys.canonical import jcs, sha256_ref
 from ..models import validate_record
@@ -73,7 +73,9 @@ def _clusterable(result: ToolResult) -> bool:
     return result.location is not None and result.location.symbol is not None and result.cwe_bucket is not None
 
 
-def _cluster(record: dict[str, Any], result: ToolResult, number: int) -> dict[str, Any]:
+def _cluster(record: dict[str, Any], result: ToolResult, number: int, *,
+             inventory: dict[str, Any] | None = None, merged_dfd: dict[str, Any] | None = None,
+             invariants: dict[str, Any] | None = None) -> dict[str, Any]:
     loc = result.location
     assert loc is not None and loc.symbol is not None and result.cwe_bucket is not None
     cluster: dict[str, Any] = {
@@ -99,6 +101,8 @@ def _cluster(record: dict[str, Any], result: ToolResult, number: int) -> dict[st
     }
     cluster["fingerprint"] = cluster_fingerprint(cluster)
     cluster["severity"] = base_severity(result.cwe_bucket)
+    if inventory is not None or merged_dfd is not None or invariants is not None:
+        cluster["severity"] = rubric_severity(cluster, inventory=inventory, merged_dfd=merged_dfd, invariants=invariants)
     validate_record("cluster", cluster)
     return cluster
 
@@ -111,7 +115,9 @@ def _by_adapter(results: Iterable[ToolResult]) -> dict[str, list[ToolResult]]:
 
 
 def record_w1(writer: AuditWriter, record: dict[str, Any], results: Sequence[ToolResult], *, at: str,
-              countersigner: AnchorCountersigner, next_cluster_number: int) -> list[dict[str, Any]]:
+              countersigner: AnchorCountersigner, next_cluster_number: int,
+              inventory: dict[str, Any] | None = None, merged_dfd: dict[str, Any] | None = None,
+              invariants: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Log W1's results in the run's audit log, anchor them, update `record` and return the run's tool_only clusters."""
     rid = record["run_id"]
     groups = _by_adapter(results)
@@ -138,7 +144,7 @@ def record_w1(writer: AuditWriter, record: dict[str, Any], results: Sequence[Too
                                                  countersigner=countersigner))
     refs = sorted({_ref(r) for group in groups.values() for r in group})
     record["tool_results_ref"] = sha256_ref(jcs(refs))
-    clusters = [_cluster(record, result, next_cluster_number + i)
+    clusters = [_cluster(record, result, next_cluster_number + i, inventory=inventory, merged_dfd=merged_dfd, invariants=invariants)
                 for i, result in enumerate(r for group in groups.values() for r in group if _clusterable(r))]
     record["cluster_ids"].extend(k["cluster_id"] for k in clusters)
     return clusters

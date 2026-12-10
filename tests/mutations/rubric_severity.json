@@ -1,0 +1,47 @@
+{
+  "tests": "tests/test_rubric_severity.py",
+  "mutations": [
+    {
+      "name": "restricted or confidential data does not raise severity",
+      "file": "src/vibecheck/aggregator/rules.py",
+      "old": "    if x[\"data\"] in (\"restricted\", \"confidential\") or x[\"pii\"]:\n        score += 1",
+      "new": "    if False:\n        score += 1",
+      "k": "rubric_variations"
+    },
+    {
+      "name": "public data does not lower severity",
+      "file": "src/vibecheck/aggregator/rules.py",
+      "old": "    elif x[\"data\"] == \"public\":\n        score -= 1",
+      "new": "    elif False:\n        score -= 1",
+      "k": "public_data"
+    },
+    {
+      "name": "internal reachability does not lower severity",
+      "file": "src/vibecheck/aggregator/rules.py",
+      "old": "    if x[\"reachability\"] == \"internal\":\n        score -= 1",
+      "new": "    if False:\n        score -= 1",
+      "k": "internal_reachability"
+    },
+    {
+      "name": "anonymous endpoint does not raise severity",
+      "file": "src/vibecheck/aggregator/rules.py",
+      "old": "    if x[\"auth\"] == \"none\":\n        score += 1",
+      "new": "    if False:\n        score += 1",
+      "k": "w1_with_inventory"
+    },
+    {
+      "name": "public.table symbol is not mapped to G1 data classification",
+      "file": "src/vibecheck/aggregator/rules.py",
+      "old": "    if cluster.get(\"origin\") != \"black_box\" and sym.startswith(\"public.\"):\n        tables.add(sym.split(\".\", 1)[1])",
+      "new": "    if False:\n        tables.add(sym.split(\".\", 1)[1])",
+      "k": "public_table_symbol"
+    },
+    {
+      "name": "W1 ignores inventory when computing cluster severity",
+      "file": "src/vibecheck/runs/w1.py",
+      "old": "    if inventory is not None or merged_dfd is not None or invariants is not None:\n        cluster[\"severity\"] = rubric_severity(cluster, inventory=inventory, merged_dfd=merged_dfd, invariants=invariants)",
+      "new": "    if False:\n        cluster[\"severity\"] = rubric_severity(cluster, inventory=inventory, merged_dfd=merged_dfd, invariants=invariants)",
+      "k": "w1_with_inventory"
+    }
+  ]
+}

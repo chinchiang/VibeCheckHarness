@@ -236,6 +236,31 @@ def test_with_no_resolvable_input_both_copies_rate_a_cluster_alike(bucket):
     assert base_severity(bucket) == derive.rubric_severity(Index(Bundle(ROOT)), cluster)
 
 
+@pytest.mark.parametrize("path", CLUSTERS, ids=lambda p: str(p.relative_to(ROOT)))
+def test_both_copies_compute_full_rubric_severity_for_every_example_cluster(path):
+    """#127: rubric_inputs and rubric_severity match vchlib.derive on every example cluster in the bundle."""
+    from vchlib import derive
+    from vchlib.bundle import load_bundle
+    from vchlib.derive import Index
+
+    from vibecheck.aggregator.rules import rubric_inputs, rubric_severity
+
+    bundle = load_bundle(ROOT)
+    ix = Index(bundle)
+    cluster = json.loads(path.read_text(encoding="utf-8"))
+    rid = cluster.get("run_id")
+    inv_doc = ix.first("inventory", run_id=rid)
+    dfd_doc = ix.first("dfd", run_id=rid, viewpoint="merged")
+    invariants = bundle.data("invariants")
+
+    ours_inputs = rubric_inputs(cluster, inventory=inv_doc.data if inv_doc else None,
+                                merged_dfd=dfd_doc.data if dfd_doc else None, invariants=invariants)
+    assert ours_inputs == derive.rubric_inputs(ix, cluster)
+    ours_sev = rubric_severity(cluster, inventory=inv_doc.data if inv_doc else None,
+                               merged_dfd=dfd_doc.data if dfd_doc else None, invariants=invariants)
+    assert ours_sev == derive.rubric_severity(ix, cluster)
+
+
 INVARIANTS = sorted((ROOT / "docs").rglob("invariants.yaml"))
 
 
