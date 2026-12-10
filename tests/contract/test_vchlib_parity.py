@@ -274,3 +274,50 @@ def test_both_copies_judge_the_formats_alike(value):
     ours, theirs = formats.format_checker(), report.format_checker()
     for name in formats.FORMATS:
         assert ours.conforms(value, name) is theirs.conforms(value, name)
+
+
+def test_both_copies_judge_key_registry_entries_alike():
+    """registry_problems must flag the same registry-entry defects as vchlib checks_integrity.g_key_registry."""
+    import copy
+
+    from vchlib.bundle import load_bundle
+    from vchlib.checks_integrity import g_key_registry
+    from vchlib.context import Ctx
+    from vchlib.report import Report
+
+    from vibecheck.keys.registry import registry_problems
+
+    base_bundle = load_bundle(ROOT)
+    base_reg = ref_yamlstrict.load((ROOT / "docs" / "examples" / "key-registry.yaml").read_text(encoding="utf-8"))
+    toolkit = ref_yamlstrict.load((ROOT / "docs" / "examples" / "toolkit.yaml").read_text(encoding="utf-8"))
+
+    def mutate(fn):
+        reg = copy.deepcopy(base_reg)
+        fn(reg)
+        b = copy.deepcopy(base_bundle)
+        for d in b.docs:
+            if d.kind == "key-registry":
+                d.data = reg
+        r = Report()
+        g_key_registry(r, Ctx(b))
+        ref_codes = {i.code for i in r.issues if i.level == "error"}
+        return ref_codes, registry_problems(reg, toolkit)
+
+    cases = [
+        ("clean", lambda d: None, None),
+        ("dup_fp", lambda d: d["entries"].append(copy.deepcopy(d["entries"][0])), "E-KR-DUP"),
+        ("bad_fp", lambda d: d["entries"][0].update(fingerprint="ed25519:SHA256:bad"), "E-KR-FP"),
+        ("bad_alg", lambda d: d["entries"][0].update(alg="rsa"), "E-KR-ALG"),
+        ("revoked_no_reason", lambda d: d["entries"][0].update(revoked_at="2026-09-14T00:00:00+08:00", revocation_reason=None), "E-KR-REVOCATION"),
+        ("revoked_after_issued", lambda d: d["entries"][0].update(revoked_at="2026-09-16T00:00:00+08:00", revocation_reason="retired"), "E-KR-REVOCATION"),
+        ("bad_validity", lambda d: d["entries"][0].update(not_before="2027-01-01T00:00:00Z", not_after="2026-01-01T00:00:00Z"), "E-KR-VALIDITY"),
+        ("automation_key", lambda d: d["entries"][0].update(person_id="run-controller"), "E-KR-AUTOMATION"),
+        ("service_extra_role", lambda d: next(e for e in d["entries"] if e["person_id"] == "z3-executor").update(roles=["z3_executor", "test_lead"]), "E-KR-SERVICE"),
+    ]
+    for name, fn, expected_code in cases:
+        ref_codes, runtime_problems = mutate(fn)
+        if expected_code is None:
+            assert ref_codes == set() and runtime_problems == [], (name, ref_codes, runtime_problems)
+        else:
+            assert expected_code in ref_codes, (name, ref_codes)
+            assert runtime_problems != [], (name, runtime_problems)

@@ -19,6 +19,7 @@ from typing import Any, Protocol
 from ..aggregator.rules import base_severity, cluster_fingerprint
 from ..audit import AnchorCountersigner, AuditWriter
 from ..keys.canonical import jcs, sha256_ref
+from ..models import validate_record
 
 W1_ACTOR = {"kind": "system", "id": "run-controller"}
 SARIF_FORMAT = "sarif-2.1.0"
@@ -98,6 +99,7 @@ def _cluster(record: dict[str, Any], result: ToolResult, number: int) -> dict[st
     }
     cluster["fingerprint"] = cluster_fingerprint(cluster)
     cluster["severity"] = base_severity(result.cwe_bucket)
+    validate_record("cluster", cluster)
     return cluster
 
 

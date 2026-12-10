@@ -18,6 +18,8 @@ from . import crypto
 from .canonical import signing_payload
 
 _RFC3339 = re.compile(r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$")
+MAX_CLOCK_SKEW = dt.timedelta(minutes=5)
+REQUIRED_AUTOMATION = frozenset({"run-controller", "scheduler", "ci-bot"})
 
 
 def parse_dt(value: Any) -> dt.datetime | None:
@@ -85,6 +87,36 @@ def registry_problems(registry: dict[str, Any], toolkit: dict[str, Any]) -> list
         problems.append("registry_rollback")
     if registry.get("registry_id") != settings.get("location"):
         problems.append("registry_location")
+    entries = [e for e in (registry.get("entries") or []) if isinstance(e, dict)]
+    fps = [e.get("fingerprint") for e in entries]
+    if len(fps) != len(set(fps)):
+        problems.append("registry_duplicate_fingerprint")
+    accounts = toolkit.get("automation_accounts", [])
+    automation = {a for a in (accounts if isinstance(accounts, list) else []) if isinstance(a, str)} | REQUIRED_AUTOMATION
+    services = {e.get("person_id") for e in entries
+                if isinstance(e.get("person_id"), str) and isinstance(e.get("roles"), list) and "z3_executor" in e.get("roles", [])}
+    issued = parse_dt(registry.get("issued_at"))
+    for e in entries:
+        try:
+            real_fp: str | None = crypto.fingerprint(crypto.unb64(e.get("public_key", "")))
+        except Exception:  # noqa: BLE001 - a public key that does not decode has no fingerprint
+            real_fp = None
+        if real_fp != e.get("fingerprint"):
+            problems.append("registry_entry_fingerprint")
+        if e.get("alg") != "ed25519":
+            problems.append("registry_entry_alg")
+        if (e.get("revoked_at") is None) != (e.get("revocation_reason") is None):
+            problems.append("registry_entry_revocation")
+        nb, na = parse_dt(e.get("not_before")), parse_dt(e.get("not_after"))
+        if nb is not None and na is not None and not (nb < na):
+            problems.append("registry_entry_validity")
+        rv = parse_dt(e.get("revoked_at"))
+        if rv is not None and issued is not None and rv > issued:
+            problems.append("registry_entry_revocation")
+        if e.get("person_id") in automation:
+            problems.append("registry_automation_key")
+        if e.get("person_id") in services and (e.get("roles") != ["z3_executor"] or e.get("person_id") != crypto.ANCHOR_SIGNER):
+            problems.append("registry_service_role")
     return problems
 
 

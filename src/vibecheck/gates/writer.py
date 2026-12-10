@@ -13,8 +13,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from ..audit import AnchorCountersigner, AuditWriter
 from ..keys import crypto, yamlstrict
 from ..keys.canonical import approval_hash, content_hash, invariants_approval_hash, signing_payload
-from ..keys.registry import (parse_dt, registry_problems, signatory_problems, signature_ok, test_only_keys,
+from ..keys.registry import (MAX_CLOCK_SKEW, parse_dt, registry_problems, signatory_problems, signature_ok, test_only_keys,
                              test_only_private_name)
+from ..models import validate_record
 from ..runs.atomic import write_text_atomic
 from ..runs.manifest import config_dir_of, config_path
 
@@ -92,6 +93,14 @@ def verify_g0a(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
         if ok and first_time and not signature_ok(registry, payload, sig, now):
             why.append("key_not_valid_at_verification")
     general = registry_problems(registry, toolkit) + missing
+    if engagement.get("key_registry_ref") != registry.get("registry_id"):
+        general.append("engagement_registry_location")
+    if signed_at is not None and now is not None and signed_at > now + MAX_CLOCK_SKEW:
+        general.append("issued_at_in_future")
+    validity = engagement.get("validity") if isinstance(engagement.get("validity"), dict) else {}
+    v_nb, v_na = parse_dt(validity.get("not_before")), parse_dt(validity.get("not_after"))
+    if now is None or v_nb is None or v_na is None or not (v_nb <= now <= v_na):
+        general.append("engagement_outside_validity")
     general += [] if allow_test_keys else [f"test_only_key:{name}" for name in test_only_keys(registry)]
     reasons[0] = general + reasons[0]
     verified = all(oks) and not any(reasons)
@@ -122,6 +131,7 @@ def verify_g0a(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
         "verification": {"document_ref": subject, "key_registry_version": registry["version"], "signer_results": results},
         "opened_at": opened_at, "timestamp": at, "signatures": [],
     }
+    validate_record("gate-record", gate_record)
     _decide(writer, record, gate_record, node="G0a", at=at, countersigner=countersigner)
     return gate_record
 
@@ -146,6 +156,8 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
     signed off with the record (E-TRACE-INVARIANT). The file is rewritten as JSON (a YAML subset), and the run's
     config_refs.invariants and invariants_ref pin its final content."""
     _refuse_test_keys(allow_test_keys, **_local_key(countersigner), **{f"the key of approver {a.person_id}": a.key for a in approvers})
+    if not approvers:
+        raise ValueError("decide_g1 needs at least one approver")
     rid = record["run_id"]
     path = (root / invariants).resolve()
     if Path(invariants).is_absolute() or not path.is_relative_to(root.resolve()):
@@ -168,6 +180,7 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
         "gb": None, "verification": None, "opened_at": opened_at, "timestamp": at,
     }
     gate_record["signatures"] = [crypto.sign_document(gate_record, a.person_id, a.key) for a in approvers]
+    validate_record("gate-record", gate_record)
     for item in doc.get("invariants") or []:
         item["signoff"] = {"gate": "G1", "gate_record_id": gate_record_id, "status": "ACCEPTED"}
     doc["signoff"] = {"gate_record_id": gate_record_id, "status": "ACCEPTED"}

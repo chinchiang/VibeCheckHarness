@@ -21,7 +21,6 @@ the old line would let the caller go on with content the log does not hold.
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 import time
@@ -32,7 +31,8 @@ from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from ..keys import crypto
+from ..keys import crypto, jsonstrict
+from ..models import validate_record
 from .countersign import AnchorCountersigner, CountersignRequest, complete
 from .countersign import event_line as _line
 from .countersign import sha256_text as _sha256
@@ -169,6 +169,7 @@ class AuditWriter:
         return earlier, earlier_line
 
     def _write(self, event: dict[str, Any]) -> str:
+        validate_record("audit-event", event)
         line = _line(event)
         try:
             with self._path.open("ab") as log:
@@ -197,7 +198,7 @@ class AuditWriter:
         for number, raw in enumerate(text[:-1].split("\n"), 1):     # lines end at \n only (docs/08 section 7.4)
             line = raw.rstrip("\r")
             try:
-                event = json.loads(line)
+                event = jsonstrict.loads(line)
             except ValueError:
                 event = None
             if not isinstance(event, dict):

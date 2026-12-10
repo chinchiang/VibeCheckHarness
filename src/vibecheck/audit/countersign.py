@@ -38,7 +38,7 @@ from typing import Any, Protocol
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from ..keys import crypto
+from ..keys import crypto, jsonstrict
 
 REJECTIONS = ("chain_mismatch", "counter_regression", "unknown_run", "malformed_request")
 STATE_VERSION = 1
@@ -138,11 +138,13 @@ class LocalCountersigner:
         seq, prev = (last["seq"], last["line_sha256"]) if last is not None else (0, sha256_text(rid))
         for raw in request.lines_since_last_anchor:
             try:
-                event = json.loads(raw)
+                event = jsonstrict.loads(raw)
             except ValueError:
                 event = None
-            if not isinstance(event, dict) or event.get("run_id") != rid:
+            if not isinstance(event, dict) or event.get("run_id") != rid or event.get("engagement_id") != eid:
                 raise AnchorRejected("chain_mismatch", f"a line after seq {seq} is not an event of run {rid}")
+            if event.get("event_type") == "audit_anchor":
+                raise AnchorRejected("chain_mismatch", f"an anchor at seq {event.get('seq')!r} appears inside lines_since_last_anchor")
             if last is None and seq == 0 and event.get("seq") != 1:
                 raise AnchorRejected("unknown_run", f"no anchor of run {rid} is on record and the lines start at seq "
                                                     f"{event.get('seq')!r}, not 1")
@@ -167,7 +169,7 @@ class LocalCountersigner:
         if not self._path.exists():
             return {"version": STATE_VERSION, "engagements": {}, "runs": {}}
         try:
-            state = json.loads(self._path.read_text(encoding="utf-8"))
+            state = jsonstrict.loads(self._path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as error:
             raise Z3Unavailable(f"{self._path}: cannot read the countersigner's state: {error}") from error
         if not (isinstance(state, dict) and state.get("version") == STATE_VERSION and isinstance(state.get("engagements"), dict)
@@ -184,5 +186,15 @@ class LocalCountersigner:
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temporary, self._path)
+            if hasattr(os, "O_DIRECTORY"):
+                directory = os.open(self._path.parent, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
         except OSError as error:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
             raise Z3Unavailable(f"{self._path}: cannot write the countersigner's state: {error}") from error

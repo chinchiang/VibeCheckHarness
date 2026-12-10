@@ -194,7 +194,11 @@ def expire(person, when):
 
 
 def retire(person, when):
-    return lambda root: edit_registry(root, lambda d: entry(d, person).update(revoked_at=when, revocation_reason="retired"))
+    def _apply(d):
+        entry(d, person).update(revoked_at=when, revocation_reason="retired")
+        d["issued_at"] = when
+
+    return lambda root: edit_registry(root, _apply)
 
 
 @pytest.mark.parametrize("change", [expire("frank", "2026-10-01T00:00:00+08:00"), retire("frank", "2026-10-01T00:00:00+08:00")],

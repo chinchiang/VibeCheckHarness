@@ -37,7 +37,7 @@ def load_key(path: Path, parser: argparse.ArgumentParser) -> tuple[Any, bool]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="vibecheck", description=__doc__)
     parser.add_argument("--version", action="version", version=f"vibecheck {__version__}")
-    commands = parser.add_subparsers(dest="command")
+    commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="run records").add_subparsers(dest="action", required=True)
     init = run.add_parser("init", help="write the run record at run_init (docs/08 section 11.13)")
     init.add_argument("--root", type=Path, required=True, help="directory the run's paths are relative to (the repository root)")
@@ -60,36 +60,60 @@ def main(argv: list[str] | None = None) -> int:
     init.add_argument("--at", help="ISO 8601 time of run_created (with --audit-log; default: now)")
     args = parser.parse_args(argv)
     if args.command == "run":
+        from .audit import AnchorRejected, AuditConflict, AuditUnavailable, Z3Unavailable
+        from .keys.registry import parse_dt
+        from .keys.yamlstrict import StrictYAMLError
+        from .models import RecordInvalid
         from .runs.manifest import config_path, init_run, write_run
 
         try:
             config_path(args.root, args.config_dir)
         except ValueError as exc:
             parser.error(f"--config-dir: {exc}")
-        record = init_run(args.root, run_id=args.run_id, repo_commit=args.repo_commit, trigger=args.trigger, plan=args.plan,
-                          config_dir=args.config_dir)
-        if args.audit_log is not None:
-            if args.z3_key is None or args.anchor_state is None:
-                parser.error("--audit-log needs --z3-key and --anchor-state")
-            from datetime import datetime, timezone
+        if args.audit_log is None and any(v for v in (args.z3_key, args.anchor_state, args.allow_test_keys, args.at)):
+            parser.error("--z3-key, --anchor-state, --allow-test-keys and --at require --audit-log")
+        if args.at is not None and parse_dt(args.at) is None:
+            parser.error(f"--at: not a valid RFC 3339 date-time with timezone offset: {args.at!r}")
+        try:
+            record = init_run(args.root, run_id=args.run_id, repo_commit=args.repo_commit, trigger=args.trigger, plan=args.plan,
+                              config_dir=args.config_dir)
+            if args.audit_log is not None:
+                if args.z3_key is None or args.anchor_state is None:
+                    parser.error("--audit-log needs --z3-key and --anchor-state")
+                from datetime import datetime, timezone
 
-            from .audit import AuditWriter, LocalCountersigner
-            from .keys.registry import test_only_private_name
-            from .runs.manifest import start_audit_log
+                from .audit import AuditWriter, LocalCountersigner
+                from .keys.registry import test_only_private_name
+                from .runs.manifest import start_audit_log
 
-            z3_key, encrypted = load_key(args.z3_key, parser)
-            test_name = None if args.allow_test_keys else test_only_private_name(z3_key)
-            if test_name is not None:
-                parser.error(f"--z3-key is the published TEST ONLY key {test_name!r}: anyone can sign with it "
-                             "(--allow-test-keys for tests and demos)")
-            if not encrypted and test_only_private_name(z3_key) is None:
-                print(f"warning: {args.z3_key} is not encrypted; docs/08 section 11.20 expects a passphrase-encrypted key file",
-                      file=sys.stderr)
-            at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
-            writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
-                                 data_class=record["data_class"])
-            start_audit_log(writer, record, at=at, countersigner=LocalCountersigner(args.anchor_state, z3_key))
-        write_run(args.out, record)
+                z3_key, encrypted = load_key(args.z3_key, parser)
+                test_name = None if args.allow_test_keys else test_only_private_name(z3_key)
+                if test_name is not None:
+                    parser.error(f"--z3-key is the published TEST ONLY key {test_name!r}: anyone can sign with it "
+                                 "(--allow-test-keys for tests and demos)")
+                if not encrypted and test_only_private_name(z3_key) is None:
+                    print(f"warning: {args.z3_key} is not encrypted; docs/08 section 11.20 expects a passphrase-encrypted key file",
+                          file=sys.stderr)
+                at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
+                writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
+                                     data_class=record["data_class"])
+                start_audit_log(writer, record, at=at, countersigner=LocalCountersigner(args.anchor_state, z3_key))
+            write_run(args.out, record)
+        except (StrictYAMLError, RecordInvalid) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        except AuditConflict as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 7
+        except AnchorRejected as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 8
+        except (AuditUnavailable, Z3Unavailable) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 9
     return 0
 
 

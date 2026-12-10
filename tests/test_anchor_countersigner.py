@@ -29,7 +29,7 @@ CONTROLLER = {"kind": "system", "id": "run-controller"}
 
 
 def writer(tmp_path, run_id="run-a", engagement_id="eng-1"):
-    return AuditWriter(tmp_path / f"{run_id}.jsonl", run_id=run_id, engagement_id=engagement_id, data_class="internal")
+    return AuditWriter(tmp_path / f"{run_id}.jsonl", run_id=run_id, engagement_id=engagement_id, data_class="C")
 
 
 def note(log, name):
