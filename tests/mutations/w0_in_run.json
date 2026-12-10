@@ -1,0 +1,61 @@
+{
+  "tests": "tests/test_w0_in_run.py",
+  "mutations": [
+    {
+      "name": "W0 does not log redaction_map_created",
+      "file": "src/vibecheck/runs/w0.py",
+      "old": "    writer.append(\"redaction_map_created\", ts=at, actor=W0_ACTOR, node=\"W0\", zone=\"Z2\",\n                  idempotency_key=f\"{rid}:W0:redaction_map_created:1\",\n                  payload={\"entries\": len(redaction_map[\"entries\"])})\n",
+      "new": "",
+      "k": "enter_the_run"
+    },
+    {
+      "name": "W0 does not pin the inventory with artifact_stored",
+      "file": "src/vibecheck/runs/w0.py",
+      "old": "    writer.append(\"artifact_stored\", ts=at, actor=W0_ACTOR, node=\"W0\", zone=\"Z1\",\n                  idempotency_key=f\"{rid}:W0:artifact_stored:1\",\n                  payload={\"artifact\": \"inventory\", \"sha256\": inv_hash})\n",
+      "new": "",
+      "k": "enter_the_run"
+    },
+    {
+      "name": "W0 does not pin the redaction map with artifact_stored",
+      "file": "src/vibecheck/runs/w0.py",
+      "old": "    writer.append(\"artifact_stored\", ts=at, actor=W0_ACTOR, node=\"W0\", zone=\"Z1\",\n                  idempotency_key=f\"{rid}:W0:artifact_stored:2\",\n                  payload={\"artifact\": \"redaction-map\", \"sha256\": rm_hash})\n",
+      "new": "",
+      "k": "enter_the_run"
+    },
+    {
+      "name": "W0 does not anchor its artifact_stored events",
+      "file": "src/vibecheck/runs/w0.py",
+      "old": "    anchor = writer.anchor(ts=at, node=\"W0\", zone=\"Z1\", reason=\"w0_artifacts\", countersigner=countersigner)\n    record[\"audit_anchors\"].append(anchor)\n",
+      "new": "",
+      "k": "enter_the_run"
+    },
+    {
+      "name": "the run does not record inventory_ref",
+      "file": "src/vibecheck/runs/w0.py",
+      "old": "    record[\"inventory_ref\"] = inv_hash\n",
+      "new": "",
+      "k": "enter_the_run"
+    },
+    {
+      "name": "the run does not record redaction_map_ref",
+      "file": "src/vibecheck/runs/w0.py",
+      "old": "    record[\"redaction_map_ref\"] = rm_hash\n",
+      "new": "",
+      "k": "enter_the_run"
+    },
+    {
+      "name": "W0 accepts an inventory for another commit",
+      "file": "src/vibecheck/runs/w0.py",
+      "old": "    if inventory.get(\"repo_commit\") != commit or redaction_map.get(\"repo_commit\") != commit:\n        raise ValueError(f\"W0 output repo_commit mismatch: expected {commit!r}\")\n",
+      "new": "",
+      "k": "mismatched"
+    },
+    {
+      "name": "W0 accepts a stale redaction_map_ref",
+      "file": "src/vibecheck/runs/w0.py",
+      "old": "    if inventory.get(\"redaction_map_ref\") != rm_hash:\n        raise ValueError(f\"inventory.redaction_map_ref {inventory.get('redaction_map_ref')!r} != redaction map hash {rm_hash!r}\")\n",
+      "new": "",
+      "k": "mismatched"
+    }
+  ]
+}
