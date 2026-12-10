@@ -1,0 +1,47 @@
+{
+  "tests": "tests/test_w5_report.py",
+  "mutations": [
+    {
+      "name": "non-fail SARIF result carries non-none level",
+      "file": "src/vibecheck/runs/w5.py",
+      "old": "            kind, level = \"review\", \"none\"",
+      "new": "            kind, level = \"review\", \"warning\"",
+      "k": "pass_validator"
+    },
+    {
+      "name": "W5 does not log report_published",
+      "file": "src/vibecheck/runs/w5.py",
+      "old": "    writer.append(\"report_published\", ts=at, actor=RUN_CONTROLLER, node=\"W5\", zone=\"Z1\",\n                  idempotency_key=f\"{rid}:W5:report_published:{report_id}\",\n                  payload={\"report_id\": report_id, \"report_manifest_sha256\": manifest_sha})\n",
+      "new": "",
+      "k": "pass_validator"
+    },
+    {
+      "name": "W5 does not transition run status to terminal",
+      "file": "src/vibecheck/runs/w5.py",
+      "old": "    writer.append(\"run_status_changed\", ts=at, actor=RUN_CONTROLLER, node=\"END\", zone=\"Z1\",\n                  idempotency_key=f\"{rid}:END:run_status_changed:1\",\n                  payload={\"from\": record[\"status\"], \"to\": terminal})\n",
+      "new": "",
+      "k": "pass_validator"
+    },
+    {
+      "name": "W5 does not anchor run_end",
+      "file": "src/vibecheck/runs/w5.py",
+      "old": "    anchor = writer.anchor(ts=at, node=\"END\", zone=\"Z1\", reason=\"run_end\", countersigner=countersigner)\n    record[\"audit_anchors\"].append(anchor)\n",
+      "new": "",
+      "k": "pass_validator"
+    },
+    {
+      "name": "W5 does not pin report_manifest_ref on run",
+      "file": "src/vibecheck/runs/w5.py",
+      "old": "    record[\"report_manifest_ref\"] = manifest_sha\n",
+      "new": "",
+      "k": "pass_validator"
+    },
+    {
+      "name": "apply_baseline marks matching fingerprint as new instead of unchanged",
+      "file": "src/vibecheck/runs/w5.py",
+      "old": "        k[\"baseline_state\"] = \"unchanged\" if fp in old_fps else \"new\"",
+      "new": "        k[\"baseline_state\"] = \"new\"",
+      "k": "same_commit"
+    }
+  ]
+}

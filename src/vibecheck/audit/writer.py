@@ -143,6 +143,11 @@ class AuditWriter:
                 line = self._write(event)
         return {"seq": event["seq"], "line_sha256": _sha256(line)}
 
+    def tail_hash(self) -> str:
+        """The prev_hash the next appended event will chain to (sha256(run_id) on an empty log)."""
+        with _locked(self._lock_path, self._lock_timeout):
+            return self._tail()[1]
+
     def _event(self, seq: int, prev: str, event_type: str, ts: str, actor: dict[str, str], node: str, zone: str,
                idempotency_key: str, payload: dict[str, Any], payload_refs: Sequence[str]) -> dict[str, Any]:
         return {"seq": seq, "ts": ts, "run_id": self._run_id, "engagement_id": self._engagement_id,
