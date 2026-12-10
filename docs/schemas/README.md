@@ -131,7 +131,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-AUDIT-ANCHOR-GAP` | Z3 對每個副簽的錨點編上本委任的遞增編號 `payload.anchor_counter`（在副簽範圍內）：所有 run 的錨點編號必須是 1、2、3…不重複、不缺號，而且依收件時間排序。只控制 Z1 的人把一個 run 截回較早的錨點（刪掉 B4 證據、G5、B5 裁決與報告）時，之後的錨點已經用過被刪掉的編號，所以會留下缺號 | `test_audit_log`、`test_v07_r9_anchor` |
 | `E-AUDIT-ANCHOR-MISMATCH` | `run.audit_anchors[].line_sha256` 必須等於稽核檔中該 `seq` 那一行原始位元組的 sha256，而且那一行是 `audit_anchor` 事件 | `test_v02_hardening` |
 | `E-AUDIT-ANCHOR-SIG` | 每個 `audit_anchor` 的 `payload.z3_countersignature` 必須是金鑰登錄中 `z3-executor`（角色 `z3_executor`）對 JCS(`{run_id, seq, prev_hash}`) 的有效簽章；v0.5 改為 JCS(`{domain, run_id, seq, prev_hash, event_sha256}`)，`domain` 為 `vibecheck/audit_anchor/v2`，`event_sha256` 蓋住錨點事件本身（去掉副簽） | `test_v04_round5_trust`、`test_lite_single_host`、`test_audit_log` 等 5 份 |
-| `E-AUDIT-ARTIFACT` | 已錨定的 `artifact_stored` 以 `payload.sha256` 釘住 run 的 W／B 階段產物：種子威脅（W5）、W0 inventory 與 redaction map、合併與外部 DFD（B1）、run 列出的每份 Commander 計畫（`plan_id`）。每份產物恰有一筆已錨定的事件，每筆事件指名本 run 一份 hash 相符的文件。審查 r9 只釘種子威脅（改種子文件的 `run_id` 就關掉了管線檢查）；審查 r11 補上其餘：已完成的 run 原本可以刪掉 inventory 的檔案、盲點與環境變數，報告與 run 紀錄仍自洽 | `test_v07_r11_anchor`、`test_v07_r9_anchor` |
+| `E-AUDIT-ARTIFACT` | 已錨定的 `artifact_stored` 以 `payload.sha256` 釘住 run 的 W／B 階段產物：種子威脅（W5）、W0 inventory 與 redaction map、合併與外部 DFD（B1）、run 列出的每份 Commander 計畫（`plan_id`）。每份產物恰有一筆已錨定的事件，每筆事件指名本 run 一份 hash 相符的文件。審查 r9 只釘種子威脅（改種子文件的 `run_id` 就關掉了管線檢查）；審查 r11 補上其餘：已完成的 run 原本可以刪掉 inventory 的檔案、盲點與環境變數，報告與 run 紀錄仍自洽 | `test_v07_r11_anchor`、`test_v07_r9_anchor`、`test_w0_in_run` |
 | `E-AUDIT-CHAIN` | 每筆事件的 `prev_hash` 必須是 sha256(run_id)（第一筆）或前一筆原始行的 sha256 | `test_v02_hardening`、`test_audit_log`、`test_validator` |
 | `E-AUDIT-FEEDBACK` | 審查 r12：每筆已錨定的 `feedback_recorded` 都要對應 bundle 中同 `feedback_id`、內容 hash 相符的回饋紀錄（反向檢查；之前刪掉回饋紀錄——連同 SARIF 抑制與 ASI09 抽查母體——不會報錯） | `test_seal`、`test_v07_r12_run` |
 | `E-AUDIT-GATE` | `gate_decision` 的 `payload.gate_record_sha256` 釘住所決定的關卡紀錄（去掉 `signatures` 的 content hash）。審查 r9 只釘關卡、結果與時間，核准者用自己的金鑰就能在決定被錨定之後增刪決定項目再重簽；只重簽相同內容不算變更 | `test_v05_round6_group1`、`test_v04_legal_trust`、`test_gate_writer` 等 7 份 |
@@ -507,7 +507,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | 錯誤碼 | 規則 | 守住的測試 |
 |---|---|---|
 | `E-DATETIME` | 時間欄位不是可解析的 RFC 3339 時間戳記 | `test_content_guards`、`test_validator` |
-| `E-DERIVED` | 所有由 validator 推導的欄位（hash、分數、計數、鏡像欄位等，`expectations.expectations`）必須等於推導值；訊息列出欄位路徑、實際值、預期值與推導依據 | `test_v03_manifest`、`test_adjudicate`、`test_v06_r7_calibration` 等 18 份 |
+| `E-DERIVED` | 所有由 validator 推導的欄位（hash、分數、計數、鏡像欄位等，`expectations.expectations`）必須等於推導值；訊息列出欄位路徑、實際值、預期值與推導依據 | `test_v03_manifest`、`test_adjudicate`、`test_v06_r7_calibration` 等 19 份 |
 | `E-ID-DUP` | 同一種文件（run、verdict、cluster、finding、testcase、testresult、threat、gate-record、report-manifest、slice）的 ID 不能重複；commander-plan 的 `plan_id` 也是；一個 run 只有一份 inventory、seed-threats、redaction-map、report-manifest（report-manifest 為審查 r10 補上），每個 viewpoint 一份 DFD（查找取檔名排序的第一份，第二份會默默決定哪一份被檢查） | `test_v07_r9_examples`、`test_v05_round6_group6`、`test_v05_bl27_w4` 等 4 份 |
 | `E-INPUT-SHAPE` | （同一條規則也涵蓋 `E-SCHEMA-FORMAT`）見第 1 組；每份文件各自受保護：一份文件的意外錯誤只產生一個 `E-INTERNAL`，同組其他文件照常檢查；審查 r7 第 5 組：推導值（`E-DERIVED`）與 inventory／invariants／baseline 的追溯檢查也逐份文件保護 | `test_audit_payload_types`、`test_bl66_pipeline`、`test_content_guards` 等 12 份 |
 | `E-INTERNAL` | 檢查時發生意外例外；只影響那一份文件（記下例外類型與位置，該文件其餘的推導與檢查略過），同組其他文件照常檢查 | `test_content_guards`、`test_v03_robustness`、`test_validator` 等 12 份 |
