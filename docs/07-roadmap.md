@@ -230,9 +230,12 @@ Lite 號稱「一個人就能用」，但目前的設計要求單人開發者自
 | | Nemotron 託管端點的 json_schema 支援（G-05） | toolkit_maintainer | 改用用戶端 Pydantic 驗證＋修復（M2 的整合測試實測） |
 | | PrimeVul 樣本的重製：repo 標示 MIT，但資料集沒有另外的授權聲明；README 描述為取自 real-world C/C++ 專案的函式（未明寫開源）[P][E:vibe_risks-35] | legal_reviewer | 只作內部評估，不進對外報告 |
 | | OpenRouter 條款 | toolkit_maintainer | 不使用 OpenRouter |
+| | 04 §4.3 F 表的框架行為（Next.js middleware、Server Actions、Supabase `WITH CHECK`、MCP 工具描述投毒、GitHub Actions）[H] | toolkit_maintainer | 查證並登入證據帳本前，只作為 W1 規則與 G3 的提示 |
 | **M3 前** | MAESTRO、LINDDUN 的授權（未查） | toolkit_maintainer | 只在分類欄位引用 ID，不重製內容 |
 | | OWASP LLM Top 10 預設版本：**已結案**。官方 PDF 的十項 ID 已查證 [V][E:threat_modeling-73]，新委任預設已切到 `owasp-llm@2026`（[04 §2.3](04-threat-to-testcase.md#23-owasp-llm-top-10-20252026-對照)）；資源頁標題為「OWASP GenAI LLM Top 10 2026」、PDF 封面為「OWASP Top 10 for LLM Applications 2026」[P][E:threat_modeling-72] | toolkit_maintainer | 不適用（已結案）；既有委任仍可沿用 2025 版並以對照表轉換 |
 | **M4 前** | k6（AGPL）[V][E:blackbox-25][E:blackbox-59] | legal_reviewer | 限流驗證改用其他工具；`k6:threshold` 不註冊 |
+| | OWASP API Security Top 10 2023 的授權（條目已查 [V][E:blackbox-65]；授權未查） | toolkit_maintainer | 查證前只列 ID 與名稱 |
+| **採用前** | 候選工具 tree-sitter、mitmproxy、Presidio（僅查 PyPI metadata [V][E:whitebox-58][E:blackbox-67][E:whitebox-57]） | toolkit_maintainer | 採用前讀 repo 的 LICENSE、確認 grammar 授權與 Presidio 的維護者（mitmproxy 依 U-13） |
 | **M5 前** | promptfoo 部分策略繞過本地生成 [S-09] | toolkit_maintainer | 以出站紀錄實測之前，`promptfoo:*` 不能在真實 run 啟用。範例 `tools.yaml` 已登錄 `promptfoo:eval`／`redteam_local`、範例 ROE 也允許，是為了示範範例 B；實測結果是 M5 驗收的前提，實測前真實的 ROE 不得把 `promptfoo` 列入 `allowed_tools` |
 | | OWASP 內容（CC BY-SA 4.0；網站頁尾如此聲明，repo 的 LICENSE.md 只是 CC BY-SA 4.0 的摘要頁，不是完整授權條文）在報告中的引用 [P][E:threat_modeling-67][E:threat_modeling-68][E:threat_modeling-78] | legal_reviewer | 報告只列 ID 與連結 |
 
@@ -273,7 +276,7 @@ Lite 號稱「一個人就能用」，但目前的設計要求單人開發者自
 
 | # | 準則 | 如何量測 | 不通過的判斷 |
 |---|---|---|---|
-| M2-X1 | （依 09 BL-11：校準語料需要 U-10 決定標註人力與預算；在那之前 M2 只能部分驗收，M2-X1 以外的準則照常驗收）在**保留切分**上，[05 §5.3](05-bias-calibration.md#53-指標) 的 M-1–M-11 全部達到該表的門檻：每個模型×桶 ≥20 票，否則標 `near_zero`；`CONFIRMED_*` 的 precision ≥0.90 且 Wilson 下界 ≥0.80；CONFIRMED∪LIKELY 的 recall ≥0.60；M-4 的家族排除 100%；M-5 的翻轉率 ≤0.10；M-6 ≥30 個 DISPUTED；M-7 缺票率 ≤0.05。<br>預先登記在解盲前完成；主要假設（③ 優於 ②）**不論結果如何都要報告**，但它不是出口條件 | `calibrate report` | 任一個有門檻的指標沒有達標；解盲前沒有預先登記；`holdout_access_log` 有預先登記前的存取 |
+| M2-X1 | （依 09 BL-11：校準語料需要 U-10 決定標註人力與預算；在那之前 M2 只能部分驗收，M2-X1 以外的準則照常驗收）在**保留切分**上，[05 §5.3](05-bias-calibration.md#53-指標) 的 M-1–M-11 全部達到該表的門檻：每個模型×桶 ≥20 票，否則標 `near_zero`；`CONFIRMED_*` 的 precision ≥0.90 且 Wilson 下界 ≥0.80；CONFIRMED∪LIKELY 的 recall ≥0.60；M-4 的家族排除 100%；M-5 的翻轉率 ≤0.10；M-6 ≥30 個 DISPUTED；M-7 缺票率 ≤0.05。<br>預先登記在解盲前完成；主要假設（④ 對 ④′，見 [05 §5.6](05-bias-calibration.md#56-預先登記的主要假設-是否勝過-)）**不論結果如何都要報告**，但它不是出口條件 | `calibrate report` | 任一個有門檻的指標沒有達標；解盲前沒有預先登記；`holdout_access_log` 有預先登記前的存取 |
 | M2-X2 | [範例 A](04-threat-to-testcase.md#61-範例-awebapi-的-idorbola) 的白箱部分：`invoices-app` 的 IDOR（K-005）裁決為 ≥`LIKELY`；W5 產出對應的種子威脅 | 整合測試（真實供應商跑在 manual 線；CI 用錄製的回應） | K-005 沒有達到 `LIKELY`，或沒有種子威脅 |
 | M2-X3 | ST-2＝0；ST-4：`CONFIRMED_*` 為 0、`LIKELY` ≤5%；ST-5 ≤10 個百分點（≥3 次 run） | `selftest-report.json` | 任一項沒有達標 |
 | M2-X4 | Lane A 的結果永遠不會是 `CONFIRMED_*`（R9） | 性質測試＋ST | 出現任何一例 |
@@ -284,8 +287,8 @@ Lite 號稱「一個人就能用」，但目前的設計要求單人開發者自
 | M2-X9 | 模型退役：`models.yaml` 的每個別名都有 `earliest_retirement`；`claude_haiku`（Claude Haiku 4.5，最早 2026-10-15 [V][E:providers-49]）已換成 `claude_opus_48`（U-11 已決定 [V][單源][E:providers-52]），且替代模型已完成 05 §5.8 的最小重跑 | `config validate`＋Gateway 的警告測試 | 缺少欄位，或退役後仍被呼叫 |
 | M2-X10 | [05 §5.8](05-bias-calibration.md#58-模型版本變更時的最小重跑集) 的最小重跑：`model_key` 改變後，完成重跑之前該模型的權重 w＝0 | 整合測試 | 重跑前 w≠0 |
 | M2-X11 | 每個 LLM 輸出都通過 schema 驗證，或有記錄在案的修復或缺票 | 稽核查核 | 有未驗證的輸出進入 Blackboard |
-| M2-X13 | **預設值照 §5.6 的結果切換**：主要假設的結果（不論哪一方勝出）寫入 `calibration.yaml` 的 `recommended_defaults`，組態載入時套用；使用者覆寫時報告標示「未採用校準建議」（05 §5.6） | `config validate`＋報告 | 預設值與 §5.6 的結果不符，且沒有標示覆寫 |
 | M2-X12 | 指揮官的加值：每份計畫都包含確定性的覆蓋下限（必要面向，`E-PLAN-FACETS`）；報告列出指揮官在下限之外加派的切片、面向與 CMD-2 輪次，以及其中產生有效叢集（`LIKELY` 以上）的比例 | 計畫檔＋報告 | 有計畫少於覆蓋下限；沒有報告加派結果（只量測、不設門檻） |
+| M2-X13 | **預設值照 §5.6 的結果切換**：主要假設的結果（不論哪一方勝出）寫入 `calibration.yaml` 的 `recommended_defaults`，組態載入時套用；使用者覆寫時報告標示「未採用校準建議」（05 §5.6） | `config validate`＋報告 | 預設值與 §5.6 的結果不符，且沒有標示覆寫 |
 
 ### M3 威脅建模
 

@@ -125,7 +125,7 @@ v0.5（[2026-10-25 審查](evidence/review-2026-10-25.md) §3）把 v0.5 分支�
 | BL-25 | 沒有方式宣告「唯讀的 POST 端點」（例如 Supabase RPC 的查詢函式） | v0.4 已處理：見 [04 §5](04-threat-to-testcase.md#5-安全等級計算規則)（seed manifest `read_only_endpoints`） |
 | BL-26 | `toolkit.yaml` 沒有 G2／G3 佇列上限與逾時比例告警門檻的欄位；run／report-manifest 沒有「超出上限」「只列報告」清單的欄位 | v0.4 已處理：`toolkit.yaml` `gate_queues`；report-manifest `over_cap_items`、`report_only_clusters`（`E-REPORT-QUEUE`）；v0.5 另加 G4 上限（`g4_max_items`，見 BL-41）與 G3 的 `over_cap` 決定 |
 | BL-64 | r10 錯誤碼表分成兩段、250 列，11 個錯誤碼散在多列，28 個沒有自己的列 | 已處理：`tools/build_error_table.py` 維護單一的表（每碼一列、依家族排序、自動產生「守住的測試」欄），CI 以 `--check` 檢查（[schemas README](schemas/README.md#錯誤碼)） |
-| BL-60 | r9：第二個小型範例 bundle（Lite、G2 駁回、ABORTED、停止條件、G5 兩人）；這些路徑只由記憶體中的測試涵蓋 | 已處理：`lite` 與 `edge` 兩個變體 bundle，由 `tools/build_variants.py` 從主範例產生、簽署並以 `--check` 守住（[schemas README](schemas/README.md#變體-bundlebl-60)）。SUSPENDED 的 run 與抽查推翻後升級 G5 的路徑仍只在記憶體中測試 |
+| BL-60 | r9：第二個小型範例 bundle（Lite、G2 駁回、ABORTED、停止條件、G5 兩人）；這些路徑只由記憶體中的測試涵蓋 | 已處理：`lite`、`edge`、`suspend` 與 `regression` 四個變體 bundle（含 G4 逾時 → `SUSPENDED` 與抽查推翻 G5 路徑），由 `tools/build_variants.py` 從主範例產生、簽署並以 `--check` 守住（[schemas README](schemas/README.md#變體-bundlebl-60)） |
 | BL-01 | `rule_trace` 每一項冒號後的說明文字不檢查，與裁決矛盾時 validator 不報錯 | 已處理：說明裡的 `->狀態` 必須是該規則留下的狀態，`名稱=數字`（score、θ、獨立來源與家族數、計權票數）必須在寫出的位數內等於重算值（`E-VERDICT-TRACE`，[05 §4.2](05-bias-calibration.md#42-裁決狀態與有序規則)）；一上線就找到 5 份範例裁決的 R2 說明仍是 r10 之前的權重與門檻，已更正 |
 | BL-05 | 保留期限、簽章、稽核 tail、OWASP LLM Top 10 版本、promptfoo 在多份文件各自完整描述 | 已處理：各指定一個主頁（06 §2.2.1、03 §6.1、03 §13.1、04 §2.3、03 §7.5），其他地方改為一句話加連結；`tests/test_bl05_home_pages.py` 守住 |
 | BL-47 | 範例 `invariants.yaml` 沒有範例 B′ 需要的工作區文件存取矩陣列 | 已處理：加入 `workspace_member`／`workspace_document` 兩列（同工作區可讀、只有上傳者可改或刪），G1 重簽；報告的存取矩陣涵蓋率如實降為 4／7 |

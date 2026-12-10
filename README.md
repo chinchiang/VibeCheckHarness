@@ -167,7 +167,7 @@
 ```bash
 python -m pip install -r requirements.lock      # CI 用的精確版本；requirements.txt 是版本範圍
 python tools/validate_schemas.py      # 印出 "all checks passed (..., 2 warning(s))"：W-MODEL-PLACEHOLDER（nemotron_cloud，沒有 agent 會用到）與 W-KR-TEST-ONLY（範例金鑰是公開的測試金鑰），屬預期
-python -m pytest tests                 # 2059 個測試；單線執行約 22 分鐘
+python -m pytest tests                 # 3,800+ 個測試；建議改用下方 -n auto 平行執行
 python -m pip install -r requirements-dev.txt   # 選用：平行測試、覆蓋率與 lint（不是 validator 的相依）
 python -m pytest -n auto tests         # 平行執行，4 核約 5–6 分鐘
 python -m ruff check tools tests src   # 語法錯誤與 pyflakes（pyproject.toml 的 [tool.ruff]）
