@@ -1,0 +1,40 @@
+{
+  "tests": "tests/test_w3_tool_only.py",
+  "mutations": [
+    {
+      "name": "W3 does not log verdict_changed",
+      "file": "src/vibecheck/runs/w3.py",
+      "old": "        writer.append(\"verdict_changed\", ts=at, actor=AGGREGATOR_ACTOR, node=\"W3\", zone=\"Z1\",\n                      idempotency_key=f\"{rid}:W3:verdict_changed:{vid}\",\n                      payload={\"verdict_id\": vid, \"status\": outcome.status, \"verdict_sha256\": verdict_sha})\n",
+      "new": "",
+      "k": "passes_validator"
+    },
+    {
+      "name": "W3 does not anchor verdict_changed events",
+      "file": "src/vibecheck/runs/w3.py",
+      "old": "    anchor = writer.anchor(ts=at, node=\"W3\", zone=\"Z1\", reason=\"w3_verdicts\", countersigner=countersigner)\n    record[\"audit_anchors\"].append(anchor)\n",
+      "new": "",
+      "k": "passes_validator"
+    },
+    {
+      "name": "W3 does not record verdict ids on the run",
+      "file": "src/vibecheck/runs/w3.py",
+      "old": "        record[\"verdicts\"].append(vid)\n",
+      "new": "",
+      "k": "passes_validator"
+    },
+    {
+      "name": "W3 marks uncalibrated verdicts as non-provisional",
+      "file": "src/vibecheck/runs/w3.py",
+      "old": "        elif cal_ver is None or theta_confirm is None:\n            provisional = True",
+      "new": "        elif cal_ver is None or theta_confirm is None:\n            provisional = False",
+      "k": "uncalibrated"
+    },
+    {
+      "name": "W3 drops cluster_sha256 pin",
+      "file": "src/vibecheck/runs/w3.py",
+      "old": "            \"cluster_sha256\": content_hash(cluster),",
+      "new": "            \"cluster_sha256\": \"sha256:\" + \"0\" * 64,",
+      "k": "passes_validator"
+    }
+  ]
+}
