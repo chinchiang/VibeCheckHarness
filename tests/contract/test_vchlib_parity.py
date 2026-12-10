@@ -346,3 +346,100 @@ def test_both_copies_judge_key_registry_entries_alike():
         else:
             assert expected_code in ref_codes, (name, ref_codes)
             assert runtime_problems != [], (name, runtime_problems)
+
+
+VERDICTS = sorted((ROOT / "docs" / "schemas" / "examples").glob("verdict.*.example.json"))
+
+
+def _outcome_fields(out):
+    return (out.status, out.row, out.rules, out.status_cap, out.advisory, out.annotations, out.sources, out.decided)
+
+
+@pytest.mark.parametrize("path", VERDICTS, ids=lambda p: str(p.relative_to(ROOT)))
+def test_both_copies_adjudicate_every_example_verdict_alike(path):
+    """#126: vibecheck.aggregator.adjudicate matches vchlib.adjudicate on every example verdict in the bundle."""
+    from dataclasses import asdict
+
+    from vchlib import adjudicate as ref_adj
+    from vchlib.bundle import load_bundle
+    from vchlib.context import Ctx
+    from vchlib.verdict import derive_verdict
+
+    from vibecheck.aggregator import Inputs, adjudicate, trace_statuses
+
+    bundle_root = path.parents[3] if "variants" in path.parts else ROOT
+    c = Ctx(load_bundle(bundle_root))
+    version = json.loads(path.read_text(encoding="utf-8"))
+    derived = derive_verdict(c, version)
+    assert derived is not None
+    ref_inputs = derived.inputs
+    rt_inputs = Inputs(**asdict(ref_inputs))
+    ref_out = ref_adj.adjudicate(ref_inputs)
+    rt_out = adjudicate(rt_inputs)
+    assert _outcome_fields(rt_out) == _outcome_fields(ref_out)
+    assert trace_statuses(rt_out) == ref_adj.trace_statuses(ref_out)
+
+
+def test_both_copies_adjudicate_hypothesis_inputs_alike():
+    """#126: property test over arbitrary Inputs (zero votes, missing votes, strong tool, black-box proofs, etc.)."""
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+    from vchlib import adjudicate as ref_adj
+
+    from vibecheck.aggregator import EVIDENCE_ORDER, Inputs, adjudicate, trace_statuses
+
+    ev_st = st.sets(st.sampled_from(EVIDENCE_ORDER))
+    theta_st = st.one_of(st.none(), st.floats(min_value=0.0, max_value=10.0, allow_nan=False, allow_infinity=False))
+    score_st = st.floats(min_value=-10.0, max_value=10.0, allow_nan=False, allow_infinity=False)
+    phase_st = st.sampled_from([None, "W3", "G2", "W4", "B5"])
+    status_st = st.sampled_from([None, "CONFIRMED_EXECUTABLE", "CONFIRMED_CORROBORATED", "LIKELY",
+                                 "UNCORROBORATED", "DISPUTED", "REJECTED", "FIXED"])
+
+    @settings(max_examples=200, deadline=None)
+    @given(
+        lane_a=st.booleans(),
+        g2_rejected=st.booleans(),
+        proof_overrides_g2=st.booleans(),
+        all_snippets_fail=st.booleans(),
+        evidence=ev_st,
+        fail_u_independent=st.booleans(),
+        weighted_support=st.booleans(),
+        weighted_refute=st.booleans(),
+        score=score_st,
+        strong_tool=st.booleans(),
+        weak_sarif=st.booleans(),
+        theta_confirm=theta_st,
+        theta_reject=theta_st,
+        independent_families=st.integers(min_value=0, max_value=4),
+        diversity_degraded=st.booleans(),
+        g3_rejected=st.booleans(),
+        phase=phase_st,
+        prev_status=status_st,
+        regression_fixed=st.booleans(),
+        later_member_overlap=st.booleans(),
+        carried_status=status_st,
+        oracle_unreviewed=st.booleans(),
+        high_severity=st.booleans(),
+        analyst_disagrees=st.booleans(),
+    )
+    def check(**kwargs):
+        ref_out = ref_adj.adjudicate(ref_adj.Inputs(**kwargs))
+        rt_out = adjudicate(Inputs(**kwargs))
+        assert _outcome_fields(rt_out) == _outcome_fields(ref_out)
+        assert trace_statuses(rt_out) == ref_adj.trace_statuses(ref_out)
+
+    # Explicit decision-table boundaries that uniform random booleans rarely reach together.
+    boundaries = [
+        {"g2_rejected": True, "evidence": {"E_proof"}, "proof_overrides_g2": False},
+        {"weighted_refute": True, "score": -3.0, "theta_reject": 2.0, "independent_families": 1, "high_severity": True},
+        {"strong_tool": True, "diversity_degraded": True},
+        {"strong_tool": True, "evidence": {"E_pass_weak"}},
+        {"carried_status": "CONFIRMED_CORROBORATED"},
+    ]
+    for case in boundaries:
+        ref_out = ref_adj.adjudicate(ref_adj.Inputs(**case))
+        rt_out = adjudicate(Inputs(**case))
+        assert _outcome_fields(rt_out) == _outcome_fields(ref_out)
+        assert trace_statuses(rt_out) == ref_adj.trace_statuses(ref_out)
+
+    check()

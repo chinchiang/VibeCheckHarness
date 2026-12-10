@@ -1,0 +1,61 @@
+{
+  "tests": "tests/contract/test_vchlib_parity.py",
+  "mutations": [
+    {
+      "name": "Lane A ignores high_severity on R0",
+      "file": "src/vibecheck/aggregator/adjudicate.py",
+      "old": "        if r0_applies(x) and not x.high_severity:",
+      "new": "        if r0_applies(x):",
+      "k": "hypothesis_inputs"
+    },
+    {
+      "name": "G2 rejection is overridden without proof_overrides_g2",
+      "file": "src/vibecheck/aggregator/adjudicate.py",
+      "old": "        if ev == \"E_proof\" and x.proof_overrides_g2:",
+      "new": "        if ev == \"E_proof\":",
+      "k": "hypothesis_inputs"
+    },
+    {
+      "name": "regression_fixed ignores strong_tool contradiction",
+      "file": "src/vibecheck/aggregator/adjudicate.py",
+      "old": "        if x.strong_tool or x.weak_sarif:",
+      "new": "        if x.weak_sarif:",
+      "k": "hypothesis_inputs"
+    },
+    {
+      "name": "R4 row 8 rejects high_severity automatically",
+      "file": "src/vibecheck/aggregator/adjudicate.py",
+      "old": "    elif ref and x.score <= -t_rej and x.independent_families <= 1 and not x.high_severity:",
+      "new": "    elif ref and x.score <= -t_rej and x.independent_families <= 1:",
+      "k": "hypothesis_inputs"
+    },
+    {
+      "name": "R8 caps strong_tool confirmation too",
+      "file": "src/vibecheck/aggregator/adjudicate.py",
+      "old": "    if x.diversity_degraded and row == 11:",
+      "new": "    if x.diversity_degraded and row in (10, 11):",
+      "k": "hypothesis_inputs"
+    },
+    {
+      "name": "R11 downgrades on E_pass_weak without positive control",
+      "file": "src/vibecheck/aggregator/adjudicate.py",
+      "old": "        if status in (\"CONFIRMED_CORROBORATED\", \"LIKELY\") and \"E_pass\" in x.evidence:",
+      "new": "        if status in (\"CONFIRMED_CORROBORATED\", \"LIKELY\"):",
+      "k": "hypothesis_inputs"
+    },
+    {
+      "name": "R16 floor does not protect carried confirmed cluster",
+      "file": "src/vibecheck/aggregator/adjudicate.py",
+      "old": "    return Outcome(x.carried_status, 16, out.rules + [\"R16\"], None, False, out.annotations, decided=out.decided or out.status)",
+      "new": "    return out",
+      "k": "hypothesis_inputs"
+    },
+    {
+      "name": "R12 omits analyst_disagrees annotation",
+      "file": "src/vibecheck/aggregator/adjudicate.py",
+      "old": "    if x.analyst_disagrees:\n        out.annotations.add(\"analyst_disagrees\")",
+      "new": "    if False:\n        out.annotations.add(\"analyst_disagrees\")",
+      "k": "hypothesis_inputs"
+    }
+  ]
+}
