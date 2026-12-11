@@ -74,8 +74,8 @@
   {
    "name": "CAS gc acts on a reference without checking its MAC",
    "file": "src/vibecheck/store/cas.py",
-   "old": "            if not isinstance(doc, dict) or not self._ref_verifies(key, hex_digest, doc):\n                continue ",
-   "new": "            if not isinstance(doc, dict):\n                continue ",
+   "old": "            if not isinstance(doc, dict) or not self._ref_verifies(key, hex_digest, doc):\n                invalid_refs += 1\n                continue ",
+   "new": "            if not isinstance(doc, dict):\n                invalid_refs += 1\n                continue ",
    "k": "gc_does_not_act"
   },
   {
@@ -86,46 +86,46 @@
    "k": "reference_key_is_bound"
   },
   {
-   "name": "Subprocess Z3 accepts an unencrypted key",
+   "name": "C3: LocalKekProvider ignores persisted tombstone file after restart",
+   "file": "src/vibecheck/store/cas.py",
+   "old": "        if tp is not None and tp.is_file():\n            raise NotFound(f\"KEK for engagement {engagement_id!r} has been destroyed\")",
+   "new": "        if False:\n            raise NotFound(f\"KEK for engagement {engagement_id!r} has been destroyed\")",
+   "k": "c3_kek_destruction_persists"
+  },
+  {
+   "name": "C5: CAS ignores authorized_run_id caller check",
+   "file": "src/vibecheck/store/cas.py",
+   "old": "        if self._authorized_run_id is not None and safe_run != self._authorized_run_id:\n            raise ReferenceExpired(f\"caller is not authorized for run {safe_run!r}\")",
+   "new": "        if False:\n            raise ReferenceExpired(f\"caller is not authorized for run {safe_run!r}\")",
+   "k": "c5_c6_store_clock"
+  },
+  {
+   "name": "Z2: subprocess Z3 accepts unencrypted private key",
    "file": "src/vibecheck/audit/subprocess_z3.py",
-   "old": "        if not crypto.is_encrypted_pem(raw_key):",
-   "new": "        if False:",
-   "k": "refuses_an_unencrypted_or_exposed"
+   "old": "    if not crypto.is_encrypted_pem(raw):\n        return \"refusing unencrypted Z3 private key (pass --allow-test-keys for tests only)\"",
+   "new": "    if False:\n        return \"refusing unencrypted Z3 private key (pass --allow-test-keys for tests only)\"",
+   "k": "z2_z4_s3_subprocess"
   },
   {
-   "name": "Subprocess Z3 accepts a key readable by group or others",
+   "name": "Z4: SubprocessCountersigner skips Z3 public key response verification",
    "file": "src/vibecheck/audit/subprocess_z3.py",
-   "old": "        if os.name == \"posix\" and mode & 0o077:",
-   "new": "        if os.name == \"posix\" and mode & 0o000:",
-   "k": "refuses_an_unencrypted_or_exposed"
+   "old": "                        if self._z3_public_key is not None:",
+   "new": "                        if False:",
+   "k": "z2_z4_s3_subprocess"
   },
   {
-   "name": "File KEK provider ignores the tombstone",
-   "file": "src/vibecheck/store/cas.py",
-   "old": "        if tombstone.exists():\n            raise NotFound(f\"KEK for engagement {engagement_id!r} has been destroyed\")\n        if not path.is_file():",
-   "new": "        if not path.is_file():",
-   "k": "destroy_survives_a_restart"
+   "name": "S3: LocalCountersigner skips state file signature verification",
+   "file": "src/vibecheck/audit/countersign.py",
+   "old": "            raise Z3Unavailable(f\"{self._path}: countersigner state file integrity check failed (S3)\")",
+   "new": "            pass",
+   "k": "z2_z4_s3_subprocess"
   },
   {
-   "name": "File KEK provider destroy leaves no tombstone",
-   "file": "src/vibecheck/store/cas.py",
-   "old": "        write_text_atomic(self._dir / f\"{engagement_id}.destroyed\", \"destroyed\\n\")\n",
-   "new": "",
-   "k": "destroy_survives_a_restart"
-  },
-  {
-   "name": "CAS put does not take the writer lock",
-   "file": "src/vibecheck/store/cas.py",
-   "old": "        with self.locked():\n            return self._put(",
-   "new": "        if True:\n            return self._put(",
-   "k": "gc_waits_for_a_put or lock_times_out"
-  },
-  {
-   "name": "CAS gc does not take the writer lock",
-   "file": "src/vibecheck/store/cas.py",
-   "old": "        with self.locked():\n            return self._gc(now)",
-   "new": "        if True:\n            return self._gc(now)",
-   "k": "gc_waits_for_a_put"
+   "name": "subprocess Z3 retry cap allows extra retry beyond max_retries",
+   "file": "src/vibecheck/audit/subprocess_z3.py",
+   "old": "        for attempt in range(self._max_retries + 1):",
+   "new": "        for attempt in range(self._max_retries + 2):",
+   "k": "z2_z4_s3_subprocess"
   }
  ]
 }

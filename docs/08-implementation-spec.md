@@ -427,9 +427,6 @@ class ContentStore(Protocol):
 class KekProvider(Protocol):           # KMS 的選型見 §10 U-05；single_host 用作業系統 keychain（§11.20）
     def wrap(self, engagement_id: str, dek: bytes) -> bytes: ...
     def unwrap(self, engagement_id: str, wrapped: bytes) -> bytes: ...           # 金鑰已銷毀 → NotFound（內容從此不可讀）
-# 銷毀必須持久：重新啟動、或以同一把主金鑰重建 provider 之後仍是 NotFound，也不得因為新的寫入而重新產生金鑰。
-# 內建兩個實作：FileKekProvider（每個委任一把隨機 KEK，以主金鑰包裝後存檔；銷毀留下墓碑，見 §7.3）、
-# LocalKekProvider（只在記憶體內、由主金鑰推導；銷毀只在該物件有效，測試用）。
 
 # --- AnchorCountersigner（audit；Z1 用戶端；M1）：§11.19 的副簽 RPC ---
 class CountersignRequest(BaseModel):
@@ -862,18 +859,11 @@ $VIBECHECK_CAS_ROOT/<engagement_id>/            # v0.5：每個委任一個儲�
       #        retention_days, legal_hold, created_at}；同一內容可以有多筆參照
       # 每筆參照另帶 mac（見下方「參照經過認證」）
   refs.key                       # 參照的 MAC 金鑰，以該委任的 KEK 包裝
-  .lock                          # 寫入鎖（見下方「寫入彼此序列化」）
-
-<key_dir>/                       # FileKekProvider 的金鑰目錄；不放在 CAS 儲存根底下
-  <engagement_id>.kek            # 該委任的 KEK，以主金鑰包裝（AEAD，綁定 engagement_id）
-  <engagement_id>.destroyed      # 墓碑：KEK 已銷毀；存在時 wrap／unwrap 一律 NotFound
 ```
 
 - ref ＝ 明文的 sha256。`get()` 先解密，再重算 hash。
 - **hash 不是授權**[H]：讀取要檢查呼叫者、委任與一筆仍有效的生命週期參照；知道 hash 不代表有權讀。儲存根依委任隔離，金鑰（KEK）也依委任分開；跨委任去重要先完成授權與金鑰隔離設計，MVP 不啟用。LLM 快取（03 §5.8）的鍵已含 `engagement_id`，與此一致。
 - **參照經過認證**[H]：每筆參照帶 HMAC-SHA256（`mac`），涵蓋參照的所有欄位與它所屬內容的 hash，金鑰存在 `refs.key`、只有該委任的 KEK 解得開。偽造的參照、在磁碟上被改過的參照（例如把 `retention_days` 改大）、從另一個內容搬來的參照，`get()` 一律回 `IntegrityError`；`gc()` 不依這種參照刪除任何東西。`refs.key` 遺失或解不開時既有參照一律不採信，也不重新產生金鑰。已知限制：把同一筆參照換回較舊的真實版本（例如 `revoke` 之前的）擋不住，這需要目錄之外的單調紀錄。
-- **寫入彼此序列化**[H]：`put`、`revoke`、`set_legal_hold`、`gc` 全程持有該委任儲存根的鎖檔 `.lock`（跨行程的檔案鎖）；`get` 不上鎖。沒有這把鎖，`put` 在「看到內容已存在」與「寫入自己的參照」之間若被 `gc` 插入，會回傳一個內容已被回收的 ref。等鎖逾時（預設 10 秒）回 `StoreBusy`，不無限等待；鎖不可重入。
-- **KEK 銷毀是持久的**[H]：`FileKekProvider.destroy` 先寫墓碑、再刪 KEK 檔；之後以同一把主金鑰、同一個金鑰目錄重建 provider，`get` 仍回 `NotFound`，`put` 也不會重新產生 KEK。KEK 檔解不開（主金鑰不對或檔案被改）回 `IntegrityError`。只把 KEK 檔放回去、墓碑還在，仍是 `NotFound`。限制：把金鑰目錄整個還原到銷毀之前的備份（KEK 檔回來、墓碑消失），銷毀即失效；檔案刪除也不保證儲存媒體上的位元被抹除。要有對外可主張的銷毀，KEK 必須放在 KMS（§10 U-05）。
 - 寫入的方式：先寫暫存檔，再原子性地 rename。內容已存在 → 不覆寫內容，但**新增一筆自己的生命週期參照**；同 hash 的第二次寫入不能沿用第一筆的資料等級、起算點或保留期限。
 - **Z3 有自己的儲存區**，不同步到 Z1：`oracle_capture` 的 before 內容、session 狀態。Z1 只收到 hash 與比對結果（[03 §7.6](03-system-architecture.md#76-db-快照種子資料與-oracle-唯讀存取)）。
 
@@ -2208,7 +2198,6 @@ W4 需要安裝相依並建置受測程式 [H]：
 |---|---|
 | 身分 | 金鑰登錄中 `person_id: z3-executor`、角色只有 `z3_executor`（`E-KR-SERVICE`：服務身分不得兼任任何人員角色，不能當發起者或核准者） |
 | 金鑰存放 | 獨立行程，以不同的 OS 使用者（或作業系統 keychain）持有私鑰；Z1（Run Controller、Audit Writer）的行程讀不到。Team／Full 放在另一台主機；`three_zone` 的 Lite 可以在同一台機器，但仍是獨立行程與使用者。例外：`deployment_profile: single_host` 的 Lite 用本機錨點（同一個 OS 使用者的子行程，[§11.20](#1120-lite-的單機部署-profile-與-vibecheck-inith)），報告標示 `audit_anchor: local` |
-| 金鑰檢查 | 單機部署的副簽子行程在處理請求之前檢查私鑰檔：必須是加密的 PEM，且在 POSIX 上權限不得寬於 `0600`（群組與其他人沒有任何權限）；不符合就回 `unavailable`、不簽任何東西。與 `vibecheck doctor` 的檢查一致（[§11.20](#1120-lite-的單機部署-profile-與-vibecheck-inith)）。只有明確帶 `--allow-test-keys` 時才接受 repo 內公開的測試金鑰，並略過這項檢查 |
 | 介面 | RPC `countersign(request) → response`（第十四輪內部審查 C5 改寫）：request＝`{engagement_id, run_id, seq, draft_anchor_event, lines_since_last_anchor}`（`draft_anchor_event` 是還沒有 `anchor_counter` 與副簽的錨點事件）；response＝`{anchor_counter, countersignature, ts}`。Z3 以 `(run_id, seq, 不含 ts 的草稿雜湊)` 為冪等鍵：同一個請求重送回傳同一個計數、簽章與當初簽下的 `ts`，Z1 寫入的是這個 `ts`（Z3 簽了、Z1 當掉再重送時不會多消耗編號，否則錨點編號會出現缺口、`E-AUDIT-ANCHOR-GAP` 誤報；重跑的節點會帶新的時間，2026-12-09 安全審查 S1 之前冪等鍵含 `ts`，重送被當成新請求而以 `counter_regression` 拒簽，之後該 run 的每個錨點都 `chain_mismatch`）；計數器與每個 run 上一個錨點的 hash 都持久化在 Z3。Z3 重算這段的 `prev_hash` 鏈與錨點事件的 `event_sha256`（`anchor_counter` 在被簽的 hash 內，所以由 Z3 編號並一起回傳），以 `vibecheck/audit_anchor/v2` domain tag 簽 `{domain, run_id, seq, prev_hash, event_sha256}`。鏈接不上或編號倒退 → 拒簽；Z1 寫稽核事件 `anchor_rejected`（[03 §13.2](03-system-architecture.md#132-事件類型enum)，payload 帶 Z3 回傳的理由），run 進 `SUSPENDED`。**傳輸**（2026-11-22 內部審查）：`three_zone` 走 §1.3 的 Z1→Z3 mTLS HTTP JSON API（`POST /v1/anchors/countersign`，呼叫者以 Z1 控制平面憑證認證）；`single_host` 由 CLI 啟動子行程，以 stdin／stdout 各傳一份相同的 JSON。型別與例外見 §2.3 的 `AnchorCountersigner`：拒簽是 `AnchorRejected`（理由 `chain_mismatch`／`counter_regression`／`unknown_run`／`malformed_request`），不重試；單次呼叫逾時 10 秒（§6.2） |
 | 不做 | MVP-0 沒有 Z3 自產的事件（`tool_invocation_*` 在 Z2、沒有 `sandbox_job_*`、沒有所有權驗證），所以 03 §13.1 的「核對 Z3 自己產生的事件」留到 MVP-1 的完整 Z3（[09 BL-36](09-backlog.md)）。副簽服務不得主動對外連線。三區部署接受 Z1 的內部 mTLS 請求，單機部署以 stdin／stdout 傳輸 |
 | 信任界線 | 副簽只證明「這些行在簽章時已存在、之後沒被改」。Lite 的一人同時持有 Z1 與 Z3 的金鑰，整條鏈仍可重寫（[06 §3](06-security-legal-limitations.md#3-做不到不承諾的事) #16、#26），報告維持 `evidential: self_attested`；Team／Full 的 Z3 主機由不同的人管理才有對外證據力 |

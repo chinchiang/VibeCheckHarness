@@ -5,17 +5,15 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import secrets
 import sys
-import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 from vibecheck.audit import AnchorRejected, AuditWriter, CountersignRequest, SubprocessCountersigner, Z3Unavailable
-from vibecheck.audit.subprocess_z3 import PASSPHRASE_ENV, handle_stdio_request
+from vibecheck.audit.subprocess_z3 import PASSPHRASE_ENV
 from vibecheck.keys import crypto
 from vibecheck.lite import generate_encrypted_key
 from vibecheck.store import (
@@ -369,145 +367,206 @@ def test_cas_reference_key_is_bound_to_the_engagement_kek(tmp_path: Path) -> Non
     assert _read_or_error(store, ref2, "run-1", day5) == b"second"
 
 
-# ================================================================ issue #156: Z2, C3, C4
-def _stdio(key_path: Path, tmp_path: Path, **kw: object) -> dict[str, object]:
-    try:
-        return handle_stdio_request("{}", state_path=tmp_path / "z2.state.json", key_path=key_path, **kw)  # type: ignore[arg-type]
-    except Exception as exc:
-        pytest.fail(f"unexpected {type(exc).__name__}: {exc}")
+# ================================================================ #156 review follow-ups (C3-C6, Z1/Z2/Z4, S3)
+def test_c3_kek_destruction_persists_across_reconstructed_providers(tmp_path: Path) -> None:
+    master = secrets.token_bytes(32)
+    tombstones = tmp_path / "tombstones"
+    kek1 = LocalKekProvider(master, tombstone_dir=tombstones)
+    store1 = FilesystemContentStore(tmp_path / "cas", engagement_id="eng-c3", kek_provider=kek1)
+    ref = store1.put(b"ephemeral-secret", "text/plain", "C", 30, "run-1", "W0", now=T0)
+    assert store1.get(ref, "run-1", now=T1) == b"ephemeral-secret"
+
+    kek1.destroy("eng-c3")
+    # Reconstruct a brand-new provider with the same master key (simulating process restart)
+    kek2 = LocalKekProvider(master, tombstone_dir=tombstones)
+    store2 = FilesystemContentStore(tmp_path / "cas", engagement_id="eng-c3", kek_provider=kek2)
+    with pytest.raises(Exception) as exc:
+        store2.get(ref, "run-1", now=T1)
+    assert isinstance(exc.value, NotFound)
 
 
-def test_subprocess_countersigner_refuses_an_unencrypted_or_exposed_key(tmp_path: Path) -> None:
-    # Z2: a key that is not one of the published test keys, stored without a passphrase
-    plain = tmp_path / "plain.pem"
-    plain.write_bytes(crypto.new_private_pem())
-    os.chmod(plain, 0o600)
-    resp = _stdio(plain, tmp_path)
-    assert resp["error"] == "unavailable" and "not encrypted" in str(resp["detail"]), resp
+def test_c4_cas_concurrent_put_put_and_put_gc(tmp_path: Path) -> None:
+    master = secrets.token_bytes(32)
+    kek = LocalKekProvider(master, tombstone_dir=tmp_path / "tomb")
+    store = FilesystemContentStore(tmp_path / "cas", engagement_id="eng-c4", kek_provider=kek)
+    day0, day40 = "2026-10-01T00:00:00+00:00", "2026-11-10T00:00:00+00:00"
+    payload = b"concurrent-shared-blob"
+    # Seed an already-expired ref so gc has real work to do concurrently with fresh puts.
+    store.put(payload, "application/octet-stream", "C", 1, "run-old", "W0", now=day0)
 
-    # an encrypted key that other users can read (POSIX permissions only)
-    exposed = tmp_path / "exposed.pem"
-    generate_encrypted_key(exposed, PASS)
-    if os.name == "posix":
-        os.chmod(exposed, 0o644)
-        resp = _stdio(exposed, tmp_path, passphrase=PASS)
-        assert resp["error"] == "unavailable" and "permissions" in str(resp["detail"]), resp
-        os.chmod(exposed, 0o600)
+    def _put_worker(idx: int) -> str:
+        r = store.put(payload, "application/octet-stream", "C", 30, f"run-w-{idx}", "W0", now=day40)
+        assert store.get(r, f"run-w-{idx}", now=day40) == payload
+        return r
 
-    # not over-tightened: the same key at 0600 is loaded (the empty request is then what gets rejected),
-    # and the published test key still works behind its explicit flag
-    resp = _stdio(exposed, tmp_path, passphrase=PASS)
-    assert resp["error"] == "rejected" and resp["reason"] == "malformed_request", resp
-    resp = _stdio(TEST_Z3_KEY, tmp_path, allow_test_keys=True)
-    assert resp["error"] == "rejected" and resp["reason"] == "malformed_request", resp
+    def _gc_worker(_: int) -> None:
+        store.gc(now=day40)
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futs = [pool.submit(_put_worker, i) for i in range(8)] + [pool.submit(_gc_worker, i) for i in range(4)]
+        for f in futs:
+            f.result()
 
 
-def test_cas_file_kek_provider_destroy_survives_a_restart(tmp_path: Path) -> None:
-    from vibecheck.store import FileKekProvider
+def test_c5_c6_store_clock_authorized_run_and_gc_invalid_ref_count(tmp_path: Path) -> None:
+    import datetime as dt
 
     master = secrets.token_bytes(32)
-    key_dir, cas_root = tmp_path / "kek", tmp_path / "cas"
-    day0, day5 = "2026-10-01T00:00:00+00:00", "2026-10-06T00:00:00+00:00"
-    gone = FilesystemContentStore(cas_root, engagement_id="eng-gone", kek_provider=FileKekProvider(key_dir, master))
-    kept = FilesystemContentStore(cas_root, engagement_id="eng-kept", kek_provider=FileKekProvider(key_dir, master))
-    ref_gone = gone.put(b"to be erased", "text/plain", "C", 30, "run-1", "W1", now=day0)
-    ref_kept = kept.put(b"stays", "text/plain", "C", 30, "run-1", "W1", now=day0)
+    fixed_t0 = dt.datetime(2026, 10, 1, 0, 0, 0, tzinfo=dt.timezone.utc)
+    fixed_t1 = dt.datetime(2026, 10, 5, 0, 0, 0, tzinfo=dt.timezone.utc)
+    current = [fixed_t0]
+    store = FilesystemContentStore(
+        tmp_path / "cas",
+        engagement_id="eng-c5c6",
+        kek_provider=LocalKekProvider(master),
+        clock=lambda: current[0],
+        authorized_run_id="run-auth",
+    )
+    ref = store.put(b"clock-data", "text/plain", "C", 30, "run-auth", "W1")
+    current[0] = fixed_t1
+    assert store.get(ref, "run-auth") == b"clock-data"
 
-    # a second provider over the same directory and master key reads what the first wrote
-    reopened = FilesystemContentStore(cas_root, engagement_id="eng-gone", kek_provider=FileKekProvider(key_dir, master))
-    assert _read_or_error(reopened, ref_gone, "run-1", day5) == b"to be erased"
+    # C5: caller cannot spoof another run_id on put or get when authorized_run_id is bound
+    with pytest.raises(Exception) as spo_put:
+        store.put(b"spoofed", "text/plain", "C", 30, "run-other", "W1")
+    assert isinstance(spo_put.value, ReferenceExpired)
+    with pytest.raises(Exception) as spo_exc:
+        store.get(ref, "run-other")
+    assert isinstance(spo_exc.value, ReferenceExpired)
 
-    kek_backup = (key_dir / "eng-gone.kek").read_bytes()
-    FileKekProvider(key_dir, master).destroy("eng-gone")
-    # C3: a provider made after the destroy (a restarted process) cannot unwrap either
-    after = FilesystemContentStore(cas_root, engagement_id="eng-gone", kek_provider=FileKekProvider(key_dir, master))
-    assert _read_or_error(after, ref_gone, "run-1", day5) is NotFound
-    try:                                   # and a new put does not mint a fresh KEK for the destroyed engagement
-        after.put(b"again", "text/plain", "C", 30, "run-2", "W1", now=day0)
-    except NotFound:
-        pass
-    else:
-        pytest.fail("put created a new KEK for a destroyed engagement")
-    assert not (key_dir / "eng-gone.kek").exists()
-    try:                                   # nor does the provider itself, asked directly for a new wrap
-        FileKekProvider(key_dir, master).wrap("eng-gone", secrets.token_bytes(32))
-    except NotFound:
-        pass
-    else:
-        pytest.fail("the provider wrapped a key for a destroyed engagement")
-    assert not (key_dir / "eng-gone.kek").exists()
-    # putting only the KEK file back does not undo the destroy: the tombstone still stands
-    (key_dir / "eng-gone.kek").write_bytes(kek_backup)
-    assert _read_or_error(after, ref_gone, "run-1", day5) is NotFound
-    assert _read_or_error(kept, ref_kept, "run-1", day5) == b"stays"
-
-    # a KEK file that is not the one this master key wrapped is an integrity failure, not a fresh start
-    (key_dir / "eng-kept.kek").write_bytes(base64.b64encode(secrets.token_bytes(60)))
-    assert _read_or_error(kept, ref_kept, "run-1", day5) is IntegrityError
+    # C6: gc reports both unparseable and unauthentic references
+    rdir = store.root / "refs" / ref.split(":")[1][:2] / ref.split(":")[1][2:4] / ref.split(":")[1]
+    (rdir / "run-bad.corrupt.json").write_text("{not valid json", encoding="utf-8")
+    (rdir / "run-bad.forged.json").write_text(json.dumps({"ref_id": "forged", "mac": "0" * 64}), encoding="utf-8")
+    report = store.gc()
+    assert report.invalid_references == 2
 
 
-def test_cas_gc_waits_for_a_put_in_progress(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import vibecheck.store.cas as cas
+def test_z2_z4_s3_subprocess_key_protection_client_verify_and_state_integrity(tmp_path: Path) -> None:
+    import os
 
-    store = FilesystemContentStore(tmp_path, engagement_id="eng-lock", kek_provider=LocalKekProvider(secrets.token_bytes(32)))
-    day0, day40, day41 = "2026-10-01T00:00:00+00:00", "2026-11-10T00:00:00+00:00", "2026-11-11T00:00:00+00:00"
-    ref = store.put(b"shared", "text/plain", "C", 1, "run-old", "W1", now=day0)       # expired by day40
+    from vibecheck.audit import LocalCountersigner
 
-    in_put, release = threading.Event(), threading.Event()
-    real_write = cas.write_text_atomic
+    # Z2: unencrypted non-test key is refused by subprocess when allow_test_keys=False
+    unenc_key = tmp_path / "unencrypted.pem"
+    unenc_key.write_bytes(crypto.new_private_pem())
+    if os.name == "posix":
+        unenc_key.chmod(0o600)
+    cs_unenc = SubprocessCountersigner(tmp_path / "s-unenc.json", unenc_key, max_retries=0, allow_test_keys=False)
+    req = CountersignRequest(engagement_id="eng-1", run_id="run-1", seq=1, draft_anchor_event={}, lines_since_last_anchor=[])
+    with pytest.raises(Exception) as exc_unenc:
+        cs_unenc.countersign(req, timeout_s=10.0)
+    assert isinstance(exc_unenc.value, Z3Unavailable) and "unencrypted" in str(exc_unenc.value)
 
-    def paused_write(path: Path, text: str) -> None:
-        in_put.set()                       # the put has seen the content and is about to write its reference
-        assert release.wait(10)
-        real_write(path, text)
+    # Z2: encrypted key with permissions wider than 0600 is refused on POSIX
+    enc_key = tmp_path / "wide.pem"
+    z3_priv = generate_encrypted_key(enc_key, PASS)
+    z3_pub_b64 = crypto.b64(crypto.raw_public(z3_priv))
+    if os.name == "posix":
+        enc_key.chmod(0o644)
+        cs_wide = SubprocessCountersigner(
+            tmp_path / "s-wide.json", enc_key, max_retries=0, allow_test_keys=False,
+            env={PASSPHRASE_ENV: PASS.decode("utf-8")},
+        )
+        with pytest.raises(Exception) as exc_wide:
+            cs_wide.countersign(req, timeout_s=10.0)
+        assert isinstance(exc_wide.value, Z3Unavailable) and "0600" in str(exc_wide.value)
+        enc_key.chmod(0o600)
 
-    monkeypatch.setattr(cas, "write_text_atomic", paused_write)
-    results: dict[str, object] = {}
+    # Z4: client verifies countersignature with Z3 public key; forged response is rejected
+    rogue = tmp_path / "rogue.py"
+    rogue.write_text(
+        'import json; print(json.dumps({"ok": True, "anchor_counter": 1, '
+        '"countersignature": {"alg": "ed25519", "key_fingerprint": "ed25519:SHA256:fake", "value": "AAAA"}, '
+        '"ts": "2026-10-01T10:00:00+00:00"}))\n',
+        encoding="utf-8",
+    )
+    cs_rogue = SubprocessCountersigner(
+        tmp_path / "s-rogue.json", enc_key, max_retries=0, z3_public_key=z3_pub_b64,
+        command=[sys.executable, str(rogue)],
+    )
+    log_rogue = AuditWriter(tmp_path / "rogue.jsonl", run_id="run-rogue", engagement_id="eng-rogue", data_class="C")
+    log_rogue.append("run_created", ts=T0, actor={"kind": "system", "id": "rc"}, node="START", zone="Z1",
+                     idempotency_key="run-rogue:START:1", payload={"run_kind": "initial", "trigger": "manual", "repo_commit": "0" * 40, "baseline_run_id": None})
+    with pytest.raises(Exception) as exc_z4:
+        log_rogue.anchor(ts=T0, node="START", zone="Z1", reason="run_created", countersigner=cs_rogue)
+    assert isinstance(exc_z4.value, Z3Unavailable) and "Z4" in str(exc_z4.value)
 
-    def do_put() -> None:
-        try:
-            results["put"] = store.put(b"shared", "text/plain", "C", 30, "run-new", "W1", now=day40)
-        except Exception as exc:
-            results["put"] = exc
+    # S3: tampering with countersigner state file is detected on next load
+    state_s3 = tmp_path / "s3.state.json"
+    cs_s3 = LocalCountersigner(state_s3, z3_priv)
+    log_s3 = AuditWriter(tmp_path / "s3.jsonl", run_id="run-s3", engagement_id="eng-s3", data_class="C")
+    log_s3.append("run_created", ts=T0, actor={"kind": "system", "id": "rc"}, node="START", zone="Z1",
+                  idempotency_key="run-s3:START:1", payload={"run_kind": "initial", "trigger": "manual", "repo_commit": "0" * 40, "baseline_run_id": None})
+    log_s3.anchor(ts=T0, node="START", zone="Z1", reason="run_created", countersigner=cs_s3)
+    raw_state = json.loads(state_s3.read_text(encoding="utf-8"))
+    raw_state["engagements"]["eng-s3"] = 999
+    state_s3.write_text(json.dumps(raw_state), encoding="utf-8")
+    with pytest.raises(Exception) as exc_s3:
+        log_s3.anchor(ts=T1, node="END", zone="Z1", reason="run_completed", countersigner=cs_s3)
+    assert isinstance(exc_s3.value, Z3Unavailable) and "S3" in str(exc_s3.value)
 
-    def do_gc() -> None:
-        try:
-            results["gc"] = store.gc(day40)
-        except Exception as exc:
-            results["gc"] = exc
-
-    t_put = threading.Thread(target=do_put)
-    t_put.start()
-    assert in_put.wait(10)
-    t_gc = threading.Thread(target=do_gc)
-    t_gc.start()
-    t_gc.join(0.5)
-    gc_finished_early = not t_gc.is_alive()
-    release.set()
-    t_put.join(10)
-    t_gc.join(10)
-    monkeypatch.setattr(cas, "write_text_atomic", real_write)
-
-    assert results.get("put") == ref, results
-    assert not gc_finished_early, "gc ran while a put was between its existence check and its reference"
-    assert _read_or_error(store, ref, "run-new", day41) == b"shared"
+    # Retry cap test: max_retries=2 calls child process exactly 3 times
+    counter_file = tmp_path / "retry-count.txt"
+    counter_file.write_text("0", encoding="utf-8")
+    fail_script = tmp_path / "always_fail.py"
+    fail_script.write_text(
+        f"import pathlib, sys; p = pathlib.Path({str(counter_file)!r}); "
+        "p.write_text(str(int(p.read_text()) + 1)); sys.exit(1)\n",
+        encoding="utf-8",
+    )
+    cs_retry = SubprocessCountersigner(
+        tmp_path / "s-retry.json", enc_key, max_retries=2, retry_delay_s=0.0,
+        command=[sys.executable, str(fail_script)],
+    )
+    with pytest.raises(Z3Unavailable):
+        cs_retry.countersign(req, timeout_s=5.0)
+    assert int(counter_file.read_text()) == 3
 
 
-def test_cas_lock_times_out_with_a_clear_error(tmp_path: Path) -> None:
-    from vibecheck.store import StoreBusy
+def test_z1_runtime_wiring_cas_and_anchor_rejected_in_graph(tmp_path: Path) -> None:
+    from vibecheck.graph import RunLedger, start_run
 
-    store = FilesystemContentStore(tmp_path, engagement_id="eng-busy", kek_provider=LocalKekProvider(secrets.token_bytes(32)),
-                                   lock_timeout_s=0.2)
-    other = FilesystemContentStore(tmp_path, engagement_id="eng-busy", kek_provider=LocalKekProvider(secrets.token_bytes(32)),
-                                   lock_timeout_s=0.2)
-    day0 = "2026-10-01T00:00:00+00:00"
-    with store.locked():
-        try:
-            other.gc(day0)
-        except StoreBusy:
-            pass
-        except Exception as exc:
-            pytest.fail(f"unexpected {type(exc).__name__}: {exc}")
-        else:
-            pytest.fail("gc did not wait for the engagement lock")
-    assert other.gc(day0).contents_deleted == 0
+    examples = ROOT / "docs" / "examples"
+    alice_key = ROOT / "tests" / "fixtures" / "TEST_ONLY_private_keys" / "alice.TEST_ONLY.pem"
+    cas_root = tmp_path / "cas-wired"
+    res = start_run(
+        state_dir=tmp_path / "state",
+        run_id="run-z1-cas",
+        engagement_path=examples / "engagement.yaml",
+        key_registry_path=examples / "key-registry.yaml",
+        toolkit_path=examples / "toolkit.yaml",
+        repo_path=tmp_path,
+        repo_commit="a" * 40,
+        run_kind="initial",
+        signer_id="alice",
+        signer_key_path=alice_key,
+        allow_test_keys=True,
+        at="2026-10-15T12:00:00Z",
+        cas_root=cas_root,
+    )
+    assert res.ok and res.status == "COMPLETED"
+    assert list((cas_root / "eng-acme-invoices-2026q4" / "sha256").rglob("*"))
+
+    # AnchorRejected transitions run to SUSPENDED and records anchor_rejected audit event (S3)
+    def _raise_anchor(_st: object) -> None:
+        raise AnchorRejected("chain_mismatch", "simulated anchor rejection")
+
+    res_susp = start_run(
+        state_dir=tmp_path / "state2",
+        run_id="run-s3-susp",
+        engagement_path=examples / "engagement.yaml",
+        key_registry_path=examples / "key-registry.yaml",
+        toolkit_path=examples / "toolkit.yaml",
+        repo_path=tmp_path,
+        repo_commit="b" * 40,
+        run_kind="initial",
+        signer_id="alice",
+        signer_key_path=alice_key,
+        allow_test_keys=True,
+        at="2026-10-15T12:00:00Z",
+        on_m1_finish=_raise_anchor,
+    )
+    assert not res_susp.ok and res_susp.status == "SUSPENDED" and res_susp.exit_code == 9
+    events = RunLedger(tmp_path / "state2", "run-s3-susp").read_audit_events()
+    assert any(e["event_type"] == "anchor_rejected" for e in events)

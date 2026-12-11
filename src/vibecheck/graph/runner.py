@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, Literal
 
+from ..audit.countersign import AnchorRejected
 from ..errors import IntegrityError, PolicyDenied, SignatureInvalid
 from ..keys import crypto, yamlstrict
 from ..keys.canonical import content_hash, signing_payload
@@ -23,6 +24,7 @@ from ..keys.registry import (
     test_only_private_name,
 )
 from ..policy import verify_engagement
+from ..store.cas import FilesystemContentStore, KekProvider, LocalKekProvider
 from .lgapi import (
     END,
     START,
@@ -313,6 +315,8 @@ def build_m1_graph(
     at: str | None = None,
     require_gate_interrupt: bool = False,
     on_m1_finish: Callable[[RunState], None] | None = None,
+    cas_root: Path | None = None,
+    kek_provider: KekProvider | None = None,
 ) -> Any:
     """Assemble the M1 skeleton StateGraph: START -> run_init -> G0a_engagement_check -> m1_finish -> END."""
 
@@ -419,6 +423,26 @@ def build_m1_graph(
         artifact_hash = content_hash(artifact_payload)
         effect_key = f"{state.run_id}:m1_finish:emit_artifact"
         executed = ledger.record_side_effect(effect_key, {"artifact_hash": artifact_hash})
+        if executed and cas_root is not None:
+            kp = kek_provider or LocalKekProvider(
+                load_or_create_checkpoint_key(state_dir),
+                tombstone_dir=Path(cas_root) / ".kek-tombstones",
+            )
+            store = FilesystemContentStore(
+                cas_root,
+                engagement_id=state.engagement_id,
+                kek_provider=kp,
+                authorized_run_id=state.run_id,
+            )
+            store.put(
+                json.dumps(artifact_payload, ensure_ascii=False, sort_keys=True).encode("utf-8"),
+                media_type="application/json",
+                data_class=state.data_class,
+                retention_days=30,
+                run_id=state.run_id,
+                producer_node="m1_finish",
+                now=at,
+            )
         if executed and on_m1_finish is not None:
             on_m1_finish(state)
         effects = list(state.executed_side_effects)
@@ -485,6 +509,8 @@ def start_run(
     stop_after_node: str | None = None,
     require_gate_interrupt: bool = False,
     on_m1_finish: Callable[[RunState], None] | None = None,
+    cas_root: Path | None = None,
+    kek_provider: KekProvider | None = None,
 ) -> RunOperationResult:
     """Create and run an M1 orchestrated run (enforcing N-24 / D7 and G0a)."""
     # N-24 / D7: non-lane_a runs MUST be signed by a registered human.
@@ -535,6 +561,8 @@ def start_run(
         at=at,
         require_gate_interrupt=require_gate_interrupt,
         on_m1_finish=on_m1_finish,
+        cas_root=cas_root,
+        kek_provider=kek_provider,
     )
     now = _now_iso()
     initial = RunState(
@@ -560,6 +588,11 @@ def start_run(
             stop_after_node=stop_after_node,
             kill_check=ledger.read_kill_switch,
         )
+    except AnchorRejected as exc:
+        suspended = initial.model_copy(update={"status": "SUSPENDED", "updated_at": _now_iso()})
+        ledger.write_snapshot(suspended)
+        ledger.append_audit("anchor_rejected", f"{run_id}:anchor_rejected:{exc.reason}", {"reason": exc.reason, "detail": exc.detail})
+        return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(exc), state=suspended.model_dump(mode="json"))
     except SignatureInvalid as exc:
         return RunOperationResult(ok=False, run_id=run_id, status="ABORTED", exit_code=4, message=str(exc))
     except PolicyDenied as exc:

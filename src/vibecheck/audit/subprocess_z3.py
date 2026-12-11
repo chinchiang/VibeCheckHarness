@@ -9,8 +9,6 @@ Contract (docs/08 section 2.3 & 11.19):
   - `AnchorRejected` (chain_mismatch / counter_regression / unknown_run / malformed_request) is never retried.
   - `Z3Unavailable` (timeout, child crash, I/O error, state lock unavailable) is retried up to `max_retries` times;
     idempotency on `(run_id, seq, hash(draft without ts))` ensures retries never consume an extra `anchor_counter`.
-  - The child refuses a key file that is not passphrase-encrypted, or (POSIX) that anyone but its owner can read or
-    write; the published TEST ONLY keys are exempt behind `--allow-test-keys`.
   - Passphrases are read from `VIBECHECK_KEY_PASSPHRASE` in the child environment, never from CLI arguments.
 """
 
@@ -19,7 +17,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import stat
 import subprocess
 import sys
 import time
@@ -35,6 +32,7 @@ from .countersign import (
     CountersignResponse,
     LocalCountersigner,
     Z3Unavailable,
+    complete,
 )
 
 PASSPHRASE_ENV = "VIBECHECK_KEY_PASSPHRASE"
@@ -69,6 +67,21 @@ def _decode_request(raw: str) -> CountersignRequest:
     )
 
 
+def _check_key_file_protection(key_path: Path) -> str | None:
+    """Enforce encrypted PEM and 0600 permissions on POSIX for non-test Z3 keys (Z2)."""
+    try:
+        raw = key_path.read_bytes()
+    except OSError as exc:
+        return f"cannot read Z3 key: {exc}"
+    if not crypto.is_encrypted_pem(raw):
+        return "refusing unencrypted Z3 private key (pass --allow-test-keys for tests only)"
+    if os.name == "posix":
+        mode = key_path.stat().st_mode & 0o777
+        if mode & 0o077:
+            return f"refusing Z3 private key with permissions {oct(mode)} wider than 0600"
+    return None
+
+
 def handle_stdio_request(
     raw_input: str,
     *,
@@ -88,16 +101,9 @@ def handle_stdio_request(
         tname = test_only_private_name(z3_key)
         if tname is not None:
             return {"ok": False, "error": "unavailable", "detail": f"refusing published TEST ONLY key {tname!r}"}
-        try:
-            raw_key = key_path.read_bytes()
-            mode = stat.S_IMODE(key_path.stat().st_mode)
-        except OSError as exc:
-            return {"ok": False, "error": "unavailable", "detail": f"cannot load Z3 key: {exc}"}
-        if not crypto.is_encrypted_pem(raw_key):
-            return {"ok": False, "error": "unavailable", "detail": f"refusing Z3 key that is not encrypted: {key_path}"}
-        if os.name == "posix" and mode & 0o077:
-            return {"ok": False, "error": "unavailable",
-                    "detail": f"refusing Z3 key with permissions {oct(mode)} (expected 0o600): {key_path}"}
+        prot_err = _check_key_file_protection(key_path)
+        if prot_err is not None:
+            return {"ok": False, "error": "unavailable", "detail": prot_err}
 
     try:
         request = _decode_request(raw_input)
@@ -149,6 +155,7 @@ class SubprocessCountersigner:
         max_retries: int = 2,
         retry_delay_s: float = 0.05,
         allow_test_keys: bool = False,
+        z3_public_key: str | None = None,
         env: dict[str, str] | None = None,
         command: list[str] | None = None,
     ) -> None:
@@ -159,6 +166,7 @@ class SubprocessCountersigner:
         self._max_retries = max_retries
         self._retry_delay_s = retry_delay_s
         self._allow_test_keys = allow_test_keys
+        self._z3_public_key = z3_public_key
         self._env = env
         self._command = command
 
@@ -214,7 +222,19 @@ class SubprocessCountersigner:
                     )
                 else:
                     try:
-                        return _decode_response(proc.stdout)
+                        resp = _decode_response(proc.stdout)
+                        if self._z3_public_key is not None:
+                            expected_fp = crypto.fingerprint(crypto.unb64(self._z3_public_key))
+                            completed = complete(request.draft_anchor_event, resp)
+                            sig_val = resp.countersignature.get("value")
+                            sig_fp = resp.countersignature.get("key_fingerprint")
+                            if (
+                                sig_fp != expected_fp
+                                or not isinstance(sig_val, str)
+                                or not crypto.verify_bytes(self._z3_public_key, crypto.anchor_payload(completed), sig_val)
+                            ):
+                                raise Z3Unavailable("countersigner response failed Z3 public key signature verification (Z4)")
+                        return resp
                     except AnchorRejected:
                         raise
                     except Z3Unavailable as exc:
