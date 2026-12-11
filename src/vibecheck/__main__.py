@@ -190,6 +190,24 @@ def main(argv: list[str] | None = None) -> int:
     g_app.add_argument("--at", help="ISO 8601 timestamp (default: now)")
     g_app.add_argument("--allow-test-keys", action="store_true")
 
+    g_show = gate.add_parser("show", help="show sorted presentation package for a gate (docs/08 §4.2; #160)")
+    g_show.add_argument("gate_id")
+    g_show.add_argument("--state-dir", type=Path, default=Path(".vibecheck-state"))
+    g_show.add_argument("--out", dest="out_dir", type=Path, default=None)
+    g_show.add_argument("--json", dest="as_json", action="store_true")
+
+    g_rej = gate.add_parser("reject", help="whole-gate reject with required --reason (forbidden for G2 -> exit 5; #160)")
+    g_rej.add_argument("gate_id")
+    g_rej.add_argument("--state-dir", type=Path, default=Path(".vibecheck-state"))
+    g_rej.add_argument("--reason", required=True)
+    g_rej.add_argument("--sign", action="store_true")
+    g_rej.add_argument("--signer", dest="signer_id", required=True)
+    g_rej.add_argument("--key", dest="signer_key_path", type=Path, required=True)
+    g_rej.add_argument("--key-registry", type=Path, required=True)
+    g_rej.add_argument("--at", default=None)
+    g_rej.add_argument("--allow-test-keys", action="store_true")
+    g_rej.add_argument("--json", dest="as_json", action="store_true")
+
     lite_init = commands.add_parser("init", help="initialize Lite single_host profile (docs/08 section 11.20; #144)")
     lite_init.add_argument("--dir", dest="config_dir", type=Path, default=Path("vibecheck-lite"),
                            help="output directory for signed Lite configuration files (never overwritten)")
@@ -741,6 +759,38 @@ def main(argv: list[str] | None = None) -> int:
         except (AuditUnavailable, Z3Unavailable) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 9
+    elif args.command == "gate" and args.action == "show":
+        import json
+
+        from .gates import GateService
+
+        gs_res = GateService(args.state_dir).show_gate(args.gate_id, out_dir=args.out_dir)
+        if args.as_json:
+            print(json.dumps(gs_res.to_dict(), ensure_ascii=False))
+        else:
+            stream = sys.stdout if gs_res.ok else sys.stderr
+            print(f"vibecheck: {gs_res.message}", file=stream)
+        return gs_res.exit_code
+    elif args.command == "gate" and args.action == "reject":
+        import json
+
+        from .gates import GateService
+
+        gr_res = GateService(args.state_dir).reject_gate(
+            gate_id=args.gate_id,
+            reason=args.reason,
+            signer_id=args.signer_id,
+            signer_key_path=args.signer_key_path,
+            key_registry_path=args.key_registry,
+            at=args.at,
+            allow_test_keys=args.allow_test_keys,
+        )
+        if args.as_json:
+            print(json.dumps(gr_res.to_dict(), ensure_ascii=False))
+        else:
+            stream = sys.stdout if gr_res.ok else sys.stderr
+            print(f"vibecheck: {gr_res.message}", file=stream)
+        return gr_res.exit_code
     elif args.command == "init":
         import json
 

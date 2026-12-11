@@ -1,0 +1,47 @@
+{
+ "tests": "tests/test_m2_gate_service.py",
+ "mutations": [
+  {
+   "name": "M2-X5: GateService allows initiator to approve G5 (breaks separation of duties)",
+   "file": "src/vibecheck/gates/service.py",
+   "old": "            if require_sod and signer in initiators:",
+   "new": "            if False:",
+   "k": "idempotency_conflict_forged_sig_and_sod"
+  },
+  {
+   "name": "M2-X5: GateService accepts conflicting resubmission on decided gate",
+   "file": "src/vibecheck/gates/service.py",
+   "old": "        if state[\"status\"] != \"open\":\n            if state.get(\"approval_hash\") == app_hash:",
+   "new": "        if False:\n            if state.get(\"approval_hash\") == app_hash:",
+   "k": "idempotency_conflict_forged_sig_and_sod"
+  },
+  {
+   "name": "M2-X5: GateService accepts late human decision after deadline",
+   "file": "src/vibecheck/gates/service.py",
+   "old": "        if at_dt > deadline_dt:\n            return GateOpResult(",
+   "new": "        if False:\n            return GateOpResult(",
+   "k": "timeouts_expiration_and_g2"
+  },
+  {
+   "name": "M2-X5: GateService allows early gate expiration before deadline",
+   "file": "src/vibecheck/gates/service.py",
+   "old": "        if at_dt < deadline_dt:\n            return GateOpResult(",
+   "new": "        if False:\n            return GateOpResult(",
+   "k": "timeouts_expiration_and_g2"
+  },
+  {
+   "name": "§4.2: gate reject allows whole-gate rejection of G2",
+   "file": "src/vibecheck/gates/service.py",
+   "old": "        if gate_name == \"G2\" and outcome == \"REJECTED\":",
+   "new": "        if False:",
+   "k": "cli_gate_show_and_reject"
+  },
+  {
+   "name": "M2-X7: ASI09 spot check allows original approver as reviewer",
+   "file": "src/vibecheck/gates/service.py",
+   "old": "    if reviewer_id in original_approvers:\n        raise PolicyDenied(f\"ASI09 reviewer {reviewer_id!r} cannot be an original gate approver\")",
+   "new": "    if False:\n        raise PolicyDenied(f\"ASI09 reviewer {reviewer_id!r} cannot be an original gate approver\")",
+   "k": "asi09_spot_check"
+  }
+ ]
+}

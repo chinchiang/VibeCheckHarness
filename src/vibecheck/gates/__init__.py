@@ -8,6 +8,29 @@ follows it right away. The keys and the anchor counter are injected by the calle
 """
 
 from .decisions import validate_decisions
+from .service import (
+    DEFAULT_GATE_TIMEOUT_HOURS,
+    GateOpResult,
+    GateService,
+    SpotCheckSelection,
+    add_business_days,
+    compute_approval_hash,
+    select_asi09_spot_checks,
+    sort_presentation_items,
+)
 from .writer import Approver, decide_g1, verify_g0a
 
-__all__ = ["Approver", "decide_g1", "validate_decisions", "verify_g0a"]
+__all__ = [
+    "Approver",
+    "DEFAULT_GATE_TIMEOUT_HOURS",
+    "GateOpResult",
+    "GateService",
+    "SpotCheckSelection",
+    "add_business_days",
+    "compute_approval_hash",
+    "decide_g1",
+    "select_asi09_spot_checks",
+    "sort_presentation_items",
+    "validate_decisions",
+    "verify_g0a",
+]
