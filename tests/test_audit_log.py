@@ -29,20 +29,24 @@ def bundle_copy(tmp_path):
     return root
 
 
-def anchor_state(root, *, skip=0):
+def anchor_state(root, *, skip=0, key_path=None, key=None):
     """The state file of the bundle copy's local countersigner, beside the copy. A new one continues the numbering of the
     logs already in the bundle: the Z3 executor numbers every anchor of an engagement, across all runs
     (E-AUDIT-ANCHOR-GAP), and the example runs have used the first numbers. `skip` loses that many numbers."""
     path = root.with_name(root.name + ".z3-state.json")
     if not path.exists():
+        sys.path.insert(0, str(ROOT / "src"))
+        from vibecheck.audit import LocalCountersigner
+        from vibecheck.keys.crypto import load_private_pem
+
         last = {}
         for d in load_bundle(root).docs:
             for e in (d.data or []) if d.kind == "audit-event" else []:
                 counter = (e.get("payload") or {}).get("anchor_counter")
                 if e.get("event_type") == "audit_anchor" and isinstance(counter, int):
                     last[e["engagement_id"]] = max(counter, last.get(e["engagement_id"], 0))
-        path.write_text(json.dumps({"version": 1, "engagements": {k: v + skip for k, v in last.items()}, "runs": {}}),
-                        encoding="utf-8")
+        cs = LocalCountersigner(path, key if key is not None else load_private_pem(key_path or Z3_KEY))
+        cs._save({"version": 1, "engagements": {k: v + skip for k, v in last.items()}, "runs": {}})
     return path
 
 
@@ -52,7 +56,8 @@ def z3(root, key=None):
     from vibecheck.audit import LocalCountersigner
     from vibecheck.keys.crypto import load_private_pem
 
-    return LocalCountersigner(anchor_state(root), key or load_private_pem(Z3_KEY))
+    resolved = key or load_private_pem(Z3_KEY)
+    return LocalCountersigner(anchor_state(root, key=resolved), resolved)
 
 
 def paths(root):
@@ -114,7 +119,9 @@ def test_a_dropped_line_breaks_the_numbering(tmp_path):
 
 def test_an_anchor_signed_with_another_key_is_refused(tmp_path):
     root = bundle_copy(tmp_path)
-    run_init(root, "--z3-key", str(Z3_KEY.with_name("alice.TEST_ONLY.pem")))
+    other_key = Z3_KEY.with_name("alice.TEST_ONLY.pem")
+    anchor_state(root, key_path=other_key)
+    run_init(root, "--z3-key", str(other_key))
     assert "E-AUDIT-ANCHOR-SIG" in codes_on_the_new_log(root)
 
 

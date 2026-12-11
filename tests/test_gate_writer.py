@@ -52,8 +52,8 @@ def semantic_errors(root):
 class Run:
     """A new white-box run on a bundle copy, its audit log open for writing."""
 
-    def __init__(self, root):
-        self.root, self.examples = root, root / "docs" / "schemas" / "examples"
+    def __init__(self, root, z3_key=None):
+        self.root, self.examples, self._z3_key = root, root / "docs" / "schemas" / "examples", z3_key
         self.record = init_run(root, run_id=RUN_ID, repo_commit="0123456789abcdef0123456789abcdef01234567", trigger="manual",
                                plan="white_box")
         self.log = self.examples / f"audit-event.{RUN_ID}.example.jsonl"
@@ -64,7 +64,7 @@ class Run:
     def z3(self, z3_key=None):
         """The engagement's countersigner: its state file sits beside the bundle copy, so a second Run on the same copy
         (a node that runs again) meets the numbers the first one used."""
-        return z3(self.root, z3_key)
+        return z3(self.root, z3_key if z3_key is not None else self._z3_key)
 
     def claim(self):
         claim_run(self.writer, self.record, person_id="alice", role="test_lead", key=key("alice"), at=T0,
