@@ -81,8 +81,8 @@
   {
    "name": "the tally is wrong",
    "file": "docs/evidence/findings-2026-11-22.md",
-   "old": "41 項中 ✅ 16、⚠️ 23、",
-   "new": "41 項中 ✅ 17、⚠️ 22、",
+   "old": "41 項中 ✅ 17、⚠️ 22、",
+   "new": "41 項中 ✅ 16、⚠️ 23、",
    "k": "preamble_describes"
   },
   {

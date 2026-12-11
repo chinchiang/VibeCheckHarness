@@ -4,6 +4,14 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 文件測試跟上 BL-79 結案（2026-12-11，Issue #143）
+
+LangGraph spike 完成後（[spike 報告](docs/evidence/langgraph-spike-2026-12-11.md)），09 的 BL-79 與 findings 的 D3 改為已完成，但兩個文件測試沒有同步，`main` 的 CI 因此失敗。
+
+- `docs/evidence/findings-2026-11-22.md` 的圖例統計改為 ✅ 17、⚠️ 22（D3 由 ⚠️ 改為 ✅）。
+- `tests/test_docs_review_2026_11_22.py`：BL-79 的斷言改為「已完成（2026-12-11）」、30/30 與 spike 報告連結，並確認報告檔存在；沒有放寬，仍釘住該列的狀態文字。
+- 突變清單：`docs_review_2026_11_22.json` 新增 2 項；`typing_ratchet.json` 的統計錨點更新。
+
 ## 驗證器：設定檔的檔案參照也可相對於設定目錄（2026-12-11，Issue #144）
 
 Issue #144 的驗收條件 4（`vibecheck init` 產出的 bundle 通過 validator）只在明確傳 `--registry-location docs/examples/key-registry.yaml` 與 `--tools-location docs/examples/tools.yaml` 時成立。以 CLI 預設值（`key-registry.yaml`、`tools.yaml`）產出的設定，validator 會報 `E-KR-LOCATION`（key registry key-registry.yaml does not exist）與 `E-TOOLKIT`（tool_registry_ref tools.yaml does not exist），而 `vibecheck doctor` 對同一個目錄回 0：validator 把這兩個參照當成相對於 bundle 根目錄的路徑，執行期與 doctor 則以設定目錄解析。
