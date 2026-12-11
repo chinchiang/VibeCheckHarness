@@ -180,11 +180,63 @@ def main(argv: list[str] | None = None) -> int:
     rep_wd.add_argument("--allow-test-keys", action="store_true")
     rep_wd.add_argument("--json", dest="as_json", action="store_true")
 
-    keys_cmd = commands.add_parser("keys", help="key registry operations (impact; BL-53; #147)").add_subparsers(dest="action", required=True)
+    keys_cmd = commands.add_parser("keys", help="key registry operations (impact, verify, show, fingerprint)").add_subparsers(dest="action", required=True)
     keys_imp = keys_cmd.add_parser("impact", help="list signed documents, runs, and reports affected by a key fingerprint (BL-53)")
     keys_imp.add_argument("--root", type=Path, required=True, help="bundle directory to scan")
     keys_imp.add_argument("--fingerprint", required=True, help="Ed25519 key fingerprint (ed25519:SHA256:...)")
     keys_imp.add_argument("--json", dest="as_json", action="store_true")
+
+    keys_ver = keys_cmd.add_parser("verify", help="verify key-registry.yaml root pin, signature, and rollback version (T-07)")
+    keys_ver.add_argument("registry_path", type=Path, help="path to key-registry.yaml")
+    keys_ver.add_argument("--toolkit", type=Path, required=True, help="path to toolkit.yaml")
+    keys_ver.add_argument("--allow-test-keys", action="store_true")
+    keys_ver.add_argument("--json", dest="as_json", action="store_true")
+
+    keys_shw = keys_cmd.add_parser("show", help="show entries from key-registry.yaml (T-07)")
+    keys_shw.add_argument("registry_path", type=Path, help="path to key-registry.yaml")
+    keys_shw.add_argument("--person", dest="person_id", default=None)
+    keys_shw.add_argument("--fingerprint", default=None)
+    keys_shw.add_argument("--json", dest="as_json", action="store_true")
+
+    keys_fp = keys_cmd.add_parser("fingerprint", help="compute ed25519:SHA256:... fingerprint of a public key (T-07)")
+    keys_fp.add_argument("pubkey_path", type=Path, help="path to public key file")
+    keys_fp.add_argument("--json", dest="as_json", action="store_true")
+
+    cfg_cmd = commands.add_parser("config", help="configuration validation (T-07; #150)").add_subparsers(dest="action", required=True)
+    cfg_val = cfg_cmd.add_parser("validate", help="validate the 7 configuration files and cross-file rules")
+    cfg_val.add_argument("--dir", dest="config_dir", type=Path, default=Path(CONFIG_DIR))
+    cfg_val.add_argument("--allow-test-keys", action="store_true")
+    cfg_val.add_argument("--json", dest="as_json", action="store_true")
+
+    sign_cmd = commands.add_parser("sign", help="produce a detached Ed25519 JCS signature for a YAML/JSON document (T-08; #150)")
+    sign_cmd.add_argument("doc_path", type=Path, help="YAML or JSON document to sign")
+    sign_cmd.add_argument("--signer", required=True, help="person_id of the signer")
+    sign_cmd.add_argument("--key", dest="key_path", type=Path, required=True, help="Ed25519 private key PEM")
+    sign_cmd.add_argument("--out", type=Path, default=None, help="optional output path for the signature JSON")
+    sign_cmd.add_argument("--allow-test-keys", action="store_true")
+    sign_cmd.add_argument("--json", dest="as_json", action="store_true")
+
+    eng_cmd = commands.add_parser("engagement", help="engagement verification (T-08; #150)").add_subparsers(dest="action", required=True)
+    eng_ver = eng_cmd.add_parser("verify", help="offline G0a verification of engagement.yaml")
+    eng_ver.add_argument("engagement_path", type=Path)
+    eng_ver.add_argument("--key-registry", type=Path, required=True)
+    eng_ver.add_argument("--toolkit", type=Path, required=True)
+    eng_ver.add_argument("--at", default=None)
+    eng_ver.add_argument("--allow-test-keys", action="store_true")
+    eng_ver.add_argument("--json", dest="as_json", action="store_true")
+
+    roe_cmd = commands.add_parser("roe", help="ROE verification (T-08; #150)").add_subparsers(dest="action", required=True)
+    roe_ver = roe_cmd.add_parser("verify", help="offline G0b verification of roe.yaml")
+    roe_ver.add_argument("roe_path", type=Path)
+    roe_ver.add_argument("--engagement", dest="engagement_path", type=Path, required=True)
+    roe_ver.add_argument("--key-registry", type=Path, required=True)
+    roe_ver.add_argument("--toolkit", type=Path, required=True)
+    roe_ver.add_argument("--tools", dest="tools_path", type=Path, default=None)
+    roe_ver.add_argument("--licenses", dest="licenses_path", type=Path, default=None)
+    roe_ver.add_argument("--at", default=None)
+    roe_ver.add_argument("--no-window-check", action="store_true")
+    roe_ver.add_argument("--allow-test-keys", action="store_true")
+    roe_ver.add_argument("--json", dest="as_json", action="store_true")
 
     aud_cmd = commands.add_parser("audit", help="audit log verification (T-05; #149)").add_subparsers(dest="action", required=True)
     aud_ver = aud_cmd.add_parser("verify", help="verify audit hash chain and Z3 anchor countersignatures (docs/08 §4.2)")
@@ -644,6 +696,146 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  - {hit.path} [{hit.kind}] {hit.role_or_event} run={hit.run_id or '-'} id={hit.record_id or '-'}")
             print(imp.recovery_guidance)
         return 0
+    elif args.command == "keys" and args.action == "verify":
+        import json
+
+        from .config import verify_key_registry
+
+        kv_res = verify_key_registry(args.registry_path, args.toolkit, allow_test_keys=args.allow_test_keys)
+        if args.as_json:
+            print(json.dumps(kv_res.to_dict(), ensure_ascii=False))
+        else:
+            if kv_res.ok:
+                print(f"OK: {args.registry_path} verified")
+            else:
+                for p in kv_res.problems:
+                    print(f"FAIL: {p}", file=sys.stderr)
+        return kv_res.exit_code
+    elif args.command == "keys" and args.action == "show":
+        import json
+
+        from .config import show_keys
+        from .keys.yamlstrict import StrictYAMLError
+        from .models import RecordInvalid
+
+        try:
+            entries = show_keys(args.registry_path, person_id=args.person_id, fingerprint=args.fingerprint)
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        except (StrictYAMLError, RecordInvalid, ValueError) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 4
+        if not entries:
+            return 6
+        if args.as_json:
+            print(json.dumps(entries, ensure_ascii=False))
+        else:
+            for e in entries:
+                status = f"REVOKED({e['revocation_reason']})" if e.get("revoked_at") else "ACTIVE"
+                print(f"{e['person_id']} {e['fingerprint']} roles={','.join(e.get('roles', []))} {status}")
+        return 0
+    elif args.command == "keys" and args.action == "fingerprint":
+        import json
+
+        from .config import pubkey_fingerprint
+
+        try:
+            fp_val = pubkey_fingerprint(args.pubkey_path)
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        except ValueError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
+        if args.as_json:
+            print(json.dumps({"fingerprint": fp_val}, ensure_ascii=False))
+        else:
+            print(fp_val)
+        return 0
+    elif args.command == "config" and args.action == "validate":
+        import json
+
+        from .config import validate_config_dir
+
+        cv_res = validate_config_dir(args.config_dir, allow_test_keys=args.allow_test_keys)
+        if args.as_json:
+            print(json.dumps(cv_res.to_dict(), ensure_ascii=False))
+        else:
+            if cv_res.ok:
+                print(f"OK: {args.config_dir} validated")
+            else:
+                for p in cv_res.problems:
+                    print(f"FAIL: {p}", file=sys.stderr)
+        return cv_res.exit_code
+    elif args.command == "sign":
+        import json
+
+        from .keys.yamlstrict import StrictYAMLError
+        from .policy import sign_document_file
+        from .runs.atomic import write_text_atomic
+
+        try:
+            sk, _ = load_key(args.key_path, parser)
+            sig_obj = sign_document_file(args.doc_path, signer=args.signer, key=sk, allow_test_keys=args.allow_test_keys)
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        except (StrictYAMLError, ValueError) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
+        rendered = json.dumps(sig_obj, ensure_ascii=False, indent=2) + "\n"
+        if args.out is not None:
+            write_text_atomic(args.out, rendered)
+        if args.as_json or args.out is None:
+            print(json.dumps(sig_obj, ensure_ascii=False))
+        return 0
+    elif args.command == "engagement" and args.action == "verify":
+        import json
+
+        from .policy import verify_engagement
+
+        ev_res = verify_engagement(
+            args.engagement_path,
+            registry_path=args.key_registry,
+            toolkit_path=args.toolkit,
+            at=args.at,
+            allow_test_keys=args.allow_test_keys,
+        )
+        if args.as_json:
+            print(json.dumps(ev_res.to_dict(), ensure_ascii=False))
+        else:
+            if ev_res.ok:
+                print(f"OK: {args.engagement_path} verified")
+            else:
+                for p in ev_res.problems:
+                    print(f"FAIL: {p}", file=sys.stderr)
+        return ev_res.exit_code
+    elif args.command == "roe" and args.action == "verify":
+        import json
+
+        from .policy import verify_roe
+
+        rv_res = verify_roe(
+            args.roe_path,
+            engagement_path=args.engagement_path,
+            registry_path=args.key_registry,
+            toolkit_path=args.toolkit,
+            tools_path=args.tools_path,
+            licenses_path=args.licenses_path,
+            at=args.at,
+            check_window=not args.no_window_check,
+            allow_test_keys=args.allow_test_keys,
+        )
+        if args.as_json:
+            print(json.dumps(rv_res.to_dict(), ensure_ascii=False))
+        else:
+            if rv_res.ok:
+                print(f"OK: {args.roe_path} verified")
+            else:
+                for p in rv_res.problems:
+                    print(f"FAIL: {p}", file=sys.stderr)
+        return rv_res.exit_code
     elif args.command == "audit" and args.action == "verify":
         import json
 

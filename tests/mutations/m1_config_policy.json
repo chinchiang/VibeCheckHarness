@@ -1,0 +1,54 @@
+{
+ "tests": "tests/test_m1_config_policy.py",
+ "mutations": [
+  {
+   "name": "config validate allows cross-family model fallbacks",
+   "file": "src/vibecheck/config.py",
+   "old": "                if not isinstance(target, dict) or target.get(\"family\") != fam:\n                    _fail(f\"models.yaml {mk}: fallback {fb!r} unknown or cross-family\", 3)",
+   "new": "                if False:\n                    _fail(f\"models.yaml {mk}: fallback {fb!r} unknown or cross-family\", 3)",
+   "k": "catches_cross_file_errors"
+  },
+  {
+   "name": "config validate allows reviewer tools outside read_slice",
+   "file": "src/vibecheck/config.py",
+   "old": "            if role in (\"reviewer\", \"verifier\") and not (tools_set <= {\"read_slice\"}):\n                _fail(f\"agents.yaml {aname}: {role} may only use read_slice (got {sorted(tools_set)})\", 3)",
+   "new": "            if False:\n                _fail(f\"agents.yaml {aname}: {role} may only use read_slice (got {sorted(tools_set)})\", 3)",
+   "k": "catches_cross_file_errors"
+  },
+  {
+   "name": "sign_document_file accepts published TEST ONLY keys by default",
+   "file": "src/vibecheck/policy.py",
+   "old": "    if not allow_test_keys:\n        tname = test_only_private_name(key)",
+   "new": "    if False:\n        tname = test_only_private_name(key)",
+   "k": "sign_and_engagement_verify"
+  },
+  {
+   "name": "verify_roe ignores testing windows",
+   "file": "src/vibecheck/policy.py",
+   "old": "    elif check_window and not _in_roe_windows(at_dt, list(validity.get(\"windows\") or [])):\n        policy_problems.append(f\"time {at_dt.isoformat()} is outside ROE allowed testing windows (OutsideWindow)\")",
+   "new": "    elif False:\n        policy_problems.append(f\"time {at_dt.isoformat()} is outside ROE allowed testing windows (OutsideWindow)\")",
+   "k": "roe_verify_windows_legal_checks"
+  },
+  {
+   "name": "verify_roe ignores TOOLKIT_DENYLIST",
+   "file": "src/vibecheck/policy.py",
+   "old": "    if not (TOOLKIT_DENYLIST <= denied):\n        policy_problems.append(f\"ROE denied_modes must include TOOLKIT_DENYLIST {sorted(TOOLKIT_DENYLIST - denied)}\")",
+   "new": "    if False:\n        policy_problems.append(f\"ROE denied_modes must include TOOLKIT_DENYLIST {sorted(TOOLKIT_DENYLIST - denied)}\")",
+   "k": "roe_verify_windows_legal_checks"
+  },
+  {
+   "name": "verify_roe skips L-6 legal-gate component license check",
+   "file": "src/vibecheck/policy.py",
+   "old": "                if isinstance(lentry, dict) and lentry.get(\"status\") == \"法務閘門\" and scope.get(\"component_licenses\") is not True:\n                    policy_problems.append(",
+   "new": "                if False:\n                    policy_problems.append(",
+   "k": "roe_verify_windows_legal_checks"
+  },
+  {
+   "name": "resolve_target skips path exclusions",
+   "file": "src/vibecheck/policy.py",
+   "old": "        if isinstance(pat, str) and fnmatch.fnmatch(np, pat.lower()):\n            raise PolicyDenied(",
+   "new": "        if False:\n            raise PolicyDenied(",
+   "k": "resolve_target_enforces"
+  }
+ ]
+}
