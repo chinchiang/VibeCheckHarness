@@ -1,0 +1,47 @@
+{
+ "tests": "tests/test_m2_whitebox_llm.py",
+ "mutations": [
+  {
+   "name": "M2-X6: BudgetGuard allows missing or non-positive max_cost_usd",
+   "file": "src/vibecheck/nodes/whitebox_llm.py",
+   "old": "        if max_cost_usd is None or float(max_cost_usd) <= 0.0:\n            raise PolicyDenied(\"BudgetGuard fail-closed: max_cost_usd must be > 0\")",
+   "new": "        if False:\n            raise PolicyDenied(\"BudgetGuard fail-closed: max_cost_usd must be > 0\")",
+   "k": "budget_guard_fail_closed"
+  },
+  {
+   "name": "M2-X6: BudgetGuard skips 80% threshold event",
+   "file": "src/vibecheck/nodes/whitebox_llm.py",
+   "old": "        if not self.threshold_emitted and self.spent_usd >= self.max_cost_usd * self.threshold_ratio:",
+   "new": "        if False:",
+   "k": "budget_guard_fail_closed"
+  },
+  {
+   "name": "M2-X6: BudgetGuard allows overspending past max_cost_usd without GB gate",
+   "file": "src/vibecheck/nodes/whitebox_llm.py",
+   "old": "        if self.spent_usd >= self.max_cost_usd or (self.spent_usd + estimated_cost_usd) > self.max_cost_usd:",
+   "new": "        if False:",
+   "k": "budget_guard_fail_closed"
+  },
+  {
+   "name": "05 §3: W3 allows same-family verifier to vote on member cluster",
+   "file": "src/vibecheck/nodes/whitebox_llm.py",
+   "old": "        eligible_verifiers = [v for v in verifiers if v.role == \"verifier\" and v.family not in member_families]",
+   "new": "        eligible_verifiers = [v for v in verifiers if v.role == \"verifier\"]",
+   "k": "invoices_app_idor_reaches_likely"
+  },
+  {
+   "name": "M2-X4: W3 ignores lane_a flag when adjudicating",
+   "file": "src/vibecheck/nodes/whitebox_llm.py",
+   "old": "            lane_a=lane_a,",
+   "new": "            lane_a=False,",
+   "k": "lane_a_never_produces_confirmed"
+  },
+  {
+   "name": "M2-X12: Commander allows empty mandatory coverage floor",
+   "file": "src/vibecheck/agents/commander.py",
+   "old": "    if not mandatory_facets:\n        raise PolicyDenied(\"E-PLAN-FACETS: mandatory coverage floor cannot be empty\")",
+   "new": "    if False:\n        raise PolicyDenied(\"E-PLAN-FACETS: mandatory coverage floor cannot be empty\")",
+   "k": "invoices_app_idor_reaches_likely"
+  }
+ ]
+}
