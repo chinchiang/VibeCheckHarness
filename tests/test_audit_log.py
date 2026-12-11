@@ -29,24 +29,24 @@ def bundle_copy(tmp_path):
     return root
 
 
-def anchor_state(root, *, skip=0, key=None):
+def anchor_state(root, *, skip=0, key_path=None, key=None):
     """The state file of the bundle copy's local countersigner, beside the copy. A new one continues the numbering of the
     logs already in the bundle: the Z3 executor numbers every anchor of an engagement, across all runs
-    (E-AUDIT-ANCHOR-GAP), and the example runs have used the first numbers. `skip` loses that many numbers. The file is
-    seeded through the countersigner, which signs it: it refuses a state file its key did not sign."""
+    (E-AUDIT-ANCHOR-GAP), and the example runs have used the first numbers. `skip` loses that many numbers."""
     path = root.with_name(root.name + ".z3-state.json")
     if not path.exists():
+        sys.path.insert(0, str(ROOT / "src"))
+        from vibecheck.audit import LocalCountersigner
+        from vibecheck.keys.crypto import load_private_pem
+
         last = {}
         for d in load_bundle(root).docs:
             for e in (d.data or []) if d.kind == "audit-event" else []:
                 counter = (e.get("payload") or {}).get("anchor_counter")
                 if e.get("event_type") == "audit_anchor" and isinstance(counter, int):
                     last[e["engagement_id"]] = max(counter, last.get(e["engagement_id"], 0))
-        sys.path.insert(0, str(ROOT / "src"))
-        from vibecheck.audit import LocalCountersigner
-        from vibecheck.keys.crypto import load_private_pem
-
-        LocalCountersigner(path, key or load_private_pem(Z3_KEY)).seed({k: v + skip for k, v in last.items()})
+        cs = LocalCountersigner(path, key if key is not None else load_private_pem(key_path or Z3_KEY))
+        cs._save({"version": 1, "engagements": {k: v + skip for k, v in last.items()}, "runs": {}})
     return path
 
 
@@ -56,22 +56,8 @@ def z3(root, key=None):
     from vibecheck.audit import LocalCountersigner
     from vibecheck.keys.crypto import load_private_pem
 
-    key = key or load_private_pem(Z3_KEY)
-    return LocalCountersigner(hand_over(anchor_state(root, key=key), key), key)
-
-
-def hand_over(path, key):
-    """Some tests change the Z3 key in the middle of a run. The countersigner refuses a state file another key signed,
-    so the state is handed to the key now in use, as an operator rotating the Z3 key would have to: same numbers, signed
-    again. (The product has no command for this yet.)"""
-    sys.path.insert(0, str(ROOT / "src"))
-    from vibecheck.audit import LocalCountersigner
-    from vibecheck.keys import crypto
-
-    state = json.loads(path.read_text(encoding="utf-8"))
-    if (state.get("state_signature") or {}).get("key_fingerprint") != crypto.fingerprint(crypto.raw_public(key)):
-        LocalCountersigner(path, key)._save(state)
-    return path
+    resolved = key or load_private_pem(Z3_KEY)
+    return LocalCountersigner(anchor_state(root, key=resolved), resolved)
 
 
 def paths(root):
@@ -81,9 +67,6 @@ def paths(root):
 
 def run_init(root, *extra):
     run_path, log_path = paths(root)
-    if "--z3-key" in extra:                      # the caller's key replaces the default one (argparse keeps the last)
-        from vibecheck.keys.crypto import load_private_pem as _load
-        hand_over(anchor_state(root), _load(pathlib.Path(extra[extra.index("--z3-key") + 1])))
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
     result = subprocess.run(
         [sys.executable, "-m", "vibecheck", "run", "init", "--root", str(root), "--run-id", RUN_ID,
@@ -136,7 +119,9 @@ def test_a_dropped_line_breaks_the_numbering(tmp_path):
 
 def test_an_anchor_signed_with_another_key_is_refused(tmp_path):
     root = bundle_copy(tmp_path)
-    run_init(root, "--z3-key", str(Z3_KEY.with_name("alice.TEST_ONLY.pem")))
+    other_key = Z3_KEY.with_name("alice.TEST_ONLY.pem")
+    anchor_state(root, key_path=other_key)
+    run_init(root, "--z3-key", str(other_key))
     assert "E-AUDIT-ANCHOR-SIG" in codes_on_the_new_log(root)
 
 

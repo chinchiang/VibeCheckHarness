@@ -71,10 +71,11 @@ def entry(registry, person):
 
 
 def g0a(root, **options):
-    run = Run(root)
+    zk = options.pop("z3_key", None)
+    run = Run(root, z3_key=zk)
     run.claim()
     record = run.store(verify_g0a(run.root, run.writer, run.record, gate_record_id="GR-G0a-gates", opened_at=T0, at=T1,
-                                  countersigner=run.z3(options.pop("z3_key", None)),
+                                  countersigner=run.z3(),
                                   **{"allow_test_keys": True, **options}))
     return run, record
 
