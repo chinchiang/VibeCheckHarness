@@ -1,0 +1,54 @@
+{
+ "tests": "tests/test_z3_subprocess_and_cas.py",
+ "mutations": [
+  {
+   "name": "subprocess Z3 retries AnchorRejected instead of raising immediately",
+   "file": "src/vibecheck/audit/subprocess_z3.py",
+   "old": "                    except AnchorRejected:\n                        raise",
+   "new": "                    except AnchorRejected as exc:\n                        last_err = Z3Unavailable(str(exc))",
+   "k": "no_retry_on_reject"
+  },
+  {
+   "name": "subprocess Z3 accepts published TEST ONLY keys by default",
+   "file": "src/vibecheck/audit/subprocess_z3.py",
+   "old": "    if not allow_test_keys:\n        tname = test_only_private_name(z3_key)",
+   "new": "    if False:\n        tname = test_only_private_name(z3_key)",
+   "k": "timeout_and_test_key_guard"
+  },
+  {
+   "name": "CAS get ignores run lifecycle references (treats hash as authorization)",
+   "file": "src/vibecheck/store/cas.py",
+   "old": "        if not any(self._is_ref_active(doc, now_dt) for _, doc in run_refs):\n            raise ReferenceExpired(f\"run {safe_run!r} has no active lifecycle reference for {ref}\")",
+   "new": "        if False:\n            raise ReferenceExpired(f\"run {safe_run!r} has no active lifecycle reference for {ref}\")",
+   "k": "hash_not_authorization"
+  },
+  {
+   "name": "CAS ignores revoked_at when checking active reference",
+   "file": "src/vibecheck/store/cas.py",
+   "old": "        if doc.get(\"revoked_at\") is not None:\n            return False",
+   "new": "        if False:\n            return False",
+   "k": "legal_hold_and_gc"
+  },
+  {
+   "name": "CAS gc deletes references under legal_hold",
+   "file": "src/vibecheck/store/cas.py",
+   "old": "            if doc.get(\"legal_hold\") is True:\n                skipped_hold += 1\n                continue",
+   "new": "            if False:\n                skipped_hold += 1\n                continue",
+   "k": "legal_hold_and_gc"
+  },
+  {
+   "name": "CAS KEK ignores engagement_id isolation",
+   "file": "src/vibecheck/store/cas.py",
+   "old": "            info=engagement_id.encode(\"utf-8\"),",
+   "new": "            info=b\"shared\",",
+   "k": "engagement_isolation"
+  },
+  {
+   "name": "CAS KEK destroy does not block unwrap",
+   "file": "src/vibecheck/store/cas.py",
+   "old": "        if engagement_id in self._destroyed:\n            raise NotFound(f\"KEK for engagement {engagement_id!r} has been destroyed\")",
+   "new": "        if False:\n            raise NotFound(f\"KEK for engagement {engagement_id!r} has been destroyed\")",
+   "k": "kek_destruction"
+  }
+ ]
+}

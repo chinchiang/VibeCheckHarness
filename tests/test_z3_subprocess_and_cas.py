@@ -1,0 +1,266 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Regression tests for separate-process Z3 countersigner (BL-36) and engagement-isolated CAS (BL-29; #146)."""
+
+from __future__ import annotations
+
+import base64
+import json
+import secrets
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+from vibecheck.audit import AnchorRejected, AuditWriter, CountersignRequest, SubprocessCountersigner, Z3Unavailable
+from vibecheck.audit.subprocess_z3 import PASSPHRASE_ENV
+from vibecheck.keys import crypto
+from vibecheck.lite import generate_encrypted_key
+from vibecheck.store import (
+    FilesystemContentStore,
+    IntegrityError,
+    LocalKekProvider,
+    NotFound,
+    ReferenceExpired,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+TEST_Z3_KEY = ROOT / "tests" / "fixtures" / "TEST_ONLY_private_keys" / "z3_executor.TEST_ONLY.pem"
+PASS = b"z3-subprocess-secret-passphrase"
+T0 = "2026-10-01T10:00:00+00:00"
+T1 = "2026-10-01T10:05:00+00:00"
+
+
+# ================================================================ Z3 subprocess countersigner (BL-36)
+def test_subprocess_countersigner_isolates_key_and_signs_anchors(tmp_path: Path) -> None:
+    key_path = tmp_path / "z3-executor.pem"
+    z3_key = generate_encrypted_key(key_path, PASS)
+    z3_pub_b64 = crypto.b64(crypto.raw_public(z3_key))
+    state_path = tmp_path / "z3.state.json"
+
+    cs = SubprocessCountersigner(state_path, key_path, env={PASSPHRASE_ENV: PASS.decode("utf-8")})
+    assert not hasattr(cs, "key")
+
+    log_path = tmp_path / "audit.jsonl"
+    writer = AuditWriter(log_path, run_id="run-2026-10-01-001", engagement_id="eng-z3-001", data_class="C")
+    writer.append("run_created", ts=T0, actor={"kind": "system", "id": "run-controller"}, node="START", zone="Z1",
+                  idempotency_key="run-2026-10-01-001:START:1",
+                  payload={"run_kind": "initial", "trigger": "manual", "repo_commit": "0" * 40, "baseline_run_id": None})
+    anchor_ref = writer.anchor(ts=T0, node="START", zone="Z1", reason="run_created", countersigner=cs)
+    assert anchor_ref["seq"] == 2
+
+    lines = [json.loads(ln) for ln in log_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    anchor_event = lines[-1]
+    assert anchor_event["payload"]["anchor_counter"] == 1
+    sig = anchor_event["payload"]["z3_countersignature"]
+    assert sig["signer"] == crypto.ANCHOR_SIGNER
+    assert crypto.verify_bytes(z3_pub_b64, crypto.anchor_payload(anchor_event), sig["value"])
+
+
+def test_subprocess_countersigner_idempotent_retry_and_no_retry_on_reject(tmp_path: Path) -> None:
+    key_path = tmp_path / "z3-executor.pem"
+    generate_encrypted_key(key_path, PASS)
+    state_path = tmp_path / "z3.state.json"
+
+    # Wrapper script: fails once on first attempt (simulating transient crash), succeeds on retry, counts invocations.
+    count_file = tmp_path / "calls.txt"
+    wrapper = tmp_path / "flaky_z3.py"
+    wrapper.write_text(
+        "import pathlib, subprocess, sys\n"
+        f"cf = pathlib.Path({str(count_file)!r})\n"
+        "n = int(cf.read_text()) + 1 if cf.exists() else 1\n"
+        "cf.write_text(str(n))\n"
+        "if n == 1:\n"
+        "    sys.exit(1)\n"
+        f"proc = subprocess.run([sys.executable, '-m', 'vibecheck.audit.subprocess_z3', '--state', {str(state_path)!r}, '--key', {str(key_path)!r}], input=sys.stdin.read(), text=True, capture_output=True)\n"
+        "sys.stdout.write(proc.stdout)\n"
+        "sys.exit(proc.returncode)\n",
+        encoding="utf-8",
+    )
+
+    cs = SubprocessCountersigner(
+        state_path,
+        key_path,
+        max_retries=2,
+        retry_delay_s=0.0,
+        env={PASSPHRASE_ENV: PASS.decode("utf-8")},
+        command=[sys.executable, str(wrapper)],
+    )
+    from vibecheck.audit.countersign import sha256_text
+
+    rid = "run-2026-10-01-002"
+    draft = {
+        "seq": 1, "ts": T0, "run_id": rid, "engagement_id": "eng-z3-002", "data_class": "C",
+        "event_type": "audit_anchor", "actor": {"kind": "system", "id": "audit-writer"},
+        "node": "START", "zone": "Z1", "idempotency_key": f"{rid}:anchor:1",
+        "prev_hash": sha256_text(rid),
+        "payload": {"reason": "run_created", "anchor_counter": None, "z3_countersignature": None},
+    }
+    req = CountersignRequest(engagement_id="eng-z3-002", run_id=rid, seq=1, draft_anchor_event=draft, lines_since_last_anchor=[])
+    resp1 = cs.countersign(req, timeout_s=10.0)
+    assert resp1.anchor_counter == 1
+    assert int(count_file.read_text()) == 2  # failed once, succeeded on retry
+
+    # Retrying the same request with a newer ts returns the exact same counter, sig, and original ts (idempotent!)
+    draft_retry = {**draft, "ts": T1}
+    req_retry = CountersignRequest(engagement_id="eng-z3-002", run_id=rid, seq=1, draft_anchor_event=draft_retry, lines_since_last_anchor=[])
+    resp2 = cs.countersign(req_retry, timeout_s=10.0)
+    assert resp2 == resp1
+
+    # AnchorRejected must NOT be retried (only 1 invocation)
+    calls_before = int(count_file.read_text())
+    bad_draft = {**draft, "seq": 2, "prev_hash": "sha256:" + "f" * 64}
+    bad_req = CountersignRequest(engagement_id="eng-z3-002", run_id=rid, seq=2, draft_anchor_event=bad_draft, lines_since_last_anchor=[])
+    with pytest.raises(Exception) as exc_rej:
+        cs.countersign(bad_req, timeout_s=10.0)
+    assert isinstance(exc_rej.value, AnchorRejected) and exc_rej.value.reason == "chain_mismatch"
+    assert int(count_file.read_text()) == calls_before + 1
+
+
+def test_subprocess_countersigner_timeout_and_test_key_guard(tmp_path: Path) -> None:
+    slow = tmp_path / "slow.py"
+    slow.write_text("import time; time.sleep(5)\n", encoding="utf-8")
+    cs_slow = SubprocessCountersigner(
+        tmp_path / "s.json",
+        tmp_path / "k.pem",
+        max_retries=0,
+        command=[sys.executable, str(slow)],
+    )
+    req = CountersignRequest(engagement_id="eng-1", run_id="run-1", seq=1, draft_anchor_event={}, lines_since_last_anchor=[])
+    with pytest.raises(Z3Unavailable) as exc_to:
+        cs_slow.countersign(req, timeout_s=0.1)
+    assert "timed out" in str(exc_to.value)
+
+    # Published TEST ONLY key refused unless allow_test_keys=True
+    cs_test = SubprocessCountersigner(tmp_path / "s2.json", TEST_Z3_KEY, max_retries=0, allow_test_keys=False)
+    with pytest.raises(Exception) as exc_tk:
+        cs_test.countersign(req, timeout_s=10.0)
+    assert isinstance(exc_tk.value, Z3Unavailable) and "TEST ONLY" in str(exc_tk.value)
+
+
+def test_subprocess_countersigner_concurrent_runs_have_consecutive_counters(tmp_path: Path) -> None:
+    key_path = tmp_path / "z3-executor.pem"
+    generate_encrypted_key(key_path, PASS)
+    state_path = tmp_path / "z3.state.json"
+
+    def anchor_one(idx: int) -> int:
+        rid = f"run-2026-10-01-{idx:03d}"
+        cs = SubprocessCountersigner(state_path, key_path, env={PASSPHRASE_ENV: PASS.decode("utf-8")})
+        writer = AuditWriter(tmp_path / f"{rid}.jsonl", run_id=rid, engagement_id="eng-conc", data_class="C")
+        writer.append("run_created", ts=T0, actor={"kind": "system", "id": "run-controller"}, node="START", zone="Z1",
+                      idempotency_key=f"{rid}:START:1",
+                      payload={"run_kind": "initial", "trigger": "manual", "repo_commit": "0" * 40, "baseline_run_id": None})
+        writer.anchor(ts=T0, node="START", zone="Z1", reason="run_created", countersigner=cs)
+        lines = [json.loads(ln) for ln in (tmp_path / f"{rid}.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()]
+        return int(lines[-1]["payload"]["anchor_counter"])
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        counters = sorted(pool.map(anchor_one, range(1, 5)))
+    assert counters == [1, 2, 3, 4]
+
+
+# ================================================================ Engagement-isolated CAS (BL-29)
+def test_cas_engagement_isolation_and_hash_not_authorization(tmp_path: Path) -> None:
+    kek = LocalKekProvider(secrets.token_bytes(32))
+    assert kek._kek_for("eng-alpha") != kek._kek_for("eng-beta")
+    store_a = FilesystemContentStore(tmp_path, engagement_id="eng-alpha", kek_provider=kek)
+    store_b = FilesystemContentStore(tmp_path, engagement_id="eng-beta", kek_provider=kek)
+
+    payload = b"confidential-source-slice-bytes"
+    ref = store_a.put(payload, "application/octet-stream", "C", 30, "run-1", "W0", now="2026-10-01T00:00:00+00:00")
+    assert store_a.exists(ref)
+    assert not store_b.exists(ref)
+    assert store_a.get(ref, "run-1", now="2026-10-10T00:00:00+00:00") == payload
+
+    # Cross-engagement read fails with NotFound
+    with pytest.raises(NotFound):
+        store_b.get(ref, "run-1", now="2026-10-10T00:00:00+00:00")
+
+    # Even if an attacker copies the raw ciphertext into eng-beta and adds a ref, AAD/KEK binding rejects it with IntegrityError!
+    hex_d = ref.removeprefix("sha256:")
+    src_obj = store_a.root / "sha256" / hex_d[:2] / hex_d[2:4] / hex_d
+    dst_obj = store_b.root / "sha256" / hex_d[:2] / hex_d[2:4] / hex_d
+    dst_obj.parent.mkdir(parents=True, exist_ok=True)
+    dst_obj.write_bytes(src_obj.read_bytes())
+    store_b.put(b"dummy", "text/plain", "P", 30, "run-b", "W0", now="2026-10-01T00:00:00+00:00")
+    # Create a ref in eng-beta pointing at the stolen ciphertext
+    b_ref_dir = store_b.root / "refs" / hex_d[:2] / hex_d[2:4] / hex_d
+    b_ref_dir.mkdir(parents=True, exist_ok=True)
+    (b_ref_dir / "run-b.stolen.json").write_text(json.dumps({
+        "ref_id": "stolen", "engagement_id": "eng-beta", "run_id": "run-b", "producer_node": "W0",
+        "media_type": "application/octet-stream", "data_class": "C",
+        "retention_starts_at": "2026-10-01T00:00:00+00:00", "retention_days": 30,
+        "legal_hold": False, "created_at": "2026-10-01T00:00:00+00:00", "revoked_at": None,
+    }), encoding="utf-8")
+    with pytest.raises(IntegrityError):
+        store_b.get(ref, "run-b", now="2026-10-10T00:00:00+00:00")
+
+    # Hash is NOT authorization: another run in the SAME engagement without a ref gets ReferenceExpired
+    with pytest.raises(ReferenceExpired):
+        store_a.get(ref, "run-2", now="2026-10-10T00:00:00+00:00")
+
+
+def test_cas_tamper_detection_and_kek_destruction(tmp_path: Path) -> None:
+    kek = LocalKekProvider(secrets.token_bytes(32))
+    store = FilesystemContentStore(tmp_path, engagement_id="eng-tamper", kek_provider=kek)
+    ref = store.put(b"integrity-sensitive-data", "text/plain", "C", 30, "run-1", "W1", now="2026-10-01T00:00:00+00:00")
+
+    # Flip 1 byte in stored ciphertext (N-23) -> IntegrityError
+    hex_d = ref.removeprefix("sha256:")
+    obj_path = store.root / "sha256" / hex_d[:2] / hex_d[2:4] / hex_d
+    orig = obj_path.read_text(encoding="utf-8")
+    env = json.loads(orig)
+    ct = bytearray(base64.b64decode(env["ciphertext"]))
+    ct[0] ^= 0x01
+    env["ciphertext"] = base64.b64encode(bytes(ct)).decode("ascii")
+    obj_path.write_text(json.dumps(env), encoding="utf-8")
+    with pytest.raises(IntegrityError):
+        store.get(ref, "run-1", now="2026-10-05T00:00:00+00:00")
+
+    # Restore valid object, then destroy engagement KEK -> NotFound
+    obj_path.write_text(orig, encoding="utf-8")
+    assert store.get(ref, "run-1", now="2026-10-05T00:00:00+00:00") == b"integrity-sensitive-data"
+    kek.destroy("eng-tamper")
+    with pytest.raises(NotFound):
+        store.get(ref, "run-1", now="2026-10-05T00:00:00+00:00")
+
+
+def test_cas_independent_lifecycle_refs_legal_hold_and_gc(tmp_path: Path) -> None:
+    kek = LocalKekProvider(secrets.token_bytes(32))
+    store = FilesystemContentStore(tmp_path, engagement_id="eng-gc", kek_provider=kek)
+    data = b"shared-artifact-content"
+
+    # Put same content twice with different retention_days and runs -> same ref, independent lifecycle
+    ref1 = store.put(data, "application/json", "C", 10, "run-short", "W1", now="2026-10-01T00:00:00+00:00")
+    ref2 = store.put(data, "application/json", "P", 60, "run-long", "W1", legal_hold=True, now="2026-10-01T00:00:00+00:00")
+    assert ref1 == ref2
+
+    # After 15 days: run-short is expired (ReferenceExpired), run-long still readable!
+    with pytest.raises(ReferenceExpired):
+        store.get(ref1, "run-short", now="2026-10-16T00:00:00+00:00")
+    assert store.get(ref1, "run-long", now="2026-10-16T00:00:00+00:00") == data
+
+    # GC at day 15: deletes run-short's expired ref, skips run-long (legal_hold), keeps ciphertext
+    rep1 = store.gc("2026-10-16T00:00:00+00:00")
+    assert rep1.references_deleted == 1
+    assert rep1.contents_deleted == 0
+    assert rep1.skipped_legal_hold == 1
+    assert store.exists(ref1)
+
+    # Even at day 90, legal_hold protects run-long's ref and ciphertext
+    rep2 = store.gc("2026-12-30T00:00:00+00:00")
+    assert rep2.references_deleted == 0
+    assert rep2.contents_deleted == 0
+    assert rep2.skipped_legal_hold == 1
+    assert store.exists(ref1)
+
+    # Release legal_hold and revoke/expire -> GC deletes both ref and ciphertext
+    store.set_legal_hold(ref1, "run-long", False)
+    store.revoke(ref1, "run-long", now="2026-12-30T00:00:00+00:00")
+    with pytest.raises(ReferenceExpired):
+        store.get(ref1, "run-long", now="2026-10-10T00:00:00+00:00")
+    rep3 = store.gc("2026-12-30T00:00:00+00:00")
+    assert rep3.references_deleted == 1
+    assert rep3.contents_deleted == 1
+    assert rep3.skipped_legal_hold == 0
+    assert not store.exists(ref1)

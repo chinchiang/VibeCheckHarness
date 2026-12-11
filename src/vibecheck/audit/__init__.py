@@ -3,7 +3,8 @@
 
 from .countersign import (AnchorCountersigner, AnchorRejected, CountersignRequest, CountersignResponse, LocalCountersigner,
                           Z3Unavailable)
+from .subprocess_z3 import SubprocessCountersigner
 from .writer import AuditConflict, AuditUnavailable, AuditWriter
 
 __all__ = ["AnchorCountersigner", "AnchorRejected", "AuditConflict", "AuditUnavailable", "AuditWriter", "CountersignRequest",
-           "CountersignResponse", "LocalCountersigner", "Z3Unavailable"]
+           "CountersignResponse", "LocalCountersigner", "SubprocessCountersigner", "Z3Unavailable"]
