@@ -1,0 +1,40 @@
+{
+ "tests": "tests/test_m2_calibration.py",
+ "mutations": [
+  {
+   "name": "M2-X1: holdout split allowed without preregistration",
+   "file": "src/vibecheck/calibration/lab.py",
+   "old": "        if not preregistered_at:\n            return CalibrationOpResult(",
+   "new": "        if False:\n            return CalibrationOpResult(",
+   "k": "holdout_preregistration_metrics"
+  },
+  {
+   "name": "M2-X13: calibration recommendation override not flagged",
+   "file": "src/vibecheck/calibration/lab.py",
+   "old": "        \"calibration_recommendation_overridden\": True,",
+   "new": "        \"calibration_recommendation_overridden\": False,",
+   "k": "holdout_preregistration_metrics"
+  },
+  {
+   "name": "M2-X9: retired model allowed past earliest_retirement",
+   "file": "src/vibecheck/calibration/lab.py",
+   "old": "            if at_dt >= ret_dt:\n                problems.append(f\"model {mk!r} is retired as of {ret} (M2-X9)\")",
+   "new": "            if False:\n                problems.append(f\"model {mk!r} is retired as of {ret} (M2-X9)\")",
+   "k": "retirement_zero_weight"
+  },
+  {
+   "name": "M2-X10: uncalibrated model_key gets non-zero weight before minimal rerun",
+   "file": "src/vibecheck/calibration/lab.py",
+   "old": "    if not isinstance(valid_keys, list) or model_key not in valid_keys:\n        return 0.0",
+   "new": "    if False:\n        return 0.0",
+   "k": "retirement_zero_weight"
+  },
+  {
+   "name": "M2-X10: calibrate check ignores unlisted model_key",
+   "file": "src/vibecheck/calibration/lab.py",
+   "old": "            if mk not in valid_keys:\n                affected_models.append(mk)",
+   "new": "            if False:\n                affected_models.append(mk)",
+   "k": "retirement_zero_weight"
+  }
+ ]
+}

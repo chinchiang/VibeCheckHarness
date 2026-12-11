@@ -344,6 +344,31 @@ def main(argv: list[str] | None = None) -> int:
     lic_chk.add_argument("--require-hashes", action="store_true", help="require --hash=sha256:... on every locked dependency")
     lic_chk.add_argument("--json", dest="as_json", action="store_true")
 
+    cal_cmd = commands.add_parser("calibrate", help="Calibration Lab and model lifecycle checks (M2; #163)").add_subparsers(dest="action", required=True)
+    cal_run = cal_cmd.add_parser("run", help="run Calibration Lab on a corpus config (writes holdout_access_log on holdout)")
+    cal_run.add_argument("--config", dest="config_path", type=Path, required=True)
+    cal_run.add_argument("--split", choices=["calibration", "holdout"], default="calibration")
+    cal_run.add_argument("--state-dir", type=Path, default=Path(".vibecheck-state"))
+    cal_run.add_argument("--at", default=None)
+    cal_run.add_argument("--json", dest="as_json", action="store_true")
+
+    cal_rr = cal_cmd.add_parser("rerun-minimal", help="run 05 §5.8 minimal rerun set for a changed model_key")
+    cal_rr.add_argument("--model-key", required=True)
+    cal_rr.add_argument("--calibration", dest="calibration_path", type=Path, required=True)
+    cal_rr.add_argument("--weight", type=float, default=1.0)
+    cal_rr.add_argument("--json", dest="as_json", action="store_true")
+
+    cal_chk = cal_cmd.add_parser("check", help="check model retirement and valid_for_model_keys coverage (M2-X9/M2-X10)")
+    cal_chk.add_argument("--models", dest="models_path", type=Path, default=Path("docs/examples/models.yaml"))
+    cal_chk.add_argument("--calibration", dest="calibration_path", type=Path, default=None)
+    cal_chk.add_argument("--at", default=None)
+    cal_chk.add_argument("--json", dest="as_json", action="store_true")
+
+    cal_rep = cal_cmd.add_parser("report", help="show a persisted Calibration Lab report (M-1..M-11)")
+    cal_rep.add_argument("calibration_id")
+    cal_rep.add_argument("--state-dir", type=Path, default=Path(".vibecheck-state"))
+    cal_rep.add_argument("--format", dest="fmt", choices=["json", "md"], default="json")
+
     st_cmd = commands.add_parser("selftest", help="toolkit selftest suite (T-12, M1-X3; #153)").add_subparsers(dest="action", required=True)
     st_run = st_cmd.add_parser("run", help="run ST-1/ST-3/ST-7 selftest items and write selftest-report.json")
     st_run.add_argument("--items", default="ST-1,ST-3,ST-7", help="comma-separated selftest item IDs (default: ST-1,ST-3,ST-7)")
@@ -1162,6 +1187,76 @@ def main(argv: list[str] | None = None) -> int:
                 for p in lic_res.problems:
                     print(f"FAIL: {p}", file=sys.stderr)
         return lic_res.exit_code
+    elif args.command == "calibrate" and args.action == "run":
+        import json
+
+        from .calibration import evaluate_calibration_metrics
+        from .keys import yamlstrict
+
+        cfg_doc = yamlstrict.load(args.config_path.read_text(encoding="utf-8"))
+        if not isinstance(cfg_doc, dict):
+            print("vibecheck: calibration config must be a YAML/JSON mapping", file=sys.stderr)
+            return 3
+        crun_res = evaluate_calibration_metrics(
+            calibration_id=str(cfg_doc.get("calibration_id", "cal-default")),
+            corpus_samples=list(cfg_doc.get("samples", [])),
+            preregistered_at=cfg_doc.get("preregistered_at"),
+            split=args.split,
+            state_dir=args.state_dir,
+            at=args.at,
+            min_disputed=int(cfg_doc.get("min_disputed", 30)),
+            min_votes_per_bucket=int(cfg_doc.get("min_votes_per_bucket", 20)),
+        )
+        if args.as_json:
+            print(json.dumps(crun_res.to_dict(), ensure_ascii=False))
+        else:
+            print(f"vibecheck: {crun_res.message}", file=sys.stdout if crun_res.ok else sys.stderr)
+        return crun_res.exit_code
+    elif args.command == "calibrate" and args.action == "rerun-minimal":
+        import json
+
+        from .calibration import run_minimal_rerun
+
+        crr_res = run_minimal_rerun(
+            model_key=args.model_key,
+            calibration_path=args.calibration_path,
+            new_weight=args.weight,
+        )
+        if args.as_json:
+            print(json.dumps(crr_res.to_dict(), ensure_ascii=False))
+        else:
+            print(f"vibecheck: {crr_res.message}", file=sys.stdout if crr_res.ok else sys.stderr)
+        return crr_res.exit_code
+    elif args.command == "calibrate" and args.action == "check":
+        import json
+
+        from .calibration import check_calibration_validity
+
+        cchk_res = check_calibration_validity(
+            models_path=args.models_path,
+            calibration_path=args.calibration_path,
+            at=args.at,
+        )
+        if args.as_json:
+            print(json.dumps(cchk_res.to_dict(), ensure_ascii=False))
+        else:
+            print(f"vibecheck: {cchk_res.message}", file=sys.stdout if cchk_res.ok else sys.stderr)
+        return cchk_res.exit_code
+    elif args.command == "calibrate" and args.action == "report":
+        import json
+
+        from .calibration import load_calibration_report
+
+        crep_res = load_calibration_report(args.state_dir, args.calibration_id)
+        if not crep_res.ok:
+            print(f"vibecheck: {crep_res.message}", file=sys.stderr)
+            return crep_res.exit_code
+        if args.fmt == "json":
+            print(json.dumps(crep_res.data, ensure_ascii=False, indent=2))
+        else:
+            d = crep_res.data or {}
+            print(f"# Calibration Report: {d.get('calibration_id')}\n- split: {d.get('split')}\n- passed: {d.get('passed')}")
+        return 0
     elif args.command == "selftest" and args.action == "run":
         import json
 
