@@ -49,6 +49,41 @@
    "old": "        if engagement_id in self._destroyed:\n            raise NotFound(f\"KEK for engagement {engagement_id!r} has been destroyed\")",
    "new": "        if False:\n            raise NotFound(f\"KEK for engagement {engagement_id!r} has been destroyed\")",
    "k": "kek_destruction"
+  },
+  {
+   "name": "CAS reads a reference without checking its MAC",
+   "file": "src/vibecheck/store/cas.py",
+   "old": "            if not isinstance(doc, dict) or not self._ref_verifies(key, hex_digest, doc):\n                raise IntegrityError(f\"CAS reference {path.name} is not authentic (forged, edited or moved)\")",
+   "new": "            if not isinstance(doc, dict):\n                raise IntegrityError(f\"CAS reference {path.name} is not authentic (forged, edited or moved)\")",
+   "k": "forged_or_edited"
+  },
+  {
+   "name": "CAS reference MAC is not bound to the content hash",
+   "file": "src/vibecheck/store/cas.py",
+   "old": "_REF_MAC_CONTEXT + hex_digest.encode(\"ascii\") + b\"\\n\" + canonical",
+   "new": "_REF_MAC_CONTEXT + b\"\\n\" + canonical",
+   "k": "forged_or_edited"
+  },
+  {
+   "name": "CAS reference MAC leaves the fields out",
+   "file": "src/vibecheck/store/cas.py",
+   "old": "        body = {k: v for k, v in doc.items() if k != \"mac\"}\n        canonical",
+   "new": "        body = {\"ref_id\": doc.get(\"ref_id\")}\n        canonical",
+   "k": "forged_or_edited"
+  },
+  {
+   "name": "CAS gc acts on a reference without checking its MAC",
+   "file": "src/vibecheck/store/cas.py",
+   "old": "            if not isinstance(doc, dict) or not self._ref_verifies(key, hex_digest, doc):\n                continue ",
+   "new": "            if not isinstance(doc, dict):\n                continue ",
+   "k": "gc_does_not_act"
+  },
+  {
+   "name": "CAS regenerates a missing reference key while references exist",
+   "file": "src/vibecheck/store/cas.py",
+   "old": "            if not create or (self._root / \"refs\").exists():",
+   "new": "            if not create and (self._root / \"refs\").exists():",
+   "k": "reference_key_is_bound"
   }
  ]
 }

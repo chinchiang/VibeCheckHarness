@@ -4,6 +4,16 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：CAS 的生命週期參照加上認證（2026-12-11，#146 實作審查 C1、C2）
+
+2026-12-11 對 #146 實作的唯讀審查（`scratch/review-issue-146-2026-12-11.md`，不進版控）的 C1、C2，嚴重度中。`ContentStore.get` 以「該 run 有一筆有效的生命週期參照」決定能不能讀（hash 不是授權），但參照是沒有保護的明文 JSON：把 run-1 的參照檔複製成 run-2 的，run-2 就讀得到內容；把已到期參照的 `retention_days` 改大，內容重新可讀。
+
+- **修正**：每筆參照帶 HMAC-SHA256（`mac`），涵蓋所有欄位與所屬內容的 hash；金鑰存在 `<engagement>/refs.key`，以該委任的 KEK 包裝。`get`／`revoke`／`set_legal_hold` 遇到不可信的參照回 `IntegrityError`；`gc` 不依這種參照刪除參照或內容。`refs.key` 遺失或解不開而參照已存在時，不重新產生金鑰。
+- **沒有放寬的**：正常的 `put`／`get`／`revoke`／`set_legal_hold`／`gc` 行為不變；另一個以同一個 KEK 開啟同一儲存根的 store 物件照常讀寫。
+- **沒有做的**：換回較舊的真實參照（回滾）擋不住；審查的 C3（KEK 銷毀不持久）、C4（`put` 與 `gc` 沒有鎖）、Z1（尚未接到執行期）、Z2 與 S3 另案處理。沒有 `mac` 的舊參照不再被接受；CAS 尚未接到執行期，沒有既有資料受影響。
+- **文件**：08 §7.3。
+- 回歸測試：`tests/test_z3_subprocess_and_cas.py` 新增 3 個（修正前全部失敗）；突變清單 `tests/mutations/z3_subprocess_and_cas.json` 新增 5 項。
+
 ## 文件測試跟上 BL-79 結案（2026-12-11，Issue #143）
 
 LangGraph spike 完成後（[spike 報告](docs/evidence/langgraph-spike-2026-12-11.md)），09 的 BL-79 與 findings 的 D3 改為已完成，但兩個文件測試沒有同步，`main` 的 CI 因此失敗。

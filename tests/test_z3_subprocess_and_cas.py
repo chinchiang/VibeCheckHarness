@@ -264,3 +264,104 @@ def test_cas_independent_lifecycle_refs_legal_hold_and_gc(tmp_path: Path) -> Non
     assert rep3.contents_deleted == 1
     assert rep3.skipped_legal_hold == 0
     assert not store.exists(ref1)
+
+
+# ================================================================ lifecycle references are authenticated (review of #146: C1, C2)
+def _ref_dir(store: FilesystemContentStore, ref: str) -> Path:
+    hex_d = ref.removeprefix("sha256:")
+    return store.root / "refs" / hex_d[:2] / hex_d[2:4] / hex_d
+
+
+def _read_or_error(store: FilesystemContentStore, ref: str, run_id: str, now: str) -> object:
+    """The bytes read, or the CAS error class raised; anything else is a failed assertion."""
+    try:
+        return store.get(ref, run_id, now=now)
+    except (IntegrityError, ReferenceExpired, NotFound) as exc:
+        return type(exc)
+    except Exception as exc:
+        pytest.fail(f"unexpected {type(exc).__name__}: {exc}")
+
+
+def test_cas_forged_or_edited_lifecycle_reference_is_rejected(tmp_path: Path) -> None:
+    kek = LocalKekProvider(secrets.token_bytes(32))
+    store = FilesystemContentStore(tmp_path, engagement_id="eng-refs", kek_provider=kek)
+    day0, day5, day60 = "2026-10-01T00:00:00+00:00", "2026-10-06T00:00:00+00:00", "2026-11-30T00:00:00+00:00"
+    ref = store.put(b"run-1 only", "text/plain", "C", 30, "run-1", "W1", now=day0)
+    (own,) = _ref_dir(store, ref).glob("run-1.*.json")
+    original = own.read_text(encoding="utf-8")
+
+    # C1: a copy of run-1's reference renamed to run-2 does not let run-2 read
+    forged = json.loads(original)
+    forged["run_id"], forged["ref_id"] = "run-2", "forged"
+    (_ref_dir(store, ref) / "run-2.forged.json").write_text(json.dumps(forged), encoding="utf-8")
+    assert _read_or_error(store, ref, "run-2", day5) is IntegrityError
+    (_ref_dir(store, ref) / "run-2.forged.json").unlink()
+
+    # C2: an expired reference cannot be reopened by editing its retention on disk
+    assert _read_or_error(store, ref, "run-1", day60) is ReferenceExpired
+    edited = json.loads(original)
+    edited["retention_days"] = 100000
+    own.write_text(json.dumps(edited), encoding="utf-8")
+    assert _read_or_error(store, ref, "run-1", day60) is IntegrityError
+    own.write_text(original, encoding="utf-8")
+    assert _read_or_error(store, ref, "run-1", day5) == b"run-1 only"
+
+    # a genuine reference of run-2 to another object does not carry over to this object
+    other = store.put(b"run-2 content", "text/plain", "C", 30, "run-2", "W1", now=day0)
+    (theirs,) = _ref_dir(store, other).glob("run-2.*.json")
+    (_ref_dir(store, ref) / theirs.name).write_text(theirs.read_text(encoding="utf-8"), encoding="utf-8")
+    assert _read_or_error(store, ref, "run-2", day5) is IntegrityError
+    assert _read_or_error(store, other, "run-2", day5) == b"run-2 content"
+
+
+def test_cas_gc_does_not_act_on_a_tampered_reference(tmp_path: Path) -> None:
+    kek = LocalKekProvider(secrets.token_bytes(32))
+    store = FilesystemContentStore(tmp_path, engagement_id="eng-gc-tamper", kek_provider=kek)
+    day0, day5 = "2026-10-01T00:00:00+00:00", "2026-10-06T00:00:00+00:00"
+    ref = store.put(b"keep me", "text/plain", "C", 30, "run-1", "W1", now=day0)
+    (own,) = _ref_dir(store, ref).glob("run-1.*.json")
+    original = own.read_text(encoding="utf-8")
+    shortened = json.loads(original)
+    shortened["retention_days"] = 1
+    own.write_text(json.dumps(shortened), encoding="utf-8")
+    report = store.gc(day5)
+    assert (report.references_deleted, report.contents_deleted) == (0, 0)
+    assert store.exists(ref) and own.is_file()
+    own.write_text(original, encoding="utf-8")
+    assert _read_or_error(store, ref, "run-1", day5) == b"keep me"
+
+
+def test_cas_reference_key_is_bound_to_the_engagement_kek(tmp_path: Path) -> None:
+    master = secrets.token_bytes(32)
+    store = FilesystemContentStore(tmp_path, engagement_id="eng-key", kek_provider=LocalKekProvider(master))
+    day0, day5 = "2026-10-01T00:00:00+00:00", "2026-10-06T00:00:00+00:00"
+    ref = store.put(b"content", "text/plain", "C", 30, "run-1", "W1", now=day0)
+    key_file = store.root / "refs.key"
+    assert key_file.is_file()
+
+    # not over-tightened: a second store object over the same root and KEK reads, revokes and holds as before
+    again = FilesystemContentStore(tmp_path, engagement_id="eng-key", kek_provider=LocalKekProvider(master))
+    assert _read_or_error(again, ref, "run-1", day5) == b"content"
+    again.set_legal_hold(ref, "run-1", True)
+    assert _read_or_error(store, ref, "run-1", day5) == b"content"
+    again.set_legal_hold(ref, "run-1", False)
+    again.revoke(ref, "run-1", now=day5)
+    assert _read_or_error(store, ref, "run-1", day5) is ReferenceExpired
+
+    # a replaced or removed key file does not make the old references trusted
+    ref2 = store.put(b"second", "text/plain", "C", 30, "run-1", "W1", now=day0)
+    saved = key_file.read_bytes()
+    key_file.write_bytes(base64.b64encode(secrets.token_bytes(60)))
+    assert _read_or_error(store, ref2, "run-1", day5) is IntegrityError
+    key_file.unlink()
+    assert _read_or_error(store, ref2, "run-1", day5) is IntegrityError
+    try:                                   # a new put must not mint a fresh key next to references made under the old one
+        store.put(b"third", "text/plain", "C", 30, "run-1", "W1", now=day0)
+    except IntegrityError:
+        pass
+    else:
+        pytest.fail("put regenerated the reference key while references exist")
+    assert not key_file.exists()
+    key_file.unlink(missing_ok=True)
+    key_file.write_bytes(saved)
+    assert _read_or_error(store, ref2, "run-1", day5) == b"second"
