@@ -175,6 +175,20 @@
    "old": "| M1 | 介面已訂；未實作，數值待實測 |",
    "new": "| M1 | 已完成 |",
    "k": "open_design_items"
+  },
+  {
+   "name": "BL-79 closed without its evidence link",
+   "file": "docs/09-backlog.md",
+   "old": "U-24 決定保留 LangGraph（[spike 報告](evidence/langgraph-spike-2026-12-11.md)）；",
+   "new": "U-24 決定保留 LangGraph；",
+   "k": "open_design_items"
+  },
+  {
+   "name": "BL-79 reopened as not run",
+   "file": "docs/09-backlog.md",
+   "old": "| 已完成（2026-12-11）：PostgresSaver 與 SqliteSaver 30/30 通過，",
+   "new": "| 規格已訂；spike 未執行，",
+   "k": "open_design_items"
   }
  ]
 }
