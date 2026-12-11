@@ -1,0 +1,54 @@
+{
+ "tests": "tests/test_m1_gateway.py",
+ "mutations": [
+  {
+   "name": "N-01: gateway skips redaction_map_ref check",
+   "file": "src/vibecheck/gateway/client.py",
+   "old": "        if not isinstance(request.redaction_map_ref, str) or not request.redaction_map_ref.strip():\n            raise RedactionMissing(",
+   "new": "        if False:\n            raise RedactionMissing(",
+   "k": "n01_to_n04"
+  },
+  {
+   "name": "N-02: gateway skips allowed_models check",
+   "file": "src/vibecheck/gateway/client.py",
+   "old": "        if not isinstance(model_spec, dict) or request.model_key not in allowed:\n            raise ModelNotAllowed(",
+   "new": "        if False:\n            raise ModelNotAllowed(",
+   "k": "n01_to_n04"
+  },
+  {
+   "name": "N-03: gateway skips model data_classes check",
+   "file": "src/vibecheck/gateway/client.py",
+   "old": "        if request.data_class not in (model_spec.get(\"data_classes\") or []):\n            raise DataClassDenied(",
+   "new": "        if False:\n            raise DataClassDenied(",
+   "k": "n01_to_n04"
+  },
+  {
+   "name": "N-04: gateway allows store=True on store=False model",
+   "file": "src/vibecheck/gateway/client.py",
+   "old": "        if model_spec.get(\"store\") is False and request.params.get(\"store\") is True:\n            raise EndpointDenied(",
+   "new": "        if False:\n            raise EndpointDenied(",
+   "k": "n01_to_n04"
+  },
+  {
+   "name": "N-04: gateway skips param allowlist check",
+   "file": "src/vibecheck/gateway/client.py",
+   "old": "        if unknown_params:\n            raise EndpointDenied(",
+   "new": "        if False:\n            raise EndpointDenied(",
+   "k": "n01_to_n04"
+  },
+  {
+   "name": "gateway ignores Retry-After clamp at 60s",
+   "file": "src/vibecheck/gateway/client.py",
+   "old": "                delay = min(float(resp.retry_after_s), MAX_RETRY_AFTER_S) if resp.retry_after_s is not None else float(2 ** (rate_retries + 1))",
+   "new": "                delay = float(resp.retry_after_s) if resp.retry_after_s is not None else float(2 ** (rate_retries + 1))",
+   "k": "http_429_retry_after"
+  },
+  {
+   "name": "gateway shares cache across engagements",
+   "file": "src/vibecheck/gateway/client.py",
+   "old": "        \"engagement_id\": request.engagement_id,",
+   "new": "        \"engagement_id\": \"shared\",",
+   "k": "engagement_isolated_cache"
+  }
+ ]
+}
