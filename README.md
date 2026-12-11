@@ -35,9 +35,9 @@
 | 一個主 AI agent 當 harness／指揮官，負責調度其他 agents | Harness＝Run Controller（程式碼：順序、並行、重試、限速、checkpoint）＋ Commander Agent（LLM，在 5 個決策節點規劃與加派）；Policy Engine 以程式碼強制範圍與關卡 | [03 §4](docs/03-system-architecture.md#4-harness指揮官如何滿足需求) | 指揮官刻意不能判定漏洞真偽、不能擴大範圍、不能跳過關卡 |
 | 白箱每個 agent 可接不同 LLM（Claude、Nemotron、ChatGPT 等）以減少模型偏誤 | `agents.yaml` 逐一綁模型；LiteLLM 接 Anthropic／OpenAI／NVIDIA（雲端＋自架）；規則：驗證者必須不同家族、不跨家族 fallback、第一輪互不可見 | [02 §2](docs/02-methodology.md#2-白箱階段w0w5)、[05](docs/05-bias-calibration.md)、[examples](docs/examples/) | 多家族**只能降低、不能消除**偏誤；是否勝過「單一最佳模型多次取樣」必須自己量 |
 | 黑箱階段一定先做威脅建模，再依結果設計 test cases | B2 威脅建模是強制關卡（G3 人工簽核）；B3 以「威脅→需求→測試」可追溯鏈產生案例；附兩個完整範例 | [02 §3](docs/02-methodology.md#3-黑箱階段b0b6)、[04](docs/04-threat-to-testcase.md) | 追溯鏈並非每一環都有官方對照，需人審對照表 |
-| 先上網搜尋可參考的專案與資料 | 8 個主題、456 條發現（v0.1 的 321 條＋v0.2 新增 125 條＋v0.3 新增 10 條），逐條獨立查核 | [01](docs/01-research-survey.md)、[ledger](docs/evidence/ledger.md) | 搜尋未窮盡（部分產品與論文未查） |
+| 先上網搜尋可參考的專案與資料 | 8 個主題、461 條發現（v0.1 的 321 條＋v0.2 新增 125 條＋v0.3 新增 10 條＋2026-12 新增 5 條），逐條獨立查核 | [01](docs/01-research-survey.md)、[ledger](docs/evidence/ledger.md) | 搜尋未窮盡（部分產品與論文未查） |
 | 完整的方法論 | 白箱 W0–W5、黑箱 B0–B6、事先簽署 G0a／G0b 與人工關卡 G1–G5、偏誤控制、校準實驗 | [02](docs/02-methodology.md)、[05](docs/05-bias-calibration.md) | — |
-| 詳細的系統架構 | 元件、信任區部署、LangGraph 狀態機、資料模型（JSON Schema）、設定範例、成本模型、CI 兩條線 | [03](docs/03-system-architecture.md)、[08](docs/08-implementation-spec.md)、[schemas](docs/schemas/) | 部分實作（現況見 [00 總覽](docs/00-overview.md)開頭的「狀態」）；LangGraph 流程與三區部署尚未實作，數字皆為設計假設 |
+| 詳細的系統架構 | 元件、信任區部署、LangGraph 狀態機、資料模型（JSON Schema）、設定範例、成本模型、CI 兩條線 | [03](docs/03-system-architecture.md)、[08](docs/08-implementation-spec.md)、[schemas](docs/schemas/) | 部分實作（現況見 [00 總覽](docs/00-overview.md)開頭的「狀態」）；編排層只有骨架（自製的最小狀態圖，還沒有接上 LangGraph 套件），LLM 節點、黑箱階段與三區部署尚未實作，數字皆為設計假設 |
 | 目標應用：Web＋REST／GraphQL API、含 LLM／Agent 功能的應用 | Binding 表涵蓋 REST 與 GraphQL（輸入驗證、欄位層級授權、查詢深度、introspection）與 LLM／Agent 威脅（OWASP LLM Top 10、ASI、MAESTRO） | [04 §4.3](docs/04-threat-to-testcase.md#43-binding-表)、[02 B2](docs/02-methodology.md#b2-威脅建模g3-強制簽核) | 行動 App 不在本版範圍 |
 | 以 Python 實作 | LangGraph＋LiteLLM＋Pydantic；套件配置、介面、CLI、錯誤分類、測試與完成定義見 08；資料模型驗證器與參考演算法（裁決規則、安全等級、JCS、Ed25519 驗章）已用 Python 撰寫並有測試 | [03 §3](docs/03-system-architecture.md#3-框架選型)、[07](docs/07-roadmap.md)、[08](docs/08-implementation-spec.md)、[tools/](tools/) | 目前產品入口涵蓋 MVP-0a 確定性掃描 |
 | Nemotron 同時支援雲端（build.nvidia.com）與自架（NIM／vLLM） | 兩種模式都接在 LiteLLM；雲端只收公開或合成程式碼，機密碼只用自架 | [03 §8.2](docs/03-system-architecture.md#82-nemotron-雙模式)、[examples/serving](docs/examples/serving/README.md) | 雲端試用條款禁止機密資訊與正式用途；自架需要 GPU |
@@ -191,12 +191,12 @@ vibecheck --version
 vibecheck run init --root /path/to/engagement --config-dir config --run-id … --repo-commit … --trigger manual --out run.json
 ```
 
-`--config-dir` 是 `--root` 之內的相對路徑，預設 `docs/examples`。目前 runtime 只有 `run init` 一個指令（[08 §4](docs/08-implementation-spec.md#4-cli) 的其餘指令尚未實作）。MVP-0a 是另一個程式，名稱是 `vibecheck-mvp0a`（[docs/mvp0a-local.md](docs/mvp0a-local.md)）。
+`--config-dir` 是 `--root` 之內的相對路徑，預設 `docs/examples`。runtime 目前的指令：`run`（`init`、`whitebox`、`claim`、`expire`、`start`、`status`、`abort`、`resume`）、`gate`（`list`、`verify`、`approve`）、`init`、`doctor`、`report withdraw`、`keys`（`impact`、`verify`、`show`、`fingerprint`）、`config validate`、`sign`、`engagement verify`、`roe verify`、`audit verify`、`licenses check`、`selftest run`；參數以 `vibecheck <指令> --help` 為準——[08 §4](docs/08-implementation-spec.md#4-cli) 的指令表是設計，還沒有照實作更新。用到 LLM 的節點、黑箱階段與三區部署沒有實作。MVP-0a 是另一個程式，名稱是 `vibecheck-mvp0a`（[docs/mvp0a-local.md](docs/mvp0a-local.md)）。
 
 - **貢獻**：修正錯誤一定要附回歸測試，並證明拿掉修正時測試會失敗，見 [CONTRIBUTING.md](CONTRIBUTING.md)。
 - **Windows**：驗證器需要 `tzdata`（已列在 requirements.txt）；在 cp950 主控台上執行其他工具時請設定 `PYTHONUTF8=1`。
 - **簽章**：範例檔帶有真正的 Ed25519 簽章，但使用的是 `tests/fixtures/TEST_ONLY_private_keys/` 裡的 **TEST ONLY** 金鑰；這些簽章**不代表任何真實的核准**。
-- CI：[.github/workflows/validate.yml](.github/workflows/validate.yml)（Ubuntu／Windows × Python 3.11／3.12／3.13，測試以 `-n auto` 平行執行；另有 `lint`（ruff）與 `coverage`（`tools/vchlib` 與 `src/vibecheck` 的覆蓋率報告，不設門檻）兩個 job；Actions 鎖 commit SHA、token 只有 `contents: read`；也跑上面四個 generator 的 `--check`）。PR 分支只由 `pull_request` 觸發，新的推送會取消進行中的舊一輪。外部連結檢查不在 CI 中，需要時手動執行 `python tools/check_external_links.py`。
+- CI：[.github/workflows/validate.yml](.github/workflows/validate.yml)（Ubuntu／Windows × Python 3.11／3.12／3.13，測試以 `-n auto` 平行執行；另有 `lint`（ruff 與 mypy）、`coverage`（`tools/vchlib` 與 `src/vibecheck` 的覆蓋率報告，不設門檻）與 `mutations`（只在 pull request 執行，跑這次變更碰到的突變清單）三個 job；Actions 鎖 commit SHA、token 只有 `contents: read`；也跑上面四個 generator 的 `--check`）。PR 分支只由 `pull_request` 觸發，新的推送會取消進行中的舊一輪。外部連結檢查不在 CI 中，需要時手動執行 `python tools/check_external_links.py`。
 - 依賴與授權：`requirements.txt`、`pyproject.toml`；開發工具在 `requirements-dev.txt`（不屬於 validator 的相依，檔頭列出授權）；授權見 [examples/licenses.yaml](docs/examples/licenses.yaml) 與 [06 §2.3](docs/06-security-legal-limitations.md#23-授權登錄表)。
 
 ## 授權

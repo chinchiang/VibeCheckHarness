@@ -172,7 +172,7 @@
   {
    "name": "D1: BL-78 closed",
    "file": "docs/09-backlog.md",
-   "old": "| M1 | 介面已訂；未實作，數值待實測 |",
+   "old": "各項的缺口見 BL-29、BL-31、BL-36。租約長度、續租間隔、副簽逾時的數值待實測 |",
    "new": "| M1 | 已完成 |",
    "k": "open_design_items"
   },

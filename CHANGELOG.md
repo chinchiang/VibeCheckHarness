@@ -4,6 +4,22 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 文件：現況敘述跟上 2026-12-10～12-12 的實作（2026-12-12）
+
+2026-12-11 的文件一致性審查（`scratch/docs-consistency-review-2026-12-11.md`，不進版控）：這幾天合併的實作沒有回寫到狀態文件，README、00、架構圖、07、09 仍把已存在的指令與模組寫成「尚未實作」。這一則只改敘述，不改程式與規格。
+
+- **README**：runtime 的指令清單（原本寫「只有 `run init` 一個指令」）；CI 有 `lint`（含 mypy）、`coverage`、`mutations` 三個 job；編排層是自製的最小狀態圖，還沒有接上 LangGraph 套件。
+- **00 的「狀態」**：補上確定性白箱流程（W0、W1、W3、W5）、`init`／`doctor`、營運指令、錨點副簽、CAS、政策檢查、Sandbox Runner、Model Gateway（只有錄製回放）、自測與編排層骨架；仍沒有的：LLM 節點、W2、W4、黑箱階段、Scope Proxy、Blackboard、三區部署。
+- **架構圖（SVG）**：「工具包本身尚未實作」改為部分實作；裁決規則 R0–R13 改為 R0–R16。
+- **07**：§1.3 的 `vibecheck init`／`doctor` 已實作（keychain 沒有、容器相容性未實測）；§1.4 表頭與 BL-13／22／23、BL-29、BL-79 三列。
+- **09**：BL-29、BL-31、BL-36、BL-53、BL-54、BL-69、BL-70、BL-78、BL-84 的狀態欄（對應的 Issue #144–#147 已關閉），寫明各項還缺什麼。
+- **01、README**：證據帳本是 461 條（原寫 456；2026-12 補入 `orchestration-60`～`64` 五條「部分查證」），與自動產生的 ledger 一致。
+- **schemas README**：裁決重算的規則版本 `05-v0.18`（原寫 `05-v0.15`）；schema 表補上 `report-withdrawal`。
+- **08**：§2.3、§7.3、§11.19 補上 Issue #156 修正後的行為（CAS 的檔案鎖與 KEK 墓碑、`GcReport.invalid_references`、`authorized_run_id`、副簽子行程的金鑰檢查、狀態檔簽章、`--z3-subprocess`）；§4.1、§5.3 兩句「目前只有 `run init`」。
+- **沒有做的**：08 §4.2 的指令表、§1.1 的模組表、§2.3／§2.4 的介面與移植位置仍是設計，與實際的 CLI 及模組有出入；編排層沒有使用 LangGraph、`run start` 系列的稽核檔不是 03 §13 的稽核鏈、`state_sha256` 的定義、例外類別的繼承關係，這四項要先決定改規格還是改程式，另案處理。
+- **先前沒有條目的已合併變更**（只補記，細節見各提交）：W0 進 run、裁決表移植、W3、W5、`run whitebox`（#125–#130）；`run claim` 與 `gate list`／`verify`／`approve`（#145）；`init`／`doctor`（#144）；`report withdraw`、`keys impact`、`run expire`（#147）；子行程副簽與 CAS（#146）；LangGraph spike 報告（#143）；M1 的錯誤表、`audit verify`、`licenses check`、設定與政策檢查、Model Gateway、Sandbox Runner 與自測、編排層骨架（#149–#153）；Issue #156 的修正（`85b6a91`）。
+- 測試：`tests/test_lite_single_host.py` 兩個斷言與突變清單 `lite_single_host.json` 兩項跟著 07、09 的新用語更新；沒有放寬，仍釘住「keychain 沒有實作、相容性未實測」。
+
 ## 執行期：CAS 的生命週期參照加上認證（2026-12-11，#146 實作審查 C1、C2）
 
 2026-12-11 對 #146 實作的唯讀審查（`scratch/review-issue-146-2026-12-11.md`，不進版控）的 C1、C2，嚴重度中。`ContentStore.get` 以「該 run 有一筆有效的生命週期參照」決定能不能讀（hash 不是授權），但參照是沒有保護的明文 JSON：把 run-1 的參照檔複製成 run-2 的，run-2 就讀得到內容；把已到期參照的 `retention_days` 改大，內容重新可讀。
