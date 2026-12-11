@@ -144,8 +144,8 @@
   {
    "name": "the ordering row is gone",
    "file": "docs/07-roadmap.md",
-   "old": "| M1 第一週，T-09 開工之前 | BL-79 LangGraph 相容性 spike（M1-X11；08 U-24） |",
-   "new": "| M1 之內 | BL-79 LangGraph 相容性 spike（M1-X11；08 U-24） |",
+   "old": "| M1 第一週，T-09 開工之前 | BL-79 LangGraph 相容性 spike（M1-X11；08 U-24）。",
+   "new": "| M1 之內 | BL-79 LangGraph 相容性 spike（M1-X11；08 U-24）。",
    "k": "before_the_first_checkpointer_ticket"
   },
   {

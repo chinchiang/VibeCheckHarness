@@ -182,6 +182,41 @@
       "old": "                and isinstance(draft.get(\"ts\"), str)\n",
       "new": "",
       "k": "without_a_ts"
+    },
+    {
+      "name": "seed writes the state without a signature",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "                self._save({\"version\": STATE_VERSION, \"engagements\": dict(engagement_counters), \"runs\": {}})",
+      "new": "                self._path.write_text(json.dumps({\"version\": STATE_VERSION, \"engagements\": dict(engagement_counters), \"runs\": {}}), encoding=\"utf-8\")",
+      "k": "seeded_state"
+    },
+    {
+      "name": "seed replaces a state file that exists",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "                if self._path.exists():\n                    raise FileExistsError(",
+      "new": "                if False:\n                    raise FileExistsError(",
+      "k": "seeded_state"
+    },
+    {
+      "name": "seed accepts a negative or boolean number",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": " and not isinstance(n, bool) and n >= 0\n",
+      "new": "\n",
+      "k": "seeded_state"
+    },
+    {
+      "name": "seed ignores the numbers it is given",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "\"engagements\": dict(engagement_counters), \"runs\": {}})",
+      "new": "\"engagements\": {}, \"runs\": {}})",
+      "k": "seeded_state"
+    },
+    {
+      "name": "S3: a state file without the countersigner's signature is accepted",
+      "file": "src/vibecheck/audit/countersign.py",
+      "old": "        if not (isinstance(sig, dict) and sig.get(\"alg\") == \"ed25519\"\n",
+      "new": "        if sig is not None and not (isinstance(sig, dict) and sig.get(\"alg\") == \"ed25519\"\n",
+      "k": "seeded_state"
     }
   ]
 }

@@ -387,3 +387,43 @@ def test_the_command_line_takes_the_state_file_not_a_number(tmp_path, capsys):
             pytest.fail(f"the command line went on without the state file: {error!r}")
         assert code == 2 and message in capsys.readouterr().err
     assert not (tmp_path / "run-2026-12-09-c.jsonl").exists()
+
+
+def test_a_seeded_state_continues_the_numbering_and_only_the_countersigner_can_write_one(tmp_path):
+    """Numbering that starts above zero (an engagement whose earlier anchors are already on record) needs a state file.
+    The countersigner refuses one its key did not sign, so it has to write the seed itself."""
+    z3, log = countersigner(tmp_path), writer(tmp_path)
+    z3.seed({"eng-1": 4})
+    note(log, "one"), must_anchor(log, z3, "one")
+    assert counters(tmp_path) == [5]
+
+    for refused in ("replace", "negative", "boolean"):
+        other = tmp_path / refused
+        other.mkdir()
+        fresh = LocalCountersigner(other / "z3-state.json", KEY)
+        try:
+            if refused == "replace":
+                fresh.seed({"eng-1": 1})
+                fresh.seed({"eng-1": 0})             # would hand out number 1 a second time
+            else:
+                fresh.seed({"eng-1": -1 if refused == "negative" else True})
+        except (FileExistsError, ValueError):
+            pass
+        else:
+            pytest.fail(f"seed accepted a {refused} seed")
+    assert json.loads((tmp_path / "replace" / "z3-state.json").read_text(encoding="utf-8"))["engagements"] == {"eng-1": 1}
+    assert not (tmp_path / "negative" / "z3-state.json").exists() and not (tmp_path / "boolean" / "z3-state.json").exists()
+
+    # the same content written by hand, without the countersigner's signature, is not a state file
+    byhand = tmp_path / "byhand"
+    byhand.mkdir()
+    (byhand / "z3-state.json").write_text(json.dumps({"version": 1, "engagements": {"eng-1": 4}, "runs": {}}), encoding="utf-8")
+    log2 = AuditWriter(byhand / "run-a.jsonl", run_id="run-a", engagement_id="eng-1", data_class="C")
+    note(log2, "one")
+    try:
+        anchor(log2, LocalCountersigner(byhand / "z3-state.json", KEY), "one")
+    except Z3Unavailable:
+        pass
+    else:
+        pytest.fail("the countersigner numbered from a state file it did not sign")
+
