@@ -84,6 +84,48 @@
    "old": "            if not create or (self._root / \"refs\").exists():",
    "new": "            if not create and (self._root / \"refs\").exists():",
    "k": "reference_key_is_bound"
+  },
+  {
+   "name": "Subprocess Z3 accepts an unencrypted key",
+   "file": "src/vibecheck/audit/subprocess_z3.py",
+   "old": "        if not crypto.is_encrypted_pem(raw_key):",
+   "new": "        if False:",
+   "k": "refuses_an_unencrypted_or_exposed"
+  },
+  {
+   "name": "Subprocess Z3 accepts a key readable by group or others",
+   "file": "src/vibecheck/audit/subprocess_z3.py",
+   "old": "        if os.name == \"posix\" and mode & 0o077:",
+   "new": "        if os.name == \"posix\" and mode & 0o000:",
+   "k": "refuses_an_unencrypted_or_exposed"
+  },
+  {
+   "name": "File KEK provider ignores the tombstone",
+   "file": "src/vibecheck/store/cas.py",
+   "old": "        if tombstone.exists():\n            raise NotFound(f\"KEK for engagement {engagement_id!r} has been destroyed\")\n        if not path.is_file():",
+   "new": "        if not path.is_file():",
+   "k": "destroy_survives_a_restart"
+  },
+  {
+   "name": "File KEK provider destroy leaves no tombstone",
+   "file": "src/vibecheck/store/cas.py",
+   "old": "        write_text_atomic(self._dir / f\"{engagement_id}.destroyed\", \"destroyed\\n\")\n",
+   "new": "",
+   "k": "destroy_survives_a_restart"
+  },
+  {
+   "name": "CAS put does not take the writer lock",
+   "file": "src/vibecheck/store/cas.py",
+   "old": "        with self.locked():\n            return self._put(",
+   "new": "        if True:\n            return self._put(",
+   "k": "gc_waits_for_a_put or lock_times_out"
+  },
+  {
+   "name": "CAS gc does not take the writer lock",
+   "file": "src/vibecheck/store/cas.py",
+   "old": "        with self.locked():\n            return self._gc(now)",
+   "new": "        if True:\n            return self._gc(now)",
+   "k": "gc_waits_for_a_put"
   }
  ]
 }

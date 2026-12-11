@@ -9,6 +9,8 @@ Contract (docs/08 section 2.3 & 11.19):
   - `AnchorRejected` (chain_mismatch / counter_regression / unknown_run / malformed_request) is never retried.
   - `Z3Unavailable` (timeout, child crash, I/O error, state lock unavailable) is retried up to `max_retries` times;
     idempotency on `(run_id, seq, hash(draft without ts))` ensures retries never consume an extra `anchor_counter`.
+  - The child refuses a key file that is not passphrase-encrypted, or (POSIX) that anyone but its owner can read or
+    write; the published TEST ONLY keys are exempt behind `--allow-test-keys`.
   - Passphrases are read from `VIBECHECK_KEY_PASSPHRASE` in the child environment, never from CLI arguments.
 """
 
@@ -17,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import stat
 import subprocess
 import sys
 import time
@@ -85,6 +88,16 @@ def handle_stdio_request(
         tname = test_only_private_name(z3_key)
         if tname is not None:
             return {"ok": False, "error": "unavailable", "detail": f"refusing published TEST ONLY key {tname!r}"}
+        try:
+            raw_key = key_path.read_bytes()
+            mode = stat.S_IMODE(key_path.stat().st_mode)
+        except OSError as exc:
+            return {"ok": False, "error": "unavailable", "detail": f"cannot load Z3 key: {exc}"}
+        if not crypto.is_encrypted_pem(raw_key):
+            return {"ok": False, "error": "unavailable", "detail": f"refusing Z3 key that is not encrypted: {key_path}"}
+        if os.name == "posix" and mode & 0o077:
+            return {"ok": False, "error": "unavailable",
+                    "detail": f"refusing Z3 key with permissions {oct(mode)} (expected 0o600): {key_path}"}
 
     try:
         request = _decode_request(raw_input)

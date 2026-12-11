@@ -5,6 +5,7 @@ from .cas import (
     ArtifactRef,
     CasError,
     ContentStore,
+    FileKekProvider,
     FilesystemContentStore,
     GcReport,
     IntegrityError,
@@ -12,12 +13,14 @@ from .cas import (
     LocalKekProvider,
     NotFound,
     ReferenceExpired,
+    StoreBusy,
 )
 
 __all__ = [
     "ArtifactRef",
     "CasError",
     "ContentStore",
+    "FileKekProvider",
     "FilesystemContentStore",
     "GcReport",
     "IntegrityError",
@@ -25,4 +28,5 @@ __all__ = [
     "LocalKekProvider",
     "NotFound",
     "ReferenceExpired",
+    "StoreBusy",
 ]

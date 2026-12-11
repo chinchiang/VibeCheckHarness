@@ -5,6 +5,7 @@ Layout under `<cas_root>/<engagement_id>/`:
   sha256/<h[0:2]>/<h[2:4]>/<h>                        AEAD ciphertext envelope (wrapped DEK + nonce + ciphertext)
   refs/<h[0:2]>/<h[2:4]>/<h>/<run_id>.<ref_id>.json   Per-run lifecycle reference, carrying a MAC
   refs.key                                             Reference MAC key, wrapped by the engagement KEK
+  .lock                                                Engagement lock held by put, gc, revoke and set_legal_hold
 
 Security invariants:
   - Strict engagement isolation: every engagement has its own root directory and its own derived KEK; cross-engagement
@@ -18,6 +19,9 @@ Security invariants:
     from another object raises `IntegrityError` on read and is left untouched by `gc()`. Not covered: putting back an
     older genuine copy of the same reference (for example one from before `revoke`), which needs a monotonic record
     outside this directory.
+  - Writers are serialized per engagement: `put`, `gc`, `revoke` and `set_legal_hold` hold `.lock`, so `gc` cannot
+    collect content between a `put` seeing it and writing its reference. `get` takes no lock. A lock that stays held
+    raises `StoreBusy`.
   - Independent references: putting the same content a second time keeps the ciphertext and adds a new lifecycle
     reference with its own `data_class`, `retention_days`, and `legal_hold`.
 """
@@ -33,6 +37,9 @@ import os
 import re
 import secrets
 import tempfile
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol
@@ -42,6 +49,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+from ..audit.writer import _try_lock, _unlock
 from ..keys import jsonstrict
 from ..keys.registry import parse_dt
 from ..runs.atomic import write_text_atomic
@@ -67,6 +75,10 @@ class NotFound(CasError):
 
 class ReferenceExpired(CasError):
     """Hash is not authorization: `run_id` has no active (non-revoked, non-expired) lifecycle reference."""
+
+
+class StoreBusy(CasError):
+    """Another writer held the engagement lock for the whole timeout."""
 
 
 class IntegrityError(CasError):
@@ -151,7 +163,10 @@ def _write_bytes_atomic(path: Path, data: bytes) -> None:
 
 
 class LocalKekProvider:
-    """In-memory / local KEK provider deriving an independent AES-256-GCM KEK per engagement_id."""
+    """In-memory KEK provider deriving an independent AES-256-GCM KEK per engagement_id from one master key.
+
+    For tests and the `fast` line only: `destroy` is remembered by this object alone, so a provider rebuilt from the
+    same master key unwraps again. Use `FileKekProvider` (or a KMS) where destruction has to last."""
 
     def __init__(self, master_key: bytes) -> None:
         if len(master_key) < _KEY_BYTES:
@@ -190,13 +205,122 @@ class LocalKekProvider:
             raise IntegrityError(f"failed to unwrap DEK for engagement {engagement_id!r}") from exc
 
 
+class FileKekProvider:
+    """KEK provider that keeps one random KEK per engagement in `key_dir`, wrapped by the master key, and whose
+    `destroy` lasts: the KEK file is deleted and a tombstone stops it from ever being made again (issue #156, C3).
+
+      <key_dir>/<engagement_id>.kek         nonce + AES-256-GCM(master-derived key, KEK), base64
+      <key_dir>/<engagement_id>.destroyed   tombstone
+
+    Limit: restoring `key_dir` from a backup taken before the destroy brings the KEK back; destruction that survives
+    that needs a KMS (docs/08 section 10, U-05)."""
+
+    def __init__(self, key_dir: Path, master_key: bytes) -> None:
+        if len(master_key) < _KEY_BYTES:
+            raise ValueError(f"master_key must be at least {_KEY_BYTES} bytes")
+        self._dir = key_dir
+        self._master_key = bytes(master_key)
+
+    def _wrapping_key(self, engagement_id: str) -> bytes:
+        hkdf = HKDF(algorithm=hashes.SHA256(), length=_KEY_BYTES, salt=b"vibecheck-cas-kek-file-v1",
+                    info=engagement_id.encode("utf-8"))
+        return hkdf.derive(self._master_key)
+
+    def _kek_for(self, engagement_id: str, *, create: bool) -> bytes:
+        _check_safe_id(engagement_id, "engagement_id")
+        path = self._dir / f"{engagement_id}.kek"
+        tombstone = self._dir / f"{engagement_id}.destroyed"
+        aad = b"kek:" + engagement_id.encode("utf-8")
+        if tombstone.exists():
+            raise NotFound(f"KEK for engagement {engagement_id!r} has been destroyed")
+        if not path.is_file():
+            if not create:
+                raise NotFound(f"no KEK for engagement {engagement_id!r}")
+            nonce = secrets.token_bytes(_NONCE_BYTES)
+            blob = nonce + AESGCM(self._wrapping_key(engagement_id)).encrypt(nonce, secrets.token_bytes(_KEY_BYTES), aad)
+            self._dir.mkdir(parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(self._dir))
+            try:
+                with os.fdopen(fd, "wb") as handle:
+                    handle.write(base64.b64encode(blob))
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                try:
+                    os.link(tmp_name, path)          # another writer may have made the KEK first; theirs is kept
+                except FileExistsError:
+                    pass
+            finally:
+                Path(tmp_name).unlink(missing_ok=True)
+            if tombstone.exists():                   # destroyed while it was being made
+                path.unlink(missing_ok=True)
+                raise NotFound(f"KEK for engagement {engagement_id!r} has been destroyed")
+        try:
+            blob = base64.b64decode(path.read_bytes(), validate=True)
+        except FileNotFoundError as exc:
+            raise NotFound(f"KEK for engagement {engagement_id!r} has been destroyed") from exc
+        except (OSError, ValueError) as exc:
+            raise IntegrityError(f"KEK file of engagement {engagement_id!r} is unreadable") from exc
+        try:
+            return AESGCM(self._wrapping_key(engagement_id)).decrypt(blob[:_NONCE_BYTES], blob[_NONCE_BYTES:], aad)
+        except (InvalidTag, ValueError) as exc:
+            raise IntegrityError(f"KEK file of engagement {engagement_id!r} was not wrapped by this master key") from exc
+
+    def destroy(self, engagement_id: str) -> None:
+        """Delete the engagement's KEK for good: tombstone first, so no reader or writer can recreate it."""
+        _check_safe_id(engagement_id, "engagement_id")
+        self._dir.mkdir(parents=True, exist_ok=True)
+        write_text_atomic(self._dir / f"{engagement_id}.destroyed", "destroyed\n")
+        (self._dir / f"{engagement_id}.kek").unlink(missing_ok=True)
+
+    def wrap(self, engagement_id: str, dek: bytes) -> bytes:
+        nonce = secrets.token_bytes(_NONCE_BYTES)
+        ct = AESGCM(self._kek_for(engagement_id, create=True)).encrypt(nonce, dek, engagement_id.encode("utf-8"))
+        return nonce + ct
+
+    def unwrap(self, engagement_id: str, wrapped: bytes) -> bytes:
+        kek = self._kek_for(engagement_id, create=False)
+        if len(wrapped) <= _NONCE_BYTES:
+            raise IntegrityError("wrapped DEK is truncated")
+        try:
+            return AESGCM(kek).decrypt(wrapped[:_NONCE_BYTES], wrapped[_NONCE_BYTES:], engagement_id.encode("utf-8"))
+        except InvalidTag as exc:
+            raise IntegrityError(f"failed to unwrap DEK for engagement {engagement_id!r}") from exc
+
+
 class FilesystemContentStore:
     """Engagement-scoped filesystem CAS implementing docs/08 §7.3 & §7.5."""
 
-    def __init__(self, cas_root: Path, *, engagement_id: str, kek_provider: KekProvider) -> None:
+    def __init__(self, cas_root: Path, *, engagement_id: str, kek_provider: KekProvider, lock_timeout_s: float = 10.0) -> None:
         self._engagement_id = _check_safe_id(engagement_id, "engagement_id")
         self._root = cas_root / self._engagement_id
         self._kek = kek_provider
+        self._lock_timeout_s = lock_timeout_s
+
+    @contextmanager
+    def locked(self) -> Iterator[None]:
+        """Hold the engagement's writer lock. Not re-entrant: a second holder, even in this process, waits."""
+        self._root.mkdir(parents=True, exist_ok=True)
+        try:
+            handle = (self._root / ".lock").open("a+b")
+        except OSError as exc:
+            raise StoreBusy(f"cannot open the CAS lock of engagement {self._engagement_id!r}: {exc}") from exc
+        try:
+            deadline = time.monotonic() + self._lock_timeout_s
+            while True:
+                try:
+                    _try_lock(handle)
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise StoreBusy(f"CAS of engagement {self._engagement_id!r} has been locked by another "
+                                        f"writer for {self._lock_timeout_s} s") from None
+                    time.sleep(0.02)
+            try:
+                yield
+            finally:
+                _unlock(handle)
+        finally:
+            handle.close()
 
     @property
     def engagement_id(self) -> str:
@@ -272,6 +396,11 @@ class FilesystemContentStore:
         *,
         now: str | None = None,
     ) -> ArtifactRef:
+        with self.locked():
+            return self._put(data, media_type, data_class, retention_days, run_id, producer_node, legal_hold, now)
+
+    def _put(self, data: bytes, media_type: str, data_class: DataClass, retention_days: int, run_id: str,
+             producer_node: str, legal_hold: bool, now: str | None) -> ArtifactRef:
         if data_class not in ("P", "C"):
             raise ValueError(f"data_class must be 'P' or 'C', got {data_class!r}")
         if type(retention_days) is not int or retention_days < 1:
@@ -387,6 +516,10 @@ class FilesystemContentStore:
         return plaintext
 
     def revoke(self, ref: ArtifactRef, run_id: str, *, now: str | None = None) -> None:
+        with self.locked():
+            self._revoke(ref, run_id, now)
+
+    def _revoke(self, ref: ArtifactRef, run_id: str, now: str | None) -> None:
         hex_digest = _parse_ref(ref)
         safe_run = _check_safe_id(run_id, "run_id")
         now_iso = _format_iso(_iso_now(now))
@@ -397,6 +530,10 @@ class FilesystemContentStore:
                 self._write_ref(path, self._ref_key(), hex_digest, updated)
 
     def set_legal_hold(self, ref: ArtifactRef, run_id: str, on: bool) -> None:
+        with self.locked():
+            self._set_legal_hold(ref, run_id, on)
+
+    def _set_legal_hold(self, ref: ArtifactRef, run_id: str, on: bool) -> None:
         hex_digest = _parse_ref(ref)
         safe_run = _check_safe_id(run_id, "run_id")
         for path, doc in self._iter_run_refs(hex_digest, safe_run):
@@ -405,6 +542,10 @@ class FilesystemContentStore:
             self._write_ref(path, self._ref_key(), hex_digest, updated)
 
     def gc(self, now: str) -> GcReport:
+        with self.locked():
+            return self._gc(now)
+
+    def _gc(self, now: str) -> GcReport:
         now_dt = _iso_now(now)
         refs_root = self._root / "refs"
         refs_deleted = 0

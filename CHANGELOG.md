@@ -4,6 +4,18 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：副簽子行程檢查金鑰、KEK 銷毀持久化、CAS 寫入加鎖（2026-12-11，Issue #156 的 Z2、C3、C4）
+
+Issue #156（#146 實作審查的剩餘發現）中的三項，彼此獨立。
+
+- **Z2**：單機部署的副簽子行程（`vibecheck.audit.subprocess_z3`）原本接受未加密、或權限寬於 `0600` 的私鑰。現在處理請求之前檢查：不是加密的 PEM、或在 POSIX 上群組／其他人有任何權限，就回 `unavailable`、不簽。判斷方式與 `vibecheck doctor` 相同。`--allow-test-keys` 下的公開測試金鑰照常可用；公開測試金鑰在沒有該旗標時仍回原本的「TEST ONLY」訊息。
+- **C3**：`LocalKekProvider.destroy` 只記在記憶體，以同一把主金鑰重建 provider 就能再解密。新增 `FileKekProvider(key_dir, master_key)`：每個委任一把隨機 KEK，以主金鑰包裝後存 `<key_dir>/<engagement_id>.kek`；`destroy` 先寫墓碑 `<engagement_id>.destroyed` 再刪 KEK 檔，之後 `wrap`／`unwrap` 一律 `NotFound`，也不重新產生。`LocalKekProvider` 保留為測試用，docstring 寫明它的 `destroy` 只在該物件有效。
+- **C4**：`FilesystemContentStore` 的 `put`、`revoke`、`set_legal_hold`、`gc` 全程持有儲存根的鎖檔 `.lock`（重用稽核寫入器的跨平台檔案鎖）；`get` 不上鎖。原本 `gc` 可以插在 `put` 的「看到內容已存在」與「寫參照」之間，`put` 回傳的 ref 之後讀不到。等鎖逾時回新的 `StoreBusy`（`CasError` 的子類別）。
+- **沒有放寬的**：加密且 `0600` 的金鑰照常副簽；正常的 `put`／`get`／`gc` 行為不變；另一個委任的 KEK 不受 `destroy` 影響。
+- **沒有做的**：把金鑰目錄整個還原到銷毀之前的備份（KEK 檔回來、墓碑消失），銷毀即失效，真正的銷毀要靠 KMS（08 §10 U-05）；Windows 上不檢查金鑰檔權限（與 `doctor` 相同）；Issue #156 的 Z1、S3、C5、C6、Z4 仍未處理；CAS 尚未接到執行期。
+- **文件**：08 §2.3、§7.3、§11.19。
+- 回歸測試：`tests/test_z3_subprocess_and_cas.py` 新增 4 個（修正前全部失敗）；突變清單 `tests/mutations/z3_subprocess_and_cas.json` 新增 6 項。
+
 ## 執行期：CAS 的生命週期參照加上認證（2026-12-11，#146 實作審查 C1、C2）
 
 2026-12-11 對 #146 實作的唯讀審查（`scratch/review-issue-146-2026-12-11.md`，不進版控）的 C1、C2，嚴重度中。`ContentStore.get` 以「該 run 有一筆有效的生命週期參照」決定能不能讀（hash 不是授權），但參照是沒有保護的明文 JSON：把 run-1 的參照檔複製成 run-2 的，run-2 就讀得到內容；把已到期參照的 `retention_days` 改大，內容重新可讀。

@@ -5,15 +5,17 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import secrets
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 from vibecheck.audit import AnchorRejected, AuditWriter, CountersignRequest, SubprocessCountersigner, Z3Unavailable
-from vibecheck.audit.subprocess_z3 import PASSPHRASE_ENV
+from vibecheck.audit.subprocess_z3 import PASSPHRASE_ENV, handle_stdio_request
 from vibecheck.keys import crypto
 from vibecheck.lite import generate_encrypted_key
 from vibecheck.store import (
@@ -365,3 +367,147 @@ def test_cas_reference_key_is_bound_to_the_engagement_kek(tmp_path: Path) -> Non
     key_file.unlink(missing_ok=True)
     key_file.write_bytes(saved)
     assert _read_or_error(store, ref2, "run-1", day5) == b"second"
+
+
+# ================================================================ issue #156: Z2, C3, C4
+def _stdio(key_path: Path, tmp_path: Path, **kw: object) -> dict[str, object]:
+    try:
+        return handle_stdio_request("{}", state_path=tmp_path / "z2.state.json", key_path=key_path, **kw)  # type: ignore[arg-type]
+    except Exception as exc:
+        pytest.fail(f"unexpected {type(exc).__name__}: {exc}")
+
+
+def test_subprocess_countersigner_refuses_an_unencrypted_or_exposed_key(tmp_path: Path) -> None:
+    # Z2: a key that is not one of the published test keys, stored without a passphrase
+    plain = tmp_path / "plain.pem"
+    plain.write_bytes(crypto.new_private_pem())
+    os.chmod(plain, 0o600)
+    resp = _stdio(plain, tmp_path)
+    assert resp["error"] == "unavailable" and "not encrypted" in str(resp["detail"]), resp
+
+    # an encrypted key that other users can read (POSIX permissions only)
+    exposed = tmp_path / "exposed.pem"
+    generate_encrypted_key(exposed, PASS)
+    if os.name == "posix":
+        os.chmod(exposed, 0o644)
+        resp = _stdio(exposed, tmp_path, passphrase=PASS)
+        assert resp["error"] == "unavailable" and "permissions" in str(resp["detail"]), resp
+        os.chmod(exposed, 0o600)
+
+    # not over-tightened: the same key at 0600 is loaded (the empty request is then what gets rejected),
+    # and the published test key still works behind its explicit flag
+    resp = _stdio(exposed, tmp_path, passphrase=PASS)
+    assert resp["error"] == "rejected" and resp["reason"] == "malformed_request", resp
+    resp = _stdio(TEST_Z3_KEY, tmp_path, allow_test_keys=True)
+    assert resp["error"] == "rejected" and resp["reason"] == "malformed_request", resp
+
+
+def test_cas_file_kek_provider_destroy_survives_a_restart(tmp_path: Path) -> None:
+    from vibecheck.store import FileKekProvider
+
+    master = secrets.token_bytes(32)
+    key_dir, cas_root = tmp_path / "kek", tmp_path / "cas"
+    day0, day5 = "2026-10-01T00:00:00+00:00", "2026-10-06T00:00:00+00:00"
+    gone = FilesystemContentStore(cas_root, engagement_id="eng-gone", kek_provider=FileKekProvider(key_dir, master))
+    kept = FilesystemContentStore(cas_root, engagement_id="eng-kept", kek_provider=FileKekProvider(key_dir, master))
+    ref_gone = gone.put(b"to be erased", "text/plain", "C", 30, "run-1", "W1", now=day0)
+    ref_kept = kept.put(b"stays", "text/plain", "C", 30, "run-1", "W1", now=day0)
+
+    # a second provider over the same directory and master key reads what the first wrote
+    reopened = FilesystemContentStore(cas_root, engagement_id="eng-gone", kek_provider=FileKekProvider(key_dir, master))
+    assert _read_or_error(reopened, ref_gone, "run-1", day5) == b"to be erased"
+
+    kek_backup = (key_dir / "eng-gone.kek").read_bytes()
+    FileKekProvider(key_dir, master).destroy("eng-gone")
+    # C3: a provider made after the destroy (a restarted process) cannot unwrap either
+    after = FilesystemContentStore(cas_root, engagement_id="eng-gone", kek_provider=FileKekProvider(key_dir, master))
+    assert _read_or_error(after, ref_gone, "run-1", day5) is NotFound
+    try:                                   # and a new put does not mint a fresh KEK for the destroyed engagement
+        after.put(b"again", "text/plain", "C", 30, "run-2", "W1", now=day0)
+    except NotFound:
+        pass
+    else:
+        pytest.fail("put created a new KEK for a destroyed engagement")
+    assert not (key_dir / "eng-gone.kek").exists()
+    try:                                   # nor does the provider itself, asked directly for a new wrap
+        FileKekProvider(key_dir, master).wrap("eng-gone", secrets.token_bytes(32))
+    except NotFound:
+        pass
+    else:
+        pytest.fail("the provider wrapped a key for a destroyed engagement")
+    assert not (key_dir / "eng-gone.kek").exists()
+    # putting only the KEK file back does not undo the destroy: the tombstone still stands
+    (key_dir / "eng-gone.kek").write_bytes(kek_backup)
+    assert _read_or_error(after, ref_gone, "run-1", day5) is NotFound
+    assert _read_or_error(kept, ref_kept, "run-1", day5) == b"stays"
+
+    # a KEK file that is not the one this master key wrapped is an integrity failure, not a fresh start
+    (key_dir / "eng-kept.kek").write_bytes(base64.b64encode(secrets.token_bytes(60)))
+    assert _read_or_error(kept, ref_kept, "run-1", day5) is IntegrityError
+
+
+def test_cas_gc_waits_for_a_put_in_progress(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import vibecheck.store.cas as cas
+
+    store = FilesystemContentStore(tmp_path, engagement_id="eng-lock", kek_provider=LocalKekProvider(secrets.token_bytes(32)))
+    day0, day40, day41 = "2026-10-01T00:00:00+00:00", "2026-11-10T00:00:00+00:00", "2026-11-11T00:00:00+00:00"
+    ref = store.put(b"shared", "text/plain", "C", 1, "run-old", "W1", now=day0)       # expired by day40
+
+    in_put, release = threading.Event(), threading.Event()
+    real_write = cas.write_text_atomic
+
+    def paused_write(path: Path, text: str) -> None:
+        in_put.set()                       # the put has seen the content and is about to write its reference
+        assert release.wait(10)
+        real_write(path, text)
+
+    monkeypatch.setattr(cas, "write_text_atomic", paused_write)
+    results: dict[str, object] = {}
+
+    def do_put() -> None:
+        try:
+            results["put"] = store.put(b"shared", "text/plain", "C", 30, "run-new", "W1", now=day40)
+        except Exception as exc:
+            results["put"] = exc
+
+    def do_gc() -> None:
+        try:
+            results["gc"] = store.gc(day40)
+        except Exception as exc:
+            results["gc"] = exc
+
+    t_put = threading.Thread(target=do_put)
+    t_put.start()
+    assert in_put.wait(10)
+    t_gc = threading.Thread(target=do_gc)
+    t_gc.start()
+    t_gc.join(0.5)
+    gc_finished_early = not t_gc.is_alive()
+    release.set()
+    t_put.join(10)
+    t_gc.join(10)
+    monkeypatch.setattr(cas, "write_text_atomic", real_write)
+
+    assert results.get("put") == ref, results
+    assert not gc_finished_early, "gc ran while a put was between its existence check and its reference"
+    assert _read_or_error(store, ref, "run-new", day41) == b"shared"
+
+
+def test_cas_lock_times_out_with_a_clear_error(tmp_path: Path) -> None:
+    from vibecheck.store import StoreBusy
+
+    store = FilesystemContentStore(tmp_path, engagement_id="eng-busy", kek_provider=LocalKekProvider(secrets.token_bytes(32)),
+                                   lock_timeout_s=0.2)
+    other = FilesystemContentStore(tmp_path, engagement_id="eng-busy", kek_provider=LocalKekProvider(secrets.token_bytes(32)),
+                                   lock_timeout_s=0.2)
+    day0 = "2026-10-01T00:00:00+00:00"
+    with store.locked():
+        try:
+            other.gc(day0)
+        except StoreBusy:
+            pass
+        except Exception as exc:
+            pytest.fail(f"unexpected {type(exc).__name__}: {exc}")
+        else:
+            pytest.fail("gc did not wait for the engagement lock")
+    assert other.gc(day0).contents_deleted == 0
