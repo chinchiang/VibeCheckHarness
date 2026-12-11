@@ -13,6 +13,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
 from . import llm_schema, safety
+from .bundle import config_ref_exists
 from .context import REQUIRED_AUTOMATION, Ctx
 from .report import B1_SKIP_BASELINE, GATE_ROLES, LEGAL_GATE, Report
 
@@ -105,7 +106,7 @@ def g_toolkit(R: Report, c: Ctx):
         R.check(type(val) is int and val >= 1, "E-TOOLKIT", w, f"gate_queues.{key} {val!r} must be an integer >= 1 (0 would skip the gate)")
     R.check(set(GATE_ROLES) - {"G0a", "G0b"} | {"claim_run", "GB"} <= set(tk.get("gate_timeouts_hours") or {}), "E-TOOLKIT", w, "missing gate timeouts")
     ref = tk.get("tool_registry_ref")
-    R.check(ref is not None and (c.b.root / ref).exists(), "E-TOOLKIT", w, f"tool_registry_ref {ref} does not exist")
+    R.check(config_ref_exists(c.b.root, ref), "E-TOOLKIT", w, f"tool_registry_ref {ref} does not exist")
     ret = tk.get("retention") or {}
     for f in ("p_days", "c_days_after_run_end", "audit_days", "checkpoint_days_after_run_end", "checkpoint_keep_last"):
         R.check(isinstance(ret.get(f), int) and ret[f] >= (1 if f == "checkpoint_keep_last" else 0), "E-RETENTION", w, f"retention.{f} must be a non-negative integer")

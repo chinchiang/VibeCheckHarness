@@ -394,3 +394,59 @@ def test_cli_init_and_doctor_roundtrip(tmp_path: Path, monkeypatch: pytest.Monke
     assert rc_doc == 0
     doc_out = json.loads(capsys.readouterr().out)
     assert doc_out["exit_code"] == 0
+
+
+def _cli_default_bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> tuple[Path, Path]:
+    """A repo-shaped directory whose docs/examples comes from `vibecheck init` with its default --registry-location / --tools-location."""
+    bundle_root = tmp_path / "bundle_cli"
+    shutil.copytree(ROOT / "docs" / "schemas", bundle_root / "docs" / "schemas", ignore=shutil.ignore_patterns("examples"))
+    (bundle_root / "docs" / "schemas" / "examples").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / "requirements.txt", bundle_root / "requirements.txt")
+    cfg_dir = bundle_root / "docs" / "examples"
+    monkeypatch.setenv(cli.PASSPHRASE_ENV, PASS.decode("utf-8"))
+    rc = cli.main([
+        "init", "--dir", str(cfg_dir), "--key-dir", str(tmp_path / "keys_cli"), "--person", "alice",
+        "--mode", "self-hosted", "--at", AT, "--confirm", "--json",
+    ])
+    capsys.readouterr()
+    assert rc == 0
+    return bundle_root, cfg_dir
+
+
+def _codes_and_msgs(bundle_root: Path) -> list[tuple[str, str]]:
+    try:
+        report = run_all(load_bundle(bundle_root), real_run=True)
+    except Exception as exc:                                   # a crash must read as a failed assertion, not as an error
+        pytest.fail(f"validator crashed: {exc!r}")
+    return [(e.code, e.msg) for e in report.errors if e.code != "E-SCHEMA-NO-EXAMPLE"]
+
+
+def test_cli_init_defaults_pass_the_validator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """Issue #144-4: the default init output names its registries relative to the configuration directory; the validator must find them there."""
+    bundle_root, cfg_dir = _cli_default_bundle(tmp_path, monkeypatch, capsys)
+    toolkit = yaml.safe_load((cfg_dir / "toolkit.yaml").read_text(encoding="utf-8"))
+    assert toolkit["key_registry"]["location"] == "key-registry.yaml"
+    assert toolkit["tool_registry_ref"] == "tools.yaml"
+    assert _codes_and_msgs(bundle_root) == []
+
+
+def test_validator_still_reports_a_registry_reference_that_resolves_nowhere(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """The directory-relative lookup must not accept a reference that exists neither under the root nor beside toolkit.yaml."""
+    bundle_root, cfg_dir = _cli_default_bundle(tmp_path, monkeypatch, capsys)
+    (cfg_dir / "tools.yaml").rename(cfg_dir / "tools-moved.yaml")
+    found = _codes_and_msgs(bundle_root)
+    assert ("E-TOOLKIT", "tool_registry_ref tools.yaml does not exist") in found, found
+
+    bundle_root2, cfg_dir2 = _cli_default_bundle(tmp_path / "second", monkeypatch, capsys)
+    text = (cfg_dir2 / "toolkit.yaml").read_text(encoding="utf-8")
+    assert "location: key-registry.yaml" in text
+    (cfg_dir2 / "toolkit.yaml").write_text(text.replace("location: key-registry.yaml", "location: ../key-registry.yaml"), encoding="utf-8")
+    found2 = _codes_and_msgs(bundle_root2)
+    assert ("E-KR-LOCATION", "key registry ../key-registry.yaml does not exist") in found2, found2
+    # a reference may not climb out of the bundle either
+    outside = bundle_root2.parent / "outside.yaml"
+    outside.write_text("x: 1\n", encoding="utf-8")
+    (cfg_dir2 / "toolkit.yaml").write_text(text.replace("location: key-registry.yaml", "location: ../../../outside.yaml"), encoding="utf-8")
+    found3 = _codes_and_msgs(bundle_root2)
+    assert ("E-KR-LOCATION", "key registry ../../../outside.yaml does not exist") in found3, found3

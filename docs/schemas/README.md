@@ -287,7 +287,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-KR-AUTOMATION` | 自動化帳號不能持有人員金鑰 | `test_bl66_trust` |
 | `E-KR-DUP` | 登錄中的金鑰指紋不能重複 | `test_bl66_trust` |
 | `E-KR-FP` | `fingerprint` 必須等於由 `public_key` 計算出的指紋 | `test_validator` |
-| `E-KR-LOCATION` | 登錄的 `registry_id` 與 engagement／ROE 的 `key_registry_ref` 必須等於 toolkit `key_registry.location`，且該檔案存在 | `test_bl66_trust`、`test_g0a_trust` |
+| `E-KR-LOCATION` | 登錄的 `registry_id` 與 engagement／ROE 的 `key_registry_ref` 必須等於 toolkit `key_registry.location`，且該檔案存在（路徑相對於 bundle 根目錄，或相對於 toolkit.yaml 所在的設定目錄；後者不得離開根目錄） | `test_bl66_trust`、`test_g0a_trust`、`test_lite_init_doctor` |
 | `E-KR-MISSING` | bundle 沒有金鑰登錄 | `test_bl66_trust` |
 | `E-KR-REVOCATION` | `revoked_at` 與 `revocation_reason` 必須同時設定或同時為 null；`revoked_at` 不能晚於登錄的 `issued_at` | `test_bl66_trust` |
 | `E-KR-ROLLBACK` | 登錄的 `version` 必須是整數且 ≥ toolkit `key_registry.min_version`（防回滾）；審查 r12：也必須 ≥ 每個 run 已錨定的 `key_registry_loaded.version`——bundle 帶的登錄比 run 當時載入的舊，就是回滾（BL-43 不再只靠人記得調高 `min_version`） | `test_g0a_trust`、`test_v07_r12_run`、`test_validator` |
@@ -519,7 +519,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-SCHEMA-FORMAT` | （同一條規則也涵蓋 `E-INPUT-SHAPE`）見第 1 組；每份文件各自受保護：一份文件的意外錯誤只產生一個 `E-INTERNAL`，同組其他文件照常檢查；審查 r7 第 5 組：推導值（`E-DERIVED`）與 inventory／invariants／baseline 的追溯檢查也逐份文件保護 | `test_v03_scope` |
 | `E-SCHEMA-ID` | schema 的 `$id` 必須等於檔名 | `test_bl66_config` |
 | `E-SCHEMA-META` | schema 必須通過 2020-12 meta-schema 檢查，且 `$schema` 是 2020-12 | `test_bl66_config` |
-| `E-SCHEMA-NO-EXAMPLE` | 每個 schema（`common` 除外）至少要有一個通過驗證的範例 | `test_bl60_variants`、`test_gate_writer`、`test_lite_init_doctor` |
+| `E-SCHEMA-NO-EXAMPLE` | 每個 schema（`common` 除外）至少要有一個通過驗證的範例 | `test_bl60_variants`、`test_lite_init_doctor`、`test_gate_writer` |
 | `E-YAML-STRICT` | YAML 以嚴格模式載入：重複鍵、錨點與別名、非標準標籤等一律拒絕 | `test_validator` |
 
 **授權與工具包設定**
@@ -530,7 +530,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-LIC-GATE` | 狀態為「法務閘門」的元件必須有 `gate_milestone` | `test_bl66_config` |
 | `E-LIC-MISSING` | tools.yaml 的 `license_ref` 都必須在 licenses.yaml；requirements.txt 的每個套件都必須列在 licenses.yaml，且 usage 是 validator 依賴 | `test_bl66_config`、`test_content_guards` |
 | `E-REQ` | requirements.txt 必須存在，且 `rfc8785` 釘選為 0.1.4 | `test_bl66_config` |
-| `E-TOOLKIT` | toolkit.yaml 必須存在；`toolkit_version` 是 semver；`automation_accounts` 含 run-controller、scheduler、ci-bot；`owasp_llm_default` 是 2025 或 2026；G5 逾時 ≤ 24 小時；G0a／G0b 以外的每關及 claim_run、GB 都有逾時；`tool_registry_ref` 指向存在的檔案 | `test_v07_r8_integrity` |
+| `E-TOOLKIT` | toolkit.yaml 必須存在；`toolkit_version` 是 semver；`automation_accounts` 含 run-controller、scheduler、ci-bot；`owasp_llm_default` 是 2025 或 2026；G5 逾時 ≤ 24 小時；G0a／G0b 以外的每關及 claim_run、GB 都有逾時；`tool_registry_ref` 指向存在的檔案（路徑解析方式同 `E-KR-LOCATION`） | `test_lite_init_doctor`、`test_v07_r8_integrity` |
 | `E-TOOLKIT-B1` | toolkit `b1_crawl.skip_keywords` 包含 08 §11.7 的基本清單（方法、表單、origin、上限由 schema 限制） | `test_v05_schema_backlog` |
 | `E-TOOLS-CLASS` | B4 可執行且未被工具包拒絕的模式必須有合法的 `base_class` | `test_bl66_config`、`test_content_guards` |
 | `E-TOOLS-DENYLIST` | tools.yaml 中 `toolkit_denied` 的模式集合必須等於 `safety.TOOLKIT_DENYLIST` | `test_bl66_config` |

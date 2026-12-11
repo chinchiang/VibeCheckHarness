@@ -56,6 +56,34 @@
    "old": "    elif require_container:\n        checks.append(DoctorCheck(\n            \"container_runtime\",\n            \"fail\",\n            9,",
    "new": "    elif require_container:\n        checks.append(DoctorCheck(\n            \"container_runtime\",\n            \"ok\",\n            0,",
    "k": "healthy_bundle_and_container_checks"
+  },
+  {
+   "name": "the validator resolves a registry reference against the bundle root only",
+   "file": "tools/vchlib/bundle.py",
+   "old": "    return beside.is_file()",
+   "new": "    return False",
+   "k": "defaults_pass_the_validator"
+  },
+  {
+   "name": "the directory-relative lookup may leave the bundle root",
+   "file": "tools/vchlib/bundle.py",
+   "old": "    except ValueError:\n        return False\n    return beside.is_file()",
+   "new": "    except ValueError:\n        pass\n    return beside.is_file()",
+   "k": "resolves_nowhere"
+  },
+  {
+   "name": "E-TOOLKIT no longer checks that tool_registry_ref exists",
+   "file": "tools/vchlib/checks_config.py",
+   "old": "R.check(config_ref_exists(c.b.root, ref), \"E-TOOLKIT\"",
+   "new": "R.check(True, \"E-TOOLKIT\"",
+   "k": "resolves_nowhere"
+  },
+  {
+   "name": "E-KR-LOCATION no longer checks that the key registry file exists",
+   "file": "tools/vchlib/checks_integrity.py",
+   "old": "R.check(config_ref_exists(c.b.root, loc), \"E-KR-LOCATION\"",
+   "new": "R.check(True, \"E-KR-LOCATION\"",
+   "k": "resolves_nowhere"
   }
  ]
 }
