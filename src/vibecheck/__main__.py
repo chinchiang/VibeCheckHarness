@@ -90,6 +90,17 @@ def main(argv: list[str] | None = None) -> int:
     claim.add_argument("--at", help="ISO 8601 timestamp (default: now)")
     claim.add_argument("--allow-test-keys", action="store_true")
 
+    expire = run.add_parser("expire", help="close a SUSPENDED/STOPPED run via resume_expired after engagement validity ends (BL-69; #147)")
+    expire.add_argument("--root", type=Path, required=True, help="bundle repository root")
+    expire.add_argument("--run", dest="run_path", type=Path, required=True, help="path to the run record JSON")
+    expire.add_argument("--audit-log", type=Path, required=True)
+    expire.add_argument("--z3-key", type=Path, required=True)
+    expire.add_argument("--anchor-state", type=Path, required=True)
+    expire.add_argument("--at", help="ISO 8601 timestamp after engagement.validity.not_after (default: now)")
+    expire.add_argument("--reason", default="engagement validity expired before run resumed")
+    expire.add_argument("--allow-test-keys", action="store_true")
+    expire.add_argument("--json", dest="as_json", action="store_true")
+
     gate = commands.add_parser("gate", help="gate operations (list, verify G0a, approve G1; #145)").add_subparsers(dest="action", required=True)
     g_list = gate.add_parser("list", help="list recorded and pending gates of a run")
     g_list.add_argument("--run", dest="run_path", type=Path, required=True)
@@ -119,6 +130,61 @@ def main(argv: list[str] | None = None) -> int:
     g_app.add_argument("--out", type=Path, required=True, help="output path for the G1 gate-record JSON")
     g_app.add_argument("--at", help="ISO 8601 timestamp (default: now)")
     g_app.add_argument("--allow-test-keys", action="store_true")
+
+    lite_init = commands.add_parser("init", help="initialize Lite single_host profile (docs/08 section 11.20; #144)")
+    lite_init.add_argument("--dir", dest="config_dir", type=Path, default=Path("vibecheck-lite"),
+                           help="output directory for signed Lite configuration files (never overwritten)")
+    lite_init.add_argument("--key-dir", type=Path, default=None,
+                           help="directory outside --dir for the three passphrase-encrypted Ed25519 keys")
+    lite_init.add_argument("--person", dest="person_id", default="operator", help="operator person_id")
+    lite_init.add_argument("--display-name", default=None, help="operator display name")
+    lite_init.add_argument("--repo-url", default="https://git.example.local/project", help="target repository URL")
+    lite_init.add_argument("--repo-owner", default=None, help="repository owner (default: --person)")
+    lite_init.add_argument("--engagement-id", default="eng-lite-single-host-001", help="engagement_id")
+    lite_init.add_argument("--purpose", default="Lite 單機白箱安全驗證", help="engagement purpose")
+    lite_init.add_argument("--mode", choices=["public", "self-hosted", "static"], default=None,
+                           help="explicit data-class / model choice (omitted -> fail-closed C guidance)")
+    lite_init.add_argument("--public-package-registry", default=None,
+                           help="optional https:// public package registry origin (default: null / offline)")
+    lite_init.add_argument("--source-jurisdiction", default="TW", help="source jurisdiction code (default: TW)")
+    lite_init.add_argument("--registry-location", default="key-registry.yaml", help="key_registry.location value")
+    lite_init.add_argument("--tools-location", default="tools.yaml", help="tool_registry_ref value")
+    lite_init.add_argument("--at", default=None, help="ISO 8601 timestamp (default: now)")
+    lite_init.add_argument("--confirm", action="store_true", help="confirm and sign the engagement draft (G0a)")
+    lite_init.add_argument("--json", dest="as_json", action="store_true", help="machine-readable JSON output")
+
+    doc_cmd = commands.add_parser("doctor", help="check environment, key protection, and Lite single_host config (#144)")
+    doc_cmd.add_argument("--dir", dest="config_dir", type=Path, default=None, help="Lite configuration directory to verify")
+    doc_cmd.add_argument("--key-dir", type=Path, default=None, help="key directory to verify (encryption & 0600 permissions)")
+    doc_cmd.add_argument("--person", dest="person_id", default=None, help="operator person_id (inferred from engagement if omitted)")
+    doc_cmd.add_argument("--allow-no-container", action="store_true",
+                         help="warn instead of failing when no container runtime is available (static-only slice)")
+    doc_cmd.add_argument("--at", default=None, help="ISO 8601 timestamp for offline validity checks (default: now)")
+    doc_cmd.add_argument("--json", dest="as_json", action="store_true", help="machine-readable JSON output")
+
+    rep_cmd = commands.add_parser("report", help="report operations (withdraw; BL-54; #147)").add_subparsers(dest="action", required=True)
+    rep_wd = rep_cmd.add_parser("withdraw", help="produce a signed engagement-level report-withdrawal document (BL-54)")
+    rep_wd.add_argument("--root", type=Path, required=True, help="bundle repository root")
+    rep_wd.add_argument("--config-dir", default=CONFIG_DIR, help=f"configuration directory under --root (default: {CONFIG_DIR})")
+    rep_wd.add_argument("--withdrawal-id", required=True, help="withdrawal ID (e.g. WD-001)")
+    rep_wd.add_argument("--report", dest="report_path", type=Path, required=True, help="path to the withdrawn report-manifest JSON")
+    rep_wd.add_argument("--reason", required=True,
+                        choices=["confirmation_overturned", "approval_invalidated", "key_compromised", "factual_error", "other"])
+    rep_wd.add_argument("--detail", required=True, help="human-readable withdrawal detail")
+    rep_wd.add_argument("--test-lead", required=True, help="person_id:key_pem of the test_lead signer")
+    rep_wd.add_argument("--security-reviewer", required=True, help="person_id:key_pem of the security_reviewer signer")
+    rep_wd.add_argument("--superseded-by", type=Path, default=None, help="optional superseding report-manifest JSON")
+    rep_wd.add_argument("--withdrawn-at", default=None, help="ISO 8601 signing timestamp (default: now)")
+    rep_wd.add_argument("--customer-notified-at", default=None, help="optional ISO 8601 customer notification timestamp")
+    rep_wd.add_argument("--out", type=Path, required=True, help="output path for the report-withdrawal JSON")
+    rep_wd.add_argument("--allow-test-keys", action="store_true")
+    rep_wd.add_argument("--json", dest="as_json", action="store_true")
+
+    keys_cmd = commands.add_parser("keys", help="key registry operations (impact; BL-53; #147)").add_subparsers(dest="action", required=True)
+    keys_imp = keys_cmd.add_parser("impact", help="list signed documents, runs, and reports affected by a key fingerprint (BL-53)")
+    keys_imp.add_argument("--root", type=Path, required=True, help="bundle directory to scan")
+    keys_imp.add_argument("--fingerprint", required=True, help="Ed25519 key fingerprint (ed25519:SHA256:...)")
+    keys_imp.add_argument("--json", dest="as_json", action="store_true")
     args = parser.parse_args(argv)
     if args.command == "run" and args.action in ("init", "whitebox"):
         from .runs.manifest import config_path
@@ -296,6 +362,51 @@ def main(argv: list[str] | None = None) -> int:
         except (AuditUnavailable, Z3Unavailable) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 9
+    elif args.command == "run" and args.action == "expire":
+        import json
+        from datetime import datetime, timezone
+
+        from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
+        from .keys import jsonstrict
+        from .keys.registry import parse_dt
+        from .keys.yamlstrict import StrictYAMLError
+        from .models import RecordInvalid
+        from .ops import OpsError, expire_resumable_run
+        from .runs.manifest import write_run
+
+        if args.at is not None and parse_dt(args.at) is None:
+            parser.error(f"--at: not a valid RFC 3339 date-time with timezone offset: {args.at!r}")
+        try:
+            z3_key, _ = load_key(args.z3_key, parser)
+            record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
+            at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
+            writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
+                                 data_class=record["data_class"])
+            expire_resumable_run(
+                args.root, writer, record, at=at, countersigner=LocalCountersigner(args.anchor_state, z3_key),
+                reason=args.reason, allow_test_keys=args.allow_test_keys,
+            )
+            write_run(args.run_path, record)
+            if args.as_json:
+                print(json.dumps({"run_id": record["run_id"], "status": record["status"], "gaps": record["gaps"]}, ensure_ascii=False))
+        except OpsError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return exc.exit_code
+        except (StrictYAMLError, RecordInvalid, ValueError) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        except AuditConflict as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 7
+        except AnchorRejected as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 8
+        except (AuditUnavailable, Z3Unavailable) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 9
     elif args.command == "gate" and args.action == "list":
         import json
 
@@ -375,6 +486,149 @@ def main(argv: list[str] | None = None) -> int:
         except (AuditUnavailable, Z3Unavailable) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 9
+    elif args.command == "init":
+        import json
+
+        from .lite import DATA_CLASS_GUIDANCE, LiteInitError, init_single_host
+
+        if args.mode is None:
+            print(DATA_CLASS_GUIDANCE, file=sys.stderr)
+            return 5
+        passphrase = os.getenv(PASSPHRASE_ENV) or (
+            getpass.getpass("Passphrase to encrypt the three Ed25519 keys: ") if sys.stdin.isatty() else ""
+        )
+        if not passphrase or not passphrase.strip():
+            print(f"vibecheck: a passphrase is required (type at terminal or set {PASSPHRASE_ENV})", file=sys.stderr)
+            return 2
+        confirmed = bool(args.confirm)
+        if not confirmed and sys.stdin.isatty():
+            answer = input(f"Confirm and sign Lite single_host engagement ({args.engagement_id}, mode={args.mode})? [y/N]: ").strip().lower()
+            confirmed = answer in ("y", "yes")
+        resolved_cfg = args.config_dir.resolve()
+        key_dir = args.key_dir if args.key_dir is not None else resolved_cfg.parent / f".{resolved_cfg.name}-keys"
+        try:
+            res = init_single_host(
+                args.config_dir,
+                key_dir=key_dir,
+                person_id=args.person_id,
+                repo_url=args.repo_url,
+                repo_owner=args.repo_owner or args.person_id,
+                engagement_id=args.engagement_id,
+                mode=args.mode,
+                passphrase=passphrase.encode("utf-8"),
+                confirm=confirmed,
+                display_name=args.display_name,
+                purpose=args.purpose,
+                source_jurisdiction=args.source_jurisdiction,
+                public_package_registry=args.public_package_registry,
+                registry_location=args.registry_location,
+                tools_location=args.tools_location,
+                at=args.at,
+            )
+        except LiteInitError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return exc.exit_code
+        if args.as_json:
+            print(json.dumps({
+                "config_dir": str(res.config_dir),
+                "key_dir": str(res.key_dir),
+                "person_id": res.person_id,
+                "mode": res.mode,
+                "data_class": res.data_class,
+                "keys": {k: str(v) for k, v in res.key_paths.items()},
+                "configs": {k: str(v) for k, v in res.config_paths.items()},
+            }, ensure_ascii=False))
+        else:
+            print(res.summary)
+            print(f"已寫入設定檔：{res.config_dir}")
+            print(f"已寫入三把加密金鑰：{res.key_dir}")
+        return 0
+    elif args.command == "doctor":
+        import json
+
+        from .lite import doctor_check
+
+        report = doctor_check(
+            args.config_dir,
+            key_dir=args.key_dir,
+            person_id=args.person_id,
+            require_container=not args.allow_no_container,
+            at=args.at,
+        )
+        if args.as_json:
+            print(json.dumps(report.to_dict(), ensure_ascii=False))
+        else:
+            for item in report.checks:
+                print(f"[{item.status.upper():4s}] {item.name}: {item.detail}")
+        return report.exit_code
+    elif args.command == "report" and args.action == "withdraw":
+        import json
+        from datetime import datetime, timezone
+
+        from .keys.yamlstrict import StrictYAMLError
+        from .models import RecordInvalid
+        from .ops import OpsError, SignerKey, withdraw_report, write_withdrawal
+
+        def _parse_signer(spec: str, flag: str) -> SignerKey:
+            parts = spec.split(":", 1)
+            if len(parts) != 2 or not all(parts):
+                parser.error(f"{flag} must be person_id:key_pem")
+            loaded, _ = load_key(Path(parts[1]), parser)
+            return SignerKey(parts[0], loaded)
+
+        try:
+            tl = _parse_signer(args.test_lead, "--test-lead")
+            sr = _parse_signer(args.security_reviewer, "--security-reviewer")
+            at = args.withdrawn_at or datetime.now(timezone.utc).isoformat(timespec="seconds")
+            wd = withdraw_report(
+                args.root,
+                withdrawal_id=args.withdrawal_id,
+                report_manifest=args.report_path,
+                reason=args.reason,
+                detail=args.detail,
+                test_lead=tl,
+                security_reviewer=sr,
+                withdrawn_at=at,
+                customer_notified_at=args.customer_notified_at,
+                superseded_by=args.superseded_by,
+                config_dir=args.config_dir,
+                allow_test_keys=args.allow_test_keys,
+            )
+            write_withdrawal(args.out, wd)
+            if args.as_json:
+                print(json.dumps(wd, ensure_ascii=False))
+            else:
+                print(f"wrote report-withdrawal {wd['withdrawal_id']} -> {args.out}")
+        except OpsError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return exc.exit_code
+        except (StrictYAMLError, RecordInvalid, ValueError) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        return 0
+    elif args.command == "keys" and args.action == "impact":
+        import json
+
+        from .ops import OpsError, keys_impact
+
+        try:
+            imp = keys_impact(args.root, fingerprint=args.fingerprint)
+        except OpsError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return exc.exit_code
+        if args.as_json:
+            print(json.dumps(imp.to_dict(), ensure_ascii=False))
+        else:
+            print(f"fingerprint: {imp.fingerprint}")
+            print(f"affected_runs ({len(imp.affected_runs)}): {', '.join(imp.affected_runs) or '(none)'}")
+            print(f"affected_reports ({len(imp.affected_reports)}): {', '.join(imp.affected_reports) or '(none)'}")
+            for hit in imp.items:
+                print(f"  - {hit.path} [{hit.kind}] {hit.role_or_event} run={hit.run_id or '-'} id={hit.record_id or '-'}")
+            print(imp.recovery_guidance)
+        return 0
     return 0
 
 
