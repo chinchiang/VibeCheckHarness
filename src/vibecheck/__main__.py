@@ -252,6 +252,16 @@ def main(argv: list[str] | None = None) -> int:
     lic_chk.add_argument("--licenses", dest="licenses_path", type=Path, default=Path("docs/examples/licenses.yaml"), help="licenses.yaml path")
     lic_chk.add_argument("--require-hashes", action="store_true", help="require --hash=sha256:... on every locked dependency")
     lic_chk.add_argument("--json", dest="as_json", action="store_true")
+
+    st_cmd = commands.add_parser("selftest", help="toolkit selftest suite (T-12, M1-X3; #153)").add_subparsers(dest="action", required=True)
+    st_run = st_cmd.add_parser("run", help="run ST-1/ST-3/ST-7 selftest items and write selftest-report.json")
+    st_run.add_argument("--items", default="ST-1,ST-3,ST-7", help="comma-separated selftest item IDs (default: ST-1,ST-3,ST-7)")
+    st_run.add_argument("--out", type=Path, required=True, help="output path for selftest-report.json")
+    st_run.add_argument("--milestone", default="M1", choices=["M1", "M2", "M3", "M4", "M5"])
+    st_run.add_argument("--trigger", default="milestone",
+                        choices=["milestone", "nightly", "model_change", "prompt_change", "commander_rule_change", "release"])
+    st_run.add_argument("--at", default=None, help="ISO 8601 timestamp (default: now)")
+    st_run.add_argument("--json", dest="as_json", action="store_true")
     args = parser.parse_args(argv)
     if args.command == "run" and args.action in ("init", "whitebox"):
         from .runs.manifest import config_path
@@ -879,6 +889,23 @@ def main(argv: list[str] | None = None) -> int:
                 for p in lic_res.problems:
                     print(f"FAIL: {p}", file=sys.stderr)
         return lic_res.exit_code
+    elif args.command == "selftest" and args.action == "run":
+        import json
+
+        from .selftest import run_selftest, write_selftest_report
+
+        items_list = [s.strip() for s in args.items.split(",") if s.strip()]
+        try:
+            st_report = run_selftest(items_list, milestone=args.milestone, trigger=args.trigger, at=args.at)
+            write_selftest_report(args.out, st_report)
+        except ValueError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 2
+        if args.as_json:
+            print(json.dumps(st_report, ensure_ascii=False))
+        else:
+            print(f"selftest {st_report['report_id']}: overall_passed={st_report['overall_passed']} -> {args.out}")
+        return 0 if st_report["overall_passed"] else 10
     return 0
 
 

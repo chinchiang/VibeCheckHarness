@@ -1,0 +1,47 @@
+{
+ "tests": "tests/test_m1_sandbox_selftest.py",
+ "mutations": [
+  {
+   "name": "N-19: sandbox allows non-none network mode",
+   "file": "src/vibecheck/sandbox/runner.py",
+   "old": "    if spec.limits.network != \"none\":\n        raise EgressBlocked(",
+   "new": "    if False:\n        raise EgressBlocked(",
+   "k": "hardening_and_n19_blocks"
+  },
+  {
+   "name": "N-19: sandbox allows mounting docker.sock",
+   "file": "src/vibecheck/sandbox/runner.py",
+   "old": "        if any(marker in lowered for marker in _DOCKER_SOCKET_MARKERS):\n            raise EgressBlocked(",
+   "new": "        if False:\n            raise EgressBlocked(",
+   "k": "hardening_and_n19_blocks"
+  },
+  {
+   "name": "T-10: sandbox skips spec deduplication",
+   "file": "src/vibecheck/sandbox/runner.py",
+   "old": "        prior = self._completed.get(spec_hash)\n        if prior is not None:",
+   "new": "        prior = self._completed.get(spec_hash)\n        if False:",
+   "k": "deduplication_redaction_and_n20"
+  },
+  {
+   "name": "N-20: sandbox ignores output_too_large cap",
+   "file": "src/vibecheck/sandbox/runner.py",
+   "old": "        elif len(stdout) + len(stderr) > spec.limits.max_output_bytes:\n            killed_reason = \"output_too_large\"",
+   "new": "        elif False:\n            killed_reason = \"output_too_large\"",
+   "k": "deduplication_redaction_and_n20"
+  },
+  {
+   "name": "N-20: sandbox ignores OOM exit code 137",
+   "file": "src/vibecheck/sandbox/runner.py",
+   "old": "        elif exit_code == 137:\n            killed_reason = \"oom\"",
+   "new": "        elif False:\n            killed_reason = \"oom\"",
+   "k": "deduplication_redaction_and_n20"
+  },
+  {
+   "name": "selftest marks NOT_RUN as overall_passed=True",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "            overall_passed = False\n            continue",
+   "new": "            continue",
+   "k": "selftest_run_cli"
+  }
+ ]
+}
