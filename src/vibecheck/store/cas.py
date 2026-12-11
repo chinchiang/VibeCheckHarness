@@ -25,6 +25,7 @@ Security invariants:
 from __future__ import annotations
 
 import base64
+import contextlib
 import datetime as dt
 import hashlib
 import hmac
@@ -32,7 +33,9 @@ import json
 import os
 import re
 import secrets
+import sys
 import tempfile
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol
@@ -78,6 +81,7 @@ class GcReport:
     references_deleted: int
     contents_deleted: int
     skipped_legal_hold: int
+    invalid_references: int = 0
 
 
 class KekProvider(Protocol):
@@ -151,16 +155,36 @@ def _write_bytes_atomic(path: Path, data: bytes) -> None:
 
 
 class LocalKekProvider:
-    """In-memory / local KEK provider deriving an independent AES-256-GCM KEK per engagement_id."""
+    """Local KEK provider deriving an independent AES-256-GCM KEK per engagement_id.
 
-    def __init__(self, master_key: bytes) -> None:
+    When `tombstone_dir` is given, `destroy(engagement_id)` persists a durable tombstone file so
+    reconstructing a new provider with the same master key still refuses to unwrap destroyed KEKs (C3).
+    """
+
+    def __init__(self, master_key: bytes, *, tombstone_dir: Path | None = None) -> None:
         if len(master_key) < _KEY_BYTES:
             raise ValueError(f"master_key must be at least {_KEY_BYTES} bytes")
         self._master_key = bytes(master_key)
         self._destroyed: set[str] = set()
+        self._tombstone_dir = Path(tombstone_dir) if tombstone_dir is not None else None
+
+    def _tombstone_path(self, engagement_id: str) -> Path | None:
+        if self._tombstone_dir is None:
+            return None
+        digest = hashlib.sha256(engagement_id.encode("utf-8")).hexdigest()
+        return self._tombstone_dir / f"{digest}.destroyed"
+
+    def _is_destroyed(self, engagement_id: str) -> bool:
+        if engagement_id in self._destroyed:
+            return True
+        tp = self._tombstone_path(engagement_id)
+        return tp is not None and tp.is_file()
 
     def _kek_for(self, engagement_id: str) -> bytes:
         if engagement_id in self._destroyed:
+            raise NotFound(f"KEK for engagement {engagement_id!r} has been destroyed")
+        tp = self._tombstone_path(engagement_id)
+        if tp is not None and tp.is_file():
             raise NotFound(f"KEK for engagement {engagement_id!r} has been destroyed")
         hkdf = HKDF(
             algorithm=hashes.SHA256(),
@@ -173,6 +197,10 @@ class LocalKekProvider:
     def destroy(self, engagement_id: str) -> None:
         """Destroy an engagement's KEK so its stored ciphertext can never be unwrapped again."""
         self._destroyed.add(engagement_id)
+        tp = self._tombstone_path(engagement_id)
+        if tp is not None:
+            payload = json.dumps({"engagement_id": engagement_id, "destroyed": True}, sort_keys=True).encode("utf-8")
+            _write_bytes_atomic(tp, payload)
 
     def wrap(self, engagement_id: str, dek: bytes) -> bytes:
         nonce = secrets.token_bytes(_NONCE_BYTES)
@@ -193,10 +221,58 @@ class LocalKekProvider:
 class FilesystemContentStore:
     """Engagement-scoped filesystem CAS implementing docs/08 §7.3 & §7.5."""
 
-    def __init__(self, cas_root: Path, *, engagement_id: str, kek_provider: KekProvider) -> None:
+    def __init__(
+        self,
+        cas_root: Path,
+        *,
+        engagement_id: str,
+        kek_provider: KekProvider,
+        clock: Callable[[], dt.datetime] | None = None,
+        authorized_run_id: str | None = None,
+    ) -> None:
         self._engagement_id = _check_safe_id(engagement_id, "engagement_id")
         self._root = cas_root / self._engagement_id
         self._kek = kek_provider
+        self._clock: Callable[[], dt.datetime] = clock or (lambda: dt.datetime.now(dt.timezone.utc))
+        self._authorized_run_id = _check_safe_id(authorized_run_id, "authorized_run_id") if authorized_run_id is not None else None
+
+    @contextlib.contextmanager
+    def _engagement_lock(self) -> Iterator[None]:
+        """Engagement-level cross-platform file lock serializing put/get/revoke/gc (C4)."""
+        self._root.mkdir(parents=True, exist_ok=True)
+        lock_path = self._root / ".cas.lock"
+        fh = lock_path.open("a+b")
+        try:
+            if sys.platform == "win32":  # pragma: no cover
+                import msvcrt
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            yield
+        finally:
+            try:
+                if sys.platform == "win32":  # pragma: no cover
+                    import msvcrt
+                    fh.seek(0)
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            finally:
+                fh.close()
+
+    def _resolve_now(self, now: str | None) -> dt.datetime:
+        if now is None:
+            return self._clock()
+        return _iso_now(now)
+
+    def _check_caller_run(self, run_id: str) -> str:
+        safe_run = _check_safe_id(run_id, "run_id")
+        if self._authorized_run_id is not None and safe_run != self._authorized_run_id:
+            raise ReferenceExpired(f"caller is not authorized for run {safe_run!r}")
+        return safe_run
 
     @property
     def engagement_id(self) -> str:
@@ -272,11 +348,28 @@ class FilesystemContentStore:
         *,
         now: str | None = None,
     ) -> ArtifactRef:
+        with self._engagement_lock():
+            return self._put_locked(
+                data, media_type, data_class, retention_days, run_id, producer_node, legal_hold, now=now,
+            )
+
+    def _put_locked(
+        self,
+        data: bytes,
+        media_type: str,
+        data_class: DataClass,
+        retention_days: int,
+        run_id: str,
+        producer_node: str,
+        legal_hold: bool = False,
+        *,
+        now: str | None = None,
+    ) -> ArtifactRef:
         if data_class not in ("P", "C"):
             raise ValueError(f"data_class must be 'P' or 'C', got {data_class!r}")
         if type(retention_days) is not int or retention_days < 1:
             raise ValueError(f"retention_days must be an integer >= 1, got {retention_days!r}")
-        safe_run = _check_safe_id(run_id, "run_id")
+        safe_run = self._check_caller_run(run_id)
         if not media_type or not producer_node:
             raise ValueError("media_type and producer_node must be non-empty")
 
@@ -298,7 +391,7 @@ class FilesystemContentStore:
             }, separators=(",", ":")).encode("utf-8")
             _write_bytes_atomic(obj_path, envelope)
 
-        now_dt = _iso_now(now)
+        now_dt = self._resolve_now(now)
         now_iso = _format_iso(now_dt)
         ref_id = secrets.token_hex(8)
         ref_doc: dict[str, object] = {
@@ -351,13 +444,17 @@ class FilesystemContentStore:
         return now_dt < starts + dt.timedelta(days=days)
 
     def get(self, ref: ArtifactRef, run_id: str, *, now: str | None = None) -> bytes:
+        with self._engagement_lock():
+            return self._get_locked(ref, run_id, now=now)
+
+    def _get_locked(self, ref: ArtifactRef, run_id: str, *, now: str | None = None) -> bytes:
         hex_digest = _parse_ref(ref)
-        safe_run = _check_safe_id(run_id, "run_id")
+        safe_run = self._check_caller_run(run_id)
         obj_path = self._object_path(hex_digest)
         if not obj_path.is_file():
             raise NotFound(f"CAS object {ref} not found in engagement {self._engagement_id!r}")
 
-        now_dt = _iso_now(now)
+        now_dt = self._resolve_now(now)
         run_refs = self._iter_run_refs(hex_digest, safe_run)
         if not any(self._is_ref_active(doc, now_dt) for _, doc in run_refs):
             raise ReferenceExpired(f"run {safe_run!r} has no active lifecycle reference for {ref}")
@@ -387,32 +484,39 @@ class FilesystemContentStore:
         return plaintext
 
     def revoke(self, ref: ArtifactRef, run_id: str, *, now: str | None = None) -> None:
-        hex_digest = _parse_ref(ref)
-        safe_run = _check_safe_id(run_id, "run_id")
-        now_iso = _format_iso(_iso_now(now))
-        for path, doc in self._iter_run_refs(hex_digest, safe_run):
-            if doc.get("revoked_at") is None:
-                updated = dict(doc)
-                updated["revoked_at"] = now_iso
-                self._write_ref(path, self._ref_key(), hex_digest, updated)
+        with self._engagement_lock():
+            hex_digest = _parse_ref(ref)
+            safe_run = self._check_caller_run(run_id)
+            now_iso = _format_iso(self._resolve_now(now))
+            for path, doc in self._iter_run_refs(hex_digest, safe_run):
+                if doc.get("revoked_at") is None:
+                    updated = dict(doc)
+                    updated["revoked_at"] = now_iso
+                    self._write_ref(path, self._ref_key(), hex_digest, updated)
 
     def set_legal_hold(self, ref: ArtifactRef, run_id: str, on: bool) -> None:
-        hex_digest = _parse_ref(ref)
-        safe_run = _check_safe_id(run_id, "run_id")
-        for path, doc in self._iter_run_refs(hex_digest, safe_run):
-            updated = dict(doc)
-            updated["legal_hold"] = bool(on)
-            self._write_ref(path, self._ref_key(), hex_digest, updated)
+        with self._engagement_lock():
+            hex_digest = _parse_ref(ref)
+            safe_run = self._check_caller_run(run_id)
+            for path, doc in self._iter_run_refs(hex_digest, safe_run):
+                updated = dict(doc)
+                updated["legal_hold"] = bool(on)
+                self._write_ref(path, self._ref_key(), hex_digest, updated)
 
-    def gc(self, now: str) -> GcReport:
-        now_dt = _iso_now(now)
+    def gc(self, now: str | None = None) -> GcReport:
+        with self._engagement_lock():
+            return self._gc_locked(now)
+
+    def _gc_locked(self, now: str | None = None) -> GcReport:
+        now_dt = self._resolve_now(now)
         refs_root = self._root / "refs"
         refs_deleted = 0
         contents_deleted = 0
         skipped_hold = 0
+        invalid_refs = 0
 
         if not refs_root.is_dir():
-            return GcReport(0, 0, 0)
+            return GcReport(0, 0, 0, 0)
 
         key = self._ref_key()
         obj_dirs: set[tuple[str, Path]] = set()
@@ -422,8 +526,10 @@ class FilesystemContentStore:
             try:
                 doc = jsonstrict.loads(ref_path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
+                invalid_refs += 1
                 continue
             if not isinstance(doc, dict) or not self._ref_verifies(key, hex_digest, doc):
+                invalid_refs += 1
                 continue                    # not authentic: never a reason to delete; the content stays
             if doc.get("legal_hold") is True:
                 skipped_hold += 1
@@ -444,4 +550,5 @@ class FilesystemContentStore:
             references_deleted=refs_deleted,
             contents_deleted=contents_deleted,
             skipped_legal_hold=skipped_hold,
+            invalid_references=invalid_refs,
         )

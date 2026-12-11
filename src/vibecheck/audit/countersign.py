@@ -165,6 +165,10 @@ class LocalCountersigner:
                               "ts": response.ts}
         return response, state
 
+    def _state_payload(self, state: dict[str, Any]) -> bytes:
+        body = {k: v for k, v in state.items() if k != "state_signature"}
+        return b"vibecheck-z3-state-v1\n" + json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
     def _load(self) -> dict[str, Any]:
         if not self._path.exists():
             return {"version": STATE_VERSION, "engagements": {}, "runs": {}}
@@ -175,10 +179,26 @@ class LocalCountersigner:
         if not (isinstance(state, dict) and state.get("version") == STATE_VERSION and isinstance(state.get("engagements"), dict)
                 and isinstance(state.get("runs"), dict)):
             raise Z3Unavailable(f"{self._path}: not a countersigner state file of version {STATE_VERSION}; not numbering from it")
+        sig = state.get("state_signature")
+        expected_pub_raw = crypto.raw_public(self.key)
+        expected_pub_b64 = crypto.b64(expected_pub_raw)
+        expected_fp = crypto.fingerprint(expected_pub_raw)
+        if not (isinstance(sig, dict) and sig.get("alg") == "ed25519"
+                and sig.get("key_fingerprint") == expected_fp
+                and isinstance(sig.get("value"), str)
+                and crypto.verify_bytes(expected_pub_b64, self._state_payload(state), sig["value"])):
+            raise Z3Unavailable(f"{self._path}: countersigner state file integrity check failed (S3)")
         return state
 
     def _save(self, state: dict[str, Any]) -> None:
         """Durably, and all or nothing: a number that was signed must not be given out again after a crash."""
+        state = {k: v for k, v in state.items() if k != "state_signature"}
+        pub_raw = crypto.raw_public(self.key)
+        state["state_signature"] = {
+            "alg": "ed25519",
+            "key_fingerprint": crypto.fingerprint(pub_raw),
+            "value": crypto.sign_bytes(self.key, self._state_payload(state)),
+        }
         temporary = self._path.with_suffix(self._path.suffix + ".tmp")
         try:
             with temporary.open("w", encoding="utf-8") as handle:

@@ -74,8 +74,8 @@
   {
    "name": "CAS gc acts on a reference without checking its MAC",
    "file": "src/vibecheck/store/cas.py",
-   "old": "            if not isinstance(doc, dict) or not self._ref_verifies(key, hex_digest, doc):\n                continue ",
-   "new": "            if not isinstance(doc, dict):\n                continue ",
+   "old": "            if not isinstance(doc, dict) or not self._ref_verifies(key, hex_digest, doc):\n                invalid_refs += 1\n                continue ",
+   "new": "            if not isinstance(doc, dict):\n                invalid_refs += 1\n                continue ",
    "k": "gc_does_not_act"
   },
   {
@@ -84,6 +84,48 @@
    "old": "            if not create or (self._root / \"refs\").exists():",
    "new": "            if not create and (self._root / \"refs\").exists():",
    "k": "reference_key_is_bound"
+  },
+  {
+   "name": "C3: LocalKekProvider ignores persisted tombstone file after restart",
+   "file": "src/vibecheck/store/cas.py",
+   "old": "        if tp is not None and tp.is_file():\n            raise NotFound(f\"KEK for engagement {engagement_id!r} has been destroyed\")",
+   "new": "        if False:\n            raise NotFound(f\"KEK for engagement {engagement_id!r} has been destroyed\")",
+   "k": "c3_kek_destruction_persists"
+  },
+  {
+   "name": "C5: CAS ignores authorized_run_id caller check",
+   "file": "src/vibecheck/store/cas.py",
+   "old": "        if self._authorized_run_id is not None and safe_run != self._authorized_run_id:\n            raise ReferenceExpired(f\"caller is not authorized for run {safe_run!r}\")",
+   "new": "        if False:\n            raise ReferenceExpired(f\"caller is not authorized for run {safe_run!r}\")",
+   "k": "c5_c6_store_clock"
+  },
+  {
+   "name": "Z2: subprocess Z3 accepts unencrypted private key",
+   "file": "src/vibecheck/audit/subprocess_z3.py",
+   "old": "    if not crypto.is_encrypted_pem(raw):\n        return \"refusing unencrypted Z3 private key (pass --allow-test-keys for tests only)\"",
+   "new": "    if False:\n        return \"refusing unencrypted Z3 private key (pass --allow-test-keys for tests only)\"",
+   "k": "z2_z4_s3_subprocess"
+  },
+  {
+   "name": "Z4: SubprocessCountersigner skips Z3 public key response verification",
+   "file": "src/vibecheck/audit/subprocess_z3.py",
+   "old": "                        if self._z3_public_key is not None:",
+   "new": "                        if False:",
+   "k": "z2_z4_s3_subprocess"
+  },
+  {
+   "name": "S3: LocalCountersigner skips state file signature verification",
+   "file": "src/vibecheck/audit/countersign.py",
+   "old": "            raise Z3Unavailable(f\"{self._path}: countersigner state file integrity check failed (S3)\")",
+   "new": "            pass",
+   "k": "z2_z4_s3_subprocess"
+  },
+  {
+   "name": "subprocess Z3 retry cap allows extra retry beyond max_retries",
+   "file": "src/vibecheck/audit/subprocess_z3.py",
+   "old": "        for attempt in range(self._max_retries + 1):",
+   "new": "        for attempt in range(self._max_retries + 2):",
+   "k": "z2_z4_s3_subprocess"
   }
  ]
 }

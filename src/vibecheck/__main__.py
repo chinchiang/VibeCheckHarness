@@ -54,6 +54,8 @@ def main(argv: list[str] | None = None) -> int:
                            f"encrypted key is asked for at the terminal, or read from {PASSPHRASE_ENV}")
     init.add_argument("--allow-test-keys", action="store_true",
                       help="accept a published TEST ONLY key as --z3-key (tests and demos only: such an anchor proves nothing)")
+    init.add_argument("--z3-subprocess", action="store_true",
+                      help="isolate Z3 private key in a child process via SubprocessCountersigner (single_host; #156)")
     init.add_argument("--anchor-state", type=Path,
                       help="the local countersigner's state file: it numbers the engagement's anchors and is kept between "
                            "runs (with --audit-log)")
@@ -80,6 +82,8 @@ def main(argv: list[str] | None = None) -> int:
     wb.add_argument("--report-id", default=None)
     wb.add_argument("--at", help="ISO 8601 timestamp (default: now)")
     wb.add_argument("--allow-test-keys", action="store_true")
+    wb.add_argument("--z3-subprocess", action="store_true",
+                    help="isolate Z3 private key in a child process via SubprocessCountersigner (single_host; #156)")
 
     claim = run.add_parser("claim", help="claim a run as an initiator (docs/02 section 1.5; #145)")
     claim.add_argument("--run", dest="run_path", type=Path, required=True, help="path to the run record JSON")
@@ -335,22 +339,27 @@ def main(argv: list[str] | None = None) -> int:
                     parser.error("--audit-log needs --z3-key and --anchor-state")
                 from datetime import datetime, timezone
 
-                from .audit import AuditWriter, LocalCountersigner
+                from .audit import AnchorCountersigner, AuditWriter, LocalCountersigner, SubprocessCountersigner
                 from .keys.registry import test_only_private_name
                 from .runs.manifest import start_audit_log
 
-                z3_key, encrypted = load_key(args.z3_key, parser)
-                test_name = None if args.allow_test_keys else test_only_private_name(z3_key)
-                if test_name is not None:
-                    parser.error(f"--z3-key is the published TEST ONLY key {test_name!r}: anyone can sign with it "
-                                 "(--allow-test-keys for tests and demos)")
-                if not encrypted and test_only_private_name(z3_key) is None:
-                    print(f"warning: {args.z3_key} is not encrypted; docs/08 section 11.20 expects a passphrase-encrypted key file",
-                          file=sys.stderr)
                 at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
                 writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                      data_class=record["data_class"])
-                start_audit_log(writer, record, at=at, countersigner=LocalCountersigner(args.anchor_state, z3_key),
+                init_cs: AnchorCountersigner
+                if args.z3_subprocess:
+                    init_cs = SubprocessCountersigner(args.anchor_state, args.z3_key, allow_test_keys=args.allow_test_keys)
+                else:
+                    z3_key, encrypted = load_key(args.z3_key, parser)
+                    test_name = None if args.allow_test_keys else test_only_private_name(z3_key)
+                    if test_name is not None:
+                        parser.error(f"--z3-key is the published TEST ONLY key {test_name!r}: anyone can sign with it "
+                                     "(--allow-test-keys for tests and demos)")
+                    if not encrypted and test_only_private_name(z3_key) is None:
+                        print(f"warning: {args.z3_key} is not encrypted; docs/08 section 11.20 expects a passphrase-encrypted key file",
+                              file=sys.stderr)
+                    init_cs = LocalCountersigner(args.anchor_state, z3_key)
+                start_audit_log(writer, record, at=at, countersigner=init_cs,
                                 allow_test_keys=args.allow_test_keys)
             write_run(args.out, record)
         except (StrictYAMLError, RecordInvalid) as exc:
@@ -371,7 +380,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "run" and args.action == "whitebox":
         from datetime import datetime, timezone
 
-        from .audit import AnchorRejected, AuditConflict, AuditUnavailable, LocalCountersigner, Z3Unavailable
+        from .audit import AnchorCountersigner, AnchorRejected, AuditConflict, AuditUnavailable, LocalCountersigner, SubprocessCountersigner, Z3Unavailable
         from .gates import Approver
         from .keys.registry import parse_dt, test_only_private_name
         from .keys.yamlstrict import StrictYAMLError
@@ -389,9 +398,14 @@ def main(argv: list[str] | None = None) -> int:
             return parts[0], parts[1], loaded
 
         try:
-            z3_key, _ = load_key(args.z3_key, parser)
-            if not args.allow_test_keys and test_only_private_name(z3_key) is not None:
-                parser.error("--z3-key is a published TEST ONLY key (--allow-test-keys for tests and demos)")
+            wb_cs: AnchorCountersigner
+            if args.z3_subprocess:
+                wb_cs = SubprocessCountersigner(args.anchor_state, args.z3_key, allow_test_keys=args.allow_test_keys)
+            else:
+                z3_key, _ = load_key(args.z3_key, parser)
+                if not args.allow_test_keys and test_only_private_name(z3_key) is not None:
+                    parser.error("--z3-key is a published TEST ONLY key (--allow-test-keys for tests and demos)")
+                wb_cs = LocalCountersigner(args.anchor_state, z3_key)
             claim_id, claim_role, claim_key = _parse_actor_key(args.claimant, "--claimant")
             approvers = [Approver(*_parse_actor_key(spec, "--approver")) for spec in args.approver]
             hmac_key = args.hmac_key_file.read_bytes()
@@ -426,7 +440,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.root, out_dir=args.out_dir, run_id=args.run_id, repo_commit=args.repo_commit,
                 trigger=args.trigger, invariants=args.invariants, at=at,
                 claimant_id=claim_id, claimant_role=claim_role, claimant_key=claim_key,
-                approvers=approvers, countersigner=LocalCountersigner(args.anchor_state, z3_key),
+                approvers=approvers, countersigner=wb_cs,
                 scan_w0=_scan_w0, scan_w1=_scan_w1, config_dir=args.config_dir,
                 report_id=args.report_id, allow_test_keys=args.allow_test_keys,
             )

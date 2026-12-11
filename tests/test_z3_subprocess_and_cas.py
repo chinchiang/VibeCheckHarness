@@ -365,3 +365,208 @@ def test_cas_reference_key_is_bound_to_the_engagement_kek(tmp_path: Path) -> Non
     key_file.unlink(missing_ok=True)
     key_file.write_bytes(saved)
     assert _read_or_error(store, ref2, "run-1", day5) == b"second"
+
+
+# ================================================================ #156 review follow-ups (C3-C6, Z1/Z2/Z4, S3)
+def test_c3_kek_destruction_persists_across_reconstructed_providers(tmp_path: Path) -> None:
+    master = secrets.token_bytes(32)
+    tombstones = tmp_path / "tombstones"
+    kek1 = LocalKekProvider(master, tombstone_dir=tombstones)
+    store1 = FilesystemContentStore(tmp_path / "cas", engagement_id="eng-c3", kek_provider=kek1)
+    ref = store1.put(b"ephemeral-secret", "text/plain", "C", 30, "run-1", "W0", now=T0)
+    assert store1.get(ref, "run-1", now=T1) == b"ephemeral-secret"
+
+    kek1.destroy("eng-c3")
+    # Reconstruct a brand-new provider with the same master key (simulating process restart)
+    kek2 = LocalKekProvider(master, tombstone_dir=tombstones)
+    store2 = FilesystemContentStore(tmp_path / "cas", engagement_id="eng-c3", kek_provider=kek2)
+    with pytest.raises(Exception) as exc:
+        store2.get(ref, "run-1", now=T1)
+    assert isinstance(exc.value, NotFound)
+
+
+def test_c4_cas_concurrent_put_put_and_put_gc(tmp_path: Path) -> None:
+    master = secrets.token_bytes(32)
+    kek = LocalKekProvider(master, tombstone_dir=tmp_path / "tomb")
+    store = FilesystemContentStore(tmp_path / "cas", engagement_id="eng-c4", kek_provider=kek)
+    day0, day40 = "2026-10-01T00:00:00+00:00", "2026-11-10T00:00:00+00:00"
+    payload = b"concurrent-shared-blob"
+    # Seed an already-expired ref so gc has real work to do concurrently with fresh puts.
+    store.put(payload, "application/octet-stream", "C", 1, "run-old", "W0", now=day0)
+
+    def _put_worker(idx: int) -> str:
+        r = store.put(payload, "application/octet-stream", "C", 30, f"run-w-{idx}", "W0", now=day40)
+        assert store.get(r, f"run-w-{idx}", now=day40) == payload
+        return r
+
+    def _gc_worker(_: int) -> None:
+        store.gc(now=day40)
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futs = [pool.submit(_put_worker, i) for i in range(8)] + [pool.submit(_gc_worker, i) for i in range(4)]
+        for f in futs:
+            f.result()
+
+
+def test_c5_c6_store_clock_authorized_run_and_gc_invalid_ref_count(tmp_path: Path) -> None:
+    import datetime as dt
+
+    master = secrets.token_bytes(32)
+    fixed_t0 = dt.datetime(2026, 10, 1, 0, 0, 0, tzinfo=dt.timezone.utc)
+    fixed_t1 = dt.datetime(2026, 10, 5, 0, 0, 0, tzinfo=dt.timezone.utc)
+    current = [fixed_t0]
+    store = FilesystemContentStore(
+        tmp_path / "cas",
+        engagement_id="eng-c5c6",
+        kek_provider=LocalKekProvider(master),
+        clock=lambda: current[0],
+        authorized_run_id="run-auth",
+    )
+    ref = store.put(b"clock-data", "text/plain", "C", 30, "run-auth", "W1")
+    current[0] = fixed_t1
+    assert store.get(ref, "run-auth") == b"clock-data"
+
+    # C5: caller cannot spoof another run_id on put or get when authorized_run_id is bound
+    with pytest.raises(Exception) as spo_put:
+        store.put(b"spoofed", "text/plain", "C", 30, "run-other", "W1")
+    assert isinstance(spo_put.value, ReferenceExpired)
+    with pytest.raises(Exception) as spo_exc:
+        store.get(ref, "run-other")
+    assert isinstance(spo_exc.value, ReferenceExpired)
+
+    # C6: gc reports both unparseable and unauthentic references
+    rdir = store.root / "refs" / ref.split(":")[1][:2] / ref.split(":")[1][2:4] / ref.split(":")[1]
+    (rdir / "run-bad.corrupt.json").write_text("{not valid json", encoding="utf-8")
+    (rdir / "run-bad.forged.json").write_text(json.dumps({"ref_id": "forged", "mac": "0" * 64}), encoding="utf-8")
+    report = store.gc()
+    assert report.invalid_references == 2
+
+
+def test_z2_z4_s3_subprocess_key_protection_client_verify_and_state_integrity(tmp_path: Path) -> None:
+    import os
+
+    from vibecheck.audit import LocalCountersigner
+
+    # Z2: unencrypted non-test key is refused by subprocess when allow_test_keys=False
+    unenc_key = tmp_path / "unencrypted.pem"
+    unenc_key.write_bytes(crypto.new_private_pem())
+    if os.name == "posix":
+        unenc_key.chmod(0o600)
+    cs_unenc = SubprocessCountersigner(tmp_path / "s-unenc.json", unenc_key, max_retries=0, allow_test_keys=False)
+    req = CountersignRequest(engagement_id="eng-1", run_id="run-1", seq=1, draft_anchor_event={}, lines_since_last_anchor=[])
+    with pytest.raises(Exception) as exc_unenc:
+        cs_unenc.countersign(req, timeout_s=10.0)
+    assert isinstance(exc_unenc.value, Z3Unavailable) and "unencrypted" in str(exc_unenc.value)
+
+    # Z2: encrypted key with permissions wider than 0600 is refused on POSIX
+    enc_key = tmp_path / "wide.pem"
+    z3_priv = generate_encrypted_key(enc_key, PASS)
+    z3_pub_b64 = crypto.b64(crypto.raw_public(z3_priv))
+    if os.name == "posix":
+        enc_key.chmod(0o644)
+        cs_wide = SubprocessCountersigner(
+            tmp_path / "s-wide.json", enc_key, max_retries=0, allow_test_keys=False,
+            env={PASSPHRASE_ENV: PASS.decode("utf-8")},
+        )
+        with pytest.raises(Exception) as exc_wide:
+            cs_wide.countersign(req, timeout_s=10.0)
+        assert isinstance(exc_wide.value, Z3Unavailable) and "0600" in str(exc_wide.value)
+        enc_key.chmod(0o600)
+
+    # Z4: client verifies countersignature with Z3 public key; forged response is rejected
+    rogue = tmp_path / "rogue.py"
+    rogue.write_text(
+        'import json; print(json.dumps({"ok": True, "anchor_counter": 1, '
+        '"countersignature": {"alg": "ed25519", "key_fingerprint": "ed25519:SHA256:fake", "value": "AAAA"}, '
+        '"ts": "2026-10-01T10:00:00+00:00"}))\n',
+        encoding="utf-8",
+    )
+    cs_rogue = SubprocessCountersigner(
+        tmp_path / "s-rogue.json", enc_key, max_retries=0, z3_public_key=z3_pub_b64,
+        command=[sys.executable, str(rogue)],
+    )
+    log_rogue = AuditWriter(tmp_path / "rogue.jsonl", run_id="run-rogue", engagement_id="eng-rogue", data_class="C")
+    log_rogue.append("run_created", ts=T0, actor={"kind": "system", "id": "rc"}, node="START", zone="Z1",
+                     idempotency_key="run-rogue:START:1", payload={"run_kind": "initial", "trigger": "manual", "repo_commit": "0" * 40, "baseline_run_id": None})
+    with pytest.raises(Exception) as exc_z4:
+        log_rogue.anchor(ts=T0, node="START", zone="Z1", reason="run_created", countersigner=cs_rogue)
+    assert isinstance(exc_z4.value, Z3Unavailable) and "Z4" in str(exc_z4.value)
+
+    # S3: tampering with countersigner state file is detected on next load
+    state_s3 = tmp_path / "s3.state.json"
+    cs_s3 = LocalCountersigner(state_s3, z3_priv)
+    log_s3 = AuditWriter(tmp_path / "s3.jsonl", run_id="run-s3", engagement_id="eng-s3", data_class="C")
+    log_s3.append("run_created", ts=T0, actor={"kind": "system", "id": "rc"}, node="START", zone="Z1",
+                  idempotency_key="run-s3:START:1", payload={"run_kind": "initial", "trigger": "manual", "repo_commit": "0" * 40, "baseline_run_id": None})
+    log_s3.anchor(ts=T0, node="START", zone="Z1", reason="run_created", countersigner=cs_s3)
+    raw_state = json.loads(state_s3.read_text(encoding="utf-8"))
+    raw_state["engagements"]["eng-s3"] = 999
+    state_s3.write_text(json.dumps(raw_state), encoding="utf-8")
+    with pytest.raises(Exception) as exc_s3:
+        log_s3.anchor(ts=T1, node="END", zone="Z1", reason="run_completed", countersigner=cs_s3)
+    assert isinstance(exc_s3.value, Z3Unavailable) and "S3" in str(exc_s3.value)
+
+    # Retry cap test: max_retries=2 calls child process exactly 3 times
+    counter_file = tmp_path / "retry-count.txt"
+    counter_file.write_text("0", encoding="utf-8")
+    fail_script = tmp_path / "always_fail.py"
+    fail_script.write_text(
+        f"import pathlib, sys; p = pathlib.Path({str(counter_file)!r}); "
+        "p.write_text(str(int(p.read_text()) + 1)); sys.exit(1)\n",
+        encoding="utf-8",
+    )
+    cs_retry = SubprocessCountersigner(
+        tmp_path / "s-retry.json", enc_key, max_retries=2, retry_delay_s=0.0,
+        command=[sys.executable, str(fail_script)],
+    )
+    with pytest.raises(Z3Unavailable):
+        cs_retry.countersign(req, timeout_s=5.0)
+    assert int(counter_file.read_text()) == 3
+
+
+def test_z1_runtime_wiring_cas_and_anchor_rejected_in_graph(tmp_path: Path) -> None:
+    from vibecheck.graph import RunLedger, start_run
+
+    examples = ROOT / "docs" / "examples"
+    alice_key = ROOT / "tests" / "fixtures" / "TEST_ONLY_private_keys" / "alice.TEST_ONLY.pem"
+    cas_root = tmp_path / "cas-wired"
+    res = start_run(
+        state_dir=tmp_path / "state",
+        run_id="run-z1-cas",
+        engagement_path=examples / "engagement.yaml",
+        key_registry_path=examples / "key-registry.yaml",
+        toolkit_path=examples / "toolkit.yaml",
+        repo_path=tmp_path,
+        repo_commit="a" * 40,
+        run_kind="initial",
+        signer_id="alice",
+        signer_key_path=alice_key,
+        allow_test_keys=True,
+        at="2026-10-15T12:00:00Z",
+        cas_root=cas_root,
+    )
+    assert res.ok and res.status == "COMPLETED"
+    assert list((cas_root / "eng-acme-invoices-2026q4" / "sha256").rglob("*"))
+
+    # AnchorRejected transitions run to SUSPENDED and records anchor_rejected audit event (S3)
+    def _raise_anchor(_st: object) -> None:
+        raise AnchorRejected("chain_mismatch", "simulated anchor rejection")
+
+    res_susp = start_run(
+        state_dir=tmp_path / "state2",
+        run_id="run-s3-susp",
+        engagement_path=examples / "engagement.yaml",
+        key_registry_path=examples / "key-registry.yaml",
+        toolkit_path=examples / "toolkit.yaml",
+        repo_path=tmp_path,
+        repo_commit="b" * 40,
+        run_kind="initial",
+        signer_id="alice",
+        signer_key_path=alice_key,
+        allow_test_keys=True,
+        at="2026-10-15T12:00:00Z",
+        on_m1_finish=_raise_anchor,
+    )
+    assert not res_susp.ok and res_susp.status == "SUSPENDED" and res_susp.exit_code == 9
+    events = RunLedger(tmp_path / "state2", "run-s3-susp").read_audit_events()
+    assert any(e["event_type"] == "anchor_rejected" for e in events)
