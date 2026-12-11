@@ -59,7 +59,7 @@ class Run:
         self.log = self.examples / f"audit-event.{RUN_ID}.example.jsonl"
         self.writer = AuditWriter(self.log, run_id=RUN_ID, engagement_id=self.record["engagement_id"],
                                   data_class=self.record["data_class"])
-        start_audit_log(self.writer, self.record, at=T0, countersigner=self.z3())
+        start_audit_log(self.writer, self.record, at=T0, countersigner=self.z3(), allow_test_keys=True)
 
     def z3(self, z3_key=None):
         """The engagement's countersigner: its state file sits beside the bundle copy, so a second Run on the same copy
@@ -68,7 +68,7 @@ class Run:
 
     def claim(self):
         claim_run(self.writer, self.record, person_id="alice", role="test_lead", key=key("alice"), at=T0,
-                  countersigner=self.z3())
+                  countersigner=self.z3(), allow_test_keys=True)
 
     def store(self, gate_record):
         path = self.examples / f"gate-record.{gate_record['gate_record_id'].lower()}.example.json"
@@ -92,7 +92,7 @@ class Run:
 def test_a_person_claims_the_run(tmp_path):
     run = Run(bundle_copy(tmp_path))
     claim_run(run.writer, run.record, person_id="alice", role="test_lead", key=key("alice"), at=T0,
-              countersigner=run.z3())
+              countersigner=run.z3(), allow_test_keys=True)
     events = run.save()
 
     claim = next(e for e in events if e["event_type"] == "initiator_claim")

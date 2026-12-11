@@ -18,6 +18,7 @@ from ..keys.registry import (MAX_CLOCK_SKEW, parse_dt, registry_problems, signat
 from ..models import validate_record
 from ..runs.atomic import write_text_atomic
 from ..runs.manifest import config_dir_of, config_path
+from .decisions import validate_decisions
 
 RUN_CONTROLLER = {"kind": "system", "id": "run-controller"}
 GATE_SERVICE = {"kind": "system", "id": "gate-service"}
@@ -147,14 +148,10 @@ class Approver:
 
 def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invariants: str, approvers: list[Approver],
               gate_record_id: str, opened_at: str, at: str, countersigner: AnchorCountersigner,
+              decisions_doc: dict[str, Any] | None = None,
               allow_test_keys: bool = False) -> dict[str, Any]:
-    """Open G1 on the invariants at `invariants` (a path under `root`), record every item as accepted, have each approver
-    sign the record, log the decision and return the APPROVED gate record.
-
-    The artifact and item hashes are taken first: the approval view leaves out every signoff (invariants_approval_hash,
-    #119), so what G1 approves does not depend on the record that approves it. Then each item and the invariants are
-    signed off with the record (E-TRACE-INVARIANT). The file is rewritten as JSON (a YAML subset), and the run's
-    config_refs.invariants and invariants_ref pin its final content."""
+    """Open G1 on the invariants at `invariants` (a path under `root`), record every item as accepted (or per
+    `decisions_doc`, BL-84), have each approver sign the record, log the decision and return the gate record."""
     _refuse_test_keys(allow_test_keys, **_local_key(countersigner), **{f"the key of approver {a.person_id}": a.key for a in approvers})
     if not approvers:
         raise ValueError("decide_g1 needs at least one approver")
@@ -166,24 +163,55 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
     doc = yamlstrict.load(path.read_text(encoding="utf-8"))
     if doc.get("run_id") != rid:
         raise ValueError(f"{invariants} was drafted for run {doc.get('run_id')!r}, not {rid!r}")
+    items = doc.get("invariants") or []
+    dec_by_id: dict[str, dict[str, Any]] = {}
+    outcome = "APPROVED"
+    if decisions_doc is not None:
+        validate_decisions(decisions_doc, run_id=rid, expected_gate="G1", expected_gate_id=gate_record_id,
+                           valid_item_ids=[str(item["requirement_id"]) for item in items])
+        for entry in decisions_doc["decisions"]:
+            dec_by_id[entry["item_id"]] = entry
+            if entry.get("edited_item") is not None:
+                for idx, item in enumerate(items):
+                    if item["requirement_id"] == entry["item_id"]:
+                        items[idx] = dict(entry["edited_item"])
+                        break
+        statuses = {e["decision"] for e in decisions_doc["decisions"]}
+        core_unknown = any(a["question_id"] in (1, 2, 3) and a["answer"] is None for a in decisions_doc.get("answers") or [])
+        if "needs_info" in statuses or core_unknown:
+            outcome = "NEEDS_INFO"
+        elif "reject" in statuses:
+            outcome = "REJECTED"
     writer.append("gate_opened", ts=opened_at, actor=GATE_SERVICE, node="G1", zone="Z1",
                   idempotency_key=f"{rid}:G1:gate_opened:{gate_record_id}", payload={"gate": "G1"})
+    decision_rows = []
+    for item in items:
+        iid = item["requirement_id"]
+        spec = dec_by_id.get(iid)
+        decision_rows.append({
+            "item_id": iid,
+            "item_sha256": approval_hash(item),
+            "decision": spec["decision"] if spec else "accept",
+            "risk_override": spec["risk_override"] if spec else None,
+            "note": spec["note"] if spec else None,
+            "carried_from": spec["carried_from"] if spec else None,
+        })
     gate_record: dict[str, Any] = {
         "gate_record_id": gate_record_id, "gate": "G1", "engagement_id": record["engagement_id"], "run_id": rid,
         "round": 1, "artifact": {"kind": "invariants", "sha256": invariants_approval_hash(doc)}, "job_id": None,
         "g4_gate_record_id": None, "initiator": _initiator(record),
         "approvers": [{"person_id": a.person_id, "role": a.role, "key_fingerprint": crypto.fingerprint(crypto.raw_public(a.key))}
                       for a in approvers],
-        "outcome": "APPROVED",
-        "decisions": [{"item_id": item["requirement_id"], "item_sha256": approval_hash(item), "decision": "accept",
-                       "risk_override": None, "note": None, "carried_from": None} for item in doc.get("invariants") or []],
+        "outcome": outcome,
+        "decisions": decision_rows,
         "gb": None, "verification": None, "opened_at": opened_at, "timestamp": at,
     }
     gate_record["signatures"] = [crypto.sign_document(gate_record, a.person_id, a.key) for a in approvers]
     validate_record("gate-record", gate_record)
-    for item in doc.get("invariants") or []:
-        item["signoff"] = {"gate": "G1", "gate_record_id": gate_record_id, "status": "ACCEPTED"}
-    doc["signoff"] = {"gate_record_id": gate_record_id, "status": "ACCEPTED"}
+    signoff_map = {"accept": "ACCEPTED", "reject": "REJECTED", "needs_info": "NEEDS_INFO"}
+    for item, row in zip(items, decision_rows):
+        item["signoff"] = {"gate": "G1", "gate_record_id": gate_record_id, "status": signoff_map[row["decision"]]}
+    doc["signoff"] = {"gate_record_id": gate_record_id, "status": "ACCEPTED" if outcome == "APPROVED" else outcome}
     # The signed-off file is in place before the decision is anchored: a crash in between leaves a signoff that no
     # anchored decision backs (nothing is approved), never an anchored APPROVED over invariants that carry no signoff.
     write_text_atomic(path, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")

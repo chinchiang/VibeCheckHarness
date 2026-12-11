@@ -75,9 +75,10 @@ def run_whitebox(
     record = init_run(root, run_id=run_id, repo_commit=repo_commit, trigger=trigger, plan="white_box", config_dir=config_dir)
     audit_path = out_dir / f"audit-event.{run_id}.example.jsonl"
     writer = AuditWriter(audit_path, run_id=run_id, engagement_id=record["engagement_id"], data_class=record["data_class"])
-    start_audit_log(writer, record, at=_step(0), countersigner=countersigner)
+    start_audit_log(writer, record, at=_step(0), countersigner=countersigner, allow_test_keys=allow_test_keys)
 
-    claim_run(writer, record, person_id=claimant_id, role=claimant_role, key=claimant_key, at=_step(1), countersigner=countersigner)
+    claim_run(writer, record, person_id=claimant_id, role=claimant_role, key=claimant_key, at=_step(1),
+              countersigner=countersigner, allow_test_keys=allow_test_keys)
 
     g0a_rec = verify_g0a(root, writer, record, gate_record_id=f"GR-G0a-{run_id}", opened_at=_step(2), at=_step(3),
                          countersigner=countersigner, allow_test_keys=allow_test_keys)
@@ -101,7 +102,8 @@ def run_whitebox(
         record["gaps"].append({"kind": "tool_failed", "ref": str(gap.check), "reason": str(gap.reason)})
 
     clusters = record_w1(writer, record, w1_results, at=_step(7), countersigner=countersigner,
-                         next_cluster_number=next_cluster_number, inventory=inventory, invariants=invariants_doc)
+                         next_cluster_number=next_cluster_number, inventory=inventory, invariants=invariants_doc,
+                         allow_test_keys=allow_test_keys)
     if not w1_results:
         # W1 ran cleanly with 0 findings: record the invocation so W5 satisfies E-GATE-ORDER (W1 before W2-W5).
         inv_id = "inv-w1-rules-rls"

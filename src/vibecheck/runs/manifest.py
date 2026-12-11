@@ -18,6 +18,7 @@ from ..aggregator.rules import RULE_VERSION
 from ..audit import AnchorCountersigner, AuditWriter
 from ..keys import yamlstrict
 from ..keys.canonical import content_hash
+from ..keys.registry import test_only_private_name
 from ..models import validate_record
 from .atomic import write_text_atomic
 
@@ -125,8 +126,15 @@ def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, plan: s
     return record
 
 
-def start_audit_log(writer: AuditWriter, record: dict[str, Any], *, at: str, countersigner: AnchorCountersigner) -> None:
+def start_audit_log(writer: AuditWriter, record: dict[str, Any], *, at: str, countersigner: AnchorCountersigner,
+                    allow_test_keys: bool = False) -> None:
     """Write run_created (it pins the commit and the baseline, E-RUN-COMMIT) and anchor it; the run record names the anchor."""
+    if not allow_test_keys:
+        z3_key = getattr(countersigner, "key", None)
+        if z3_key is not None:
+            name = test_only_private_name(z3_key)
+            if name is not None:
+                raise ValueError(f"z3_key is the published TEST ONLY key {name!r}: it proves nothing (allow_test_keys is for tests)")
     rid = record["run_id"]
     writer.append("run_created", ts=at, actor={"kind": "system", "id": "run-controller"}, node="START", zone="Z1",
                   idempotency_key=f"{rid}:START:run_created:1",

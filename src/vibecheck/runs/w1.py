@@ -19,6 +19,7 @@ from typing import Any, Protocol
 from ..aggregator.rules import base_severity, cluster_fingerprint, rubric_severity
 from ..audit import AnchorCountersigner, AuditWriter
 from ..keys.canonical import jcs, sha256_ref
+from ..keys.registry import test_only_private_name
 from ..models import validate_record
 
 W1_ACTOR = {"kind": "system", "id": "run-controller"}
@@ -117,8 +118,14 @@ def _by_adapter(results: Iterable[ToolResult]) -> dict[str, list[ToolResult]]:
 def record_w1(writer: AuditWriter, record: dict[str, Any], results: Sequence[ToolResult], *, at: str,
               countersigner: AnchorCountersigner, next_cluster_number: int,
               inventory: dict[str, Any] | None = None, merged_dfd: dict[str, Any] | None = None,
-              invariants: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+              invariants: dict[str, Any] | None = None, allow_test_keys: bool = False) -> list[dict[str, Any]]:
     """Log W1's results in the run's audit log, anchor them, update `record` and return the run's tool_only clusters."""
+    if not allow_test_keys:
+        z3_key = getattr(countersigner, "key", None)
+        if z3_key is not None:
+            name = test_only_private_name(z3_key)
+            if name is not None:
+                raise ValueError(f"z3_key is the published TEST ONLY key {name!r}: it proves nothing (allow_test_keys is for tests)")
     rid = record["run_id"]
     groups = _by_adapter(results)
     for adapter, group in groups.items():

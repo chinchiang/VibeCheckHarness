@@ -7,6 +7,7 @@ record. Each decision is a gate_decision event that pins the record's content ha
 follows it right away. The keys and the anchor counter are injected by the caller.
 """
 
+from .decisions import validate_decisions
 from .writer import Approver, decide_g1, verify_g0a
 
-__all__ = ["Approver", "decide_g1", "verify_g0a"]
+__all__ = ["Approver", "decide_g1", "validate_decisions", "verify_g0a"]

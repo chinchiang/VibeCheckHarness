@@ -27,7 +27,7 @@ def saved_run_init(root):
                       plan="white_box")
     writer = AuditWriter(examples / f"audit-event.{RUN_ID}.example.jsonl", run_id=RUN_ID,
                          engagement_id=record["engagement_id"], data_class=record["data_class"])
-    start_audit_log(writer, record, at="2026-10-20T10:00:00+08:00", countersigner=z3(root))
+    start_audit_log(writer, record, at="2026-10-20T10:00:00+08:00", countersigner=z3(root), allow_test_keys=True)
     write_run(examples / "run.life.example.json", record)
     return record
 

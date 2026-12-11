@@ -80,8 +80,47 @@ def main(argv: list[str] | None = None) -> int:
     wb.add_argument("--report-id", default=None)
     wb.add_argument("--at", help="ISO 8601 timestamp (default: now)")
     wb.add_argument("--allow-test-keys", action="store_true")
+
+    claim = run.add_parser("claim", help="claim a run as an initiator (docs/02 section 1.5; #145)")
+    claim.add_argument("--run", dest="run_path", type=Path, required=True, help="path to the run record JSON")
+    claim.add_argument("--audit-log", type=Path, required=True)
+    claim.add_argument("--z3-key", type=Path, required=True)
+    claim.add_argument("--anchor-state", type=Path, required=True)
+    claim.add_argument("--claimant", required=True, help="person_id:role:key_pem")
+    claim.add_argument("--at", help="ISO 8601 timestamp (default: now)")
+    claim.add_argument("--allow-test-keys", action="store_true")
+
+    gate = commands.add_parser("gate", help="gate operations (list, verify G0a, approve G1; #145)").add_subparsers(dest="action", required=True)
+    g_list = gate.add_parser("list", help="list recorded and pending gates of a run")
+    g_list.add_argument("--run", dest="run_path", type=Path, required=True)
+    g_list.add_argument("--json", dest="as_json", action="store_true")
+
+    g_ver = gate.add_parser("verify", help="verify G0a on a run's engagement")
+    g_ver.add_argument("--root", type=Path, required=True)
+    g_ver.add_argument("--run", dest="run_path", type=Path, required=True)
+    g_ver.add_argument("--audit-log", type=Path, required=True)
+    g_ver.add_argument("--z3-key", type=Path, required=True)
+    g_ver.add_argument("--anchor-state", type=Path, required=True)
+    g_ver.add_argument("--gate-record-id", required=True)
+    g_ver.add_argument("--out", type=Path, required=True, help="output path for the G0a gate-record JSON")
+    g_ver.add_argument("--at", help="ISO 8601 timestamp (default: now)")
+    g_ver.add_argument("--allow-test-keys", action="store_true")
+
+    g_app = gate.add_parser("approve", help="decide G1 on invariants (with optional BL-84 --decisions file)")
+    g_app.add_argument("--root", type=Path, required=True)
+    g_app.add_argument("--run", dest="run_path", type=Path, required=True)
+    g_app.add_argument("--audit-log", type=Path, required=True)
+    g_app.add_argument("--z3-key", type=Path, required=True)
+    g_app.add_argument("--anchor-state", type=Path, required=True)
+    g_app.add_argument("--invariants", required=True, help="invariants.yaml path relative to --root")
+    g_app.add_argument("--gate-record-id", required=True)
+    g_app.add_argument("--approver", action="append", required=True, help="person_id:role:key_pem (repeatable)")
+    g_app.add_argument("--decisions", type=Path, default=None, help="optional decisions.yaml/json file (BL-84)")
+    g_app.add_argument("--out", type=Path, required=True, help="output path for the G1 gate-record JSON")
+    g_app.add_argument("--at", help="ISO 8601 timestamp (default: now)")
+    g_app.add_argument("--allow-test-keys", action="store_true")
     args = parser.parse_args(argv)
-    if args.command == "run":
+    if args.command == "run" and args.action in ("init", "whitebox"):
         from .runs.manifest import config_path
 
         try:
@@ -121,7 +160,8 @@ def main(argv: list[str] | None = None) -> int:
                 at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
                 writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                      data_class=record["data_class"])
-                start_audit_log(writer, record, at=at, countersigner=LocalCountersigner(args.anchor_state, z3_key))
+                start_audit_log(writer, record, at=at, countersigner=LocalCountersigner(args.anchor_state, z3_key),
+                                allow_test_keys=args.allow_test_keys)
             write_run(args.out, record)
         except (StrictYAMLError, RecordInvalid) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
@@ -200,6 +240,126 @@ def main(argv: list[str] | None = None) -> int:
                 scan_w0=_scan_w0, scan_w1=_scan_w1, config_dir=args.config_dir,
                 report_id=args.report_id, allow_test_keys=args.allow_test_keys,
             )
+        except (StrictYAMLError, RecordInvalid, ValueError) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        except AuditConflict as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 7
+        except AnchorRejected as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 8
+        except (AuditUnavailable, Z3Unavailable) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 9
+    elif args.command == "run" and args.action == "claim":
+        from datetime import datetime, timezone
+
+        from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
+        from .keys import jsonstrict
+        from .keys.registry import parse_dt
+        from .models import RecordInvalid
+        from .runs.claim import claim_run
+        from .runs.manifest import write_run
+
+        if args.at is not None and parse_dt(args.at) is None:
+            parser.error(f"--at: not a valid RFC 3339 date-time with timezone offset: {args.at!r}")
+        parts = args.claimant.split(":", 2)
+        if len(parts) != 3 or not all(parts):
+            parser.error("--claimant must be person_id:role:key_pem")
+        claim_id, claim_role, claim_key_path = parts[0], parts[1], Path(parts[2])
+        try:
+            z3_key, _ = load_key(args.z3_key, parser)
+            claim_key, _ = load_key(claim_key_path, parser)
+            record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
+            at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
+            writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
+                                 data_class=record["data_class"])
+            claim_run(writer, record, person_id=claim_id, role=claim_role, key=claim_key, at=at,
+                      countersigner=LocalCountersigner(args.anchor_state, z3_key), allow_test_keys=args.allow_test_keys)
+            write_run(args.run_path, record)
+        except (RecordInvalid, ValueError) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        except AuditConflict as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 7
+        except AnchorRejected as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 8
+        except (AuditUnavailable, Z3Unavailable) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 9
+    elif args.command == "gate" and args.action == "list":
+        import json
+
+        from .keys import jsonstrict
+
+        try:
+            record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        except ValueError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
+        recorded = list(record.get("gate_records") or [])
+        pending = [ref["expected_node"] for ref in (record.get("config_refs") or {}).values()
+                   if isinstance(ref, dict) and ref.get("state") == "pending"]
+        if args.as_json:
+            print(json.dumps({"run_id": record["run_id"], "recorded": recorded, "pending": pending}, ensure_ascii=False))
+        else:
+            for g in recorded:
+                print(f"{g['gate']} {g['gate_record_id']} {g['outcome']}")
+            for p in pending:
+                print(f"{p} PENDING")
+    elif args.command == "gate" and args.action in ("verify", "approve"):
+        import json
+        from datetime import datetime, timezone
+
+        from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
+        from .gates import Approver, decide_g1, verify_g0a
+        from .keys import jsonstrict, yamlstrict
+        from .keys.registry import parse_dt
+        from .keys.yamlstrict import StrictYAMLError
+        from .models import RecordInvalid
+        from .runs.atomic import write_text_atomic
+        from .runs.manifest import write_run
+
+        if args.at is not None and parse_dt(args.at) is None:
+            parser.error(f"--at: not a valid RFC 3339 date-time with timezone offset: {args.at!r}")
+        try:
+            z3_key, _ = load_key(args.z3_key, parser)
+            record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
+            at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
+            writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
+                                 data_class=record["data_class"])
+            z3 = LocalCountersigner(args.anchor_state, z3_key)
+            if args.action == "verify":
+                gate_rec = verify_g0a(args.root, writer, record, gate_record_id=args.gate_record_id, opened_at=at, at=at,
+                                      countersigner=z3, allow_test_keys=args.allow_test_keys)
+            else:
+                approvers = []
+                for spec in args.approver:
+                    parts = spec.split(":", 2)
+                    if len(parts) != 3 or not all(parts):
+                        parser.error("--approver must be person_id:role:key_pem")
+                    ak, _ = load_key(Path(parts[2]), parser)
+                    approvers.append(Approver(parts[0], parts[1], ak))
+                dec_doc = yamlstrict.load(args.decisions.read_text(encoding="utf-8")) if args.decisions is not None else None
+                gate_rec = decide_g1(args.root, writer, record, invariants=args.invariants, approvers=approvers,
+                                     gate_record_id=args.gate_record_id, opened_at=at, at=at, countersigner=z3,
+                                     allow_test_keys=args.allow_test_keys, decisions_doc=dec_doc)
+            write_text_atomic(args.out, json.dumps(gate_rec, ensure_ascii=False, indent=2) + "\n")
+            write_run(args.run_path, record)
+            if args.action == "verify" and gate_rec["outcome"] != "VERIFIED":
+                return 4
         except (StrictYAMLError, RecordInvalid, ValueError) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 3

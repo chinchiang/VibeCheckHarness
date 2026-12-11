@@ -1,0 +1,47 @@
+{
+  "tests": "tests/test_gate_cli_and_decisions.py",
+  "mutations": [
+    {
+      "name": "BL-84: wrong gate_id is accepted",
+      "file": "src/vibecheck/gates/decisions.py",
+      "old": "    if doc[\"gate_id\"] != expected_gate_id:\n        raise ValueError(f\"decisions.gate_id {doc['gate_id']!r} != pending gate {expected_gate_id!r}\")",
+      "new": "    if False:\n        raise ValueError(f\"decisions.gate_id {doc['gate_id']!r} != pending gate {expected_gate_id!r}\")",
+      "k": "bl84_business_mismatches"
+    },
+    {
+      "name": "BL-84: unknown item_id is accepted",
+      "file": "src/vibecheck/gates/decisions.py",
+      "old": "        if iid not in allowed:\n            raise ValueError(f\"decisions item_id {iid!r} is not an item of {expected_gate_id}\")",
+      "new": "        if False:\n            raise ValueError(f\"decisions item_id {iid!r} is not an item of {expected_gate_id}\")",
+      "k": "bl84_business_mismatches"
+    },
+    {
+      "name": "BL-84: duplicate answers question_id is accepted",
+      "file": "src/vibecheck/gates/decisions.py",
+      "old": "        if qid in seen_q:\n            raise ValueError(f\"duplicate answers question_id {qid}\")",
+      "new": "        if False:\n            raise ValueError(f\"duplicate answers question_id {qid}\")",
+      "k": "bl84_business_mismatches"
+    },
+    {
+      "name": "BL-84: reject without note is accepted",
+      "file": "src/vibecheck/gates/decisions.py",
+      "old": "        if entry[\"decision\"] in (\"reject\", \"needs_info\") and not (isinstance(entry.get(\"note\"), str) and entry[\"note\"].strip()):",
+      "new": "        if False:",
+      "k": "bl84_business_mismatches"
+    },
+    {
+      "name": "claim_run accepts TEST ONLY keys by default",
+      "file": "src/vibecheck/runs/claim.py",
+      "old": "def claim_run(writer: AuditWriter, record: dict[str, Any], *, person_id: str, role: str, key: Ed25519PrivateKey, at: str,\n              countersigner: AnchorCountersigner, allow_test_keys: bool = False) -> None:",
+      "new": "def claim_run(writer: AuditWriter, record: dict[str, Any], *, person_id: str, role: str, key: Ed25519PrivateKey, at: str,\n              countersigner: AnchorCountersigner, allow_test_keys: bool = True) -> None:",
+      "k": "refuse_test_only_keys"
+    },
+    {
+      "name": "start_audit_log accepts TEST ONLY keys by default",
+      "file": "src/vibecheck/runs/manifest.py",
+      "old": "def start_audit_log(writer: AuditWriter, record: dict[str, Any], *, at: str, countersigner: AnchorCountersigner,\n                    allow_test_keys: bool = False) -> None:",
+      "new": "def start_audit_log(writer: AuditWriter, record: dict[str, Any], *, at: str, countersigner: AnchorCountersigner,\n                    allow_test_keys: bool = True) -> None:",
+      "k": "refuse_test_only_keys"
+    }
+  ]
+}

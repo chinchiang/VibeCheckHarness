@@ -114,7 +114,7 @@ def test_w0_followed_by_g1_and_w1_passes_the_validator(tmp_path):
     results = export_sarif(w1_report).results
     assert len(results) >= 1
     clusters = record_w1(run.writer, run.record, results, at=W1_AT, countersigner=run.z3(),
-                         next_cluster_number=next_cluster_number(run.root))
+                         next_cluster_number=next_cluster_number(run.root), allow_test_keys=True)
     for cluster in clusters:
         (run.examples / f"cluster.{cluster['cluster_id'].lower()}.example.json").write_text(
             json.dumps(cluster, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

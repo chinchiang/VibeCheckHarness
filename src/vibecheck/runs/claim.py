@@ -13,10 +13,25 @@ from typing import Any
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ..audit import AnchorCountersigner, AuditWriter
+from ..keys.registry import test_only_private_name
+
+
+def _refuse_test_keys(allow_test_keys: bool, countersigner: AnchorCountersigner, key: Ed25519PrivateKey, person_id: str) -> None:
+    if allow_test_keys:
+        return
+    z3_key = getattr(countersigner, "key", None)
+    checks: list[tuple[str, Any]] = [(f"the key of claimant {person_id}", key)]
+    if isinstance(z3_key, Ed25519PrivateKey):
+        checks.append(("z3_key", z3_key))
+    for label, priv in checks:
+        name = test_only_private_name(priv)
+        if name is not None:
+            raise ValueError(f"{label} is the published TEST ONLY key {name!r}: it proves nothing (allow_test_keys is for tests)")
 
 
 def claim_run(writer: AuditWriter, record: dict[str, Any], *, person_id: str, role: str, key: Ed25519PrivateKey, at: str,
-              countersigner: AnchorCountersigner) -> None:
+              countersigner: AnchorCountersigner, allow_test_keys: bool = False) -> None:
+    _refuse_test_keys(allow_test_keys, countersigner, key, person_id)
     rid = record["run_id"]
     writer.append("initiator_claim", ts=at, actor={"kind": "human", "id": person_id}, node="claim_run", zone="Z1",
                   idempotency_key=f"{rid}:claim_run:claim:{person_id}", payload={"person_id": person_id, "role": role},

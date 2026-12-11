@@ -49,7 +49,7 @@ def w5_run(tmp_path):
     results = export_sarif(w1_report).results
     clusters = record_w1(run.writer, run.record, results, at=W1_AT, countersigner=run.z3(),
                          next_cluster_number=next_cluster_number(run.root),
-                         inventory=inventory, invariants=invariants)
+                         inventory=inventory, invariants=invariants, allow_test_keys=True)
     for cluster in clusters:
         (run.examples / f"cluster.{cluster['cluster_id'].lower()}.example.json").write_text(
             json.dumps(cluster, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
