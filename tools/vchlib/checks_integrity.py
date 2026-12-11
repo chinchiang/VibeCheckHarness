@@ -12,7 +12,7 @@ from jsonschema.exceptions import SchemaError
 from referencing import Registry, Resource
 
 from . import crypto, derive, expectations
-from .bundle import read_jsonl_lines
+from .bundle import config_ref_exists, read_jsonl_lines
 from .canonical import CanonicalizationError, jcs, sha256_hex, signing_payload
 from .context import Ctx
 from .report import FORMATS, Report, StrictValidator, format_checker, schema_formats, ts
@@ -179,7 +179,7 @@ def g_key_registry(R: Report, c: Ctx):
     for name, doc in (("engagement.yaml", c.engagement), ("roe.yaml", c.roe)):
         if doc:
             R.check(doc.get("key_registry_ref") == loc, "E-KR-LOCATION", name, f"key_registry_ref {doc.get('key_registry_ref')} != {loc}")
-    R.check(loc is not None and (c.b.root / loc).exists(), "E-KR-LOCATION", "toolkit.yaml", f"key registry {loc} does not exist")
+    R.check(config_ref_exists(c.b.root, loc), "E-KR-LOCATION", "toolkit.yaml", f"key registry {loc} does not exist")
     fps = [e.get("fingerprint") for e in c.entries]
     R.check(len(fps) == len(set(fps)), "E-KR-DUP", w, "duplicate fingerprints")
     for e in c.entries:

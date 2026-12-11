@@ -117,6 +117,28 @@ def _json_doc(path: str, kind: str, text: str, jsonl: bool = False) -> Doc:
         return Doc(path, kind, None, text, f"{label}: {exc}")
 
 
+CONFIG_DIR = ("docs", "examples")          # where the configuration YAML files of a bundle live, relative to its root
+
+
+def config_ref_exists(root: pathlib.Path, ref: object) -> bool:
+    """True when a file reference written in toolkit.yaml (key_registry.location, tool_registry_ref) names an existing file.
+
+    A reference is read relative to the bundle root (the repository layout: docs/examples/tools.yaml) or, failing that,
+    relative to the directory of toolkit.yaml itself (what `vibecheck init` writes by default: tools.yaml). The second
+    reading is the one the runtime and `vibecheck doctor` use; it never leaves the bundle root.
+    """
+    if not isinstance(ref, str) or not ref:
+        return False
+    if (root / ref).exists():
+        return True
+    beside = root.joinpath(*CONFIG_DIR, ref)
+    try:
+        beside.resolve().relative_to(root.resolve())
+    except ValueError:
+        return False
+    return beside.is_file()
+
+
 def load_bundle(root: pathlib.Path) -> Bundle:
     root = pathlib.Path(root)
     b = Bundle(root=root)
@@ -135,7 +157,7 @@ def load_bundle(root: pathlib.Path) -> Bundle:
         text = p.read_text(encoding="utf-8")
         kind = p.name.split(".")[0]
         b.docs.append(_json_doc(_rel(root, p), kind, text, jsonl=True))
-    cdir = root / "docs" / "examples"
+    cdir = root.joinpath(*CONFIG_DIR)
     for p in sorted(cdir.glob("*.yaml")):
         text = p.read_text(encoding="utf-8")
         ykind = YAML_KINDS.get(p.name)

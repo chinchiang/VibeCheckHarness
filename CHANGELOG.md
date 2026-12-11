@@ -4,6 +4,15 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 驗證器：設定檔的檔案參照也可相對於設定目錄（2026-12-11，Issue #144）
+
+Issue #144 的驗收條件 4（`vibecheck init` 產出的 bundle 通過 validator）只在明確傳 `--registry-location docs/examples/key-registry.yaml` 與 `--tools-location docs/examples/tools.yaml` 時成立。以 CLI 預設值（`key-registry.yaml`、`tools.yaml`）產出的設定，validator 會報 `E-KR-LOCATION`（key registry key-registry.yaml does not exist）與 `E-TOOLKIT`（tool_registry_ref tools.yaml does not exist），而 `vibecheck doctor` 對同一個目錄回 0：validator 把這兩個參照當成相對於 bundle 根目錄的路徑，執行期與 doctor 則以設定目錄解析。
+
+- **修正**：`vchlib.bundle.config_ref_exists`：參照先以 bundle 根目錄解析（repo 內範例的寫法，行為不變），找不到時再以 `toolkit.yaml` 所在的設定目錄（`docs/examples/`）解析。`E-KR-LOCATION` 與 `E-TOOLKIT` 的存在性檢查改用它。
+- **沒有放寬的**：兩處都找不到仍報錯；以設定目錄解析時，解析後的路徑不得離開 bundle 根目錄（`../../../x.yaml` 即使檔案存在也報錯），且必須是檔案。`registry_id`、`key_registry_ref` 必須等於 `key_registry.location` 的比對不變。以根目錄解析的既有行為（含它不檢查是否離開根目錄）沒有動。
+- **文件**：03 的 `toolkit.yaml` 列、錯誤碼表的 `E-KR-LOCATION` 與 `E-TOOLKIT`。
+- 回歸測試：`tests/test_lite_init_doctor.py` 新增 2 個（以 CLI 預設值實跑 `init` 再驗證：修正前失敗；「兩處都找不到／離開根目錄仍報錯」修正前後都通過，確認沒有放寬過頭）；突變清單 `tests/mutations/lite_init_doctor.json` 新增 4 項。
+
 ## 執行期：副簽器重送時忽略時間戳（2026-12-09，安全審查 S1）
 
 2026-12-09 唯讀安全審查（`scratch/security-review-2026-12-09.md`，不進版控）的 S1，嚴重度中。副簽器以 seq 與**整個草稿**的雜湊當冪等鍵，草稿含 `ts`；CLI 與各節點以當下時間當 `ts`。寫入端在副簽器回覆之後、寫入之前當掉，重跑時 `ts` 不同，重送被當成新請求而以 `counter_regression` 拒簽；之後該 run 的錨點都以 `chain_mismatch` 拒簽，編號也已用掉。審查時以一次性腳本實際重現。
