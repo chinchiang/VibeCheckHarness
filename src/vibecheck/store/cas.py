@@ -3,7 +3,8 @@
 
 Layout under `<cas_root>/<engagement_id>/`:
   sha256/<h[0:2]>/<h[2:4]>/<h>                        AEAD ciphertext envelope (wrapped DEK + nonce + ciphertext)
-  refs/<h[0:2]>/<h[2:4]>/<h>/<run_id>.<ref_id>.json   Per-run lifecycle reference
+  refs/<h[0:2]>/<h[2:4]>/<h>/<run_id>.<ref_id>.json   Per-run lifecycle reference, carrying a MAC
+  refs.key                                             Reference MAC key, wrapped by the engagement KEK
 
 Security invariants:
   - Strict engagement isolation: every engagement has its own root directory and its own derived KEK; cross-engagement
@@ -12,6 +13,11 @@ Security invariants:
     belonging to `run_id`, otherwise raises `ReferenceExpired`.
   - Integrity verification: `get()` authenticates the AEAD tag (with `engagement_id:ref` as AAD) and recomputes the
     plaintext SHA-256; any mismatch or corruption raises `IntegrityError`.
+  - References are authenticated: each reference carries an HMAC-SHA256 over its fields and the content hash it
+    belongs to, under a key only the engagement KEK can unwrap. A reference that was forged, edited on disk or copied
+    from another object raises `IntegrityError` on read and is left untouched by `gc()`. Not covered: putting back an
+    older genuine copy of the same reference (for example one from before `revoke`), which needs a monotonic record
+    outside this directory.
   - Independent references: putting the same content a second time keeps the ciphertext and adds a new lifecycle
     reference with its own `data_class`, `retention_days`, and `legal_hold`.
 """
@@ -21,6 +27,7 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -46,6 +53,8 @@ _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SHA256_REF = re.compile(r"^sha256:([0-9a-f]{64})$")
 _NONCE_BYTES = 12
 _KEY_BYTES = 32
+_REF_KEY_FILE = "refs.key"
+_REF_MAC_CONTEXT = b"vibecheck-cas-ref-v1\n"
 
 
 class CasError(Exception):
@@ -206,6 +215,51 @@ class FilesystemContentStore:
     def _aad(self, ref: ArtifactRef) -> bytes:
         return f"{self._engagement_id}:{ref}".encode("utf-8")
 
+    def _ref_key(self, *, create: bool = False) -> bytes:
+        """The reference MAC key of this engagement. It is made once, before the first reference is written; when it
+        is missing or does not unwrap while references exist, they cannot be trusted and nothing is regenerated."""
+        path = self._root / _REF_KEY_FILE
+        if not path.is_file():
+            if not create or (self._root / "refs").exists():
+                raise IntegrityError(f"CAS reference key of engagement {self._engagement_id!r} is missing")
+            wrapped = self._kek.wrap(self._engagement_id, secrets.token_bytes(_KEY_BYTES))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+            try:
+                with os.fdopen(fd, "wb") as handle:
+                    handle.write(base64.b64encode(wrapped))
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                try:
+                    os.link(tmp_name, path)          # fails if another writer made the key first; theirs is kept
+                except FileExistsError:
+                    pass
+            finally:
+                Path(tmp_name).unlink(missing_ok=True)
+        try:
+            wrapped = base64.b64decode(path.read_bytes(), validate=True)
+        except (OSError, ValueError) as exc:
+            raise IntegrityError(f"CAS reference key of engagement {self._engagement_id!r} is unreadable") from exc
+        key = self._kek.unwrap(self._engagement_id, wrapped)
+        if len(key) != _KEY_BYTES:
+            raise IntegrityError(f"CAS reference key of engagement {self._engagement_id!r} has the wrong length")
+        return key
+
+    @staticmethod
+    def _ref_mac(key: bytes, hex_digest: str, doc: dict[str, object]) -> str:
+        body = {k: v for k, v in doc.items() if k != "mac"}
+        canonical = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return hmac.new(key, _REF_MAC_CONTEXT + hex_digest.encode("ascii") + b"\n" + canonical, hashlib.sha256).hexdigest()
+
+    def _ref_verifies(self, key: bytes, hex_digest: str, doc: dict[str, object]) -> bool:
+        mac = doc.get("mac")
+        return isinstance(mac, str) and hmac.compare_digest(mac, self._ref_mac(key, hex_digest, doc))
+
+    def _write_ref(self, path: Path, key: bytes, hex_digest: str, doc: dict[str, object]) -> None:
+        signed = {k: v for k, v in doc.items() if k != "mac"}
+        signed["mac"] = self._ref_mac(key, hex_digest, signed)
+        write_text_atomic(path, json.dumps(signed, ensure_ascii=False, indent=2) + "\n")
+
     def put(
         self,
         data: bytes,
@@ -226,6 +280,7 @@ class FilesystemContentStore:
         if not media_type or not producer_node:
             raise ValueError("media_type and producer_node must be non-empty")
 
+        ref_key = self._ref_key(create=True)
         hex_digest = hashlib.sha256(data).hexdigest()
         ref = f"sha256:{hex_digest}"
         obj_path = self._object_path(hex_digest)
@@ -246,7 +301,7 @@ class FilesystemContentStore:
         now_dt = _iso_now(now)
         now_iso = _format_iso(now_dt)
         ref_id = secrets.token_hex(8)
-        ref_doc = {
+        ref_doc: dict[str, object] = {
             "ref_id": ref_id,
             "engagement_id": self._engagement_id,
             "run_id": safe_run,
@@ -261,7 +316,7 @@ class FilesystemContentStore:
         }
         ref_path = self._refs_dir(hex_digest) / f"{safe_run}.{ref_id}.json"
         ref_path.parent.mkdir(parents=True, exist_ok=True)
-        write_text_atomic(ref_path, json.dumps(ref_doc, ensure_ascii=False, indent=2) + "\n")
+        self._write_ref(ref_path, ref_key, hex_digest, ref_doc)
         return ref
 
     def exists(self, ref: ArtifactRef) -> bool:
@@ -272,13 +327,16 @@ class FilesystemContentStore:
         rdir = self._refs_dir(hex_digest)
         if not rdir.is_dir():
             return []
+        key = self._ref_key()
         found: list[tuple[Path, dict[str, object]]] = []
         for path in sorted(rdir.glob(f"{run_id}.*.json")):
             try:
                 doc = jsonstrict.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError) as exc:
                 raise IntegrityError(f"corrupt CAS reference {path.name}: {exc}") from exc
-            if isinstance(doc, dict) and doc.get("run_id") == run_id and doc.get("engagement_id") == self._engagement_id:
+            if not isinstance(doc, dict) or not self._ref_verifies(key, hex_digest, doc):
+                raise IntegrityError(f"CAS reference {path.name} is not authentic (forged, edited or moved)")
+            if doc.get("run_id") == run_id and doc.get("engagement_id") == self._engagement_id:
                 found.append((path, doc))
         return found
 
@@ -336,7 +394,7 @@ class FilesystemContentStore:
             if doc.get("revoked_at") is None:
                 updated = dict(doc)
                 updated["revoked_at"] = now_iso
-                write_text_atomic(path, json.dumps(updated, ensure_ascii=False, indent=2) + "\n")
+                self._write_ref(path, self._ref_key(), hex_digest, updated)
 
     def set_legal_hold(self, ref: ArtifactRef, run_id: str, on: bool) -> None:
         hex_digest = _parse_ref(ref)
@@ -344,7 +402,7 @@ class FilesystemContentStore:
         for path, doc in self._iter_run_refs(hex_digest, safe_run):
             updated = dict(doc)
             updated["legal_hold"] = bool(on)
-            write_text_atomic(path, json.dumps(updated, ensure_ascii=False, indent=2) + "\n")
+            self._write_ref(path, self._ref_key(), hex_digest, updated)
 
     def gc(self, now: str) -> GcReport:
         now_dt = _iso_now(now)
@@ -356,6 +414,7 @@ class FilesystemContentStore:
         if not refs_root.is_dir():
             return GcReport(0, 0, 0)
 
+        key = self._ref_key()
         obj_dirs: set[tuple[str, Path]] = set()
         for ref_path in sorted(refs_root.rglob("*.json")):
             hex_digest = ref_path.parent.name
@@ -364,8 +423,8 @@ class FilesystemContentStore:
                 doc = jsonstrict.loads(ref_path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            if not isinstance(doc, dict):
-                continue
+            if not isinstance(doc, dict) or not self._ref_verifies(key, hex_digest, doc):
+                continue                    # not authentic: never a reason to delete; the content stays
             if doc.get("legal_hold") is True:
                 skipped_hold += 1
                 continue

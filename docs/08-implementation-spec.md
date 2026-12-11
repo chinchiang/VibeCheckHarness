@@ -857,10 +857,13 @@ $VIBECHECK_CAS_ROOT/<engagement_id>/            # v0.5：每個委任一個儲�
   refs/ab/cd/abcd…ef/<run_id>.<ref_id>.json
       # v0.5：生命週期參照 {run_id, producer_node, media_type, data_class, retention_starts_at,
       #        retention_days, legal_hold, created_at}；同一內容可以有多筆參照
+      # 每筆參照另帶 mac（見下方「參照經過認證」）
+  refs.key                       # 參照的 MAC 金鑰，以該委任的 KEK 包裝
 ```
 
 - ref ＝ 明文的 sha256。`get()` 先解密，再重算 hash。
 - **hash 不是授權**[H]：讀取要檢查呼叫者、委任與一筆仍有效的生命週期參照；知道 hash 不代表有權讀。儲存根依委任隔離，金鑰（KEK）也依委任分開；跨委任去重要先完成授權與金鑰隔離設計，MVP 不啟用。LLM 快取（03 §5.8）的鍵已含 `engagement_id`，與此一致。
+- **參照經過認證**[H]：每筆參照帶 HMAC-SHA256（`mac`），涵蓋參照的所有欄位與它所屬內容的 hash，金鑰存在 `refs.key`、只有該委任的 KEK 解得開。偽造的參照、在磁碟上被改過的參照（例如把 `retention_days` 改大）、從另一個內容搬來的參照，`get()` 一律回 `IntegrityError`；`gc()` 不依這種參照刪除任何東西。`refs.key` 遺失或解不開時既有參照一律不採信，也不重新產生金鑰。已知限制：把同一筆參照換回較舊的真實版本（例如 `revoke` 之前的）擋不住，這需要目錄之外的單調紀錄。
 - 寫入的方式：先寫暫存檔，再原子性地 rename。內容已存在 → 不覆寫內容，但**新增一筆自己的生命週期參照**；同 hash 的第二次寫入不能沿用第一筆的資料等級、起算點或保留期限。
 - **Z3 有自己的儲存區**，不同步到 Z1：`oracle_capture` 的 before 內容、session 狀態。Z1 只收到 hash 與比對結果（[03 §7.6](03-system-architecture.md#76-db-快照種子資料與-oracle-唯讀存取)）。
 
