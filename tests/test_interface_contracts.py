@@ -171,4 +171,6 @@ def test_every_exception_the_new_interfaces_name_is_in_the_error_table(spec):
 
 def test_the_backlog_says_specified_not_implemented_and_names_z3():
     row = next(ln for ln in text("docs/09-backlog.md").splitlines() if ln.startswith("| BL-78 |"))
-    assert "Z3 的 job 帳本（這一列原本誤寫成 Z2）" in row and "| 介面已訂；未實作，數值待實測 |" in row
+    # 2026-12: the four are implemented in part; the row says so, names where the gaps are, and the values stay unmeasured
+    assert "Z3 的 job 帳本（這一列原本誤寫成 Z2）" in row and "| M1 | 介面已訂；四項都已有實作（" in row
+    assert "缺口見 BL-29、BL-31、BL-36" in row and row.endswith("數值待實測 |")
