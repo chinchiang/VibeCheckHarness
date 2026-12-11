@@ -55,7 +55,8 @@ def _head_verdicts(verdicts: Sequence[dict[str, Any]]) -> dict[str, dict[str, An
 
 
 def render_whitebox_sarif(record: dict[str, Any], clusters: Sequence[dict[str, Any]],
-                          verdicts: Sequence[dict[str, Any]]) -> dict[str, Any]:
+                          verdicts: Sequence[dict[str, Any]],
+                          unclustered_results: Sequence[Any] = ()) -> dict[str, Any]:
     """Render a SARIF 2.1.0 document from the run's clusters and head verdicts."""
     heads = _head_verdicts(verdicts)
     rules_by_id: dict[str, dict[str, Any]] = {}
@@ -110,6 +111,36 @@ def render_whitebox_sarif(record: dict[str, Any], clusters: Sequence[dict[str, A
                 },
             }]
         results.append(result)
+    for item in unclustered_results:
+        rule_id = f"vibecheck-tool/{item.adapter}/{item.rule_id}"
+        if rule_id not in rules_by_id:
+            rules_by_id[rule_id] = {
+                "id": rule_id,
+                "shortDescription": {"text": f"VibeCheck W1 tool result ({item.adapter} {item.rule_id})"},
+            }
+        entry: dict[str, Any] = {
+            "ruleId": rule_id,
+            "kind": "review",
+            "level": "none",
+            "message": {"text": f"{item.adapter} {item.rule_id}"},
+            "partialFingerprints": {"vibecheck/v1": str(item.sarif_ref)},
+            "properties": {
+                "vc_adapter": item.adapter,
+                "vc_rule_id": item.rule_id,
+                "vc_sarif_ref": item.sarif_ref,
+                "vc_tool_only_unclustered": True,
+            },
+        }
+        loc = item.location
+        if loc is not None and isinstance(loc.file, str) and loc.file:
+            line = loc.line_start if isinstance(loc.line_start, int) and loc.line_start >= 1 else 1
+            entry["locations"] = [{
+                "physicalLocation": {
+                    "artifactLocation": {"uri": quote(loc.file, safe="/")},
+                    "region": {"startLine": line},
+                },
+            }]
+        results.append(entry)
     return {
         "$schema": SARIF_SCHEMA_URI,
         "version": "2.1.0",
@@ -154,13 +185,13 @@ def publish_w5_report(
     inventory: dict[str, Any] | None = None, invariants: dict[str, Any] | None = None,
     baseline_clusters: Sequence[dict[str, Any]] | None = None,
     sarif_ref: str | None = None, whitebox_report_ref: str | None = None,
-    limitations_ref: str | None = None,
+    limitations_ref: str | None = None, unclustered_results: Sequence[Any] = (),
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Produce white-box SARIF 2.1.0 and report-manifest, publish and close the run with a `run_end` anchor."""
     rid = record["run_id"]
     engagement = yamlstrict.load((config_path(root, config_dir_of(record)) / "engagement.yaml").read_text(encoding="utf-8"))
     absent = apply_baseline(clusters, baseline_clusters)
-    sarif_doc = render_whitebox_sarif(record, clusters, verdicts)
+    sarif_doc = render_whitebox_sarif(record, clusters, verdicts, unclustered_results=unclustered_results)
     sarif_bytes = (json.dumps(sarif_doc, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     sarif_sha = sha256_ref(sarif_bytes)
 

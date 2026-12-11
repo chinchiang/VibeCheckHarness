@@ -1,0 +1,26 @@
+{
+  "tests": "tests/test_mvp0_whitebox_e2e.py",
+  "mutations": [
+    {
+      "name": "whitebox run drops W1 gaps instead of recording COMPLETED_WITH_GAPS",
+      "file": "src/vibecheck/runs/whitebox.py",
+      "old": "    for gap in w1_gaps:\n        record[\"gaps\"].append({\"kind\": \"tool_failed\", \"ref\": str(gap.check), \"reason\": str(gap.reason)})\n",
+      "new": "",
+      "k": "missing_snapshot"
+    },
+    {
+      "name": "whitebox run omits unclustered W1 results from whitebox.sarif",
+      "file": "src/vibecheck/runs/whitebox.py",
+      "old": "    unclustered = [r for r in w1_results if r.sarif_ref not in clustered_refs]\n",
+      "new": "    unclustered = []\n",
+      "k": "three_implanted"
+    },
+    {
+      "name": "whitebox run proceeds even when G0a fails",
+      "file": "src/vibecheck/runs/whitebox.py",
+      "old": "    if g0a_rec[\"outcome\"] != \"VERIFIED\":\n        raise ValueError(f\"G0a verification failed for {run_id}\")\n",
+      "new": "",
+      "k": "g0a_fails"
+    }
+  ]
+}

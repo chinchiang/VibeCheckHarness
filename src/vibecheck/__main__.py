@@ -58,18 +58,42 @@ def main(argv: list[str] | None = None) -> int:
                       help="the local countersigner's state file: it numbers the engagement's anchors and is kept between "
                            "runs (with --audit-log)")
     init.add_argument("--at", help="ISO 8601 time of run_created (with --audit-log; default: now)")
+
+    wb = run.add_parser("whitebox", help="run an end-to-end deterministic white-box run without LLMs (#130)")
+    wb.add_argument("--root", type=Path, required=True, help="bundle repository root")
+    wb.add_argument("--config-dir", default=CONFIG_DIR, help=f"configuration directory under --root (default: {CONFIG_DIR})")
+    wb.add_argument("--target", type=Path, required=True, help="target application snapshot directory")
+    wb.add_argument("--run-id", required=True)
+    wb.add_argument("--repo-commit", required=True)
+    wb.add_argument("--trigger", required=True, choices=["manual", "schedule", "merge", "pull_request"])
+    wb.add_argument("--invariants", required=True, help="invariants.yaml path relative to --root")
+    wb.add_argument("--out-dir", type=Path, required=True, help="output directory inside --root for run artefacts")
+    wb.add_argument("--z3-key", type=Path, required=True)
+    wb.add_argument("--anchor-state", type=Path, required=True)
+    wb.add_argument("--claimant", required=True, help="person_id:role:key_pem of the run claimant")
+    wb.add_argument("--approver", action="append", required=True, help="person_id:role:key_pem of a G1 approver (repeatable)")
+    wb.add_argument("--hmac-key-file", type=Path, required=True, help="file containing >=32 bytes of W0 HMAC key")
+    wb.add_argument("--hmac-key-ref", default="local://runs/redaction-hmac")
+    wb.add_argument("--package-snapshot", type=Path, default=None)
+    wb.add_argument("--advisory-snapshot", type=Path, default=None)
+    wb.add_argument("--build-provenance", default=None)
+    wb.add_argument("--report-id", default=None)
+    wb.add_argument("--at", help="ISO 8601 timestamp (default: now)")
+    wb.add_argument("--allow-test-keys", action="store_true")
     args = parser.parse_args(argv)
     if args.command == "run":
-        from .audit import AnchorRejected, AuditConflict, AuditUnavailable, Z3Unavailable
-        from .keys.registry import parse_dt
-        from .keys.yamlstrict import StrictYAMLError
-        from .models import RecordInvalid
-        from .runs.manifest import config_path, init_run, write_run
+        from .runs.manifest import config_path
 
         try:
             config_path(args.root, args.config_dir)
         except ValueError as exc:
             parser.error(f"--config-dir: {exc}")
+    if args.command == "run" and args.action == "init":
+        from .audit import AnchorRejected, AuditConflict, AuditUnavailable, Z3Unavailable
+        from .keys.registry import parse_dt
+        from .keys.yamlstrict import StrictYAMLError
+        from .models import RecordInvalid
+        from .runs.manifest import init_run, write_run
         if args.audit_log is None and any(v for v in (args.z3_key, args.anchor_state, args.allow_test_keys, args.at)):
             parser.error("--z3-key, --anchor-state, --allow-test-keys and --at require --audit-log")
         if args.at is not None and parse_dt(args.at) is None:
@@ -100,6 +124,83 @@ def main(argv: list[str] | None = None) -> int:
                 start_audit_log(writer, record, at=at, countersigner=LocalCountersigner(args.anchor_state, z3_key))
             write_run(args.out, record)
         except (StrictYAMLError, RecordInvalid) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        except AuditConflict as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 7
+        except AnchorRejected as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 8
+        except (AuditUnavailable, Z3Unavailable) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 9
+    elif args.command == "run" and args.action == "whitebox":
+        from datetime import datetime, timezone
+
+        from .audit import AnchorRejected, AuditConflict, AuditUnavailable, LocalCountersigner, Z3Unavailable
+        from .gates import Approver
+        from .keys.registry import parse_dt, test_only_private_name
+        from .keys.yamlstrict import StrictYAMLError
+        from .models import RecordInvalid
+        from .runs.whitebox import run_whitebox
+
+        if args.at is not None and parse_dt(args.at) is None:
+            parser.error(f"--at: not a valid RFC 3339 date-time with timezone offset: {args.at!r}")
+
+        def _parse_actor_key(spec: str, flag: str) -> tuple[str, str, Any]:
+            parts = spec.split(":", 2)
+            if len(parts) != 3 or not all(parts):
+                parser.error(f"{flag} must be person_id:role:key_pem")
+            loaded, _ = load_key(Path(parts[2]), parser)
+            return parts[0], parts[1], loaded
+
+        try:
+            z3_key, _ = load_key(args.z3_key, parser)
+            if not args.allow_test_keys and test_only_private_name(z3_key) is not None:
+                parser.error("--z3-key is a published TEST ONLY key (--allow-test-keys for tests and demos)")
+            claim_id, claim_role, claim_key = _parse_actor_key(args.claimant, "--claimant")
+            approvers = [Approver(*_parse_actor_key(spec, "--approver")) for spec in args.approver]
+            hmac_key = args.hmac_key_file.read_bytes()
+            at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
+            at_dt = datetime.fromisoformat(at.replace("Z", "+00:00"))
+            try:
+                import importlib
+
+                w0_mod = importlib.import_module("vchlib.w0_inventory")
+                w1_mod = importlib.import_module("vchlib.w1_toolresults")
+                sarif_mod = importlib.import_module("vchlib.sarif")
+            except ImportError as exc:
+                print(f"vibecheck: W0/W1 scanner backend unavailable: {exc}", file=sys.stderr)
+                return 9
+
+            def _scan_w0(rec: dict[str, Any]) -> Any:
+                return w0_mod.scan_inventory(
+                    args.target, run_id=rec["run_id"], repo_commit=rec["repo_commit"],
+                    generated_at=at_dt, hmac_key=hmac_key, hmac_key_ref=args.hmac_key_ref,
+                    build_provenance=args.build_provenance,
+                )
+
+            def _scan_w1(inv_result: Any) -> tuple[Any, Any]:
+                rep = w1_mod.run_w1(
+                    args.target, inventory=inv_result,
+                    package_snapshot=args.package_snapshot, advisory_snapshot=args.advisory_snapshot,
+                    build_provenance=args.build_provenance, hmac_key=hmac_key,
+                )
+                return sarif_mod.export_sarif(rep).results, rep.gaps
+
+            run_whitebox(
+                args.root, out_dir=args.out_dir, run_id=args.run_id, repo_commit=args.repo_commit,
+                trigger=args.trigger, invariants=args.invariants, at=at,
+                claimant_id=claim_id, claimant_role=claim_role, claimant_key=claim_key,
+                approvers=approvers, countersigner=LocalCountersigner(args.anchor_state, z3_key),
+                scan_w0=_scan_w0, scan_w1=_scan_w1, config_dir=args.config_dir,
+                report_id=args.report_id, allow_test_keys=args.allow_test_keys,
+            )
+        except (StrictYAMLError, RecordInvalid, ValueError) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 3
         except FileNotFoundError as exc:
