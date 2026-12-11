@@ -220,6 +220,10 @@ class RestoreFailed(VibeCheckError):
     error_class = "RestoreFailed"
 
 
+class IntegrityError(VibeCheckError):
+    error_class = "IntegrityError"
+
+
 class StoreUnavailable(VibeCheckError):
     error_class = "StoreUnavailable"
 

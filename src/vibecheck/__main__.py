@@ -101,6 +101,53 @@ def main(argv: list[str] | None = None) -> int:
     expire.add_argument("--allow-test-keys", action="store_true")
     expire.add_argument("--json", dest="as_json", action="store_true")
 
+    r_start = run.add_parser("start", help="start an M1 orchestrated run (T-09; #151)")
+    r_start.add_argument("--state-dir", type=Path, default=Path(".vibecheck-state"), help="checkpoint and run ledger directory")
+    r_start.add_argument("--run-id", required=True)
+    r_start.add_argument("--engagement", dest="engagement_path", type=Path, required=True)
+    r_start.add_argument("--key-registry", type=Path, required=True)
+    r_start.add_argument("--toolkit", type=Path, required=True)
+    r_start.add_argument("--repo", dest="repo_path", type=Path, required=True)
+    r_start.add_argument("--commit", dest="repo_commit", required=True)
+    r_start.add_argument("--kind", dest="run_kind", choices=["initial", "followup", "regression", "lane_a"], default="initial")
+    r_start.add_argument("--sign", action="store_true", help="sign initiator_claim with --signer and --key (required except lane_a)")
+    r_start.add_argument("--signer", dest="signer_id", default=None)
+    r_start.add_argument("--key", dest="signer_key_path", type=Path, default=None)
+    r_start.add_argument("--at", default=None)
+    r_start.add_argument("--allow-test-keys", action="store_true")
+    r_start.add_argument("--json", dest="as_json", action="store_true")
+
+    r_status = run.add_parser("status", help="show status of an M1 orchestrated run (T-09; #151)")
+    r_status.add_argument("run_id")
+    r_status.add_argument("--state-dir", type=Path, default=Path(".vibecheck-state"))
+    r_status.add_argument("--exit-code", dest="use_status_exit_code", action="store_true")
+    r_status.add_argument("--json", dest="as_json", action="store_true")
+
+    r_abort = run.add_parser("abort", help="abort an M1 orchestrated run via external kill switch (T-09; #151)")
+    r_abort.add_argument("run_id")
+    r_abort.add_argument("--state-dir", type=Path, default=Path(".vibecheck-state"))
+    r_abort.add_argument("--reason", required=True)
+    r_abort.add_argument("--sign", action="store_true")
+    r_abort.add_argument("--signer", dest="signer_id", required=True)
+    r_abort.add_argument("--key", dest="signer_key_path", type=Path, required=True)
+    r_abort.add_argument("--key-registry", type=Path, required=True)
+    r_abort.add_argument("--allow-test-keys", action="store_true")
+    r_abort.add_argument("--json", dest="as_json", action="store_true")
+
+    r_resume = run.add_parser("resume", help="resume an M1 orchestrated run from its last checkpoint (T-09; #151)")
+    r_resume.add_argument("run_id")
+    r_resume.add_argument("--state-dir", type=Path, default=Path(".vibecheck-state"))
+    r_resume.add_argument("--engagement", dest="engagement_path", type=Path, required=True)
+    r_resume.add_argument("--key-registry", type=Path, required=True)
+    r_resume.add_argument("--toolkit", type=Path, required=True)
+    r_resume.add_argument("--sign", action="store_true")
+    r_resume.add_argument("--signer", dest="signer_id", default=None)
+    r_resume.add_argument("--key", dest="signer_key_path", type=Path, default=None)
+    r_resume.add_argument("--gate-record-id", default=None)
+    r_resume.add_argument("--at", default=None)
+    r_resume.add_argument("--allow-test-keys", action="store_true")
+    r_resume.add_argument("--json", dest="as_json", action="store_true")
+
     gate = commands.add_parser("gate", help="gate operations (list, verify G0a, approve G1; #145)").add_subparsers(dest="action", required=True)
     g_list = gate.add_parser("list", help="list recorded and pending gates of a run")
     g_list.add_argument("--run", dest="run_path", type=Path, required=True)
@@ -484,6 +531,90 @@ def main(argv: list[str] | None = None) -> int:
         except (AuditUnavailable, Z3Unavailable) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 9
+    elif args.command == "run" and args.action == "start":
+        import json
+
+        from .graph import start_run
+
+        rs_res = start_run(
+            state_dir=args.state_dir,
+            run_id=args.run_id,
+            engagement_path=args.engagement_path,
+            key_registry_path=args.key_registry,
+            toolkit_path=args.toolkit,
+            repo_path=args.repo_path,
+            repo_commit=args.repo_commit,
+            run_kind=args.run_kind,
+            signer_id=args.signer_id if args.sign else None,
+            signer_key_path=args.signer_key_path if args.sign else None,
+            allow_test_keys=args.allow_test_keys,
+            at=args.at,
+        )
+        if args.as_json:
+            print(json.dumps(rs_res.to_dict(), ensure_ascii=False))
+        else:
+            stream = sys.stdout if rs_res.ok else sys.stderr
+            print(f"vibecheck: {rs_res.message}", file=stream)
+        return rs_res.exit_code
+    elif args.command == "run" and args.action == "status":
+        import json
+
+        from .graph import get_run_status
+
+        rst_res = get_run_status(
+            state_dir=args.state_dir,
+            run_id=args.run_id,
+            use_status_exit_code=args.use_status_exit_code,
+        )
+        if args.as_json:
+            print(json.dumps(rst_res.to_dict(), ensure_ascii=False))
+        else:
+            stream = sys.stdout if rst_res.ok else sys.stderr
+            print(f"vibecheck: {rst_res.message}", file=stream)
+        return rst_res.exit_code
+    elif args.command == "run" and args.action == "abort":
+        import json
+
+        from .graph import abort_run
+
+        ra_res = abort_run(
+            state_dir=args.state_dir,
+            run_id=args.run_id,
+            reason=args.reason,
+            signer_id=args.signer_id,
+            signer_key_path=args.signer_key_path,
+            key_registry_path=args.key_registry,
+            allow_test_keys=args.allow_test_keys,
+        )
+        if args.as_json:
+            print(json.dumps(ra_res.to_dict(), ensure_ascii=False))
+        else:
+            stream = sys.stdout if ra_res.ok else sys.stderr
+            print(f"vibecheck: {ra_res.message}", file=stream)
+        return ra_res.exit_code
+    elif args.command == "run" and args.action == "resume":
+        import json
+
+        from .graph import resume_run
+
+        rr_res = resume_run(
+            state_dir=args.state_dir,
+            run_id=args.run_id,
+            engagement_path=args.engagement_path,
+            key_registry_path=args.key_registry,
+            toolkit_path=args.toolkit,
+            signer_id=args.signer_id if args.sign else None,
+            signer_key_path=args.signer_key_path if args.sign else None,
+            gate_record_id=args.gate_record_id,
+            allow_test_keys=args.allow_test_keys,
+            at=args.at,
+        )
+        if args.as_json:
+            print(json.dumps(rr_res.to_dict(), ensure_ascii=False))
+        else:
+            stream = sys.stdout if rr_res.ok else sys.stderr
+            print(f"vibecheck: {rr_res.message}", file=stream)
+        return rr_res.exit_code
     elif args.command == "gate" and args.action == "list":
         import json
 

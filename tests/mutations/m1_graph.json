@@ -1,0 +1,47 @@
+{
+ "tests": "tests/test_m1_graph.py",
+ "mutations": [
+  {
+   "name": "LG-09: StrictJsonSerializer allows pickle deserialization",
+   "file": "src/vibecheck/graph/lgapi.py",
+   "old": "        if type_tag not in _ALLOWED_SERIALIZER_TYPES:\n            raise IntegrityError(f\"disallowed checkpoint serialization type: {type_tag!r}\")",
+   "new": "        if False:\n            raise IntegrityError(f\"disallowed checkpoint serialization type: {type_tag!r}\")",
+   "k": "strict_json_serializer_rejects_pickle"
+  },
+  {
+   "name": "LG-09: SqliteCheckpointer skips state_sha256 integrity check",
+   "file": "src/vibecheck/graph/lgapi.py",
+   "old": "        if actual_sha != expected_sha:\n            raise IntegrityError(",
+   "new": "        if False:\n            raise IntegrityError(",
+   "k": "checkpoint_metadata_repair_and_tamper_detection"
+  },
+  {
+   "name": "N-24: start_run allows unsigned non-lane_a run",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if run_kind != \"lane_a\":\n        if not signer_id or signer_key_path is None:",
+   "new": "    if run_kind != \"lane_a\" and False:\n        if not signer_id or signer_key_path is None:",
+   "k": "n24_rejects_unsigned_and_automation_run_start"
+  },
+  {
+   "name": "N-24: _verify_human_signature allows automation account",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if _is_automation_person(person):\n        raise PolicyDenied(f\"automation account {signer_id!r} cannot sign human run initiation (N-24 / D7)\")",
+   "new": "    if False:\n        raise PolicyDenied(f\"automation account {signer_id!r} cannot sign human run initiation (N-24 / D7)\")",
+   "k": "n24_rejects_unsigned_and_automation_run_start"
+  },
+  {
+   "name": "N-15: G0a_engagement_check skips external gate record signature verification",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if gate_record_id is not None:\n            rec = ledger.load_gate_record(gate_record_id)",
+   "new": "        if False:\n            rec = ledger.load_gate_record(gate_record_id)",
+   "k": "n15_rejects_forged_or_unsigned_gate_record_on_resume"
+  },
+  {
+   "name": "M1-X4: RunLedger skips audit idempotency deduplication",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if idempotency_key in existing:\n            return False",
+   "new": "        if False:\n            return False",
+   "k": "m1_x4_kill_at_every_node_boundary_matches_baseline"
+  }
+ ]
+}

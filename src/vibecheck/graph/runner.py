@@ -1,0 +1,772 @@
+# SPDX-License-Identifier: Apache-2.0
+"""M1 Orchestration Skeleton: run_init -> G0a_engagement_check -> m1_finish (docs/08 §4.2, §7.1, T-09; #151).
+
+Notice: this module NEVER imports `langgraph`; it imports exclusively from `.lgapi`.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any, Callable, Literal
+
+from ..errors import IntegrityError, PolicyDenied, SignatureInvalid
+from ..keys import crypto, yamlstrict
+from ..keys.canonical import content_hash, signing_payload
+from ..keys.registry import (
+    REQUIRED_AUTOMATION,
+    by_fingerprint,
+    parse_dt,
+    signature_ok,
+    test_only_private_name,
+)
+from ..policy import verify_engagement
+from .lgapi import (
+    END,
+    START,
+    Checkpointer,
+    Command,
+    SqliteCheckpointer,
+    StateGraph,
+    generate_checkpoint_key,
+    interrupt,
+)
+from .state import (
+    STATUS_EXIT_CODES,
+    TERMINAL_STATUSES,
+    RunState,
+)
+
+
+def _now_iso() -> str:
+    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _is_automation_person(entry: dict[str, Any]) -> bool:
+    """Return True if a key-registry person entry represents an automation/bot account (D7 / N-24)."""
+    pid = str(entry.get("person_id", "")).strip().lower()
+    if pid in REQUIRED_AUTOMATION:
+        return True
+    for field in ("entity_type", "account_type", "kind", "type"):
+        val = str(entry.get(field, "")).strip().lower()
+        if val in {"automation", "bot", "service", "ci", "machine"}:
+            return True
+    if entry.get("automation") is True or entry.get("is_human") is False:
+        return True
+    roles = {str(r).strip().lower() for r in entry.get("roles", []) if isinstance(r, str)}
+    if "automation" in roles or "ci_bot" in roles or "z3_executor" in roles:
+        return True
+    return False
+
+
+def _find_person(registry: dict[str, Any], person_id: str) -> dict[str, Any] | None:
+    for p in registry.get("entries", []):
+        if isinstance(p, dict) and p.get("person_id") == person_id:
+            return p
+    return None
+
+
+def _load_yaml_file(path: Path) -> Any:
+    return yamlstrict.load(path.read_text(encoding="utf-8"))
+
+
+def _verify_human_signature(
+    *,
+    payload: dict[str, Any],
+    signer_id: str,
+    key_path: Path,
+    key_registry_path: Path,
+    require_roles: set[str] | None = None,
+    allow_test_keys: bool = False,
+    at: str | None = None,
+) -> dict[str, Any]:
+    """Sign `payload` with signer's Ed25519 key and verify against key-registry (D7 / N-24)."""
+    registry = _load_yaml_file(key_registry_path)
+    if not isinstance(registry, dict):
+        raise SignatureInvalid("key-registry must be a YAML mapping")
+    person = _find_person(registry, signer_id)
+    if person is None:
+        raise PolicyDenied(f"signer {signer_id!r} not found in key-registry (D7)")
+    if _is_automation_person(person):
+        raise PolicyDenied(f"automation account {signer_id!r} cannot sign human run initiation (N-24 / D7)")
+    if require_roles is not None:
+        roles = {str(r) for r in person.get("roles", []) if isinstance(r, str)}
+        if not (roles & require_roles):
+            raise PolicyDenied(f"signer {signer_id!r} lacks required role {sorted(require_roles)}")
+
+    try:
+        priv = crypto.load_private_pem(key_path)
+    except Exception as exc:
+        raise SignatureInvalid(f"failed to load signing key {key_path}: {exc}") from exc
+    if not allow_test_keys and test_only_private_name(priv) is not None:
+        raise SignatureInvalid("test_only key rejected without --allow-test-keys")
+    pub_raw = crypto.raw_public(priv)
+    fp = crypto.fingerprint(pub_raw)
+    key_entry = by_fingerprint(registry).get(fp)
+    if key_entry is None:
+        raise SignatureInvalid(f"signing key {fp} is not registered in key-registry")
+    if key_entry.get("person_id") != signer_id:
+        raise SignatureInvalid(f"signing key {fp} belongs to {key_entry.get('person_id')!r}, not {signer_id!r}")
+    if key_entry.get("revoked_at") is not None:
+        raise SignatureInvalid(f"signing key {fp} is revoked")
+
+    at_str = at or _now_iso()
+    at_dt = parse_dt(at_str) or dt.datetime.now(dt.timezone.utc)
+    raw_payload = signing_payload(payload)
+    sig_b64 = crypto.sign_bytes(priv, raw_payload)
+    sig_obj = {
+        "alg": "ed25519",
+        "signer": signer_id,
+        "key_fingerprint": fp,
+        "value": sig_b64,
+        "signed_at": at_str,
+    }
+    if not signature_ok(registry, raw_payload, sig_obj, at_dt):
+        raise SignatureInvalid("signature self-verification failed")
+    return {
+        **payload,
+        "signer": signer_id,
+        "key_fingerprint": fp,
+        "signed_at": at_str,
+        "signature": sig_obj,
+    }
+
+
+def verify_external_gate_record(
+    *,
+    gate_record: dict[str, Any] | None,
+    key_registry_path: Path,
+    expected_run_id: str,
+    at: str | None = None,
+) -> None:
+    """Verify an externally stored GateRecord against key-registry (N-15 / LG-05).
+
+    Checkpoint DB is NEVER trusted as an authorization source.
+    """
+    if not isinstance(gate_record, dict):
+        raise SignatureInvalid("signature_invalid: external gate record missing")
+    if gate_record.get("run_id") != expected_run_id:
+        raise SignatureInvalid("signature_invalid: gate record run_id mismatch")
+    sigs = gate_record.get("signatures")
+    if not isinstance(sigs, list) or not sigs:
+        raise SignatureInvalid("signature_invalid: gate record has no signatures")
+
+    registry = _load_yaml_file(key_registry_path)
+    if not isinstance(registry, dict):
+        raise SignatureInvalid("signature_invalid: key-registry invalid")
+
+    body = {k: v for k, v in gate_record.items() if k != "signatures"}
+    raw_payload = signing_payload(body)
+    at_dt = parse_dt(at) if at else dt.datetime.now(dt.timezone.utc)
+    for sig in sigs:
+        if not isinstance(sig, dict):
+            raise SignatureInvalid("signature_invalid: malformed signature entry")
+        sig_at = parse_dt(sig.get("signed_at")) or at_dt
+        if not signature_ok(registry, raw_payload, sig, sig_at):
+            raise SignatureInvalid(f"signature_invalid: Ed25519 verification failed for {sig.get('key_fingerprint')!r}")
+
+
+class RunLedger:
+    """External authoritative per-run ledger (audit log, side effects, gate records, kill switch)."""
+
+    def __init__(self, state_dir: Path, run_id: str) -> None:
+        self.run_dir = Path(state_dir) / "runs" / run_id
+        self.run_dir.mkdir(parents=True, exist_ok=True)
+        self.run_id = run_id
+
+    @property
+    def audit_path(self) -> Path:
+        return self.run_dir / "audit.jsonl"
+
+    @property
+    def side_effects_path(self) -> Path:
+        return self.run_dir / "side_effects.json"
+
+    @property
+    def snapshot_path(self) -> Path:
+        return self.run_dir / "run.json"
+
+    @property
+    def kill_switch_path(self) -> Path:
+        return self.run_dir / "kill_switch.json"
+
+    @property
+    def gates_dir(self) -> Path:
+        d = self.run_dir / "gates"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def read_audit_events(self) -> list[dict[str, Any]]:
+        if not self.audit_path.exists():
+            return []
+        out: list[dict[str, Any]] = []
+        for ln in self.audit_path.read_text(encoding="utf-8").splitlines():
+            if ln.strip():
+                out.append(json.loads(ln))
+        return out
+
+    def append_audit(self, event_type: str, idempotency_key: str, detail: dict[str, Any] | None = None) -> bool:
+        """Append an audit event deduplicated by idempotency_key (returns True if appended)."""
+        existing = {e.get("idempotency_key") for e in self.read_audit_events()}
+        if idempotency_key in existing:
+            return False
+        record = {
+            "run_id": self.run_id,
+            "event_type": event_type,
+            "idempotency_key": idempotency_key,
+            "at": _now_iso(),
+            "detail": detail or {},
+        }
+        with self.audit_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
+            fh.flush()
+        return True
+
+    def read_side_effects(self) -> dict[str, Any]:
+        if not self.side_effects_path.exists():
+            return {}
+        return dict(json.loads(self.side_effects_path.read_text(encoding="utf-8")))
+
+    def record_side_effect(self, effect_key: str, payload: dict[str, Any]) -> bool:
+        """Record a side effect idempotently (returns True if newly executed, False if already done)."""
+        effects = self.read_side_effects()
+        if effect_key in effects:
+            return False
+        effects[effect_key] = {"recorded_at": _now_iso(), "payload": payload}
+        tmp = self.side_effects_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(effects, ensure_ascii=False, sort_keys=True, indent=2), encoding="utf-8")
+        tmp.replace(self.side_effects_path)
+        return True
+
+    def write_snapshot(self, state: RunState) -> None:
+        tmp = self.snapshot_path.with_suffix(".json.tmp")
+        tmp.write_text(
+            json.dumps(state.model_dump(mode="json"), ensure_ascii=False, sort_keys=True, indent=2),
+            encoding="utf-8",
+        )
+        tmp.replace(self.snapshot_path)
+
+    def read_snapshot(self) -> RunState | None:
+        if not self.snapshot_path.exists():
+            return None
+        return RunState.model_validate(json.loads(self.snapshot_path.read_text(encoding="utf-8")))
+
+    def write_kill_switch(self, reason: str, signer: str) -> None:
+        tmp = self.kill_switch_path.with_suffix(".json.tmp")
+        tmp.write_text(
+            json.dumps({"reason": reason, "signer": signer, "at": _now_iso()}, ensure_ascii=False, sort_keys=True),
+            encoding="utf-8",
+        )
+        tmp.replace(self.kill_switch_path)
+
+    def read_kill_switch(self) -> str | None:
+        if not self.kill_switch_path.exists():
+            return None
+        data = json.loads(self.kill_switch_path.read_text(encoding="utf-8"))
+        return str(data.get("reason", "aborted"))
+
+    def store_gate_record(self, gate_record_id: str, record: dict[str, Any]) -> Path:
+        p = self.gates_dir / f"{gate_record_id}.json"
+        p.write_text(json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2), encoding="utf-8")
+        return p
+
+    def load_gate_record(self, gate_record_id: str) -> dict[str, Any] | None:
+        p = self.gates_dir / f"{gate_record_id}.json"
+        if not p.exists():
+            return None
+        return dict(json.loads(p.read_text(encoding="utf-8")))
+
+
+def _key_file(state_dir: Path) -> Path:
+    return Path(state_dir) / ".checkpoint.key"
+
+
+def load_or_create_checkpoint_key(state_dir: Path) -> bytes:
+    """Persist a 32-byte C-class checkpoint encryption key outside the checkpoint DB."""
+    Path(state_dir).mkdir(parents=True, exist_ok=True)
+    kf = _key_file(state_dir)
+    if kf.exists():
+        raw = bytes.fromhex(kf.read_text(encoding="ascii").strip())
+        if len(raw) == 32:
+            return raw
+    key = generate_checkpoint_key()
+    kf.write_text(key.hex(), encoding="ascii")
+    return key
+
+
+def default_sqlite_checkpointer(state_dir: Path, *, encrypted: bool = True) -> SqliteCheckpointer:
+    db_path = Path(state_dir) / "checkpoints.sqlite"
+    key = load_or_create_checkpoint_key(state_dir) if encrypted else None
+    return SqliteCheckpointer(db_path, encryption_key=key, durability="sync")
+
+
+def build_m1_graph(
+    *,
+    state_dir: Path,
+    engagement_path: Path,
+    key_registry_path: Path,
+    toolkit_path: Path,
+    checkpointer: Checkpointer,
+    allow_test_keys: bool = False,
+    at: str | None = None,
+    require_gate_interrupt: bool = False,
+    on_m1_finish: Callable[[RunState], None] | None = None,
+) -> Any:
+    """Assemble the M1 skeleton StateGraph: START -> run_init -> G0a_engagement_check -> m1_finish -> END."""
+
+    def node_run_init(state: RunState, _resume: Any) -> RunState:
+        ledger = RunLedger(state_dir, state.run_id)
+        ev_key = f"{state.run_id}:run_init"
+        ledger.append_audit("run_created", ev_key, {"run_kind": state.run_kind, "repo_commit": state.repo_commit})
+        audit_ids = list(state.audit_event_ids)
+        if ev_key not in audit_ids:
+            audit_ids.append(ev_key)
+        updated = state.model_copy(
+            update={"status": "RUNNING", "audit_event_ids": audit_ids, "updated_at": _now_iso()}
+        )
+        ledger.write_snapshot(updated)
+        return updated
+
+    def node_g0a_engagement_check(state: RunState, resume_val: Any) -> RunState:
+        ledger = RunLedger(state_dir, state.run_id)
+        # Always verify engagement offline (G0a).
+        res = verify_engagement(
+            engagement_path,
+            registry_path=key_registry_path,
+            toolkit_path=toolkit_path,
+            at=at,
+            allow_test_keys=allow_test_keys,
+        )
+        if not res.ok:
+            ledger.append_audit("engagement_verify_failed", f"{state.run_id}:g0a_failed", {"problems": list(res.problems)})
+            if res.exit_code == 4:
+                raise SignatureInvalid("; ".join(res.problems))
+            raise PolicyDenied("; ".join(res.problems))
+
+        eng_doc = _load_yaml_file(engagement_path)
+        eng_hash = content_hash(eng_doc)
+
+        # N-15: If gate interrupt is required (or a gate_record_id was supplied via resume/state),
+        # ALWAYS verify the external signed GateRecord; NEVER trust checkpoint state alone.
+        gate_record_id: str | None = None
+        if isinstance(resume_val, str) and resume_val.strip():
+            gate_record_id = resume_val.strip()
+        elif isinstance(resume_val, dict) and isinstance(resume_val.get("gate_record_id"), str):
+            gate_record_id = str(resume_val["gate_record_id"]).strip()
+        elif "G0a" in state.gate_records:
+            gate_record_id = state.gate_records["G0a"]
+
+        if require_gate_interrupt and gate_record_id is None:
+            interrupt(
+                {
+                    "kind": "gate",
+                    "gate": "G0a",
+                    "subject_hash": eng_hash,
+                    "deadline": None,
+                }
+            )
+
+        if gate_record_id is not None:
+            rec = ledger.load_gate_record(gate_record_id)
+            try:
+                verify_external_gate_record(
+                    gate_record=rec,
+                    key_registry_path=key_registry_path,
+                    expected_run_id=state.run_id,
+                    at=at,
+                )
+            except SignatureInvalid as exc:
+                ledger.append_audit(
+                    "signature_invalid",
+                    f"{state.run_id}:g0a_sig_invalid:{gate_record_id}",
+                    {"gate_record_id": gate_record_id, "error": str(exc)},
+                )
+                raise
+
+        ev_key = f"{state.run_id}:G0a_engagement_check"
+        ledger.append_audit("g0a_verified", ev_key, {"engagement_hash": eng_hash})
+        audit_ids = list(state.audit_event_ids)
+        if ev_key not in audit_ids:
+            audit_ids.append(ev_key)
+        gates = dict(state.gate_records)
+        if gate_record_id is not None:
+            gates["G0a"] = gate_record_id
+        updated = state.model_copy(
+            update={
+                "status": "RUNNING",
+                "engagement_hash": eng_hash,
+                "gate_records": gates,
+                "pending_interrupt": None,
+                "audit_event_ids": audit_ids,
+                "updated_at": _now_iso(),
+            }
+        )
+        ledger.write_snapshot(updated)
+        return updated
+
+    def node_m1_finish(state: RunState, _resume: Any) -> RunState:
+        ledger = RunLedger(state_dir, state.run_id)
+        artifact_payload = {
+            "run_id": state.run_id,
+            "engagement_id": state.engagement_id,
+            "run_kind": state.run_kind,
+            "repo_commit": state.repo_commit,
+            "engagement_hash": state.engagement_hash,
+            "initiator": state.initiator_claim.get("signer") if isinstance(state.initiator_claim, dict) else None,
+        }
+        artifact_hash = content_hash(artifact_payload)
+        effect_key = f"{state.run_id}:m1_finish:emit_artifact"
+        executed = ledger.record_side_effect(effect_key, {"artifact_hash": artifact_hash})
+        if executed and on_m1_finish is not None:
+            on_m1_finish(state)
+        effects = list(state.executed_side_effects)
+        if effect_key not in effects:
+            effects.append(effect_key)
+
+        ev_key = f"{state.run_id}:m1_finish"
+        ledger.append_audit("run_completed", ev_key, {"final_artifact_hash": artifact_hash})
+        audit_ids = list(state.audit_event_ids)
+        if ev_key not in audit_ids:
+            audit_ids.append(ev_key)
+
+        updated = state.model_copy(
+            update={
+                "status": "COMPLETED",
+                "executed_side_effects": effects,
+                "audit_event_ids": audit_ids,
+                "final_artifact_hash": artifact_hash,
+                "updated_at": _now_iso(),
+            }
+        )
+        ledger.write_snapshot(updated)
+        return updated
+
+    sg = StateGraph(RunState)
+    sg.add_node("run_init", node_run_init)
+    sg.add_node("G0a_engagement_check", node_g0a_engagement_check)
+    sg.add_node("m1_finish", node_m1_finish)
+    sg.add_edge(START, "run_init")
+    sg.add_edge("run_init", "G0a_engagement_check")
+    sg.add_edge("G0a_engagement_check", "m1_finish")
+    sg.add_edge("m1_finish", END)
+    return sg.compile(checkpointer=checkpointer)
+
+
+@dataclass(frozen=True)
+class RunOperationResult:
+    ok: bool
+    run_id: str
+    status: str | None
+    exit_code: int
+    message: str
+    state: dict[str, Any] | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def start_run(
+    *,
+    state_dir: Path,
+    run_id: str,
+    engagement_path: Path,
+    key_registry_path: Path,
+    toolkit_path: Path,
+    repo_path: Path,
+    repo_commit: str,
+    run_kind: Literal["initial", "followup", "regression", "lane_a"] = "initial",
+    signer_id: str | None = None,
+    signer_key_path: Path | None = None,
+    allow_test_keys: bool = False,
+    at: str | None = None,
+    checkpointer: Checkpointer | None = None,
+    stop_after_node: str | None = None,
+    require_gate_interrupt: bool = False,
+    on_m1_finish: Callable[[RunState], None] | None = None,
+) -> RunOperationResult:
+    """Create and run an M1 orchestrated run (enforcing N-24 / D7 and G0a)."""
+    # N-24 / D7: non-lane_a runs MUST be signed by a registered human.
+    initiator_claim: dict[str, Any] | None = None
+    if run_kind != "lane_a":
+        if not signer_id or signer_key_path is None:
+            return RunOperationResult(
+                ok=False,
+                run_id=run_id,
+                status=None,
+                exit_code=5,
+                message="PolicyDenied (N-24/D7): non-lane_a run start requires --sign with a human signer",
+            )
+        try:
+            initiator_claim = _verify_human_signature(
+                payload={
+                    "kind": "initiator_claim",
+                    "run_id": run_id,
+                    "run_kind": run_kind,
+                    "repo_commit": repo_commit,
+                },
+                signer_id=signer_id,
+                key_path=signer_key_path,
+                key_registry_path=key_registry_path,
+                allow_test_keys=allow_test_keys,
+                at=at,
+            )
+        except PolicyDenied as exc:
+            return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=5, message=str(exc))
+        except SignatureInvalid as exc:
+            return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=4, message=str(exc))
+
+    eng_doc = _load_yaml_file(engagement_path)
+    if not isinstance(eng_doc, dict):
+        return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=3, message="engagement must be a YAML mapping")
+    engagement_id = str(eng_doc.get("engagement_id", "eng-unknown"))
+    data_class_raw = str(eng_doc.get("data_class", "C"))
+    data_class: Literal["P", "C"] = "P" if data_class_raw == "P" else "C"
+
+    cp = checkpointer or default_sqlite_checkpointer(state_dir, encrypted=(data_class == "C"))
+    graph = build_m1_graph(
+        state_dir=state_dir,
+        engagement_path=engagement_path,
+        key_registry_path=key_registry_path,
+        toolkit_path=toolkit_path,
+        checkpointer=cp,
+        allow_test_keys=allow_test_keys,
+        at=at,
+        require_gate_interrupt=require_gate_interrupt,
+        on_m1_finish=on_m1_finish,
+    )
+    now = _now_iso()
+    initial = RunState(
+        run_id=run_id,
+        thread_id=run_id,
+        engagement_id=engagement_id,
+        run_kind=run_kind,
+        data_class=data_class,
+        repo_path=str(repo_path),
+        repo_commit=repo_commit,
+        status="RUNNING",
+        current_node="run_init",
+        initiator_claim=initiator_claim,
+        created_at=now,
+        updated_at=now,
+    )
+    ledger = RunLedger(state_dir, run_id)
+    try:
+        final_state: RunState = graph.invoke(
+            initial,
+            thread_id=run_id,
+            durability="sync",
+            stop_after_node=stop_after_node,
+            kill_check=ledger.read_kill_switch,
+        )
+    except SignatureInvalid as exc:
+        return RunOperationResult(ok=False, run_id=run_id, status="ABORTED", exit_code=4, message=str(exc))
+    except PolicyDenied as exc:
+        return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=5, message=str(exc))
+    except IntegrityError as exc:
+        return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
+
+    return RunOperationResult(
+        ok=True,
+        run_id=run_id,
+        status=final_state.status,
+        exit_code=0,
+        message=f"run {run_id} is {final_state.status}",
+        state=final_state.model_dump(mode="json"),
+    )
+
+
+def get_run_status(
+    *,
+    state_dir: Path,
+    run_id: str,
+    use_status_exit_code: bool = False,
+    checkpointer: Checkpointer | None = None,
+) -> RunOperationResult:
+    """Inspect run status without mutating checkpoints (LG-03)."""
+    ledger = RunLedger(state_dir, run_id)
+    snap = ledger.read_snapshot()
+    if snap is None and checkpointer is not None:
+        cp = checkpointer.get_latest(run_id)
+        if cp is not None:
+            snap = RunState.model_validate(cp.state)
+    if snap is None:
+        return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=6, message=f"run {run_id!r} not found")
+    code = STATUS_EXIT_CODES.get(snap.status, 15) if use_status_exit_code else 0
+    return RunOperationResult(
+        ok=True,
+        run_id=run_id,
+        status=snap.status,
+        exit_code=code,
+        message=f"run {run_id}: {snap.status} (node={snap.current_node})",
+        state=snap.model_dump(mode="json"),
+    )
+
+
+def abort_run(
+    *,
+    state_dir: Path,
+    run_id: str,
+    reason: str,
+    signer_id: str,
+    signer_key_path: Path,
+    key_registry_path: Path,
+    allow_test_keys: bool = False,
+    at: str | None = None,
+    checkpointer: Checkpointer | None = None,
+) -> RunOperationResult:
+    """Set external kill switch and transition run to ABORTED (docs/08 §4.2)."""
+    ledger = RunLedger(state_dir, run_id)
+    snap = ledger.read_snapshot()
+    if snap is None:
+        return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=6, message=f"run {run_id!r} not found")
+    if snap.status in TERMINAL_STATUSES:
+        return RunOperationResult(
+            ok=False,
+            run_id=run_id,
+            status=snap.status,
+            exit_code=7,
+            message=f"cannot abort run {run_id!r} in terminal status {snap.status}",
+        )
+    try:
+        _verify_human_signature(
+            payload={"kind": "run_abort", "run_id": run_id, "reason": reason},
+            signer_id=signer_id,
+            key_path=signer_key_path,
+            key_registry_path=key_registry_path,
+            allow_test_keys=allow_test_keys,
+            at=at,
+        )
+    except SignatureInvalid as exc:
+        return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=4, message=str(exc))
+    except PolicyDenied as exc:
+        return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=5, message=str(exc))
+
+    # Write kill switch BEFORE acquiring checkpoint lock so long-running nodes see it immediately (LG-06).
+    ledger.write_kill_switch(reason, signer_id)
+    cp = checkpointer or default_sqlite_checkpointer(state_dir, encrypted=(snap.data_class == "C"))
+    with cp.run_lock(run_id):
+        updated = snap.model_copy(update={"status": "ABORTED", "abort_reason": reason, "updated_at": _now_iso()})
+        latest = cp.get_latest(run_id)
+        cp.put(
+            thread_id=run_id,
+            node=snap.current_node,
+            next_node=END,
+            state=updated,
+            parent_checkpoint_id=latest.checkpoint_id if latest else None,
+        )
+        ledger.write_snapshot(updated)
+        ledger.append_audit("run_aborted", f"{run_id}:aborted", {"reason": reason, "signer": signer_id})
+    return RunOperationResult(
+        ok=True,
+        run_id=run_id,
+        status="ABORTED",
+        exit_code=0,
+        message=f"run {run_id} aborted: {reason}",
+        state=updated.model_dump(mode="json"),
+    )
+
+
+def resume_run(
+    *,
+    state_dir: Path,
+    run_id: str,
+    engagement_path: Path,
+    key_registry_path: Path,
+    toolkit_path: Path,
+    signer_id: str | None = None,
+    signer_key_path: Path | None = None,
+    gate_record_id: str | None = None,
+    allow_test_keys: bool = False,
+    at: str | None = None,
+    checkpointer: Checkpointer | None = None,
+    stop_after_node: str | None = None,
+    require_gate_interrupt: bool = False,
+    on_m1_finish: Callable[[RunState], None] | None = None,
+) -> RunOperationResult:
+    """Resume an interrupted/crashed/suspended/stopped run from its last synced checkpoint."""
+    ledger = RunLedger(state_dir, run_id)
+    snap = ledger.read_snapshot()
+    if snap is None:
+        return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=6, message=f"run {run_id!r} not found")
+    if snap.status in TERMINAL_STATUSES:
+        return RunOperationResult(
+            ok=False,
+            run_id=run_id,
+            status=snap.status,
+            exit_code=7,
+            message=f"cannot resume run {run_id!r} in terminal status {snap.status}",
+        )
+    if snap.status == "STOPPED":
+        if not signer_id or signer_key_path is None:
+            return RunOperationResult(
+                ok=False,
+                run_id=run_id,
+                status=snap.status,
+                exit_code=5,
+                message="resuming a STOPPED run requires test_lead signature",
+            )
+        try:
+            _verify_human_signature(
+                payload={"kind": "run_resume", "run_id": run_id},
+                signer_id=signer_id,
+                key_path=signer_key_path,
+                key_registry_path=key_registry_path,
+                require_roles={"test_lead"},
+                allow_test_keys=allow_test_keys,
+            )
+        except PolicyDenied as exc:
+            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=5, message=str(exc))
+        except SignatureInvalid as exc:
+            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=4, message=str(exc))
+    elif signer_id and signer_key_path is not None:
+        try:
+            _verify_human_signature(
+                payload={"kind": "run_resume", "run_id": run_id},
+                signer_id=signer_id,
+                key_path=signer_key_path,
+                key_registry_path=key_registry_path,
+                allow_test_keys=allow_test_keys,
+                at=at,
+            )
+        except PolicyDenied as exc:
+            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=5, message=str(exc))
+        except SignatureInvalid as exc:
+            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=4, message=str(exc))
+
+    cp = checkpointer or default_sqlite_checkpointer(state_dir, encrypted=(snap.data_class == "C"))
+    graph = build_m1_graph(
+        state_dir=state_dir,
+        engagement_path=engagement_path,
+        key_registry_path=key_registry_path,
+        toolkit_path=toolkit_path,
+        checkpointer=cp,
+        allow_test_keys=allow_test_keys,
+        at=at,
+        require_gate_interrupt=require_gate_interrupt,
+        on_m1_finish=on_m1_finish,
+    )
+    try:
+        final_state: RunState = graph.invoke(
+            Command(resume=gate_record_id),
+            thread_id=run_id,
+            durability="sync",
+            stop_after_node=stop_after_node,
+            kill_check=ledger.read_kill_switch,
+        )
+    except SignatureInvalid as exc:
+        return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=4, message=str(exc))
+    except PolicyDenied as exc:
+        return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=5, message=str(exc))
+    except IntegrityError as exc:
+        return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
+
+    return RunOperationResult(
+        ok=True,
+        run_id=run_id,
+        status=final_state.status,
+        exit_code=0,
+        message=f"run {run_id} resumed -> {final_state.status}",
+        state=final_state.model_dump(mode="json"),
+    )
