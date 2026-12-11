@@ -1102,7 +1102,7 @@ $VIBECHECK_AUDIT_ROOT/<engagement_id>/
 | U-21 | Z2 本地 RLS 測試用的 PostgreSQL 版本，以及 BaaS 認證函式的替身 | `toolkit_maintainer` | 與 migrations 相容的 PostgreSQL 主版本，鎖 digest；替身只實作「取得目前使用者 ID」一類的函式（§11.17） | M2 |
 | U-22 | 校準前 W3 每個叢集派幾位驗證者（M） | 使用者（成本）、`toolkit_maintainer` | M＝1；票只當參考意見（§11.11） | M2 |
 | U-23 | staging 使用自簽憑證時，Scope Proxy 如何信任目標（例如 ROE 宣告目標的 CA） | 資安團隊、ROE 簽署人 | 不支援：TLS 驗證失敗 → 該目標的 job `ERROR` 並列入缺口；不提供略過驗證的選項（§11.7） | M4 |
-| U-24 | 編排層保留 LangGraph，或改為自寫的狀態機（[09 BL-79](09-backlog.md)） | `toolkit_maintainer`，依 §11.21 的 spike 報告 | T-09 不開工：spike 沒有報告之前，不寫任何依賴 checkpointer 的產品程式（T-01–T-08 不受影響） | M1 |
+| U-24 | 編排層保留 LangGraph，或改為自寫的狀態機（[09 BL-79](09-backlog.md)） | `toolkit_maintainer`，依 §11.21 的 spike 報告（2026-12-11 已結案：保留 LangGraph，見 [spike 報告](evidence/langgraph-spike-2026-12-11.md)） | T-09 不開工：spike 沒有報告之前，不寫任何依賴 checkpointer 的產品程式（T-01–T-08 不受影響） | M1 |
 | U-25 | **已決定（2026-11-24，使用者）**：LangGraph spike（§11.21）的時間上限是 5 人日，由一位工程師專做；另一位照做第 1 週的工單（T-01–T-06），這些工單最多順延 5 人日（[07 §1.5](07-roadmap.md#15-人力與時程估算-h)、發現 A6）。到上限仍有必要案例沒有結果時停止並回報，由使用者決定延長或改為自寫的狀態機；不得以減少案例或放寬通過條件來趕上限 | 使用者 | 不壓縮：spike 實際用掉多少人日（至多 5），第 1 週的工單就順延多少；M1 的 12 人週不含 spike，實際用量記入 BL-63 | M1 |
 
 ## 11. 元件規格補充
@@ -2268,7 +2268,7 @@ MVP-0a 發布 `inventory.json`、`tool-results.json`、`results.sarif` 與 `stat
 
 ### 11.21 LangGraph 相容性 spike（原型關卡）[H]
 
-**為什麼要有**：本設計把權威資料都放在圖外——job 帳本、GateRecord 驗章、kill switch、每個 run 一把鎖、稽核去重（[03 §5.8](03-system-architecture.md#58-節點邊界規則)、§7.1）。這些規則幾乎都標 [H]，依據是文件，不是實測：研究階段沒有執行過任何框架程式（[證據帳本](evidence/ledger.md)的研究限制）。2026-11-22 內部審查的發現 D3 把它列為待辦（[09 BL-79](09-backlog.md)）。本節訂出 spike 要回答什麼、怎樣算通過；**本輪沒有執行 spike，也不宣稱任何一個案例已通過**。本節不對 LangGraph 的行為做新的斷言：下表「要回答的問題」欄寫的都是待驗證的事。
+**為什麼要有**：本設計把權威資料都放在圖外——job 帳本、GateRecord 驗章、kill switch、每個 run 一把鎖、稽核去重（[03 §5.8](03-system-architecture.md#58-節點邊界規則)、§7.1）。這些規則最初都標 [H]，依據是文件，不是實測：研究階段沒有執行過任何框架程式（[證據帳本](evidence/ledger.md)的研究限制）。2026-11-22 內部審查的發現 D3 把它列為待辦（[09 BL-79](09-backlog.md)）。本節訂出 spike 要回答什麼、怎樣算通過；**2026-12-11 已依本節於 PostgresSaver 與 SqliteSaver 完成實測（30/30 通過，U-24 結論保留 LangGraph），詳見 [LangGraph 相容性 spike 報告](evidence/langgraph-spike-2026-12-11.md)**。
 
 **做法**：
 

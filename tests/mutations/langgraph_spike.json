@@ -93,25 +93,25 @@
    "k": "never_lets_a_checkpoint_overwrite"
   },
   {
-   "name": "the section claims the spike passed",
+   "name": "the section drops the link to the spike report",
    "file": "docs/08-implementation-spec.md",
-   "old": "**本輪沒有執行 spike，也不宣稱任何一個案例已通過**",
-   "new": "本輪的 spike 已通過",
-   "k": "does_not_claim_the_spike_was_run"
+   "old": "詳見 [LangGraph 相容性 spike 報告](evidence/langgraph-spike-2026-12-11.md)",
+   "new": "詳見內部筆記",
+   "k": "links_the_spike_report"
   },
   {
    "name": "the spike replaces the T-09 acceptance",
    "file": "docs/08-implementation-spec.md",
    "old": "T-09 的驗收（N-15、逐節點 kill 與 resume）仍要在產品程式上重跑，spike 的結果不能代替它。",
    "new": "",
-   "k": "does_not_claim_the_spike_was_run"
+   "k": "links_the_spike_report"
   },
   {
    "name": "the section tags a claim as verified",
    "file": "docs/08-implementation-spec.md",
    "old": "- 拋棄式程式，不進產品；",
    "new": "- 拋棄式程式 [V]，不進產品；",
-   "k": "does_not_claim_the_spike_was_run"
+   "k": "links_the_spike_report"
   },
   {
    "name": "T-09 may start without the spike",
@@ -149,25 +149,25 @@
    "k": "before_the_first_checkpointer_ticket"
   },
   {
-   "name": "BL-79 says done",
+   "name": "BL-79 drops the spike report reference",
    "file": "docs/09-backlog.md",
-   "old": "| 規格已訂；spike 未執行，相容性假設仍未經驗證 |",
-   "new": "| 已完成 |",
-   "k": "say_specified_not_run"
+   "old": "| 已完成（2026-12-11）：PostgresSaver 與 SqliteSaver 30/30 通過，U-24 決定保留 LangGraph（[spike 報告](evidence/langgraph-spike-2026-12-11.md)）；T-09 產品驗收另計 |",
+   "new": "| 待辦 |",
+   "k": "record_the_spike_result"
   },
   {
    "name": "BL-79 source is ambiguous again",
    "file": "docs/09-backlog.md",
    "old": "；不是同日設計決定的 D3）",
    "new": "）",
-   "k": "say_specified_not_run"
+   "k": "record_the_spike_result"
   },
   {
-   "name": "the finding says verified",
+   "name": "the finding drops the spike report link",
    "file": "docs/evidence/findings-2026-11-22.md",
-   "old": "相容性仍是 **[推測]**（沒有執行過 LangGraph）",
-   "new": "相容性已驗證",
-   "k": "say_specified_not_run"
+   "old": "見 [langgraph-spike-2026-12-11.md](langgraph-spike-2026-12-11.md)",
+   "new": "未驗證",
+   "k": "record_the_spike_result"
   },
   {
    "name": "08 calls SqliteSaver test-only again",

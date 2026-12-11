@@ -117,14 +117,19 @@ def test_the_recovery_direction_never_lets_a_checkpoint_overwrite_the_records():
     assert "不能反過來覆寫" in rec and "`FAILED`" in rec
 
 
-def test_the_section_does_not_claim_the_spike_was_run():
+def test_the_section_links_the_spike_report_and_keeps_t09_acceptance():
     sec = section()
-    assert "**本輪沒有執行 spike，也不宣稱任何一個案例已通過**" in sec
-    assert "不對 LangGraph 的行為做新的斷言" in sec
+    assert "evidence/langgraph-spike-2026-12-11.md" in sec
+    assert "保留 LangGraph" in sec
     assert "spike 的結果不能代替它" in sec
     # the section adds no verified-evidence tag of its own
     assert "[V]" not in sec and "[E:" not in sec
-    assert not list((ROOT / "docs" / "evidence").glob("*langgraph*")), "a spike report exists; update the statuses"
+    reports = list((ROOT / "docs" / "evidence").glob("*langgraph*"))
+    assert len(reports) == 1
+    rep_text = reports[0].read_text(encoding="utf-8")
+    for i in range(1, 16):
+        assert f"| LG-{i:02d} |" in rep_text
+    assert "PostgresSaver" in rep_text and "SqliteSaver" in rep_text and "保留 LangGraph" in rep_text
 
 
 def test_the_plan_puts_the_spike_before_the_first_checkpointer_ticket():
@@ -140,13 +145,13 @@ def test_the_plan_puts_the_spike_before_the_first_checkpointer_ticket():
     assert "BL-79" in order and "M1-X11" in order and "08 §11.21" in order
 
 
-def test_the_backlog_and_the_findings_say_specified_not_run():
+def test_the_backlog_and_the_findings_record_the_spike_result():
     bl = row("docs/09-backlog.md", "| BL-79 |")
     assert ANCHOR in bl and "M1-X11" in bl and "U-24" in bl
-    assert "T-09 開工之前" in bl and bl.rstrip().endswith("| 規格已訂；spike 未執行，相容性假設仍未經驗證 |")
+    assert "T-09 開工之前" in bl and "evidence/langgraph-spike-2026-12-11.md" in bl and "保留 LangGraph" in bl
     assert "不是同日設計決定的 D3" in bl      # the same day's design decision D3 is a different thing
     d3 = row("docs/evidence/findings-2026-11-22.md", "| D3 |")
-    assert "規格已訂、spike 未執行" in d3 and "08 §11.21" in d3 and "沒有執行過 LangGraph" in d3
+    assert "langgraph-spike-2026-12-11.md" in d3 and "08 U-24" in d3 and "保留 LangGraph" in d3
     assert "15 個必要案例" in d3 and len(cases()) == 15
 
 
