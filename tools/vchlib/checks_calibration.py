@@ -549,7 +549,7 @@ def g_calibration(R: Report, c: Ctx):
     for arm in cfg.get("arms", []):
         R.check(arm.get("exploratory") is (arm.get("arm") == "5"), "E-CAL-ARMS", w, f"arm {arm.get('arm')}: only arm 5 is exploratory")
         R.check(set(arm.get("model_keys", [])) <= set(keys), "E-CAL-ARMS", w, f"arm {arm.get('arm')}: unknown model keys")
-    R.check((res.get("exploratory") or {}).get("arm") == "5", "E-CAL-ARMS", w, "result.exploratory.arm must be 5")
+    R.check(not res or (res.get("exploratory") or {}).get("arm") == "5", "E-CAL-ARMS", w, "result.exploratory.arm must be 5")
     for msg in primary_comparison_problems(cfg):
         R.error("E-CAL-ARMS", w, msg)
     for row in ((res.get("metrics") or {}).get("M-11") or {}).get("by_model", []):

@@ -1,0 +1,61 @@
+{
+ "tests": "tests/test_lite_init_doctor.py",
+ "mutations": [
+  {
+   "name": "init silently defaults unmarked mode instead of fail-closed",
+   "file": "src/vibecheck/lite.py",
+   "old": "    if mode is None:\n        raise ModeRequiredError(DATA_CLASS_GUIDANCE)",
+   "new": "    if mode is None:\n        mode = \"public\"",
+   "k": "without_mode_fails_closed"
+  },
+  {
+   "name": "init overwrites an existing configuration directory",
+   "file": "src/vibecheck/lite.py",
+   "old": "    if (config_dir / \"key-registry.yaml\").exists() or (config_dir / \"engagement.yaml\").exists():\n        raise DirectoryExistsError(",
+   "new": "    if False:\n        raise DirectoryExistsError(",
+   "k": "refuses_overwrite_existing_dir"
+  },
+  {
+   "name": "init allows private keys inside config_dir",
+   "file": "src/vibecheck/lite.py",
+   "old": "    if key_resolved == cfg_resolved or key_resolved.is_relative_to(cfg_resolved):\n        raise KeyLocationError(",
+   "new": "    if False:\n        raise KeyLocationError(",
+   "k": "refuses_key_dir_inside_config_dir"
+  },
+  {
+   "name": "init signs engagement without operator confirmation",
+   "file": "src/vibecheck/lite.py",
+   "old": "    if not confirm:\n        raise ConfirmationRequiredError(",
+   "new": "    if False:\n        raise ConfirmationRequiredError(",
+   "k": "unconfirmed_draft"
+  },
+  {
+   "name": "init writes unencrypted private keys",
+   "file": "src/vibecheck/lite.py",
+   "old": "        serialization.BestAvailableEncryption(passphrase),",
+   "new": "        serialization.NoEncryption(),",
+   "k": "generates_three_encrypted_keys"
+  },
+  {
+   "name": "doctor accepts unencrypted private keys",
+   "file": "src/vibecheck/lite.py",
+   "old": "        if not crypto.is_encrypted_pem(raw):\n            checks.append(DoctorCheck(f\"key:{label}\", \"fail\", 5, f\"private key is NOT encrypted: {path}\"))",
+   "new": "        if False:\n            checks.append(DoctorCheck(f\"key:{label}\", \"fail\", 5, f\"private key is NOT encrypted: {path}\"))",
+   "k": "catches_unencrypted_key"
+  },
+  {
+   "name": "doctor ignores config_pins tampering",
+   "file": "src/vibecheck/lite.py",
+   "old": "            if pins.get(key) != actual:\n                pin_mismatches.append(f\"{key} (expected {pins.get(key)}, got {actual})\")",
+   "new": "            if False:\n                pin_mismatches.append(f\"{key} (expected {pins.get(key)}, got {actual})\")",
+   "k": "tampered_config_pin"
+  },
+  {
+   "name": "doctor returns 0 when container runtime is missing",
+   "file": "src/vibecheck/lite.py",
+   "old": "    elif require_container:\n        checks.append(DoctorCheck(\n            \"container_runtime\",\n            \"fail\",\n            9,",
+   "new": "    elif require_container:\n        checks.append(DoctorCheck(\n            \"container_runtime\",\n            \"ok\",\n            0,",
+   "k": "healthy_bundle_and_container_checks"
+  }
+ ]
+}
