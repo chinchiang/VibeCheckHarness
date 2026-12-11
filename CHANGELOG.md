@@ -8,9 +8,9 @@
 
 LangGraph spike 完成後（[spike 報告](docs/evidence/langgraph-spike-2026-12-11.md)），09 的 BL-79 與 findings 的 D3 改為已完成，但兩個文件測試沒有同步，`main` 的 CI 因此失敗。
 
-- `docs/evidence/findings-2026-11-22.md` 的圖例統計改為 ✅ 17、⚠️ 22（D3 由 ⚠️ 改為 ✅）。
+- findings 圖例的統計（✅ 17、⚠️ 22）與 `typing_ratchet.json` 的錨點已由 #149 的提交更正，這裡不重複。
 - `tests/test_docs_review_2026_11_22.py`：BL-79 的斷言改為「已完成（2026-12-11）」、30/30 與 spike 報告連結，並確認報告檔存在；沒有放寬，仍釘住該列的狀態文字。
-- 突變清單：`docs_review_2026_11_22.json` 新增 2 項；`typing_ratchet.json` 的統計錨點更新。
+- 突變清單：`docs_review_2026_11_22.json` 新增 2 項。
 
 ## 驗證器：設定檔的檔案參照也可相對於設定目錄（2026-12-11，Issue #144）
 

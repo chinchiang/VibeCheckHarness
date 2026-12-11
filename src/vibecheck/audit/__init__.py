@@ -4,7 +4,9 @@
 from .countersign import (AnchorCountersigner, AnchorRejected, CountersignRequest, CountersignResponse, LocalCountersigner,
                           Z3Unavailable)
 from .subprocess_z3 import SubprocessCountersigner
+from .verify import AuditVerifyResult, verify_audit_log
 from .writer import AuditConflict, AuditUnavailable, AuditWriter
 
-__all__ = ["AnchorCountersigner", "AnchorRejected", "AuditConflict", "AuditUnavailable", "AuditWriter", "CountersignRequest",
-           "CountersignResponse", "LocalCountersigner", "SubprocessCountersigner", "Z3Unavailable"]
+__all__ = ["AnchorCountersigner", "AnchorRejected", "AuditConflict", "AuditUnavailable", "AuditVerifyResult",
+           "AuditWriter", "CountersignRequest", "CountersignResponse", "LocalCountersigner", "SubprocessCountersigner",
+           "Z3Unavailable", "verify_audit_log"]

@@ -1,0 +1,54 @@
+{
+ "tests": "tests/test_m1_errors_audit_licenses.py",
+ "mutations": [
+  {
+   "name": "StrictYAMLConfigError signed flag does not return exit code 4",
+   "file": "src/vibecheck/errors.py",
+   "old": "        if self._signed and self.error_class in (\"StrictYAMLError\", \"StrictJSONError\"):\n            return 4",
+   "new": "        if False:\n            return 4",
+   "k": "error_exit_codes"
+  },
+  {
+   "name": "audit verify skips prev_hash chain check",
+   "file": "src/vibecheck/audit/verify.py",
+   "old": "        if event.get(\"prev_hash\") != want_prev:\n            problems.append(f\"line {idx}: prev_hash mismatch (got {event.get('prev_hash')!r}, expected {want_prev!r})\")",
+   "new": "        if False:\n            problems.append(f\"line {idx}: prev_hash mismatch (got {event.get('prev_hash')!r}, expected {want_prev!r})\")",
+   "k": "n22_detects_1000"
+  },
+  {
+   "name": "audit verify skips z3_countersignature verification",
+   "file": "src/vibecheck/audit/verify.py",
+   "old": "                if not signature_ok(registry, crypto.anchor_payload(event), cs, ev_ts, need_role=\"z3_executor\"):\n                    problems.append(f\"line {idx}: invalid z3_countersignature on audit_anchor\")",
+   "new": "                if False:\n                    problems.append(f\"line {idx}: invalid z3_countersignature on audit_anchor\")",
+   "k": "n22_detects_1000"
+  },
+  {
+   "name": "audit verify allows CR line endings",
+   "file": "src/vibecheck/audit/verify.py",
+   "old": "        if \"\\r\" in raw_line:\n            problems.append(f\"line {idx}: contains CR (\\\\r); audit logs must use LF line endings only\")",
+   "new": "        if False:\n            problems.append(f\"line {idx}: contains CR (\\\\r); audit logs must use LF line endings only\")",
+   "k": "n22_detects_1000"
+  },
+  {
+   "name": "licenses check allows unregistered dependencies (N-29)",
+   "file": "src/vibecheck/licenses.py",
+   "old": "        if pkg.normalized not in comps:\n            problems.append(f\"unregistered dependency {pkg.name!r} is missing from {licenses_path.name} (N-29)\")",
+   "new": "        if False:\n            problems.append(f\"unregistered dependency {pkg.name!r} is missing from {licenses_path.name} (N-29)\")",
+   "k": "enforces_n29_and_m1x7"
+  },
+  {
+   "name": "licenses check allows compromised LiteLLM 1.82.7/1.82.8 (M1-X7)",
+   "file": "src/vibecheck/licenses.py",
+   "old": "        if banned is not None and pkg.version in banned:\n            problems.append(f\"forbidden compromised package version: {pkg.name}=={pkg.version} (M1-X7)\")",
+   "new": "        if False:\n            problems.append(f\"forbidden compromised package version: {pkg.name}=={pkg.version} (M1-X7)\")",
+   "k": "enforces_n29_and_m1x7"
+  },
+  {
+   "name": "licenses check ignores require_hashes",
+   "file": "src/vibecheck/licenses.py",
+   "old": "        if require_hashes and not pkg.hashes:\n            problems.append(f\"dependency {pkg.name!r} has no --hash=sha256:... digest\")",
+   "new": "        if False:\n            problems.append(f\"dependency {pkg.name!r} has no --hash=sha256:... digest\")",
+   "k": "enforces_n29_and_m1x7"
+  }
+ ]
+}
