@@ -1,0 +1,47 @@
+{
+ "tests": "tests/test_m2_w4_reporter.py",
+ "mutations": [
+  {
+   "name": "§11.17: W4 property test skips lockfile check (no_lockfile -> MANUAL)",
+   "file": "src/vibecheck/nodes/w4_local.py",
+   "old": "    if not has_lockfile(repo_root):\n        return W4TestResult(\n            test_id=job_id,",
+   "new": "    if False:\n        return W4TestResult(\n            test_id=job_id,",
+   "k": "w4_lockfile_manual_rls"
+  },
+  {
+   "name": "§11.17: W4 local RLS ignores missing ENABLE ROW LEVEL SECURITY",
+   "file": "src/vibecheck/nodes/w4_local.py",
+   "old": "    if has_enable_rls and has_policy:",
+   "new": "    if True:",
+   "k": "w4_lockfile_manual_rls"
+  },
+  {
+   "name": "§11.17: W4 fake-model guard ignores prompt-injected tool execution",
+   "file": "src/vibecheck/nodes/w4_local.py",
+   "old": "    if injected_executed:\n        return W4TestResult(",
+   "new": "    if False:\n        return W4TestResult(",
+   "k": "w4_lockfile_manual_rls"
+  },
+  {
+   "name": "§11.17: narrative linter allows forbidden safety claims",
+   "file": "src/vibecheck/reporter/linter.py",
+   "old": "        if phrase.lower() in lowered:\n            violations.append(f\"forbidden safety claim detected: {phrase!r}\")",
+   "new": "        if False:\n            violations.append(f\"forbidden safety claim detected: {phrase!r}\")",
+   "k": "narrative_linter_blocks"
+  },
+  {
+   "name": "§11.17: narrative linter allows unknown cluster_id",
+   "file": "src/vibecheck/reporter/linter.py",
+   "old": "            if cid not in valid_cluster_ids:\n                violations.append(f\"unknown cluster_id referenced in narrative: {cid!r}\")",
+   "new": "            if False:\n                violations.append(f\"unknown cluster_id referenced in narrative: {cid!r}\")",
+   "k": "narrative_linter_blocks"
+  },
+  {
+   "name": "§4.2: report skeleton includes REJECTED entries even when include_rejected=False",
+   "file": "src/vibecheck/reporter/exporter.py",
+   "old": "        if status == \"REJECTED\" and not include_rejected:\n            continue",
+   "new": "        if False:\n            continue",
+   "k": "cli_report_show_and_export"
+  }
+ ]
+}

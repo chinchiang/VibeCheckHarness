@@ -257,6 +257,20 @@ def main(argv: list[str] | None = None) -> int:
     rep_wd.add_argument("--allow-test-keys", action="store_true")
     rep_wd.add_argument("--json", dest="as_json", action="store_true")
 
+    rep_show = rep_cmd.add_parser("show", help="show white-box report summary for a run (docs/08 §4.2; #162)")
+    rep_show.add_argument("run_id")
+    rep_show.add_argument("--state-dir", type=Path, default=Path(".vibecheck-state"))
+    rep_show.add_argument("--json", dest="as_json", action="store_true")
+
+    rep_exp = rep_cmd.add_parser("export", help="export white-box report in json, sarif, or markdown (docs/08 §4.2; #162)")
+    rep_exp.add_argument("run_id")
+    rep_exp.add_argument("--state-dir", type=Path, default=Path(".vibecheck-state"))
+    rep_exp.add_argument("--format", dest="fmt", required=True, choices=["json", "sarif", "markdown", "html"])
+    rep_exp.add_argument("--out", dest="out_dir", type=Path, required=True)
+    rep_exp.add_argument("--include-rejected", action="store_true")
+    rep_exp.add_argument("--include-pass", action="store_true")
+    rep_exp.add_argument("--json", dest="as_json", action="store_true")
+
     keys_cmd = commands.add_parser("keys", help="key registry operations (impact, verify, show, fingerprint)").add_subparsers(dest="action", required=True)
     keys_imp = keys_cmd.add_parser("impact", help="list signed documents, runs, and reports affected by a key fingerprint (BL-53)")
     keys_imp.add_argument("--root", type=Path, required=True, help="bundle directory to scan")
@@ -914,6 +928,37 @@ def main(argv: list[str] | None = None) -> int:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 6
         return 0
+    elif args.command == "report" and args.action == "show":
+        import json
+
+        from .reporter import show_report_for_run
+
+        rsh_res = show_report_for_run(args.state_dir, args.run_id)
+        if args.as_json:
+            print(json.dumps(rsh_res.to_dict(), ensure_ascii=False))
+        else:
+            stream = sys.stdout if rsh_res.ok else sys.stderr
+            print(f"vibecheck: {rsh_res.message}", file=stream)
+        return rsh_res.exit_code
+    elif args.command == "report" and args.action == "export":
+        import json
+
+        from .reporter import export_report_for_run
+
+        rexp_res = export_report_for_run(
+            state_dir=args.state_dir,
+            run_id=args.run_id,
+            fmt=args.fmt,
+            out_dir=args.out_dir,
+            include_rejected=args.include_rejected,
+            include_pass=args.include_pass,
+        )
+        if args.as_json:
+            print(json.dumps(rexp_res.to_dict(), ensure_ascii=False))
+        else:
+            stream = sys.stdout if rexp_res.ok else sys.stderr
+            print(f"vibecheck: {rexp_res.message}", file=stream)
+        return rexp_res.exit_code
     elif args.command == "keys" and args.action == "impact":
         import json
 
