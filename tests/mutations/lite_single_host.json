@@ -249,8 +249,8 @@
   {
    "name": "07 claims it runs",
    "file": "docs/07-roadmap.md",
-   "old": "尚未實作：這是規格，CLI 與單機部署要到 MVP-0 才寫；各平台 keychain 與容器執行環境的相容性沒有實測過 [A]。",
-   "new": "",
+   "old": "；作業系統 keychain 沒有實作（金鑰以通行碼加密的金鑰檔保存），各平台容器執行環境的相容性沒有實測過 [A]。",
+   "new": "。",
    "k": "six_decisions"
   },
   {
@@ -263,7 +263,7 @@
   {
    "name": "09 BL-70 still open",
    "file": "docs/09-backlog.md",
-   "old": "規格已訂、validator 已檢查；CLI 與單機部署未實作，沒有單機 profile 的完整範例 |",
+   "old": "規格已訂、validator 已檢查；`vibecheck init`／`doctor` 已實作（`src/vibecheck/lite.py`，#144）。未實作：作業系統 keychain（金鑰以通行碼加密的金鑰檔保存）；各平台容器的相容性未實測；`docs/examples` 沒有單機 profile 的完整範例 |",
    "new": "待辦 |",
    "k": "point_at_the_specification"
   },

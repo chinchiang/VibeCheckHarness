@@ -180,6 +180,8 @@ def test_the_open_design_items_are_on_the_backlog():
     assert "LangGraph checkpoint 的 spike" in row and "| 已完成（2026-12-11）：" in row and "spike 未執行" not in row
     assert "30/30 通過" in row and "(evidence/langgraph-spike-2026-12-11.md)" in row
     assert (ROOT / "docs" / "evidence" / "langgraph-spike-2026-12-11.md").is_file()
-    # BL-78 was specified on 2026-11-23 (tests/test_interface_contracts.py); it stays on the backlog as not implemented
+    # BL-78 was specified on 2026-11-23 (tests/test_interface_contracts.py); the four are implemented in part (2026-12),
+    # and it stays on the backlog: the row names the gaps and the values are still unmeasured
     row = next(ln for ln in s.splitlines() if ln.startswith("| BL-78 |"))
-    assert "fencing token" in row and "| 介面已訂；未實作，數值待實測 |" in row and "已完成" not in row
+    assert "fencing token" in row and "| M1 | 介面已訂；四項都已有實作（" in row and "已完成" not in row
+    assert "缺口見 BL-29、BL-31、BL-36" in row and row.endswith("副簽逾時的數值待實測 |")

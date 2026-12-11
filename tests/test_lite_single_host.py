@@ -178,13 +178,13 @@ def test_07_states_the_six_decisions_and_the_first_slice():
     rows = [ln.split("|")[1].strip() for ln in sec.splitlines() if ln.startswith("| ") and not ln.startswith("| 要決定的事")]
     assert rows == ["根金鑰與人員金鑰是否同一把", "KMS 的本機替代", "副簽行程的隔離", "macOS／Windows 的 Z2", "checkpointer", "套件 registry"]
     assert "**確定性最小切片（MVP-0a）**" in sec and "W0＋W1＋SARIF" in sec and "沒有任何 LLM 呼叫" in sec
-    assert "尚未實作" in sec and "沒有實測過 [A]" in sec           # a specification, not a claim that it runs
+    assert "`vibecheck doctor` 已實作" in sec and "keychain 沒有實作" in sec and "沒有實測過 [A]" in sec           # a specification, not a claim that it runs
 
 
 def test_the_other_documents_point_at_the_specification():
     assert "單機 profile（`deployment_profile: single_host`" in text("docs/02-methodology.md")
     row = next(ln for ln in text("docs/09-backlog.md").splitlines() if ln.startswith("| BL-70 |"))
-    assert "08 §11.20" in row and "規格已訂" in row and "未實作" in row and "| 待辦 |" not in row
+    assert "08 §11.20" in row and "規格已訂" in row and "`doctor` 已實作" in row and "keychain" in row and "未實測" in row and "| 待辦 |" not in row
     a03 = text("docs/03-system-architecture.md")
     assert "`deployment_profile`（選用" in a03 and "`audit_anchor`（`E-REPORT-ANCHOR`）" in a03
     table = text("docs/schemas/README.md")

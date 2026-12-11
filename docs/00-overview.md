@@ -2,11 +2,11 @@
 
 > 這份總覽給第一次讀的人：這套工具包要做什麼、流程怎麼走、哪些步驟是程式、哪些是 LLM、哪些一定要人，以及依角色該先讀哪幾份文件。細節都在後面的文件裡，這裡只放連結，不重複規則。標記說明見 [README](../README.md#標記說明)。
 >
-> **狀態**：設計文件 v0.5（第十四輪審查與 2026-11-22 內部審查後，裁決規則版本 `05-v0.18`）。工具包**部分實作**：repo 內有資料模型、驗證程式與參考演算法（`tools/vchlib`）、MVP-0a 的確定性本機掃描（`vibecheck-mvp0a`，[mvp0a-local](mvp0a-local.md)），以及 runtime（`src/vibecheck`）的一部分——run 紀錄與 `vibecheck run init`、稽核寫入與錨定、G0a／G1 的關卡紀錄、W1 工具結果進入 run、Z3 的 job 帳本與派送日誌、金鑰與正規化、由 schema 產生的模型。LangGraph 流程、所有用到 LLM 的節點、W0／W2～W5 在 run 內的串接、黑箱階段（B0～B6）、Scope Proxy、Sandbox 與 Model Gateway 都還沒有；各項的狀態見 [09 待辦清單](09-backlog.md) 與 GitHub Issues。
+> **狀態**：設計文件 v0.5（第十四輪審查與 2026-11-22 內部審查後，裁決規則版本 `05-v0.18`）。工具包**部分實作**：repo 內有資料模型、驗證程式與參考演算法（`tools/vchlib`）、MVP-0a 的確定性本機掃描（`vibecheck-mvp0a`，[mvp0a-local](mvp0a-local.md)），以及 runtime（`src/vibecheck`）的一部分——run 紀錄與 `vibecheck run init`、稽核寫入、錨定與驗證、G0a／G1 的關卡紀錄、確定性的白箱流程（`vibecheck run whitebox`：W0 盤點、W1 工具結果、W3 規則式裁決、W5 報告清單與 SARIF）、`vibecheck init`／`doctor`（單機部署）、營運指令（報告撤回、金鑰外洩影響清單、委任到期）、Z3 的 job 帳本與派送日誌、錨點副簽（同行程與子行程）、內容儲存（CAS）、政策檢查、Sandbox Runner、Model Gateway 的前置檢查與快取（只有錄製回放，沒有接真實的模型供應商）、自測骨架、金鑰與正規化、由 schema 產生的模型，以及編排層的骨架（`run start`／`status`／`abort`／`resume`；目前是自製的最小狀態圖與 checkpointer，還沒有接上 LangGraph 套件，它寫的稽核檔也還不是 03 §13 的稽核鏈）。所有用到 LLM 的節點、W2、W4、黑箱階段（B0～B6）、Scope Proxy、Blackboard、三區部署都還沒有；各項的狀態見 [09 待辦清單](09-backlog.md) 與 GitHub Issues。
 
 ## 1. 它是什麼、不是什麼
 
-**定位**（第十二輪第二次外部審查）：**針對 AI 生成應用的安全測試控制框架**。`lite` 給單人開發者做白箱快速檢查（MVP-0 的預設入口；單機部署 profile 的規格在 [08 §11.20](08-implementation-spec.md#1120-lite-的單機部署-profile-與-vibecheck-inith)，尚未實作，[07 §1.3](07-roadmap.md#13-lite-的使用者-pilot-與降階路徑-h)）；`team`／`full` 給企業與供應鏈評估，治理要求（職責分離、多人關卡、簽章與錨定）都在這兩個等級。Supabase、Firebase 等託管 DB 通常無法快照還原，這類目標的黑箱測試預期只有 S0／S1（[06 §3](06-security-legal-limitations.md#3-做不到不承諾的事) #36）。
+**定位**（第十二輪第二次外部審查）：**針對 AI 生成應用的安全測試控制框架**。`lite` 給單人開發者做白箱快速檢查（MVP-0 的預設入口；單機部署 profile 的規格在 [08 §11.20](08-implementation-spec.md#1120-lite-的單機部署-profile-與-vibecheck-inith)，`vibecheck init`／`doctor` 與確定性的白箱流程已有，含 LLM 的完整流程尚未實作，[07 §1.3](07-roadmap.md#13-lite-的使用者-pilot-與降階路徑-h)）；`team`／`full` 給企業與供應鏈評估，治理要求（職責分離、多人關卡、簽章與錨定）都在這兩個等級。Supabase、Firebase 等託管 DB 通常無法快照還原，這類目標的黑箱測試預期只有 S0／S1（[06 §3](06-security-legal-limitations.md#3-做不到不承諾的事) #36）。
 
 **VibeCheck Harness 是**一套防禦性的測試方法與系統架構，對象是 AI 生成（vibe-coded）的 Web／API 應用與含 LLM 功能的應用：
 - **先白箱**：多個來自不同廠商的 LLM 各自獨立審查程式碼，再由不同家族的模型交叉驗證。

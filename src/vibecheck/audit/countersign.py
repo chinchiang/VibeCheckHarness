@@ -116,6 +116,23 @@ class LocalCountersigner:
         except AuditUnavailable as error:
             raise Z3Unavailable(str(error)) from error
 
+    def seed(self, engagement_counters: dict[str, int], timeout_s: float = 10.0) -> None:
+        """Create the state file with the last anchor number each engagement has already used, signed like any other
+        state. This is the only way to start numbering above zero: `_load` refuses a state file this key did not sign.
+        It never replaces a state file: one that exists holds numbers that were given out."""
+        from .writer import AuditUnavailable, _locked
+
+        if not all(isinstance(eid, str) and eid and isinstance(n, int) and not isinstance(n, bool) and n >= 0
+                   for eid, n in engagement_counters.items()):
+            raise ValueError("seed takes {engagement_id: last anchor_counter used}, each a non-negative integer")
+        try:
+            with _locked(self._path.with_suffix(self._path.suffix + ".lock"), timeout_s):
+                if self._path.exists():
+                    raise FileExistsError(f"{self._path}: a countersigner state file exists; not replacing it")
+                self._save({"version": STATE_VERSION, "engagements": dict(engagement_counters), "runs": {}})
+        except AuditUnavailable as error:
+            raise Z3Unavailable(str(error)) from error
+
     def _answer(self, request: CountersignRequest, state: dict[str, Any]) -> tuple[CountersignResponse, dict[str, Any]]:
         draft, rid, eid = request.draft_anchor_event, request.run_id, request.engagement_id
         payload = draft.get("payload") if isinstance(draft, dict) else None
