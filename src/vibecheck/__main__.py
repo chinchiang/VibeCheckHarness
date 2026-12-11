@@ -152,6 +152,14 @@ def main(argv: list[str] | None = None) -> int:
     r_resume.add_argument("--allow-test-keys", action="store_true")
     r_resume.add_argument("--json", dest="as_json", action="store_true")
 
+    r_est = run.add_parser("estimate", help="estimate calls, tokens, and USD cost before running (docs/08 §11.12; #159)")
+    r_est.add_argument("--engagement", dest="engagement_path", type=Path, required=True)
+    r_est.add_argument("--models", dest="models_path", type=Path, default=None, help="path to models.yaml (default: sibling of --engagement)")
+    r_est.add_argument("--repo", dest="repo_path", type=Path, required=True)
+    r_est.add_argument("--commit", dest="repo_commit", required=True)
+    r_est.add_argument("--slices", dest="slice_count_override", type=int, default=None)
+    r_est.add_argument("--json", dest="as_json", action="store_true")
+
     gate = commands.add_parser("gate", help="gate operations (list, verify G0a, approve G1; #145)").add_subparsers(dest="action", required=True)
     g_list = gate.add_parser("list", help="list recorded and pending gates of a run")
     g_list.add_argument("--run", dest="run_path", type=Path, required=True)
@@ -629,6 +637,31 @@ def main(argv: list[str] | None = None) -> int:
             stream = sys.stdout if rr_res.ok else sys.stderr
             print(f"vibecheck: {rr_res.message}", file=stream)
         return rr_res.exit_code
+    elif args.command == "run" and args.action == "estimate":
+        import json
+
+        from .runs.estimate import estimate_run_cost
+
+        models_p = args.models_path or (args.engagement_path.parent / "models.yaml")
+        est_res = estimate_run_cost(
+            engagement_path=args.engagement_path,
+            models_path=models_p,
+            repo_path=args.repo_path,
+            repo_commit=args.repo_commit,
+            slice_count_override=args.slice_count_override,
+        )
+        if args.as_json:
+            print(json.dumps(est_res.to_dict(), ensure_ascii=False))
+        else:
+            stream = sys.stdout if est_res.ok else sys.stderr
+            print(
+                f"vibecheck: estimate slices={est_res.slice_count} cost=${est_res.estimated_cost_usd:.4f} "
+                f"mode={est_res.pricing_mode} ok={est_res.ok}",
+                file=stream,
+            )
+            for est_err in est_res.exceeded:
+                print(f"  - {est_err}", file=sys.stderr)
+        return est_res.exit_code
     elif args.command == "gate" and args.action == "list":
         import json
 

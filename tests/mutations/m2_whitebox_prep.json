@@ -1,0 +1,54 @@
+{
+ "tests": "tests/test_m2_whitebox_prep.py",
+ "mutations": [
+  {
+   "name": "§11.3: slicer omits redaction_map_sha256 from slice_id",
+   "file": "src/vibecheck/slicer/slicer.py",
+   "old": "        \"redaction_map_sha256\": redaction_map_sha256,\n        \"prompt_template_sha256\": prompt_template_sha256,",
+   "new": "        \"redaction_map_sha256\": \"fixed\",\n        \"prompt_template_sha256\": prompt_template_sha256,",
+   "k": "slicer_equivalence_units"
+  },
+  {
+   "name": "§11.2: toolresult accepts non-fail SARIF kind",
+   "file": "src/vibecheck/toolresult/normalize.py",
+   "old": "            if res_kind != \"fail\":\n                continue",
+   "new": "            if False:\n                continue",
+   "k": "toolresult_normalization"
+  },
+  {
+   "name": "§11.2: toolresult skips deduplication",
+   "file": "src/vibecheck/toolresult/normalize.py",
+   "old": "            if dedup_key in seen_dedup:\n                continue",
+   "new": "            if False:\n                continue",
+   "k": "toolresult_normalization"
+  },
+  {
+   "name": "§11.2: classify_tool_corroboration ignores tool_version mismatch",
+   "file": "src/vibecheck/toolresult/normalize.py",
+   "old": "            and row.get(\"tool_version\") == result.tool_version",
+   "new": "            and True",
+   "k": "toolresult_normalization"
+  },
+  {
+   "name": "§11.2: clusterer puts tool_only initiating report into sarif_refs",
+   "file": "src/vibecheck/cluster/clusterer.py",
+   "old": "            for tr in t_matches[1:]:\n                if tr.adapter != primary.adapter and tr.sarif_ref and tr.sarif_ref not in report_refs:",
+   "new": "            for tr in t_matches:\n                if tr.sarif_ref:",
+   "k": "clusterer_tool_only"
+  },
+  {
+   "name": "§11.12: run estimate ignores missing cloud pricing (E-ENG-PRICING)",
+   "file": "src/vibecheck/runs/estimate.py",
+   "old": "        if info.source == \"missing\":\n            exceeded.append(f\"E-ENG-PRICING: cloud model {mk!r} has pricing=null and no budgets.price_assumptions\")",
+   "new": "        if False:\n            exceeded.append(f\"E-ENG-PRICING: cloud model {mk!r} has pricing=null and no budgets.price_assumptions\")",
+   "k": "run_estimate_budget_cap"
+  },
+  {
+   "name": "§11.12: run estimate ignores run_total max_cost_usd cap",
+   "file": "src/vibecheck/runs/estimate.py",
+   "old": "    elif total_usd > cap_usd:\n        exceeded.append(f\"estimated cost ${total_usd:.4f} exceeds budgets.run_total.max_cost_usd ${cap_usd:.4f}\")",
+   "new": "    elif False:\n        exceeded.append(f\"estimated cost ${total_usd:.4f} exceeds budgets.run_total.max_cost_usd ${cap_usd:.4f}\")",
+   "k": "run_estimate_budget_cap"
+  }
+ ]
+}
