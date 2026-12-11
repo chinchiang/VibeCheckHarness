@@ -185,6 +185,21 @@ def main(argv: list[str] | None = None) -> int:
     keys_imp.add_argument("--root", type=Path, required=True, help="bundle directory to scan")
     keys_imp.add_argument("--fingerprint", required=True, help="Ed25519 key fingerprint (ed25519:SHA256:...)")
     keys_imp.add_argument("--json", dest="as_json", action="store_true")
+
+    aud_cmd = commands.add_parser("audit", help="audit log verification (T-05; #149)").add_subparsers(dest="action", required=True)
+    aud_ver = aud_cmd.add_parser("verify", help="verify audit hash chain and Z3 anchor countersignatures (docs/08 §4.2)")
+    aud_ver.add_argument("--log", dest="log_path", type=Path, required=True, help="path to the audit JSONL file")
+    aud_ver.add_argument("--key-registry", type=Path, default=None, help="optional key-registry.yaml to verify signatures")
+    aud_ver.add_argument("--toolkit", type=Path, default=None, help="optional toolkit.yaml to verify key-registry root pin")
+    aud_ver.add_argument("--run", dest="run_path", type=Path, default=None, help="optional run record JSON to cross-check audit_anchors")
+    aud_ver.add_argument("--json", dest="as_json", action="store_true")
+
+    lic_cmd = commands.add_parser("licenses", help="supply-chain license registry checks (T-01; #149)").add_subparsers(dest="action", required=True)
+    lic_chk = lic_cmd.add_parser("check", help="verify lockfile dependencies against licenses.yaml (N-29, M1-X7)")
+    lic_chk.add_argument("--lock", dest="lock_path", type=Path, default=Path("requirements.txt"), help="lockfile or requirements.txt path")
+    lic_chk.add_argument("--licenses", dest="licenses_path", type=Path, default=Path("docs/examples/licenses.yaml"), help="licenses.yaml path")
+    lic_chk.add_argument("--require-hashes", action="store_true", help="require --hash=sha256:... on every locked dependency")
+    lic_chk.add_argument("--json", dest="as_json", action="store_true")
     args = parser.parse_args(argv)
     if args.command == "run" and args.action in ("init", "whitebox"):
         from .runs.manifest import config_path
@@ -629,6 +644,49 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  - {hit.path} [{hit.kind}] {hit.role_or_event} run={hit.run_id or '-'} id={hit.record_id or '-'}")
             print(imp.recovery_guidance)
         return 0
+    elif args.command == "audit" and args.action == "verify":
+        import json
+
+        from .audit import verify_audit_log
+        from .keys import jsonstrict, yamlstrict
+        from .keys.yamlstrict import StrictYAMLError
+
+        try:
+            reg_doc = yamlstrict.load(args.key_registry.read_text(encoding="utf-8")) if args.key_registry is not None else None
+            tk_doc = yamlstrict.load(args.toolkit.read_text(encoding="utf-8")) if args.toolkit is not None else None
+            run_doc = jsonstrict.loads(args.run_path.read_text(encoding="utf-8")) if args.run_path is not None else None
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        except (StrictYAMLError, ValueError) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 4 if args.key_registry is not None else 3
+
+        aud_res = verify_audit_log(args.log_path, registry=reg_doc, toolkit=tk_doc, run_record=run_doc)
+        if args.as_json:
+            print(json.dumps(aud_res.to_dict(), ensure_ascii=False))
+        else:
+            if aud_res.ok:
+                print(f"OK: {aud_res.events_checked} events, {aud_res.anchors_checked} anchors verified")
+            else:
+                for p in aud_res.problems:
+                    print(f"FAIL: {p}", file=sys.stderr)
+        return aud_res.exit_code
+    elif args.command == "licenses" and args.action == "check":
+        import json
+
+        from .licenses import check_licenses
+
+        lic_res = check_licenses(args.lock_path, args.licenses_path, require_hashes=args.require_hashes)
+        if args.as_json:
+            print(json.dumps(lic_res.to_dict(), ensure_ascii=False))
+        else:
+            if lic_res.ok:
+                print(f"OK: {lic_res.packages_checked} dependencies verified against {args.licenses_path}")
+            else:
+                for p in lic_res.problems:
+                    print(f"FAIL: {p}", file=sys.stderr)
+        return lic_res.exit_code
     return 0
 
 
