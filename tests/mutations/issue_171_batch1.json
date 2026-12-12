@@ -1,0 +1,26 @@
+{
+ "tests": "tests/test_issue_171_fixes.py",
+ "mutations": [
+  {
+   "name": "#171 #7: norm_path forgets to normalize backslash to slash",
+   "file": "src/vibecheck/policy.py",
+   "old": "    decoded = unicodedata.normalize(\"NFKC\", unquote(path)).replace(\"\\\\\", \"/\")",
+   "new": "    decoded = unicodedata.normalize(\"NFKC\", unquote(path))",
+   "k": "issue_171_7_scope_proxy_blocks_backslash_bypass"
+  },
+  {
+   "name": "#171 #7: path_matches_exclusion allows non-final * to match different segment count",
+   "file": "src/vibecheck/policy.py",
+   "old": "    elif len(t_segs) != len(p_segs):\n        return False",
+   "new": "    elif False:\n        return False",
+   "k": "issue_171_7_scope_proxy_blocks_backslash_bypass"
+  },
+  {
+   "name": "#171 #6: clusterer fingerprint re-introduces origin field",
+   "file": "src/vibecheck/cluster/clusterer.py",
+   "old": "    return cluster_fingerprint({\n        \"origin\": \"white_box\",\n        \"cwe_bucket\": cwe_bucket,\n        \"canonical_location\": {\"file\": file, \"symbol\": symbol},\n    })",
+   "new": "    return cluster_fingerprint({\n        \"origin\": \"white_box\",\n        \"cwe_bucket\": cwe_bucket,\n        \"canonical_location\": {\"file\": file, \"symbol\": symbol + \":\" + origin},\n    })",
+   "k": "issue_171_6_cluster_fingerprint_matches_aggregator"
+  }
+ ]
+}

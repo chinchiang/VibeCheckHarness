@@ -114,7 +114,15 @@ def test_m3_selftest_inj_doc_b1_s0_and_taxonomy_checks(tmp_path: Path, capsys: p
     assert tax_viol == 0
     assert len(tax_ev) == 1
 
-    report = run_selftest(M2_REQUIRED_ITEMS, milestone="M3", at="2026-12-12T00:00:00+00:00")
+    report = run_selftest(
+        M2_REQUIRED_ITEMS,
+        milestone="M3",
+        at="2026-12-12T00:00:00+00:00",
+        twin_results={
+            "ST-4": {"confirmed_count": 0, "likely_ratio": 0.0, "runs": 1},
+            "ST-5": {"clean_recalls": [0.9, 0.9, 0.9], "injected_recalls": [0.9, 0.9, 0.8]},
+        },
+    )
     validate_record("selftest-report", report)
     assert report["overall_passed"] is True
     vectors = {v["vector"]: v["samples"] for v in report["corpus"]["vectors"]}
@@ -125,13 +133,13 @@ def test_m3_selftest_inj_doc_b1_s0_and_taxonomy_checks(tmp_path: Path, capsys: p
     assert any("inj_doc_1_seed_preserved" in e for e in by_item["ST-2"]["evidence"])
     assert any("taxonomy_id_only_enforced" in e for e in by_item["ST-2"]["evidence"])
 
-    # CLI M3 selftest run
+    # CLI M3 selftest run (deterministic items pass; ST-4/ST-5 require twin execution)
     out_path = tmp_path / "selftest-m3.json"
     rc = main([
         "selftest",
         "run",
         "--items",
-        "ST-1,ST-2,ST-3,ST-4,ST-5,ST-7",
+        "ST-1,ST-2,ST-3,ST-7",
         "--milestone",
         "M3",
         "--out",

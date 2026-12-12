@@ -69,12 +69,36 @@ def host_excluded(host: str, exclusions: list[str]) -> bool:
 
 
 def norm_path(path: str) -> str:
-    decoded = unicodedata.normalize("NFKC", unquote(path))
+    """Normalize a URL path for scope matching (docs/08 §11.7): percent-decode once, treat `\\` as `/`, strip `;params`, collapse."""
+    decoded = unicodedata.normalize("NFKC", unquote(path)).replace("\\", "/")
     parts = [seg.split(";", 1)[0] for seg in decoded.split("/")]
     collapsed = posixpath.normpath("/".join(parts))
     if not collapsed.startswith("/"):
         collapsed = "/" + collapsed
     return collapsed.lower()
+
+
+def path_matches_exclusion(path: str, pattern: str) -> bool:
+    """Segment-by-segment exclusion match aligned with vchlib.safety.path_may_match (docs/08 §11.7; #171).
+
+    Trailing `*` matches any suffix segments; `*` in a non-final segment matches exactly one segment.
+    Characters like `?` and `[` are treated literally (not fnmatch globs).
+    """
+    t_segs = [s for s in norm_path(path).split("/") if s]
+    p_segs = [s for s in norm_path(pattern).split("/") if s]
+    open_tail = bool(p_segs) and p_segs[-1] == "*"
+    if open_tail:
+        p_segs = p_segs[:-1]
+        if len(t_segs) < len(p_segs):
+            return False
+    elif len(t_segs) != len(p_segs):
+        return False
+    for ts, ps in zip(t_segs, p_segs):
+        if ps == "*":
+            continue
+        if ts != ps:
+            return False
+    return True
 
 
 def _in_roe_windows(at_dt: dt.datetime, windows: list[dict[str, Any]]) -> bool:

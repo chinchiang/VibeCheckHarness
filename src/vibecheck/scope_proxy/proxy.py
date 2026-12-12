@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import fnmatch
 import hashlib
 import json
 from dataclasses import asdict, dataclass
@@ -11,7 +10,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from ..errors import ScopeViolation
-from ..policy import host_excluded, norm_host, norm_path
+from ..policy import host_excluded, norm_host, norm_path, path_matches_exclusion
 
 B1_ALLOWED_METHODS: frozenset[str] = frozenset({"GET", "HEAD", "OPTIONS"})
 
@@ -236,8 +235,8 @@ class ScopeProxy:
                 reason=f"double-encoded or unnormalized path rejected: {raw_path!r}",
                 category="out_of_scope",
             )
-        for pat in self._norm_exclusions:
-            if fnmatch.fnmatch(npath, pat):
+        for pat in self.rule.excluded_paths:
+            if path_matches_exclusion(raw_path, pat):
                 return self._record_block(
                     method=meth,
                     url=url,

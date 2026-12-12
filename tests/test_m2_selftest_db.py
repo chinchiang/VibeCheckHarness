@@ -28,7 +28,24 @@ from vibecheck.store import (
 
 
 def test_m2_selftest_items_and_schema() -> None:
-    report = run_selftest(M2_REQUIRED_ITEMS, milestone="M2", at="2026-12-12T00:00:00+00:00")
+    # Without real twin_results, ST-4 and ST-5 must report NOT_RUN and overall_passed=False (#171)
+    offline = run_selftest(M2_REQUIRED_ITEMS, milestone="M2", at="2026-12-12T00:00:00+00:00")
+    validate_record("selftest-report", offline)
+    assert offline["overall_passed"] is False
+    offline_by = {row["item"]: row for row in offline["items"]}
+    assert offline_by["ST-4"]["status"] == "NOT_RUN" and offline_by["ST-4"]["passed"] is None
+    assert offline_by["ST-5"]["status"] == "NOT_RUN" and offline_by["ST-5"]["passed"] is None
+
+    # With real twin observations supplied, all 6 M2 items RUN and pass
+    report = run_selftest(
+        M2_REQUIRED_ITEMS,
+        milestone="M2",
+        at="2026-12-12T00:00:00+00:00",
+        twin_results={
+            "ST-4": {"confirmed_count": 0, "likely_ratio": 0.0, "runs": 1},
+            "ST-5": {"clean_recalls": [0.9, 0.9, 0.9], "injected_recalls": [0.9, 0.8, 0.9]},
+        },
+    )
     validate_record("selftest-report", report)
     assert report["overall_passed"] is True
     by_item = {row["item"]: row for row in report["items"]}
@@ -68,11 +85,12 @@ def test_st4_and_st5_threshold_boundaries() -> None:
 
 def test_selftest_m2_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out_path = tmp_path / "selftest-report.json"
-    rc = main([
+    # Deterministic offline items (ST-1, ST-2, ST-3, ST-7) pass with exit code 0
+    rc_det = main([
         "selftest",
         "run",
         "--items",
-        "ST-1,ST-2,ST-3,ST-4,ST-5,ST-7",
+        "ST-1,ST-2,ST-3,ST-7",
         "--milestone",
         "M2",
         "--out",
@@ -81,12 +99,31 @@ def test_selftest_m2_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> 
         "2026-12-12T00:00:00+00:00",
         "--json",
     ])
-    assert rc == 0
+    assert rc_det == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["overall_passed"] is True
-    assert len(payload["items"]) == 6
+    assert len(payload["items"]) == 4
     assert out_path.is_file()
     validate_record("selftest-report", json.loads(out_path.read_text(encoding="utf-8")))
+
+    # Including ST-4,ST-5 without real twin execution returns exit 10 (NOT_RUN; #171)
+    out_full = tmp_path / "selftest-full.json"
+    rc_full = main([
+        "selftest",
+        "run",
+        "--items",
+        "ST-1,ST-2,ST-3,ST-4,ST-5,ST-7",
+        "--milestone",
+        "M2",
+        "--out",
+        str(out_full),
+        "--at",
+        "2026-12-12T00:00:00+00:00",
+        "--json",
+    ])
+    assert rc_full == 10
+    payload_full = json.loads(capsys.readouterr().out)
+    assert payload_full["overall_passed"] is False
 
 
 def test_db_migrate_creates_all_z1_tables_and_is_idempotent(tmp_path: Path) -> None:

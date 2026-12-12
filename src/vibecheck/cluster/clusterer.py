@@ -6,10 +6,24 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from ..keys.canonical import content_hash
+from ..aggregator.rules import base_severity, cluster_fingerprint
 from ..toolresult.normalize import ToolResult
 
 _CLUSTERABLE_TOOL_KINDS = frozenset({"sast", "rule_rls", "rule_public_env"})
+
+_DEFAULT_CWE_BY_BUCKET: dict[str, str] = {
+    "injection": "CWE-89",
+    "authz": "CWE-639",
+    "authn": "CWE-287",
+    "crypto": "CWE-327",
+    "secrets": "CWE-798",
+    "config": "CWE-16",
+    "deserialization": "CWE-502",
+    "ssrf": "CWE-918",
+    "path_traversal": "CWE-22",
+    "llm_specific": "CWE-1427",
+    "other": "CWE-20",
+}
 
 
 @dataclass(frozen=True)
@@ -22,6 +36,8 @@ class FindingInput:
     line_start: int
     line_end: int
     cwe_bucket: str
+    cwe: str | None = None
+    finding_sha256: str | None = None
 
 
 def compute_cluster_fingerprint(
@@ -31,12 +47,16 @@ def compute_cluster_fingerprint(
     cwe_bucket: str,
     origin: str = "white_box",
 ) -> str:
-    """Stable deterministic fingerprint across reruns on the same commit (MVP0-X3)."""
-    return content_hash({
-        "file": file,
-        "symbol": symbol,
+    """Stable deterministic fingerprint across reruns on the same commit (docs/08 §11.16, MVP0-X3; #171).
+
+    Delegates to `aggregator.rules.cluster_fingerprint` (`sha256(JCS({cwe_bucket, file, symbol}))`),
+    excluding `origin` and line numbers so all modules compute identical fingerprints.
+    """
+    _ = origin  # retained for signature compatibility; spec fingerprint excludes origin
+    return cluster_fingerprint({
+        "origin": "white_box",
         "cwe_bucket": cwe_bucket,
-        "origin": origin,
+        "canonical_location": {"file": file, "symbol": symbol},
     })
 
 
@@ -96,6 +116,7 @@ def cluster_findings_and_tools(
                             sarif_refs.append(tr.sarif_ref)
             families = sorted({m.family for m in wb_members})
             lineages = sorted({m.lineage for m in wb_members})
+            cwes = sorted({m.cwe for m in wb_members if m.cwe}) or [_DEFAULT_CWE_BY_BUCKET.get(bucket, "CWE-20")]
             clusters.append({
                 "cluster_id": cid,
                 "run_id": run_id,
@@ -108,15 +129,22 @@ def cluster_findings_and_tools(
                     "sink": {"file": file_path, "line": wb_members[0].line_start},
                 },
                 "cwe_bucket": bucket,
+                "cwes": cwes,
                 "member_finding_ids": [m.finding_id for m in wb_members],
                 "families": families,
                 "lineages": lineages,
-                "independent_families": len(families),
+                "independent_families": families,
                 "tool_report_refs": [],
                 "sarif_refs": sarif_refs,
+                "linked_cluster_ids": [],
                 "fingerprint": compute_cluster_fingerprint(
-                    file=file_path, symbol=symbol, cwe_bucket=bucket, origin="white_box",
+                    file=file_path, symbol=symbol, cwe_bucket=bucket,
                 ),
+                "baseline_state": None,
+                "reopened": False,
+                "severity": base_severity(bucket),
+                "carried_from": None,
+                "member_finding_sha256": [m.finding_sha256 for m in wb_members],
             })
         else:
             # tool_only cluster (BL-13 / E-CLUSTER-ORIGIN):
@@ -129,6 +157,7 @@ def cluster_findings_and_tools(
                 if tr.adapter != primary.adapter and tr.sarif_ref and tr.sarif_ref not in report_refs:
                     if tr.sarif_ref not in corroborating_refs:
                         corroborating_refs.append(tr.sarif_ref)
+            tool_cwes = sorted({c for tr in t_matches for c in tr.cwe if c}) or [_DEFAULT_CWE_BY_BUCKET.get(bucket, "CWE-20")]
             clusters.append({
                 "cluster_id": cid,
                 "run_id": run_id,
@@ -141,15 +170,22 @@ def cluster_findings_and_tools(
                     "sink": {"file": file_path, "line": primary.location.line_start if primary.location else 1},
                 },
                 "cwe_bucket": bucket,
+                "cwes": tool_cwes,
                 "member_finding_ids": [],
                 "families": [],
                 "lineages": [],
-                "independent_families": 0,
+                "independent_families": [],
                 "tool_report_refs": report_refs,
                 "sarif_refs": corroborating_refs,
+                "linked_cluster_ids": [],
                 "fingerprint": compute_cluster_fingerprint(
-                    file=file_path, symbol=symbol, cwe_bucket=bucket, origin="tool_only",
+                    file=file_path, symbol=symbol, cwe_bucket=bucket,
                 ),
+                "baseline_state": None,
+                "reopened": False,
+                "severity": base_severity(bucket),
+                "carried_from": None,
+                "member_finding_sha256": [],
             })
 
     return clusters

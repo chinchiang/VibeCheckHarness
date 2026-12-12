@@ -47,14 +47,15 @@ def test_w4_lockfile_manual_rls_fake_model_and_property_adapters(tmp_path: Path)
     spec = build_w4_property_spec(job_id="J-2", repo_root=locked, adapter="fast_check:property", target_test="tests/inv.test.ts")
     assert isinstance(spec, SandboxSpec) and spec.limits.network == "none"
 
-    # Local RLS test: missing RLS -> FAIL (E_proof); enabled + policy -> PASS (E_pass)
+    # Local RLS static SQL check NEVER fabricates E_proof or E_pass without disposable PostgreSQL (#171)
     rls_fail = run_w4_local_rls_test(
         test_id="RLS-1",
         repo_root=locked,
         table_name="public.invoices",
         migration_sql="CREATE TABLE public.invoices (id uuid primary key, tenant_id uuid);",
     )
-    assert rls_fail.status == "FAIL" and rls_fail.evidence_class == "E_proof"
+    assert rls_fail.status == "MANUAL" and rls_fail.evidence_class == "E_inc"
+    assert rls_fail.positive_control_passed is False
 
     rls_pass = run_w4_local_rls_test(
         test_id="RLS-2",
@@ -66,7 +67,8 @@ def test_w4_lockfile_manual_rls_fake_model_and_property_adapters(tmp_path: Path)
             "CREATE POLICY tenant_iso ON public.invoices USING (tenant_id = auth.uid());\n"
         ),
     )
-    assert rls_pass.status == "PASS" and rls_pass.evidence_class == "E_pass"
+    assert rls_pass.status == "MANUAL" and rls_pass.evidence_class is None
+    assert rls_pass.positive_control_passed is False
 
     # Fake-model tool guard (Example B support-agent-app: refund(order_id))
     auth_call: dict[str, Any] = {"tool": "refund", "order_id": "ord-1", "human_confirmed": True}
