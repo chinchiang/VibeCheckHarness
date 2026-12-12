@@ -9,6 +9,13 @@ from .exporter import (
     render_whitebox_markdown,
     show_report_for_run,
 )
+from .g07_pilot import (
+    G07_REQUIRED_APPS,
+    G07_REQUIRED_TOOLS,
+    G07CellMetric,
+    G07PilotReport,
+    build_g07_pilot_report,
+)
 from .linter import FORBIDDEN_CLAIMS, LintResult, lint_narrative
 from .pytm_export import (
     PYTM_UNSUPPORTED_SCHEMES,
@@ -20,11 +27,16 @@ from .pytm_export import (
 
 __all__ = [
     "FORBIDDEN_CLAIMS",
+    "G07_REQUIRED_APPS",
+    "G07_REQUIRED_TOOLS",
     "PYTM_UNSUPPORTED_SCHEMES",
+    "G07CellMetric",
+    "G07PilotReport",
     "G08ComparisonReport",
     "LintResult",
     "PytmExportResult",
     "ReportOpResult",
+    "build_g07_pilot_report",
     "build_whitebox_report_skeleton",
     "compare_b2_and_pytm_recall",
     "export_dfd_to_pytm",

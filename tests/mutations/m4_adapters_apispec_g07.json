@@ -1,0 +1,33 @@
+{
+ "tests": "tests/test_m4_adapters_apispec_g07.py",
+ "mutations": [
+  {
+   "name": "M4-X9: AdapterRegistry allows registering legal-gated k6:threshold",
+   "file": "src/vibecheck/adapters/base.py",
+   "old": "        if adapter.adapter_id in LEGAL_GATE_UNREGISTERED:\n            raise PolicyDenied(",
+   "new": "        if False:\n            raise PolicyDenied(",
+   "k": "k6_legal_gate_exclusion"
+  },
+  {
+   "name": "04 §4.3: NucleiSignedAdapter skips signed template_sha256 check",
+   "file": "src/vibecheck/adapters/blackbox.py",
+   "old": "        if not tpl_path or not _SHA256_RE.match(tpl_sha):\n            raise PolicyDenied(",
+   "new": "        if False:\n            raise PolicyDenied(",
+   "k": "all_four_blackbox_adapters_render_and_parse"
+  },
+  {
+   "name": "§11.10: apispec drafter omits security requirement on auth_required endpoint",
+   "file": "src/vibecheck/apispec/draft.py",
+   "old": "            \"security\": [{auth_scheme_name: []}] if auth_required else [],",
+   "new": "            \"security\": [],",
+   "k": "apispec_draft_openapi_includes_security"
+  },
+  {
+   "name": "M4-X6: G-07 pilot report ignores missing required app:tool coverage",
+   "file": "src/vibecheck/reporter/g07_pilot.py",
+   "old": "    if missing_pairs:\n        raise ValueError(f\"G-07 pilot report missing required app:tool coverage: {missing_pairs}\")",
+   "new": "    if False:\n        raise ValueError(f\"G-07 pilot report missing required app:tool coverage: {missing_pairs}\")",
+   "k": "g07_pilot_report_requires_all_3_apps"
+  }
+ ]
+}
