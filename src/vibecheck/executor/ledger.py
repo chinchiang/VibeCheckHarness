@@ -14,6 +14,9 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..errors import JobAlreadyExecuted as _BaseJobAlreadyExecuted
+from ..errors import StaleLease
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS job_ledger (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -36,11 +39,7 @@ CREATE TRIGGER IF NOT EXISTS job_ledger_no_delete BEFORE DELETE ON job_ledger
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
 
-class StaleLease(Exception):
-    """The job is held under a live lease by someone else, or this lease is no longer the ledger's current one."""
-
-
-class JobAlreadyExecuted(Exception):
+class JobAlreadyExecuted(_BaseJobAlreadyExecuted):
     """Not a failure: the job finished before, and `result_ref` is the recorded result to use instead of running it again."""
 
     def __init__(self, run_id: str, job_id: str, result_ref: str | None) -> None:

@@ -38,6 +38,7 @@ from typing import Any, Protocol
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from ..errors import VibeCheckError, Z3Unavailable
 from ..keys import crypto, jsonstrict
 
 REJECTIONS = ("chain_mismatch", "counter_regression", "unknown_run", "malformed_request")
@@ -53,17 +54,15 @@ def event_line(event: dict[str, Any]) -> str:
     return json.dumps(event, ensure_ascii=False, separators=(",", ":"))
 
 
-class AnchorRejected(Exception):
+class AnchorRejected(VibeCheckError):
     """The countersigner refused the anchor; asking again gives the same answer (docs/08 section 6.1)."""
+
+    error_class = "AnchorRejected"
 
     def __init__(self, reason: str, detail: str) -> None:
         assert reason in REJECTIONS, reason
         super().__init__(f"{reason}: {detail}")
         self.reason, self.detail = reason, detail
-
-
-class Z3Unavailable(Exception):
-    """The countersigner could not be reached or its state could not be read or written; the request may be retried."""
 
 
 @dataclass(frozen=True)

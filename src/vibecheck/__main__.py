@@ -445,7 +445,7 @@ def main(argv: list[str] | None = None) -> int:
             return 7
         except AnchorRejected as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
-            return 8
+            return 9
         except (AuditUnavailable, Z3Unavailable) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 9
@@ -527,7 +527,7 @@ def main(argv: list[str] | None = None) -> int:
             return 7
         except AnchorRejected as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
-            return 8
+            return 9
         except (AuditUnavailable, Z3Unavailable) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 9
@@ -568,7 +568,7 @@ def main(argv: list[str] | None = None) -> int:
             return 7
         except AnchorRejected as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
-            return 8
+            return 9
         except (AuditUnavailable, Z3Unavailable) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 9
@@ -613,7 +613,7 @@ def main(argv: list[str] | None = None) -> int:
             return 7
         except AnchorRejected as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
-            return 8
+            return 9
         except (AuditUnavailable, Z3Unavailable) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 9
@@ -801,7 +801,7 @@ def main(argv: list[str] | None = None) -> int:
             return 7
         except AnchorRejected as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
-            return 8
+            return 9
         except (AuditUnavailable, Z3Unavailable) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 9

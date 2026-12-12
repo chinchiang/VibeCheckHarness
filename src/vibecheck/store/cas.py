@@ -60,20 +60,10 @@ _REF_KEY_FILE = "refs.key"
 _REF_MAC_CONTEXT = b"vibecheck-cas-ref-v1\n"
 
 
-class CasError(Exception):
-    """Base error for ContentStore operations."""
-
-
-class NotFound(CasError):
-    """Object does not exist in this engagement's CAS (or its KEK was destroyed)."""
-
-
-class ReferenceExpired(CasError):
-    """Hash is not authorization: `run_id` has no active (non-revoked, non-expired) lifecycle reference."""
-
-
-class IntegrityError(CasError):
-    """Ciphertext authentication failed or recomputed plaintext SHA-256 does not match the ref."""
+from ..errors import CasError as CasError
+from ..errors import IntegrityError as IntegrityError
+from ..errors import NotFound as NotFound
+from ..errors import ReferenceExpired as ReferenceExpired
 
 
 @dataclass(frozen=True)

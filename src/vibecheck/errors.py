@@ -220,8 +220,34 @@ class RestoreFailed(VibeCheckError):
     error_class = "RestoreFailed"
 
 
-class IntegrityError(VibeCheckError):
+class CasError(VibeCheckError):
+    """Base error for ContentStore operations."""
+
+    error_class = "StoreUnavailable"
+
+
+class NotFound(CasError):
+    """Object does not exist in this engagement's CAS (or its KEK was destroyed)."""
+
+    error_class = "NotFound"
+
+
+class ReferenceExpired(CasError):
+    """Hash is not authorization: `run_id` has no active (non-revoked, non-expired) lifecycle reference."""
+
+    error_class = "ReferenceExpired"
+
+
+class IntegrityError(CasError):
+    """Ciphertext authentication failed or recomputed plaintext SHA-256 does not match the ref."""
+
     error_class = "IntegrityError"
+
+
+class Z3Unavailable(VibeCheckError):
+    """The countersigner could not be reached or its state could not be read or written; the request may be retried."""
+
+    error_class = "Z3Unavailable"
 
 
 class StoreUnavailable(VibeCheckError):
