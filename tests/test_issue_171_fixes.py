@@ -151,9 +151,10 @@ def test_issue_171_7_scope_proxy_blocks_backslash_bypass_and_uses_segment_matchi
     assert path_matches_exclusion("/api/v1/v2/secret", "/api/*/secret") is False
     assert path_matches_exclusion("/api/v1/secret/extra", "/api/*/secret") is False
 
-    # Characters like `[` and `?` are treated literally, not fnmatch globs
-    assert path_matches_exclusion("/literal/a", "/literal/[a-z]") is False
-    assert path_matches_exclusion("/literal/[a-z]", "/literal/[a-z]") is True
+    # `?` and `[...]` are fnmatch wildcards inside one segment, as in vchlib.safety.path_may_match (#180):
+    # roe.schema.json says the exclusion paths are matched segment by segment with fnmatch.
+    assert path_matches_exclusion("/literal/a", "/literal/[a-z]") is True
+    assert path_matches_exclusion("/literal/[a-z]", "/literal/[a-z]") is False
     _unused: Any = proxy
 
 
