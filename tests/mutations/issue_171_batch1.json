@@ -2,6 +2,55 @@
  "tests": "tests/test_issue_171_fixes.py",
  "mutations": [
   {
+   "name": "#171 #1: W3 inflates independent_families with verifier support votes",
+   "file": "src/vibecheck/nodes/whitebox_llm.py",
+   "old": "        raw_indep = cl.get(\"independent_families\", [])\n        indep_families = len(raw_indep) if isinstance(raw_indep, list) else int(raw_indep)",
+   "new": "        raw_indep = cl.get(\"independent_families\", [])\n        indep_families = (len(raw_indep) if isinstance(raw_indep, list) else int(raw_indep)) + 1",
+   "k": "issue_171_1_w3_precalibration_verifier_support"
+  },
+  {
+   "name": "#171 #2: run_minimal_rerun reports ok=True instead of NOT_RUN",
+   "file": "src/vibecheck/calibration/lab.py",
+   "old": "    return CalibrationOpResult(\n        ok=False,\n        exit_code=10,\n        message=(\n            f\"NOT_RUN: minimal rerun for {model_key!r} requires executing 05 §5.8 corpus probes against live/recorded \"",
+   "new": "    return CalibrationOpResult(\n        ok=True,\n        exit_code=0,\n        message=(\n            f\"NOT_RUN: minimal rerun for {model_key!r} requires executing 05 §5.8 corpus probes against live/recorded \"",
+   "k": "issue_171_2_minimal_rerun_returns_not_run"
+  },
+  {
+   "name": "#171 #3: local_rls static SQL check emits E_proof instead of MANUAL/E_inc",
+   "file": "src/vibecheck/nodes/w4_local.py",
+   "old": "    return W4TestResult(\n        test_id=test_id,\n        adapter=\"local_rls\",\n        status=\"MANUAL\",\n        evidence_class=\"E_inc\",",
+   "new": "    return W4TestResult(\n        test_id=test_id,\n        adapter=\"local_rls\",\n        status=\"FAIL\",\n        evidence_class=\"E_proof\",",
+   "k": "issue_171_3_local_rls_static_sql"
+  },
+  {
+   "name": "#171 #4: ST-4 returns RUN instead of NOT_RUN when twin_data is None",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "    if twin_data is None:\n        return None\n    confirmed_count = int(twin_data[\"confirmed_count\"])",
+   "new": "    if twin_data is None:\n        return SelftestItemOutcome(value=0, likely_ratio=0.0, runs=1, threshold=\"confirmed == 0 and likely_ratio <= 0.05\", passed=True, evidence=[])\n    confirmed_count = int(twin_data[\"confirmed_count\"])",
+   "k": "issue_171_4_selftest_st4_st5_without_twin_results"
+  },
+  {
+   "name": "#171 #5: calibrate run skips M-6 disputed precision interval check",
+   "file": "src/vibecheck/calibration/lab.py",
+   "old": "    elif not (0.25 <= disputed_precision <= 0.80):\n        failures.append(f\"M-6 disputed precision {disputed_precision:.3f} outside [0.25, 0.80]\")",
+   "new": "    elif False:\n        failures.append(f\"M-6 disputed precision {disputed_precision:.3f} outside [0.25, 0.80]\")",
+   "k": "issue_171_5_calibration_m1_to_m11"
+  },
+  {
+   "name": "#180 B: calibrate run passes when M-2 pairwise error kappa is NOT_EVALUATED",
+   "file": "src/vibecheck/calibration/lab.py",
+   "old": "    if m2_kappa is None:\n        failures.append(\"M-2 pairwise error kappa NOT_EVALUATED (05 §5.3 requires measured value)\")",
+   "new": "    if False:\n        failures.append(\"M-2 pairwise error kappa NOT_EVALUATED (05 §5.3 requires measured value)\")",
+   "k": "issue_180_b_calibration_not_evaluated_fails_closed"
+  },
+  {
+   "name": "#171 #6: clusterer fingerprint re-introduces origin field",
+   "file": "src/vibecheck/cluster/clusterer.py",
+   "old": "    return cluster_fingerprint({\n        \"origin\": \"white_box\",\n        \"cwe_bucket\": cwe_bucket,\n        \"canonical_location\": {\"file\": file, \"symbol\": symbol},\n    })",
+   "new": "    return cluster_fingerprint({\n        \"origin\": \"white_box\",\n        \"cwe_bucket\": cwe_bucket,\n        \"canonical_location\": {\"file\": file, \"symbol\": symbol + \":\" + origin},\n    })",
+   "k": "issue_171_6_cluster_fingerprint_matches_aggregator"
+  },
+  {
    "name": "#171 #7: norm_path forgets to normalize backslash to slash",
    "file": "src/vibecheck/policy.py",
    "old": "    decoded = unicodedata.normalize(\"NFKC\", unquote(path)).replace(\"\\\\\", \"/\")",
@@ -14,13 +63,6 @@
    "old": "    elif len(t_segs) != len(p_segs):\n        return False",
    "new": "    elif False:\n        return False",
    "k": "issue_171_7_scope_proxy_blocks_backslash_bypass"
-  },
-  {
-   "name": "#171 #6: clusterer fingerprint re-introduces origin field",
-   "file": "src/vibecheck/cluster/clusterer.py",
-   "old": "    return cluster_fingerprint({\n        \"origin\": \"white_box\",\n        \"cwe_bucket\": cwe_bucket,\n        \"canonical_location\": {\"file\": file, \"symbol\": symbol},\n    })",
-   "new": "    return cluster_fingerprint({\n        \"origin\": \"white_box\",\n        \"cwe_bucket\": cwe_bucket,\n        \"canonical_location\": {\"file\": file, \"symbol\": symbol + \":\" + origin},\n    })",
-   "k": "issue_171_6_cluster_fingerprint_matches_aggregator"
   }
  ]
 }
