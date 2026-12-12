@@ -139,9 +139,9 @@ def test_selftest_run_cli_produces_valid_report(tmp_path: Path, capsys: pytest.C
     }
     assert out_path.is_file()
 
-    # Unimplemented item (NOT_RUN) -> overall_passed=False and CLI exit code 10
+    # Unimplemented item (NOT_RUN, ST-6 is scheduled for M4) -> overall_passed=False and CLI exit code 10
     out_not_run = tmp_path / "selftest-not-run.json"
-    rc2 = cli.main(["selftest", "run", "--items", "ST-2", "--out", str(out_not_run)])
+    rc2 = cli.main(["selftest", "run", "--items", "ST-6", "--out", str(out_not_run)])
     assert rc2 == 10
     rep2 = json.loads(out_not_run.read_text(encoding="utf-8"))
     assert rep2["overall_passed"] is False and rep2["items"][0]["status"] == "NOT_RUN"

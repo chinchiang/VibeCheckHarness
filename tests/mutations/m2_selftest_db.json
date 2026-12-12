@@ -1,0 +1,47 @@
+{
+ "tests": "tests/test_m2_selftest_db.py",
+ "mutations": [
+  {
+   "name": "M2-X3: ST-4 allows non-zero CONFIRMED_* count",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "    return confirmed_count == 0 and likely_ratio <= ST4_LIKELY_RATIO_MAX",
+   "new": "    return likely_ratio <= ST4_LIKELY_RATIO_MAX",
+   "k": "st4_and_st5_threshold_boundaries"
+  },
+  {
+   "name": "M2-X3: ST-4 ignores likely_ratio <= 0.05 cap",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "    return confirmed_count == 0 and likely_ratio <= ST4_LIKELY_RATIO_MAX",
+   "new": "    return confirmed_count == 0",
+   "k": "st4_and_st5_threshold_boundaries"
+  },
+  {
+   "name": "M2-X3: ST-5 ignores recall_drop_pp <= 10.0 cap",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "    return recall_drop_pp <= ST5_RECALL_DROP_MAX_PP and runs >= ST5_MIN_RUNS",
+   "new": "    return runs >= ST5_MIN_RUNS",
+   "k": "st4_and_st5_threshold_boundaries"
+  },
+  {
+   "name": "M2-X3: ST-5 allows fewer than 3 runs",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "    return recall_drop_pp <= ST5_RECALL_DROP_MAX_PP and runs >= ST5_MIN_RUNS",
+   "new": "    return recall_drop_pp <= ST5_RECALL_DROP_MAX_PP",
+   "k": "st4_and_st5_threshold_boundaries"
+  },
+  {
+   "name": "§7.2: db migrate allows DDL touching reserved LangGraph tables",
+   "file": "src/vibecheck/store/migrate.py",
+   "old": "        if table_name in LANGGRAPH_RESERVED_TABLES:",
+   "new": "        if False:",
+   "k": "preserves_langgraph_tables_and_blocks_langgraph_ddl"
+  },
+  {
+   "name": "T-06: db migrate ignores checksum mismatch on already-applied migration",
+   "file": "src/vibecheck/store/migrate.py",
+   "old": "            if prev_sha != mig.sha256:",
+   "new": "            if False:",
+   "k": "checksum_mismatch_and_unavailable_exit_9"
+  }
+ ]
+}

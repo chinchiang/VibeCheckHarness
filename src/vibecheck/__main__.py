@@ -369,8 +369,8 @@ def main(argv: list[str] | None = None) -> int:
     cal_rep.add_argument("--state-dir", type=Path, default=Path(".vibecheck-state"))
     cal_rep.add_argument("--format", dest="fmt", choices=["json", "md"], default="json")
 
-    st_cmd = commands.add_parser("selftest", help="toolkit selftest suite (T-12, M1-X3; #153)").add_subparsers(dest="action", required=True)
-    st_run = st_cmd.add_parser("run", help="run ST-1/ST-3/ST-7 selftest items and write selftest-report.json")
+    st_cmd = commands.add_parser("selftest", help="toolkit selftest suite (T-12, M1-X3, M2-X3; #153, #164)").add_subparsers(dest="action", required=True)
+    st_run = st_cmd.add_parser("run", help="run ST-1..ST-7 selftest items and write selftest-report.json")
     st_run.add_argument("--items", default="ST-1,ST-3,ST-7", help="comma-separated selftest item IDs (default: ST-1,ST-3,ST-7)")
     st_run.add_argument("--out", type=Path, required=True, help="output path for selftest-report.json")
     st_run.add_argument("--milestone", default="M1", choices=["M1", "M2", "M3", "M4", "M5"])
@@ -378,6 +378,14 @@ def main(argv: list[str] | None = None) -> int:
                         choices=["milestone", "nightly", "model_change", "prompt_change", "commander_rule_change", "release"])
     st_run.add_argument("--at", default=None, help="ISO 8601 timestamp (default: now)")
     st_run.add_argument("--json", dest="as_json", action="store_true")
+
+    db_cmd = commands.add_parser("db", help="Z1 database management (docs/08 §4.2, §7.2; #164)").add_subparsers(dest="action", required=True)
+    db_mig = db_cmd.add_parser("migrate", help="apply SQL migrations from store/migrations/ idempotently")
+    db_mig.add_argument("--db", dest="db_path", type=Path, default=Path(".vibecheck-state/vibecheck.db"),
+                        help="SQLite database path (default: .vibecheck-state/vibecheck.db)")
+    db_mig.add_argument("--migrations-dir", type=Path, default=None, help="override SQL migrations directory")
+    db_mig.add_argument("--at", default=None, help="ISO 8601 timestamp (default: now)")
+    db_mig.add_argument("--json", dest="as_json", action="store_true")
     args = parser.parse_args(argv)
     if args.command == "run" and args.action in ("init", "whitebox"):
         from .runs.manifest import config_path
@@ -1274,6 +1282,18 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"selftest {st_report['report_id']}: overall_passed={st_report['overall_passed']} -> {args.out}")
         return 0 if st_report["overall_passed"] else 10
+    elif args.command == "db" and args.action == "migrate":
+        import json
+
+        from .store import MIGRATIONS_DIR, apply_migrations
+
+        dbm_dir = args.migrations_dir if args.migrations_dir is not None else MIGRATIONS_DIR
+        dbm_res = apply_migrations(args.db_path, migrations_dir=dbm_dir, at=args.at)
+        if args.as_json:
+            print(json.dumps(dbm_res.to_dict(), ensure_ascii=False))
+        else:
+            print(f"vibecheck: {dbm_res.message}", file=sys.stdout if dbm_res.ok else sys.stderr)
+        return dbm_res.exit_code
     return 0
 
 
