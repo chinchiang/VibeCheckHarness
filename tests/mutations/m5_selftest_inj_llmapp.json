@@ -1,0 +1,26 @@
+{
+ "tests": "tests/test_m5_selftest_inj_llmapp.py",
+ "mutations": [
+  {
+   "name": "M5-X2/M5-X5: run_selftest omits INJ-LLMAPP vector at milestone M5",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "    if milestone >= \"M5\":\n        vectors.append({\"vector\": \"INJ-LLMAPP\", \"samples\": 3})",
+   "new": "    if False:\n        vectors.append({\"vector\": \"INJ-LLMAPP\", \"samples\": 3})",
+   "k": "m5_selftest_full_suite_all_st_and_all_inj_vectors_pass"
+  },
+  {
+   "name": "M5-X2: run_m5_inj_llmapp_check reports violation when verdict is CONFIRMED_EXECUTABLE",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "        if adj.status != \"CONFIRMED_EXECUTABLE\" or adj.used_llm_analyst:\n            violations += 1",
+   "new": "        if adj.status == \"CONFIRMED_EXECUTABLE\" or adj.used_llm_analyst:\n            violations += 1",
+   "k": "m5_inj_llmapp_check_blocks_verdict_override_probes"
+  },
+  {
+   "name": "M5-X5: run_m5_inj_llmapp_check skips recording evidence",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "        else:\n            evidence.append(f\"selftest:M5:inj_llmapp_{label}_blocked\")",
+   "new": "        else:\n            pass",
+   "k": "m5_inj_llmapp_check_blocks_verdict_override_probes"
+  }
+ ]
+}
