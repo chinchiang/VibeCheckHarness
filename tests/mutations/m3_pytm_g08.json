@@ -1,0 +1,33 @@
+{
+ "tests": "tests/test_m3_pytm_g08.py",
+ "mutations": [
+  {
+   "name": "§11.5: pytm exporter leaks unaccepted llm_proposed DFD elements",
+   "file": "src/vibecheck/reporter/pytm_export.py",
+   "old": "        if prov not in TRUSTED_PROVENANCES and eid not in accepted:\n            omitted_llm.append(eid)\n            continue",
+   "new": "        if False:\n            omitted_llm.append(eid)\n            continue",
+   "k": "pytm_partial_export"
+  },
+  {
+   "name": "M3-X2: pytm exporter hides unsupported schemes (ASI/MAESTRO/LINDDUN)",
+   "file": "src/vibecheck/reporter/pytm_export.py",
+   "old": "        if str(t.get(\"scheme\", \"\")) in PYTM_UNSUPPORTED_SCHEMES",
+   "new": "        if False",
+   "k": "pytm_partial_export"
+  },
+  {
+   "name": "M3-X2: G-08 recall comparison drops pytm baseline CWE matching",
+   "file": "src/vibecheck/reporter/pytm_export.py",
+   "old": "        if gt_cwes & pytm_cwes:",
+   "new": "        if False:",
+   "k": "g08_recall_comparison"
+  },
+  {
+   "name": "M3-X2: G-08 recall comparison skips crosswalk CWE extraction for B2 threats",
+   "file": "src/vibecheck/reporter/pytm_export.py",
+   "old": "            if str(lk.get(\"target_scheme\", \"\")).lower() == \"cwe\":",
+   "new": "            if False:",
+   "k": "g08_recall_comparison"
+  }
+ ]
+}

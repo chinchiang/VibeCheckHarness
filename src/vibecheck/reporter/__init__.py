@@ -10,12 +10,24 @@ from .exporter import (
     show_report_for_run,
 )
 from .linter import FORBIDDEN_CLAIMS, LintResult, lint_narrative
+from .pytm_export import (
+    PYTM_UNSUPPORTED_SCHEMES,
+    G08ComparisonReport,
+    PytmExportResult,
+    compare_b2_and_pytm_recall,
+    export_dfd_to_pytm,
+)
 
 __all__ = [
     "FORBIDDEN_CLAIMS",
+    "PYTM_UNSUPPORTED_SCHEMES",
+    "G08ComparisonReport",
     "LintResult",
+    "PytmExportResult",
     "ReportOpResult",
     "build_whitebox_report_skeleton",
+    "compare_b2_and_pytm_recall",
+    "export_dfd_to_pytm",
     "export_report_for_run",
     "export_whitebox_report",
     "lint_narrative",
