@@ -1,0 +1,47 @@
+{
+ "tests": "tests/test_m4_preflight_stop_abort.py",
+ "mutations": [
+  {
+   "name": "N-36: check_build_identity allows < 12-char hex prefix",
+   "file": "src/vibecheck/nodes/b4_preflight_abort.py",
+   "old": "    if len(shorter) >= 12 and _HEX_RE.match(shorter) and _HEX_RE.match(longer) and longer.startswith(shorter):",
+   "new": "    if len(shorter) >= 4 and _HEX_RE.match(shorter) and _HEX_RE.match(longer) and longer.startswith(shorter):",
+   "k": "b4_preflight_build_identity_and_whoami"
+  },
+  {
+   "name": "§11.6: SeedLifecycleManager skips seed path_templates validation",
+   "file": "src/vibecheck/nodes/b4_preflight_abort.py",
+   "old": "            if allowed_templates and not any(_shape_matches(path_template, str(pt)) for pt in allowed_templates):\n                raise PolicyDenied(f\"{{seed:{key}}} is not allowed on path {path_template!r}\")",
+   "new": "            if False:\n                raise PolicyDenied(f\"{{seed:{key}}} is not allowed on path {path_template!r}\")",
+   "k": "seed_lifecycle_idempotent_resolve_and_teardown"
+  },
+  {
+   "name": "03 §7.3: StopConditionMonitor ignores consecutive 5xx threshold",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "        if self._consecutive_5xx >= self.config.max_consecutive_5xx:",
+   "new": "        if False:",
+   "k": "stop_conditions_every_03_section_7_3_row"
+  },
+  {
+   "name": "03 §7.3: StopConditionMonitor ignores unregistered PII response hit",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "        if stop_hits:\n            return StopDecision(",
+   "new": "        if False:\n            return StopDecision(",
+   "k": "stop_conditions_every_03_section_7_3_row"
+  },
+  {
+   "name": "03 §7.3: StopConditionMonitor ignores 3 consecutive health check failures",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "        if self._health_failures >= self.config.max_health_failures:",
+   "new": "        if False:",
+   "k": "stop_conditions_every_03_section_7_3_row"
+  },
+  {
+   "name": "M4-X3: abort_handler marks FAILED restore as ABORTED instead of FAILED",
+   "file": "src/vibecheck/nodes/b4_preflight_abort.py",
+   "old": "    final_status = \"ABORTED\" if restore_ok else \"FAILED\"",
+   "new": "    final_status = \"ABORTED\"",
+   "k": "abort_handler_five_steps_and_restore_failure"
+  }
+ ]
+}

@@ -3,6 +3,7 @@
 
 from .ledger import JobAlreadyExecuted, JobLease, JobLedgerEntry, SqliteJobLedger, StaleLease
 from .signed_ledger import JOB_LEDGER_DOMAIN, SignedJobLedger, SignedJobLedgerRow
+from .stop_conditions import StopConditionConfig, StopConditionMonitor, StopDecision
 
 __all__ = [
     "JOB_LEDGER_DOMAIN",
@@ -13,4 +14,7 @@ __all__ = [
     "SignedJobLedgerRow",
     "SqliteJobLedger",
     "StaleLease",
+    "StopConditionConfig",
+    "StopConditionMonitor",
+    "StopDecision",
 ]
