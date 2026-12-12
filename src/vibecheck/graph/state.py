@@ -81,10 +81,19 @@ class RunState(BaseModel):
     updated_at: str
 
 
+def run_state_to_run_record(state: RunState | dict[str, Any]) -> dict[str, Any]:
+    """Convert RunState into the persisted run-record dict whose content_hash equals checkpoint state_sha256 (08 §7.1; #158)."""
+    return state.model_dump(mode="json") if isinstance(state, BaseModel) else dict(state)
+
+
+def run_record_content_hash(run_record: dict[str, Any]) -> str:
+    """Compute canonical JCS sha256 content hash of a persisted run record (aligned with validator E-DERIVED; #158)."""
+    return content_hash(run_record)
+
+
 def state_content_hash(state: RunState | dict[str, Any]) -> str:
-    """Compute canonical JCS sha256 content hash of RunState."""
-    payload = state.model_dump(mode="json") if isinstance(state, BaseModel) else state
-    return content_hash(payload)
+    """Compute checkpoint_metadata.state_sha256 as content_hash(run_state_to_run_record(state)) (08 §7.1; #158)."""
+    return run_record_content_hash(run_state_to_run_record(state))
 
 
 def migrate_state_dict(raw: dict[str, Any]) -> dict[str, Any]:

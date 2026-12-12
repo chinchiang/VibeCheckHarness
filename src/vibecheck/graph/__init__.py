@@ -38,6 +38,8 @@ from .state import (
     PendingInterrupt,
     RunState,
     migrate_state_dict,
+    run_record_content_hash,
+    run_state_to_run_record,
     state_content_hash,
 )
 
@@ -72,6 +74,8 @@ __all__ = [
     "migrate_state_dict",
     "pg_advisory_lock_key",
     "resume_run",
+    "run_record_content_hash",
+    "run_state_to_run_record",
     "start_run",
     "state_content_hash",
     "verify_external_gate_record",
