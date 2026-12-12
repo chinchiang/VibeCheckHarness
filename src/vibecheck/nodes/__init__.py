@@ -1,6 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
-"""M2 Multi-family White-Box LLM Nodes (W0.5, W2, W3, Commander, GB budget guard; #161)."""
+"""M2/M3 White-Box & Black-Box Nodes (W0.5, W2, W3, W4, B1_crawl, B1_model; #161, #162, #166)."""
 
+from .b1_modeling import (
+    HIGH_RISK_BOUNDARY_KINDS,
+    TRUSTED_PROVENANCES,
+    B1CrawlResult,
+    B1ModelResult,
+    ObservedEndpoint,
+    build_dfd_models,
+    compute_b1_diff,
+    high_risk_boundary_crossings,
+    run_b1_crawl,
+)
 from .w4_local import (
     W4Status,
     W4TestResult,
@@ -20,13 +31,22 @@ from .whitebox_llm import (
 )
 
 __all__ = [
+    "HIGH_RISK_BOUNDARY_KINDS",
+    "TRUSTED_PROVENANCES",
     "AgentBinding",
+    "B1CrawlResult",
+    "B1ModelResult",
     "BudgetGuard",
+    "ObservedEndpoint",
     "W4Status",
     "W4TestResult",
     "WhiteboxLlmResult",
+    "build_dfd_models",
     "build_w4_property_spec",
+    "compute_b1_diff",
     "has_lockfile",
+    "high_risk_boundary_crossings",
+    "run_b1_crawl",
     "run_m2_whitebox_pipeline",
     "run_w05_invariants",
     "run_w2_multi_family_review",

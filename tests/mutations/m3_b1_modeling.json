@@ -1,0 +1,47 @@
+{
+ "tests": "tests/test_m3_b1_modeling.py",
+ "mutations": [
+  {
+   "name": "§11.7: ScopeProxy allows non-S0 methods in B1 crawl",
+   "file": "src/vibecheck/scope_proxy/proxy.py",
+   "old": "        if meth not in B1_ALLOWED_METHODS:",
+   "new": "        if False:",
+   "k": "s0_methods_and_form_blocking"
+  },
+  {
+   "name": "§11.7: ScopeProxy ignores form submission block in B1 crawl",
+   "file": "src/vibecheck/scope_proxy/proxy.py",
+   "old": "        if is_form_submission and not self.rule.submit_forms:",
+   "new": "        if False:",
+   "k": "s0_methods_and_form_blocking"
+  },
+  {
+   "name": "§11.7: ScopeProxy skips B1 skip_keywords check (logout/delete)",
+   "file": "src/vibecheck/scope_proxy/proxy.py",
+   "old": "            if kw in haystack:",
+   "new": "            if False:",
+   "k": "skip_keywords_and_state_changing_reads"
+  },
+  {
+   "name": "§11.7: ScopeProxy allows cross-origin URLs in B1 crawl",
+   "file": "src/vibecheck/scope_proxy/proxy.py",
+   "old": "        if self.rule.same_origin_only and req_origin != self._origin:",
+   "new": "        if False:",
+   "k": "origin_exclusions_double_encoding_and_caps"
+  },
+  {
+   "name": "§11.7: ScopeProxy allows double-encoded paths (N-32)",
+   "file": "src/vibecheck/scope_proxy/proxy.py",
+   "old": "        if \"%\" in decoded_once:",
+   "new": "        if False:",
+   "k": "origin_exclusions_double_encoding_and_caps"
+  },
+  {
+   "name": "§11.5: high_risk_boundary_crossings trusts unaccepted llm_proposed elements before G3",
+   "file": "src/vibecheck/nodes/b1_modeling.py",
+   "old": "        return prov == \"llm_proposed\" and str(elem.get(\"element_id\", \"\")) in accepted",
+   "new": "        return prov == \"llm_proposed\"",
+   "k": "llm_proposed_dfd_elements_excluded_from_high_risk_before_g3"
+  }
+ ]
+}
