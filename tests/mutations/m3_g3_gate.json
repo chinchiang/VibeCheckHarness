@@ -1,0 +1,40 @@
+{
+ "tests": "tests/test_m3_g3_gate.py",
+ "mutations": [
+  {
+   "name": "M3-X1: G3 allows opening when b1_diff item is still pending",
+   "file": "src/vibecheck/gates/g3_policy.py",
+   "old": "        if disp == \"pending\":\n            raise PolicyDenied(f\"cannot open G3: b1_diff item {did} is still pending\")",
+   "new": "        if False:\n            raise PolicyDenied(f\"cannot open G3: b1_diff item {did} is still pending\")",
+   "k": "g3_blocks_pending_b1_diff_and_unmodeled_seed"
+  },
+  {
+   "name": "M3-X1: G3 allows opening when a seed threat is not modeled",
+   "file": "src/vibecheck/gates/g3_policy.py",
+   "old": "        if tid is None or str(tid) not in known_threat_ids:\n            raise PolicyDenied(f\"cannot open G3: seed threat {sid} is not modeled in threats (threat_id={tid!r})\")",
+   "new": "        if False:\n            raise PolicyDenied(f\"cannot open G3: seed threat {sid} is not modeled in threats (threat_id={tid!r})\")",
+   "k": "g3_blocks_pending_b1_diff_and_unmodeled_seed"
+  },
+  {
+   "name": "M3-X1: G3 allows rejecting a seed threat without a reason",
+   "file": "src/vibecheck/gates/g3_policy.py",
+   "old": "            if tid in seed_threat_ids:\n                if not isinstance(reason, str) or not reason.strip():",
+   "new": "            if tid in seed_threat_ids:\n                if False:",
+   "k": "g3_rejects_seed_dismissal_without_reason_and_bad_hashes"
+  },
+  {
+   "name": "docs/06 #45: G3 accepts malformed oracle_approvals testcase_sha256",
+   "file": "src/vibecheck/gates/g3_policy.py",
+   "old": "        if not tc_id or not _SHA256_RE.match(tc_hash):",
+   "new": "        if False:",
+   "k": "g3_rejects_seed_dismissal_without_reason_and_bad_hashes"
+  },
+  {
+   "name": "§11.5: G3 ignores item_sha256 mismatch on accepted llm_proposed DFD element",
+   "file": "src/vibecheck/gates/g3_policy.py",
+   "old": "        if item_sha != expected_sha:",
+   "new": "        if False:",
+   "k": "g3_rejects_seed_dismissal_without_reason_and_bad_hashes"
+  }
+ ]
+}
