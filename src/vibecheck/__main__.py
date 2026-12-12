@@ -271,6 +271,32 @@ def main(argv: list[str] | None = None) -> int:
     rep_exp.add_argument("--include-pass", action="store_true")
     rep_exp.add_argument("--json", dest="as_json", action="store_true")
 
+    rep_pub = rep_cmd.add_parser("publish", help="publish deduplicated findings and fix briefs (docs/08 §4.2, §11.16; #178)")
+    rep_pub.add_argument("run_id")
+    rep_pub.add_argument("--state-dir", type=Path, default=Path(".vibecheck-state"))
+    rep_pub.add_argument("--engagement", dest="engagement_path", type=Path, required=True)
+    rep_pub.add_argument("--existing-issues", dest="existing_issues_path", type=Path, default=None)
+    rep_pub.add_argument("--dry-run", action="store_true")
+    rep_pub.add_argument("--json", dest="as_json", action="store_true")
+
+    fb_cmd = commands.add_parser("feedback", help="signed developer/reviewer feedback operations (docs/08 §4.2, §11.16; #178)").add_subparsers(dest="action", required=True)
+    fb_add = fb_cmd.add_parser("add", help="create a signed feedback.schema.json record")
+    fb_add.add_argument("--fingerprint", required=True)
+    fb_add.add_argument("--label", required=True, choices=["false_positive", "true_positive", "wont_fix", "duplicate", "needs_info"])
+    fb_add.add_argument("--reason", required=True)
+    fb_add.add_argument("--sign", dest="sign_key", type=Path, required=True, help="path to Ed25519 private key PEM")
+    fb_add.add_argument("--signer", dest="signer_id", required=True, help="person_id of signer")
+    fb_add.add_argument("--role", dest="signer_role", required=True, help="role of signer (security_reviewer or app_owner)")
+    fb_add.add_argument("--engagement-id", required=True)
+    fb_add.add_argument("--run-id", required=True)
+    fb_add.add_argument("--cluster-id", required=True)
+    fb_add.add_argument("--feedback-id", default="FB-001")
+    fb_add.add_argument("--duplicate-of", default=None)
+    fb_add.add_argument("--assurance-profile", default="team")
+    fb_add.add_argument("--signed-at", default=None)
+    fb_add.add_argument("--out", dest="out_path", type=Path, default=None)
+    fb_add.add_argument("--json", dest="as_json", action="store_true")
+
     keys_cmd = commands.add_parser("keys", help="key registry operations (impact, verify, show, fingerprint)").add_subparsers(dest="action", required=True)
     keys_imp = keys_cmd.add_parser("impact", help="list signed documents, runs, and reports affected by a key fingerprint (BL-53)")
     keys_imp.add_argument("--root", type=Path, required=True, help="bundle directory to scan")
@@ -991,6 +1017,84 @@ def main(argv: list[str] | None = None) -> int:
             stream = sys.stdout if rexp_res.ok else sys.stderr
             print(f"vibecheck: {rexp_res.message}", file=stream)
         return rexp_res.exit_code
+    elif args.command == "report" and args.action == "publish":
+        import json
+
+        import yaml
+
+        from .reporter import publish_report
+
+        run_dir = Path(args.state_dir) / "runs" / args.run_id
+        snap_path = run_dir / "run.json"
+        if not snap_path.is_file():
+            print(f"vibecheck: run {args.run_id!r} not found", file=sys.stderr)
+            return 6
+        if not args.engagement_path.is_file():
+            print(f"vibecheck: engagement file not found: {args.engagement_path}", file=sys.stderr)
+            return 6
+        run_rec = dict(json.loads(snap_path.read_text(encoding="utf-8")))
+        eng_doc = dict(yaml.safe_load(args.engagement_path.read_text(encoding="utf-8")) or {})
+        clusters_p = run_dir / "clusters.json"
+        verdicts_p = run_dir / "verdicts.json"
+        absent_p = run_dir / "absent_fingerprints.json"
+        clusters_list = list(json.loads(clusters_p.read_text(encoding="utf-8"))) if clusters_p.is_file() else []
+        verdicts_list = list(json.loads(verdicts_p.read_text(encoding="utf-8"))) if verdicts_p.is_file() else []
+        absent_list = list(json.loads(absent_p.read_text(encoding="utf-8"))) if absent_p.is_file() else []
+        existing_map: dict[str, int] = {}
+        if args.existing_issues_path is not None and args.existing_issues_path.is_file():
+            existing_map = {str(k): int(v) for k, v in json.loads(args.existing_issues_path.read_text(encoding="utf-8")).items()}
+        pub_res = publish_report(
+            run_record=run_rec,
+            engagement=eng_doc,
+            clusters=clusters_list,
+            verdicts=verdicts_list,
+            existing_issues_by_fingerprint=existing_map,
+            absent_fingerprints=absent_list,
+            dry_run=args.dry_run,
+        )
+        if args.as_json:
+            print(json.dumps(pub_res.to_dict(), ensure_ascii=False))
+        else:
+            stream = sys.stdout if pub_res.ok else sys.stderr
+            print(f"vibecheck: {pub_res.message}", file=stream)
+        return pub_res.exit_code
+    elif args.command == "feedback" and args.action == "add":
+        import json
+
+        from .errors import PolicyDenied
+        from .reporter import create_signed_feedback
+
+        if not args.sign_key.is_file():
+            print(f"vibecheck: signing key not found: {args.sign_key}", file=sys.stderr)
+            return 4
+        try:
+            fb_doc = create_signed_feedback(
+                feedback_id=args.feedback_id,
+                engagement_id=args.engagement_id,
+                run_id=args.run_id,
+                cluster_id=args.cluster_id,
+                fingerprint=args.fingerprint,
+                label=args.label,
+                reason=args.reason,
+                signer_id=args.signer_id,
+                signer_role=args.signer_role,
+                private_key_path=args.sign_key,
+                duplicate_of=args.duplicate_of,
+                assurance_profile=args.assurance_profile,
+                signed_at=args.signed_at,
+                out_path=args.out_path,
+            )
+        except PolicyDenied as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 5
+        except ValueError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
+        if args.as_json or args.out_path is None:
+            print(json.dumps(fb_doc, ensure_ascii=False))
+        else:
+            print(f"vibecheck: wrote signed feedback {fb_doc['feedback_id']} to {args.out_path}")
+        return 0
     elif args.command == "keys" and args.action == "impact":
         import json
 
