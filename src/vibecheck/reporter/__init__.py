@@ -31,6 +31,7 @@ from .g07_pilot import (
     G07PilotReport,
     build_g07_pilot_report,
 )
+from .html_report import find_external_resource_refs, render_static_html_report
 from .linter import FORBIDDEN_CLAIMS, LintResult, lint_narrative
 from .pytm_export import (
     PYTM_UNSUPPORTED_SCHEMES,
@@ -66,9 +67,11 @@ __all__ = [
     "export_dfd_to_pytm",
     "export_report_for_run",
     "export_whitebox_report",
+    "find_external_resource_refs",
     "lint_narrative",
     "publish_report",
     "render_b6_sarif",
+    "render_static_html_report",
     "render_whitebox_markdown",
     "scan_fix_brief_for_leaks",
     "show_report_for_run",
