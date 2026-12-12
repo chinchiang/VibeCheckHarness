@@ -355,7 +355,6 @@ def main(argv: list[str] | None = None) -> int:
     cal_rr = cal_cmd.add_parser("rerun-minimal", help="run 05 §5.8 minimal rerun set for a changed model_key")
     cal_rr.add_argument("--model-key", required=True)
     cal_rr.add_argument("--calibration", dest="calibration_path", type=Path, required=True)
-    cal_rr.add_argument("--weight", type=float, default=1.0)
     cal_rr.add_argument("--json", dest="as_json", action="store_true")
 
     cal_chk = cal_cmd.add_parser("check", help="check model retirement and valid_for_model_keys coverage (M2-X9/M2-X10)")
@@ -1228,7 +1227,6 @@ def main(argv: list[str] | None = None) -> int:
         crr_res = run_minimal_rerun(
             model_key=args.model_key,
             calibration_path=args.calibration_path,
-            new_weight=args.weight,
         )
         if args.as_json:
             print(json.dumps(crr_res.to_dict(), ensure_ascii=False))

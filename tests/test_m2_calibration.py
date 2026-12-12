@@ -57,14 +57,14 @@ def _make_passing_corpus() -> list[dict[str, Any]]:
             "multi_family_correct": True,
             "single_best_correct": i >= 12,  # multi_family wins 12 discordant pairs
         })
-    # 30 disputed -> satisfies M-6 >= 30
+    # 30 disputed with 50% precision -> satisfies M-6 >= 30 and precision in [0.25, 0.80]
     for i in range(30):
         samples.append({
             "id": f"DISP-{i}",
             "model_key": "gpt_flagship",
             "cwe_bucket": "injection",
             "verdict": "DISPUTED",
-            "ground_truth": False,
+            "ground_truth": i < 15,
             "family_excluded": True,
             "flipped": False,
             "missing_vote": False,
@@ -133,20 +133,22 @@ def test_m2_x9_x10_retirement_zero_weight_and_calibrate_cli(tmp_path: Path, caps
     chk_fail = check_calibration_validity(models_path=models_p, calibration_path=cal_p, at="2026-10-20T00:00:00Z")
     assert not chk_fail.ok and chk_fail.exit_code == 10
 
-    # Run `vibecheck calibrate rerun-minimal --model-key claude_opus_48` -> restores weight & check passes
+    # Run `vibecheck calibrate rerun-minimal --model-key claude_opus_48` -> returns NOT_RUN (exit 10), never fabricates weight (#171)
+    before_cal_text = cal_p.read_text(encoding="utf-8")
     rc_rr = cli.main([
         "calibrate", "rerun-minimal",
         "--model-key", "claude_opus_48",
         "--calibration", str(cal_p),
-        "--weight", "0.95",
         "--json",
     ])
-    assert rc_rr == 0
-    capsys.readouterr()
-    assert effective_model_weight("claude_opus_48", json.loads(cal_p.read_text(encoding="utf-8"))) == 0.95
+    assert rc_rr == 10
+    rr_out = json.loads(capsys.readouterr().out)
+    assert rr_out["data"]["status"] == "NOT_RUN" and rr_out["data"]["weight"] == 0.0
+    assert cal_p.read_text(encoding="utf-8") == before_cal_text
+    assert effective_model_weight("claude_opus_48", json.loads(cal_p.read_text(encoding="utf-8"))) == 0.0
 
     rc_chk = cli.main(["calibrate", "check", "--models", str(models_p), "--calibration", str(cal_p), "--at", "2026-10-20T00:00:00Z", "--json"])
-    assert rc_chk == 0
+    assert rc_chk == 10
     capsys.readouterr()
 
     # CLI `calibrate run` + `calibrate report`

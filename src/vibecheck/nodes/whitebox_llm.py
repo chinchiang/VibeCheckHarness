@@ -296,10 +296,10 @@ def run_w3_verify_and_adjudicate(
                 else:
                     weak_sarif = True
 
-        # Cross-family support vote counts as an independent family signal if calibrated/supported.
-        indep_families = int(cl.get("independent_families", 0))
-        if any(v["stance"] == "support" for v in votes):
-            indep_families = max(indep_families, len(member_families | {v["family"] for v in votes if v["stance"] == "support"}))
+        # docs/08 §2.3 (line 340) & §11.11: independent_families counts reviewer-role members ONLY;
+        # W3 verifier votes (weight 0 before calibration) must NEVER inflate independent_families (#171).
+        raw_indep = cl.get("independent_families", [])
+        indep_families = len(raw_indep) if isinstance(raw_indep, list) else int(raw_indep)
 
         out = adjudicate(Inputs(
             lane_a=lane_a,

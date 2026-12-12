@@ -275,7 +275,7 @@ def test_clusterer_tool_only_never_self_corroborates_and_fingerprint_is_stable()
     by_origin = {c["origin"]: c for c in clusters}
     t_cluster = by_origin["tool_only"]
     assert t_cluster["member_finding_ids"] == []
-    assert t_cluster["independent_families"] == 0
+    assert t_cluster["independent_families"] == []
     assert len(t_cluster["tool_report_refs"]) == 1
     # Initiating tool result MUST NOT appear in sarif_refs; only the other adapter's ref does
     assert t_cluster["tool_report_refs"][0] not in t_cluster["sarif_refs"]

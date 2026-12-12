@@ -112,22 +112,28 @@ def run_w4_local_rls_test(
         return W4TestResult(
             test_id=test_id,
             adapter="local_rls",
-            status="PASS",
-            evidence_class="E_pass",
-            reason=f"table {table_name!r} enables RLS and defines a policy (not reproduced under test conditions)",
-            positive_control_passed=True,
-            negative_control_passed=True,
-            details={"table": table_name, "rls_enabled": True, "has_policy": True},
+            status="MANUAL",
+            evidence_class=None,
+            reason=(
+                f"static SQL check found ENABLE ROW LEVEL SECURITY and CREATE POLICY on {table_name!r}, "
+                "but no disposable PostgreSQL was executed; marked MANUAL (not E_pass; #171)"
+            ),
+            positive_control_passed=False,
+            negative_control_passed=False,
+            details={"table": table_name, "execution_mode": "static_sql_only", "rls_enabled": True, "has_policy": True},
         )
     return W4TestResult(
         test_id=test_id,
         adapter="local_rls",
-        status="FAIL",
-        evidence_class="E_proof",
-        reason=f"table {table_name!r} lacks ENABLE ROW LEVEL SECURITY or CREATE POLICY",
-        positive_control_passed=True,
+        status="MANUAL",
+        evidence_class="E_inc",
+        reason=(
+            f"static SQL check indicates {table_name!r} lacks ENABLE ROW LEVEL SECURITY or CREATE POLICY; "
+            "disposable PostgreSQL execution is required for E_proof (#171)"
+        ),
+        positive_control_passed=False,
         negative_control_passed=False,
-        details={"table": table_name, "rls_enabled": has_enable_rls, "has_policy": has_policy},
+        details={"table": table_name, "execution_mode": "static_sql_only", "rls_enabled": has_enable_rls, "has_policy": has_policy},
     )
 
 
