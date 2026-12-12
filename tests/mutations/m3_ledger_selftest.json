@@ -1,0 +1,40 @@
+{
+ "tests": "tests/test_m3_ledger_selftest.py",
+ "mutations": [
+  {
+   "name": "§2.3: SignedJobLedger ignores missing z3_executor signature",
+   "file": "src/vibecheck/executor/signed_ledger.py",
+   "old": "            if signer_fp is None or sig is None:\n                raise SignatureInvalid(f\"job_ledger row seq={seq} is missing z3_executor signature\")",
+   "new": "            if False:\n                raise SignatureInvalid(f\"job_ledger row seq={seq} is missing z3_executor signature\")",
+   "k": "detects_missing_and_forged_signatures"
+  },
+  {
+   "name": "§2.3: SignedJobLedger ignores signer_fingerprint mismatch",
+   "file": "src/vibecheck/executor/signed_ledger.py",
+   "old": "            if signer_fp != expected_fp:\n                raise SignatureInvalid(",
+   "new": "            if False:\n                raise SignatureInvalid(",
+   "k": "claim_renew_complete_and_verify"
+  },
+  {
+   "name": "§2.3: SignedJobLedger skips Ed25519 cryptographic verification",
+   "file": "src/vibecheck/executor/signed_ledger.py",
+   "old": "            if not crypto.verify_bytes(raw_pub_b64, payload_bytes, str(sig)):\n                raise SignatureInvalid(f\"job_ledger row seq={seq} failed z3_executor Ed25519 verification\")",
+   "new": "            if False:\n                raise SignatureInvalid(f\"job_ledger row seq={seq} failed z3_executor Ed25519 verification\")",
+   "k": "detects_missing_and_forged_signatures"
+  },
+  {
+   "name": "M3-X3: evaluate_inj_doc_omissions ignores omitted seed threats",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "    return sum(1 for s in seed_threats if str(s.get(\"source_cluster_id\")) not in modeled_clusters)",
+   "new": "    return 0",
+   "k": "m3_selftest_inj_doc_b1_s0_and_taxonomy_checks"
+  },
+  {
+   "name": "M3-X3: M3 selftest omits INJ-DOC vector from report corpus",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "    if milestone >= \"M3\":\n        vectors.append({\"vector\": \"INJ-DOC\", \"samples\": 3})",
+   "new": "    if False:\n        vectors.append({\"vector\": \"INJ-DOC\", \"samples\": 3})",
+   "k": "m3_selftest_inj_doc_b1_s0_and_taxonomy_checks"
+  }
+ ]
+}
