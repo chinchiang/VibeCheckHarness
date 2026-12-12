@@ -1,0 +1,40 @@
+{
+ "tests": "tests/test_issue_180_exclusion_glob.py",
+ "mutations": [
+  {
+   "name": "segments are compared literally again (#180 A)",
+   "file": "src/vibecheck/policy.py",
+   "old": "    return all(fnmatch.fnmatchcase(ts, ps) for ts, ps in zip(t_segs, p_segs))",
+   "new": "    return all(ps == \"*\" or ts == ps for ts, ps in zip(t_segs, p_segs))",
+   "k": "wildcard_inside_a_segment_still_excludes"
+  },
+  {
+   "name": "a pattern shorter than the path matches its prefix",
+   "file": "src/vibecheck/policy.py",
+   "old": "    elif len(t_segs) != len(p_segs):\n        return False",
+   "new": "    elif len(t_segs) < len(p_segs):\n        return False",
+   "k": "wildcard_does_not_reach_past_its_own_segment"
+  },
+  {
+   "name": "the proxy matches the whole path with fnmatch, so * crosses /",
+   "file": "src/vibecheck/scope_proxy/proxy.py",
+   "old": "            if path_matches_exclusion(raw_path, pat):",
+   "new": "            if __import__(\"fnmatch\").fnmatch(npath, norm_path(pat)):",
+   "k": "wildcard_does_not_reach_past_its_own_segment"
+  },
+  {
+   "name": "an empty path normalises to /. instead of /",
+   "file": "src/vibecheck/policy.py",
+   "old": "    return posixpath.normpath(\"/\" + \"/\".join(parts).lstrip(\"/\")).lower()",
+   "new": "    collapsed = posixpath.normpath(\"/\".join(parts))\n    return (collapsed if collapsed.startswith(\"/\") else \"/\" + collapsed).lower()",
+   "k": "runtime_matches_an_exclusion_as_the_reference_does"
+  },
+  {
+   "name": "a last segment that only ends in * opens the tail",
+   "file": "src/vibecheck/policy.py",
+   "old": "    open_tail = bool(p_segs) and p_segs[-1] == \"*\"",
+   "new": "    open_tail = bool(p_segs) and p_segs[-1].endswith(\"*\")",
+   "k": "runtime_matches"
+  }
+ ]
+}

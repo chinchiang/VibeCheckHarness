@@ -72,17 +72,16 @@ def norm_path(path: str) -> str:
     """Normalize a URL path for scope matching (docs/08 §11.7): percent-decode once, treat `\\` as `/`, strip `;params`, collapse."""
     decoded = unicodedata.normalize("NFKC", unquote(path)).replace("\\", "/")
     parts = [seg.split(";", 1)[0] for seg in decoded.split("/")]
-    collapsed = posixpath.normpath("/".join(parts))
-    if not collapsed.startswith("/"):
-        collapsed = "/" + collapsed
-    return collapsed.lower()
+    # One leading slash before normpath: POSIX keeps a leading `//`, and an empty path would become `/.`.
+    return posixpath.normpath("/" + "/".join(parts).lstrip("/")).lower()
 
 
 def path_matches_exclusion(path: str, pattern: str) -> bool:
-    """Segment-by-segment exclusion match aligned with vchlib.safety.path_may_match (docs/08 §11.7; #171).
+    """Whether a request path falls under an ROE path exclusion: the port of vchlib.safety.path_may_match for a
+    concrete path (roe.schema.json `exclusions.paths`, docs/04 §5; #171, #180).
 
-    Trailing `*` matches any suffix segments; `*` in a non-final segment matches exactly one segment.
-    Characters like `?` and `[` are treated literally (not fnmatch globs).
+    Both sides are normalised, then compared segment by segment with fnmatch, so `*`, `?` and `[...]` are wildcards
+    inside one segment and never reach across `/`. Only a final segment that is exactly `*` covers any depth below.
     """
     t_segs = [s for s in norm_path(path).split("/") if s]
     p_segs = [s for s in norm_path(pattern).split("/") if s]
@@ -93,12 +92,7 @@ def path_matches_exclusion(path: str, pattern: str) -> bool:
             return False
     elif len(t_segs) != len(p_segs):
         return False
-    for ts, ps in zip(t_segs, p_segs):
-        if ps == "*":
-            continue
-        if ts != ps:
-            return False
-    return True
+    return all(fnmatch.fnmatchcase(ts, ps) for ts, ps in zip(t_segs, p_segs))
 
 
 def _in_roe_windows(at_dt: dt.datetime, windows: list[dict[str, Any]]) -> bool:
