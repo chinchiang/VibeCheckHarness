@@ -170,5 +170,6 @@ def test_cli_report_show_and_export_json_sarif_markdown(tmp_path: Path, capsys: 
     assert "## 7. 方法與限制" in (out_dir / "whitebox-report.md").read_text(encoding="utf-8")
 
     # html unsupported in M2 -> exit 7
-    assert cli.main(["report", "export", "run-rep-1", "--state-dir", str(tmp_path), "--format", "html", "--out", str(out_dir)]) == 7
+    assert cli.main(["report", "export", "run-rep-1", "--state-dir", str(tmp_path), "--format", "html", "--out", str(out_dir)]) == 0
+    assert (out_dir / "whitebox-report.html").is_file()
     capsys.readouterr()

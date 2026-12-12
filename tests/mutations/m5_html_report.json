@@ -1,0 +1,26 @@
+{
+ "tests": "tests/test_m5_html_report.py",
+ "mutations": [
+  {
+   "name": "M5-X4: _esc skips HTML escaping allowing XSS in static HTML report",
+   "file": "src/vibecheck/reporter/html_report.py",
+   "old": "def _esc(value: Any) -> str:\n    return html.escape(\"\" if value is None else str(value), quote=True)",
+   "new": "def _esc(value: Any) -> str:\n    return \"\" if value is None else str(value)",
+   "k": "static_html_report_zero_external_refs_xss_escaped"
+  },
+  {
+   "name": "M5-X4: find_external_resource_refs ignores external script/link/media patterns",
+   "file": "src/vibecheck/reporter/html_report.py",
+   "old": "    for label, pat in _EXTERNAL_REF_PATTERNS:\n        if pat.search(html_text):\n            hits.append(label)",
+   "new": "    for label, pat in _EXTERNAL_REF_PATTERNS:\n        if False:\n            hits.append(label)",
+   "k": "find_external_resource_refs_catches_external_assets"
+  },
+  {
+   "name": "§4.2: export_whitebox_report omits html export branch",
+   "file": "src/vibecheck/reporter/exporter.py",
+   "old": "    if fmt == \"html\":\n        html_doc = render_static_html_report(skeleton)",
+   "new": "    if False:\n        html_doc = render_static_html_report(skeleton)",
+   "k": "report_export_cli_html_format_succeeds"
+  }
+ ]
+}

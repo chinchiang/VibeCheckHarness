@@ -11,6 +11,7 @@ from typing import Any
 from ..aggregator import RULE_VERSION
 from ..errors import PolicyDenied
 from ..runs.w5 import FINAL_STATUSES, render_whitebox_sarif
+from .html_report import render_static_html_report
 from .linter import lint_narrative
 
 _ACTIONABLE_STATUSES = frozenset({"CONFIRMED_EXECUTABLE", "CONFIRMED_CORROBORATED", "LIKELY"})
@@ -205,7 +206,12 @@ def export_whitebox_report(
         dest = out_dir / "whitebox-report.md"
         dest.write_text(md, encoding="utf-8")
         return dest
-    raise ValueError(f"unsupported M2 export format: {fmt!r} (expected json, sarif, or markdown)")
+    if fmt == "html":
+        html_doc = render_static_html_report(skeleton)
+        dest = out_dir / "whitebox-report.html"
+        dest.write_text(html_doc, encoding="utf-8")
+        return dest
+    raise ValueError(f"unsupported export format: {fmt!r} (expected json, sarif, markdown, or html)")
 
 
 def _load_run_bundle(state_dir: Path, run_id: str) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]] | None:
