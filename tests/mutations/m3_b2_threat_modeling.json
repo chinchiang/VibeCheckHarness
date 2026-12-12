@@ -1,0 +1,47 @@
+{
+ "tests": "tests/test_m3_b2_threat_modeling.py",
+ "mutations": [
+  {
+   "name": "M3-X4: validate_crosswalk_consistency ignores toolkit owasp_llm_default != 2026",
+   "file": "src/vibecheck/nodes/b2_threat_modeling.py",
+   "old": "    if tk_ver != OWASP_LLM_DEFAULT_VERSION:",
+   "new": "    if False:",
+   "k": "crosswalk_consistency_with_repo_examples"
+  },
+  {
+   "name": "M3-X4: convert_owasp_llm_2025_to_2026 leaks unreviewed llm-suggested links",
+   "file": "src/vibecheck/nodes/b2_threat_modeling.py",
+   "old": "            if lk.get(\"from_scheme\") == \"owasp-llm@2026\" and lk.get(\"from_id\") == mapped_id:\n                if lk.get(\"provenance\") == \"llm-suggested\" and lk.get(\"reviewed_by\") is None:\n                    continue",
+   "new": "            if lk.get(\"from_scheme\") == \"owasp-llm@2026\" and lk.get(\"from_id\") == mapped_id:\n                if False:\n                    continue",
+   "k": "owasp_llm_2025_to_2026_conversion_and_unreviewed_link_filtering"
+  },
+  {
+   "name": "M3-X6: validate_id_only_taxonomy allows copied MAESTRO prose",
+   "file": "src/vibecheck/nodes/b2_threat_modeling.py",
+   "old": "        if scheme == \"maestro\" and not _MAESTRO_ID_RE.match(tid):",
+   "new": "        if False:",
+   "k": "maestro_and_linddun_id_only_guard"
+  },
+  {
+   "name": "M3-X6: validate_id_only_taxonomy allows copied LINDDUN prose",
+   "file": "src/vibecheck/nodes/b2_threat_modeling.py",
+   "old": "        elif scheme == \"linddun\" and not _LINDDUN_ID_RE.match(tid):",
+   "new": "        elif False:",
+   "k": "maestro_and_linddun_id_only_guard"
+  },
+  {
+   "name": "§11.17: B2 merger drops unreviewed llm-suggested filter",
+   "file": "src/vibecheck/cluster/b2_merger.py",
+   "old": "        if lk.get(\"provenance\") == \"llm-suggested\" and lk.get(\"reviewed_by\") is None:\n            continue",
+   "new": "        if False:\n            continue",
+   "k": "b2_merger_key_determinism_and_seed_preservation"
+  },
+  {
+   "name": "§11.17: B2 merger drops unmodeled seed threat instead of preserving it",
+   "file": "src/vibecheck/cluster/b2_merger.py",
+   "old": "    for seed in seed_threats:\n        scid = str(seed[\"source_cluster_id\"])\n        bucket_key = f\"seed:{scid}\"\n        if bucket_key not in grouped:",
+   "new": "    for seed in seed_threats:\n        scid = str(seed[\"source_cluster_id\"])\n        bucket_key = f\"seed:{scid}\"\n        if False:",
+   "k": "b2_merger_key_determinism_and_seed_preservation"
+  }
+ ]
+}
