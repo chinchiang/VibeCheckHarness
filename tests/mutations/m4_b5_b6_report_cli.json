@@ -1,0 +1,47 @@
+{
+ "tests": "tests/test_m4_b5_b6_report_cli.py",
+ "mutations": [
+  {
+   "name": "M4-X1: b5_verify_result ignores g4_approved and emits E_proof for unapproved FAIL",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "        if all_controls_ok and g4_approved:\n            evidence_class = \"E_proof\"",
+   "new": "        if all_controls_ok:\n            evidence_class = \"E_proof\"",
+   "k": "example_a_invoices_app_e2e_implanted_fail_r1_and_fixed_pass"
+  },
+  {
+   "name": "M4-X7: build_b6_report_json ignores broken traceability links",
+   "file": "src/vibecheck/reporter/b6_report.py",
+   "old": "        if broken:\n            raise PolicyDenied(\"B6 traceability matrix has broken links: \" + \"; \".join(broken))",
+   "new": "        if False:\n            raise PolicyDenied(\"B6 traceability matrix has broken links: \" + \"; \".join(broken))",
+   "k": "b6_json_sarif_schema_and_traceability_matrix"
+  },
+  {
+   "name": "M4-X7: render_b6_sarif sets non-none level for pass results violating SARIF §3.27.10",
+   "file": "src/vibecheck/reporter/b6_report.py",
+   "old": "        elif status == \"FIXED\":\n            kind, level = \"pass\", \"none\"",
+   "new": "        elif status == \"FIXED\":\n            kind, level = \"pass\", \"note\"",
+   "k": "b6_json_sarif_schema_and_traceability_matrix"
+  },
+  {
+   "name": "§4.2: publish_report allows publishing when engagement publishing.enabled is false",
+   "file": "src/vibecheck/reporter/b6_report.py",
+   "old": "    if not isinstance(pub_cfg, Mapping) or not bool(pub_cfg.get(\"enabled\")):\n        return PublishOpResult(",
+   "new": "    if False:\n        return PublishOpResult(",
+   "k": "publisher_cli_and_dedup_pii_secret_filter"
+  },
+  {
+   "name": "§11.16: publish_report skips secret/PII leak filter on fix briefs",
+   "file": "src/vibecheck/reporter/b6_report.py",
+   "old": "        if leaks:\n            blocked.append({\"cluster_id\": cid, \"fingerprint\": fp, \"leaks\": leaks})\n            continue",
+   "new": "        if False:\n            blocked.append({\"cluster_id\": cid, \"fingerprint\": fp, \"leaks\": leaks})\n            continue",
+   "k": "publisher_cli_and_dedup_pii_secret_filter"
+  },
+  {
+   "name": "§11.16: create_signed_feedback allows Lite profile to record false_positive",
+   "file": "src/vibecheck/reporter/b6_report.py",
+   "old": "    if label == \"false_positive\" and assurance_profile.lower() == \"lite\":\n        raise PolicyDenied(\"Lite profile cannot record false_positive feedback (use wont_fix or needs_info)\")",
+   "new": "    if False:\n        raise PolicyDenied(\"Lite profile cannot record false_positive feedback (use wont_fix or needs_info)\")",
+   "k": "feedback_add_cli_schema_and_sod_rules"
+  }
+ ]
+}

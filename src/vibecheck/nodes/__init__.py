@@ -36,6 +36,13 @@ from .b4_preflight_abort import (
     run_abort_handler,
     run_b4_preflight,
 )
+from .b5_readjudicate import (
+    B5ReadjudicateResult,
+    B5VerifyResult,
+    RegressionTestStub,
+    b5_readjudicate,
+    b5_verify_result,
+)
 from .w4_local import (
     W4Status,
     W4TestResult,
@@ -66,13 +73,18 @@ __all__ = [
     "B1CrawlResult",
     "B1ModelResult",
     "B2ThreatModelResult",
+    "B5ReadjudicateResult",
+    "B5VerifyResult",
     "BudgetGuard",
     "ObservedEndpoint",
     "PreflightResult",
+    "RegressionTestStub",
     "SeedLifecycleManager",
     "W4Status",
     "W4TestResult",
     "WhiteboxLlmResult",
+    "b5_readjudicate",
+    "b5_verify_result",
     "build_dfd_models",
     "build_w4_property_spec",
     "check_build_identity",

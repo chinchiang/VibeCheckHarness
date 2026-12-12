@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import fnmatch
 import posixpath
 import re
 import unicodedata
