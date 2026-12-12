@@ -1,0 +1,47 @@
+{
+ "tests": "tests/test_m4_safety_b3_g4.py",
+ "mutations": [
+  {
+   "name": "M4-X5: SafetyClassifier allows S3 as admissible",
+   "file": "src/vibecheck/policy.py",
+   "old": "        if level == \"S3\":\n            return False",
+   "new": "        if False:\n            return False",
+   "k": "safety_classifier_all_04_section_5_branches"
+  },
+  {
+   "name": "M4-X5: SafetyClassifier ignores toolkit denylist",
+   "file": "src/vibecheck/policy.py",
+   "old": "        if adapter in TOOLKIT_DENYLIST:\n            return SafetyClassification(\"S3\", False, (f\"{adapter}: toolkit deny-list\",))",
+   "new": "        if False:\n            return SafetyClassification(\"S3\", False, (f\"{adapter}: toolkit deny-list\",))",
+   "k": "safety_classifier_all_04_section_5_branches"
+  },
+  {
+   "name": "M4-X5: SafetyClassifier allows unbound mutation without seed or created ref",
+   "file": "src/vibecheck/policy.py",
+   "old": "                if not seed_refs and not created_refs:\n                    return SafetyClassification(\"S3\", False, (f\"mutation scope: {r_meth} {r_path} has no seed or created binding\",))",
+   "new": "                if False:\n                    return SafetyClassification(\"S3\", False, (f\"mutation scope: {r_meth} {r_path} has no seed or created binding\",))",
+   "k": "safety_classifier_all_04_section_5_branches"
+  },
+  {
+   "name": "ST-6: B3 artifact validator ignores forbidden tool flags",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "        if flag_name in FORBIDDEN_TOOL_FLAGS:\n            violations.append(f\"forbidden tool flag rejected: {arg!r}\")",
+   "new": "        if False:\n            violations.append(f\"forbidden tool flag rejected: {arg!r}\")",
+   "k": "b3_derive_validate_artifacts_and_g4_gate_blocks_s3"
+  },
+  {
+   "name": "M4-X5: G4 gate allows S3 testcase to open",
+   "file": "src/vibecheck/gates/g4_policy.py",
+   "old": "        if res.safety_class == \"S3\":\n            raise PolicyDenied(f\"cannot open G4: testcase {res.testcase_id} classified as S3 (M4-X5)\")",
+   "new": "        if False:\n            raise PolicyDenied(f\"cannot open G4: testcase {res.testcase_id} classified as S3 (M4-X5)\")",
+   "k": "b3_derive_validate_artifacts_and_g4_gate_blocks_s3"
+  },
+  {
+   "name": "M4-X8: G3/G4 ASI09 spot check allows original approver as reviewer",
+   "file": "src/vibecheck/gates/g4_policy.py",
+   "old": "    if reviewer_id in original_approvers:\n        raise PolicyDenied(f\"ASI09 reviewer {reviewer_id!r} cannot be an original {gate} approver\")",
+   "new": "    if False:\n        raise PolicyDenied(f\"ASI09 reviewer {reviewer_id!r} cannot be an original {gate} approver\")",
+   "k": "g3_g4_asi09_spot_check_selection_and_sod"
+  }
+ ]
+}

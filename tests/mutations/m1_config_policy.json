@@ -46,7 +46,7 @@
   {
    "name": "resolve_target skips path exclusions",
    "file": "src/vibecheck/policy.py",
-   "old": "        if isinstance(pat, str) and fnmatch.fnmatch(np, pat.lower()):\n            raise PolicyDenied(",
+   "old": "        if isinstance(pat, str) and path_matches_exclusion(parsed.path or \"/\", pat):\n            raise PolicyDenied(",
    "new": "        if False:\n            raise PolicyDenied(",
    "k": "resolve_target_enforces"
   }

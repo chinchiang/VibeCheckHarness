@@ -9,6 +9,13 @@ follows it right away. The keys and the anchor counter are injected by the calle
 
 from .decisions import validate_decisions
 from .g3_policy import G3ApprovalResult, assert_g3_can_open, evaluate_g3_approval
+from .g4_policy import (
+    G3_G4_SPOT_CHECK_MIN,
+    G3_G4_SPOT_CHECK_RATIO,
+    GateSpotCheckAssignment,
+    assert_g4_can_open,
+    select_g3_g4_spot_checks,
+)
 from .service import (
     DEFAULT_GATE_TIMEOUT_HOURS,
     GateOpResult,
@@ -25,15 +32,20 @@ __all__ = [
     "Approver",
     "DEFAULT_GATE_TIMEOUT_HOURS",
     "G3ApprovalResult",
+    "G3_G4_SPOT_CHECK_MIN",
+    "G3_G4_SPOT_CHECK_RATIO",
     "GateOpResult",
     "GateService",
+    "GateSpotCheckAssignment",
     "SpotCheckSelection",
     "add_business_days",
     "assert_g3_can_open",
+    "assert_g4_can_open",
     "compute_approval_hash",
     "decide_g1",
     "evaluate_g3_approval",
     "select_asi09_spot_checks",
+    "select_g3_g4_spot_checks",
     "sort_presentation_items",
     "validate_decisions",
     "verify_g0a",
