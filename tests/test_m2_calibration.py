@@ -56,6 +56,11 @@ def _make_passing_corpus() -> list[dict[str, Any]]:
             "missing_vote": False,
             "multi_family_correct": True,
             "single_best_correct": i >= 12,  # multi_family wins 12 discordant pairs
+            "family_a_error": i % 5 == 0,
+            "family_b_error": i % 7 == 0,
+            "annotator_a": True,
+            "annotator_b": True,
+            "cost_usd": 0.12,
         })
     # 30 disputed with 50% precision -> satisfies M-6 >= 30 and precision in [0.25, 0.80]
     for i in range(30):
@@ -70,6 +75,11 @@ def _make_passing_corpus() -> list[dict[str, Any]]:
             "missing_vote": False,
             "multi_family_correct": True,
             "single_best_correct": True,
+            "family_a_error": False,
+            "family_b_error": i % 6 == 0,
+            "annotator_a": i < 15,
+            "annotator_b": i < 15,
+            "cost_usd": 0.08,
         })
     return samples
 

@@ -268,7 +268,11 @@ def evaluate_calibration_metrics(
         failures.append(f"M-1 Wilson lower95 {wilson_lo:.3f} < 0.80")
     if recall < 0.60:
         failures.append(f"M-1 recall {recall:.3f} < 0.60")
-    if m3_annotator_kappa is not None and m3_annotator_kappa < 0.70:
+    if m2_kappa is None:
+        failures.append("M-2 pairwise error kappa NOT_EVALUATED (05 §5.3 requires measured value)")
+    if m3_annotator_kappa is None:
+        failures.append("M-3 annotator kappa NOT_EVALUATED (05 §5.3 requires kappa >= 0.70)")
+    elif m3_annotator_kappa < 0.70:
         failures.append(f"M-3 annotator kappa {m3_annotator_kappa:.3f} < 0.70")
     if fam_excl_rate < 1.0:
         failures.append(f"M-4 family exclusion rate {fam_excl_rate:.3f} < 1.0")
@@ -282,6 +286,8 @@ def evaluate_calibration_metrics(
         failures.append(f"M-7 missing vote rate {missing_rate:.3f} > 0.05")
     if degraded_rate > 0.05:
         failures.append(f"M-7 diversity_degraded rate {degraded_rate:.3f} > 0.05")
+    if m8_cost_per_confirmed_tp is None:
+        failures.append("M-8 cost per confirmed TP NOT_EVALUATED (05 §5.3 requires measured value)")
 
     report = {
         "calibration_id": calibration_id,
