@@ -22,6 +22,12 @@ from .b2_threat_modeling import (
     validate_crosswalk_consistency,
     validate_id_only_taxonomy,
 )
+from .b3_artifacts import (
+    FORBIDDEN_TOOL_FLAGS,
+    ArtifactValidationResult,
+    derive_b3_testcase,
+    validate_b3_artifact,
+)
 from .w4_local import (
     W4Status,
     W4TestResult,
@@ -41,11 +47,13 @@ from .whitebox_llm import (
 )
 
 __all__ = [
+    "FORBIDDEN_TOOL_FLAGS",
     "HIGH_RISK_BOUNDARY_KINDS",
     "OWASP_LLM_2025_TO_2026",
     "OWASP_LLM_DEFAULT_VERSION",
     "TRUSTED_PROVENANCES",
     "AgentBinding",
+    "ArtifactValidationResult",
     "B1CrawlResult",
     "B1ModelResult",
     "B2ThreatModelResult",
@@ -58,6 +66,7 @@ __all__ = [
     "build_w4_property_spec",
     "compute_b1_diff",
     "convert_owasp_llm_2025_to_2026",
+    "derive_b3_testcase",
     "has_lockfile",
     "high_risk_boundary_crossings",
     "run_b1_crawl",
@@ -69,6 +78,7 @@ __all__ = [
     "run_w4_fake_model_guard_test",
     "run_w4_local_rls_test",
     "select_cmd3_taxonomies",
+    "validate_b3_artifact",
     "validate_crosswalk_consistency",
     "validate_id_only_taxonomy",
 ]

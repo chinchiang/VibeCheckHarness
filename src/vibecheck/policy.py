@@ -4,8 +4,8 @@
 from __future__ import annotations
 
 import datetime as dt
-import fnmatch
 import posixpath
+import re
 import unicodedata
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -435,6 +435,271 @@ def resolve_target(roe: dict[str, Any], url: str) -> dict[str, Any]:
 
     np = norm_path(parsed.path or "/")
     for pat in exclusions.get("paths") or []:
-        if isinstance(pat, str) and fnmatch.fnmatch(np, pat.lower()):
+        if isinstance(pat, str) and path_matches_exclusion(parsed.path or "/", pat):
             raise PolicyDenied(f"path {parsed.path!r} (normalized {np!r}) matches ROE exclusion {pat!r}")
     return matched
+
+
+# ---------------------------------------------------------------- M4 SafetyClassifier (docs/04 §5; M4-X5; #174)
+SAFETY_ORDER: tuple[str, ...] = ("S0", "S1", "S2", "S3")
+_SAFE_HTTP_METHODS: frozenset[str] = frozenset({"GET", "HEAD", "OPTIONS"})
+_STATE_CHANGING_METHODS: frozenset[str] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+_READ_ONLY_GQL_OPS: frozenset[str] = frozenset({"query", "introspection"})
+_ADAPTER_RE = re.compile(r"^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$")
+_SEED_SEG_RE = re.compile(r"^\{seed:([a-z0-9_]+)\}$")
+_CREATED_SEG_RE = re.compile(r"^\{created:([a-z][a-z0-9_]*)\}$")
+
+
+def _safety_hi(a: str, b: str) -> str:
+    return a if SAFETY_ORDER.index(a) >= SAFETY_ORDER.index(b) else b
+
+
+def _is_normalized_template(path: str) -> bool:
+    if not path.startswith("/") or "//" in path:
+        return False
+    if any(c in path for c in "%\\?#"):
+        return False
+    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in path):
+        return False
+    if not unicodedata.is_normalized("NFKC", path):
+        return False
+    segs = [s for s in path.split("/") if s]
+    return all(s not in (".", "..") for s in segs)
+
+
+def _path_shape(path: str) -> str:
+    return re.sub(r"\{[^/}]*\}", "{}", path)
+
+
+def _shape_matches(path: str, template: str) -> bool:
+    p_segs = [s for s in path.split("/") if s]
+    t_segs = [s for s in template.split("/") if s]
+    if len(p_segs) != len(t_segs):
+        return False
+    for ps, ts in zip(p_segs, t_segs):
+        if "{" in ps:
+            if "{" not in ts:
+                return False
+        elif "{" in ts or ps != ts:
+            return False
+    return True
+
+
+def _registry_entry(tools: dict[str, Any], adapter: str) -> dict[str, Any] | None:
+    tool, mode = adapter.split(":", 1)
+    for t in tools.get("tools") or []:
+        if not isinstance(t, dict) or t.get("name") != tool:
+            continue
+        for m in t.get("modes") or []:
+            if isinstance(m, dict) and m.get("name") == mode:
+                return m
+    return None
+
+
+@dataclass(frozen=True)
+class SafetyClassification:
+    """Computed safety class (S0–S3), G4 admissibility, and decision trace (docs/04 §5)."""
+
+    level: str
+    admissible: bool
+    trace: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+class SafetyClassifier:
+    """Runtime implementation of docs/04 §5 safety-class pseudo-code (M4-X5; #174)."""
+
+    @staticmethod
+    def is_admissible(level: str, roe: dict[str, Any]) -> bool:
+        """S3 is NEVER admissible into G4; other levels must be in ROE allowed_safety_classes."""
+        if level == "S3":
+            return False
+        allowed = set((roe.get("activities") or {}).get("allowed_safety_classes") or [])
+        return level in allowed
+
+    def classify(
+        self,
+        tc: dict[str, Any],
+        roe: dict[str, Any],
+        tools: dict[str, Any],
+        manifest: dict[str, Any] | None = None,
+        proven_reads: set[tuple[str, str]] | None = None,
+    ) -> SafetyClassification:
+        """Compute safety class S0–S3 and trace following every branch of docs/04 §5."""
+        tb = tc.get("tool_binding") or {}
+        acts = roe.get("activities") or {}
+        kind = tb.get("kind")
+        adapter = tb.get("adapter")
+
+        # 1. MANUAL check
+        if kind == "MANUAL" or adapter == "manual":
+            if kind == "MANUAL" and adapter == "manual":
+                return SafetyClassification("S0", self.is_admissible("S0", roe), ("MANUAL: not executed",))
+            return SafetyClassification("S3", False, ("MANUAL kind/adapter mismatch",))
+
+        # 2. Adapter format & registration
+        if not isinstance(adapter, str) or not _ADAPTER_RE.match(adapter):
+            return SafetyClassification("S3", False, (f"{adapter!r}: not tool:mode",))
+        tool_name, _ = adapter.split(":", 1)
+        entry = _registry_entry(tools, adapter)
+        if entry is None:
+            return SafetyClassification("S3", False, (f"{adapter}: not registered in tools.yaml",))
+        if not entry.get("b4_executable"):
+            return SafetyClassification("S3", False, (f"{adapter}: white-box only (b4_executable false)",))
+
+        # 3. Toolkit denylist & ROE authorization
+        if adapter in TOOLKIT_DENYLIST:
+            return SafetyClassification("S3", False, (f"{adapter}: toolkit deny-list",))
+        if adapter in set(acts.get("denied_modes") or []):
+            return SafetyClassification("S3", False, (f"{adapter}: ROE denied_modes",))
+        if tool_name not in set(acts.get("allowed_tools") or []):
+            return SafetyClassification("S3", False, (f"{tool_name}: not in ROE allowed_tools",))
+
+        # 4. Targets & excluded hosts
+        roe_targets = {t["id"]: t for t in (roe.get("targets") or []) if isinstance(t, dict) and "id" in t}
+        tc_targets = list(tc.get("target_ids") or [])
+        if not tc_targets or any(tid not in roe_targets for tid in tc_targets):
+            return SafetyClassification("S3", False, ("target not in ROE",))
+        excl_hosts = list((roe.get("exclusions") or {}).get("hosts") or [])
+        for tid in tc_targets:
+            u = urlsplit(str(roe_targets[tid].get("base_url") or ""))
+            if u.scheme not in ("http", "https") or not u.hostname:
+                return SafetyClassification("S3", False, (f"{tid}: unparseable target host",))
+            if host_excluded(u.hostname, excl_hosts):
+                return SafetyClassification("S3", False, (f"{tid}: excluded host",))
+
+        # 5. Request allowlist, normalization, path exclusions, GraphQL, mutation scope
+        reqs = list(tc.get("request_allowlist") or [])
+        if not reqs:
+            return SafetyClassification("S3", False, ("empty request_allowlist",))
+        excl_paths = list((roe.get("exclusions") or {}).get("paths") or [])
+        gql_by_target: dict[str, set[str]] = {
+            tid: set(roe_targets[tid].get("graphql_paths") or []) for tid in tc_targets
+        }
+        seeds = dict((manifest or {}).get("seeds") or {})
+        create_eps = list((manifest or {}).get("create_only_endpoints") or [])
+        state_reads = list((manifest or {}).get("state_changing_reads") or [])
+        ro_eps = list((manifest or {}).get("read_only_endpoints") or [])
+        proven = proven_reads or set()
+
+        def _in_ep_list(ep_list: list[dict[str, Any]], r: dict[str, Any]) -> dict[str, Any] | None:
+            for e in ep_list:
+                if (
+                    isinstance(e, dict)
+                    and e.get("target_id") == r.get("target_id")
+                    and e.get("method") == r.get("method")
+                    and _shape_matches(str(r.get("path", "")), str(e.get("path_template", "")))
+                ):
+                    return e
+            return None
+
+        def _is_mut(r: dict[str, Any]) -> bool:
+            op = r.get("graphql_operation")
+            if op == "mutation":
+                return True
+            if op in _READ_ONLY_GQL_OPS and r.get("method") == "POST" and r.get("path") in gql_by_target.get(str(r.get("target_id")), set()):
+                return False
+            if _in_ep_list(state_reads, r) is not None:
+                return True
+            if r.get("method") == "POST" and _in_ep_list(ro_eps, r) is not None:
+                return False
+            if r.get("method") not in _SAFE_HTTP_METHODS:
+                return True
+            if r.get("method") in ("GET", "HEAD"):
+                if _in_ep_list(ro_eps, r) is not None:
+                    return False
+                shape = _path_shape(str(r.get("path", "")))
+                if (str(r.get("method")), shape) in proven or (r.get("method") == "HEAD" and ("GET", shape) in proven):
+                    return False
+                return True
+            return False
+
+        created_steps: set[str] = set()
+        for r in reqs:
+            r_tid = str(r.get("target_id", ""))
+            r_path = str(r.get("path", ""))
+            r_meth = str(r.get("method", ""))
+            if r_tid not in tc_targets:
+                return SafetyClassification("S3", False, (f"{r_tid}: request target not in testcase target_ids",))
+            if not _is_normalized_template(r_path):
+                return SafetyClassification("S3", False, (f"{r_path!r}: path template not normalised",))
+            hits = [p for p in excl_paths if path_matches_exclusion(r_path, p)]
+            if hits:
+                return SafetyClassification("S3", False, (f"{r_meth} {r_path}: may match ROE exclusion {hits}",))
+
+            is_gql = r.get("graphql_operation") is not None or r_path in gql_by_target.get(r_tid, set())
+            if is_gql and r_meth != "POST":
+                return SafetyClassification("S3", False, (f"{r_meth} {r_path}: GraphQL only over POST",))
+            if r.get("graphql_operation") is not None and not r.get("graphql_document_sha256"):
+                return SafetyClassification("S3", False, (f"{r_meth} {r_path}: GraphQL request requires graphql_document_sha256",))
+
+            # Mutation scope check (H-B3 / §11.6)
+            ce = _in_ep_list(create_eps, r)
+            if ce is not None:
+                sid = r.get("step_id")
+                if isinstance(sid, str) and sid:
+                    created_steps.add(sid)
+            elif _is_mut(r):
+                segs = [s for s in r_path.split("/") if s]
+                seed_refs = [m.group(1) for s in segs if (m := _SEED_SEG_RE.match(s))]
+                created_refs = [m.group(1) for s in segs if (m := _CREATED_SEG_RE.match(s))]
+                obj_refs = [str(x) for x in (r.get("object_refs") or [])]
+                for ref in obj_refs:
+                    if m_s := _SEED_SEG_RE.match(ref):
+                        seed_refs.append(m_s.group(1))
+                    elif m_c := _CREATED_SEG_RE.match(ref):
+                        created_refs.append(m_c.group(1))
+                if not seed_refs and not created_refs:
+                    return SafetyClassification("S3", False, (f"mutation scope: {r_meth} {r_path} has no seed or created binding",))
+                for sk in seed_refs:
+                    spec = seeds.get(sk)
+                    if not isinstance(spec, dict):
+                        return SafetyClassification("S3", False, (f"mutation scope: {{seed:{sk}}} not in seed manifest",))
+                    if not any(_shape_matches(r_path, str(pt)) for pt in (spec.get("path_templates") or [])):
+                        return SafetyClassification("S3", False, (f"mutation scope: {{seed:{sk}}} path mismatch for {r_path}",))
+                for ck in created_refs:
+                    if ck not in created_steps:
+                        return SafetyClassification("S3", False, (f"mutation scope: {{created:{ck}}} has no earlier create step",))
+
+        # 6. Rate limit check
+        rl = tc.get("rate_limit") or {}
+        roe_rl = roe.get("rate_limits") or {}
+        if float(rl.get("requests_per_second", 0)) > float(roe_rl.get("per_host_rps", 0)):
+            return SafetyClassification("S3", False, ("requests_per_second > ROE per_host_rps",))
+
+        # 7. Level calculation
+        trace: list[str] = []
+        base = entry.get("base_class") or "S2"
+        level = str(base)
+        trace.append(f"{adapter}: base_class {entry.get('base_class')} -> {level}")
+
+        if any(r.get("method") in _STATE_CHANGING_METHODS for r in reqs):
+            level = _safety_hi(level, "S1")
+            trace.append("state-changing method -> >=S1")
+        elif any(_is_mut(r) for r in reqs):
+            level = _safety_hi(level, "S1")
+            trace.append("mutation on read method -> >=S1")
+
+        for r in reqs:
+            ce = _in_ep_list(create_eps, r)
+            if ce is not None and ce.get("side_effects", "none") != "none" and ce.get("contained") is not True:
+                level = _safety_hi(level, "S2")
+                trace.append(f"{r.get('method')} {r.get('path')}: uncontained create side_effects -> >=S2")
+                break
+
+        mx = int(rl.get("max_requests") or 0)
+        rn = int((tc.get("trials") or {}).get("replay_n") or 0)
+        per = rl.get("max_requests_per_trial")
+        total_budget = mx + rn * (per if type(per) is int and 0 < per <= mx else mx)
+        if total_budget > int(roe_rl.get("s1_request_cap", 0)):
+            level = _safety_hi(level, "S2")
+            trace.append(f"request_budget={total_budget} > s1_request_cap -> >=S2")
+
+        # 8. LLM proposal is floor only
+        proposed = str(tc.get("safety_class_proposed") or "S0")
+        final_level = _safety_hi(level, proposed)
+        if final_level != level:
+            trace.append(f"LLM proposal {proposed} used as floor")
+        return SafetyClassification(final_level, self.is_admissible(final_level, roe), tuple(trace))
