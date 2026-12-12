@@ -209,3 +209,91 @@ def test_issue_171_5_calibration_m1_to_m11_aligned_with_05_spec() -> None:
     assert m["M9_test_false_negative_rate"] == 0.0
     assert m["M10_other"] == {"total_schema_repairs": 1}
     assert m["M11_verifier_tnr"] == 0.2 and m["M11_support_leaning"] is True
+
+
+def test_issue_180_b_calibration_not_evaluated_fails_closed() -> None:
+    """#180 B: when exit-required metrics (M-2, M-3, M-8) are NOT_EVALUATED, calibrate run MUST NOT report PASSED."""
+    from vibecheck.calibration import evaluate_calibration_metrics
+
+    samples: list[dict[str, Any]] = []
+    for i in range(200):
+        samples.append({
+            "id": f"TP-{i}",
+            "verdict": "CONFIRMED_CORROBORATED",
+            "ground_truth": True,
+            "family_excluded": True,
+            "flipped": False,
+            "missing_vote": False,
+        })
+    for i in range(30):
+        samples.append({
+            "id": f"DISP-{i}",
+            "verdict": "DISPUTED",
+            "ground_truth": i < 15,
+            "family_excluded": True,
+            "flipped": False,
+            "missing_vote": False,
+        })
+    res = evaluate_calibration_metrics(
+        calibration_id="cal-missing-fields",
+        corpus_samples=samples,
+        preregistered_at="2026-10-01T00:00:00Z",
+        split="dev",
+    )
+    assert res.ok is False
+    assert res.exit_code == 10
+    assert res.data is not None and res.data["passed"] is False
+    failures = res.data["threshold_failures"]
+    assert any("M-2" in f and "NOT_EVALUATED" in f for f in failures)
+    assert any("M-3" in f and "NOT_EVALUATED" in f for f in failures)
+    assert any("M-8" in f and "NOT_EVALUATED" in f for f in failures)
+
+
+def test_issue_171_2_minimal_rerun_returns_not_run_without_mutating_file(tmp_path: Any) -> None:
+    """#171 #2 / #180 C: rerun-minimal returns NOT_RUN (exit 10), weight 0.0, and does not mutate calibration.yaml."""
+    from vibecheck.calibration import run_minimal_rerun
+
+    cal_path = tmp_path / "calibration.yaml"
+    original = "version: 1\nvalid_for_model_keys:\n  - claude_sonnet\n"
+    cal_path.write_text(original, encoding="utf-8")
+
+    res = run_minimal_rerun(model_key="gpt_new", calibration_path=cal_path)
+    assert res.ok is False
+    assert res.exit_code == 10
+    assert res.data is not None
+    assert res.data["status"] == "NOT_RUN"
+    assert res.data["weight"] == 0.0
+    assert cal_path.read_text(encoding="utf-8") == original
+
+
+def test_issue_171_3_local_rls_static_sql_never_emits_e_proof_or_e_pass(tmp_path: Any) -> None:
+    """#171 #3 / #180 C: static SQL RLS checks always report MANUAL, never E_proof or E_pass."""
+    from vibecheck.nodes import run_w4_local_rls_test
+
+    (tmp_path / "package-lock.json").write_text("{}", encoding="utf-8")
+    r_missing = run_w4_local_rls_test(
+        test_id="WTC-RLS-1",
+        repo_root=tmp_path,
+        table_name="invoices",
+        migration_sql="CREATE TABLE invoices (id INT);",
+    )
+    assert r_missing.status == "MANUAL"
+    assert r_missing.evidence_class != "E_proof"
+
+    r_present = run_w4_local_rls_test(
+        test_id="WTC-RLS-2",
+        repo_root=tmp_path,
+        table_name="invoices",
+        migration_sql="ALTER TABLE invoices ENABLE ROW LEVEL SECURITY; CREATE POLICY p ON invoices USING (true);",
+    )
+    assert r_present.status == "MANUAL"
+    assert r_present.evidence_class is None
+
+
+def test_issue_171_4_selftest_st4_st5_without_twin_results_return_not_run() -> None:
+    """#171 #4 / #180 C: ST-4 and ST-5 without twin_results report NOT_RUN and overall_passed=False."""
+    from vibecheck.selftest import run_selftest
+
+    rep = run_selftest(["ST-4", "ST-5"], milestone="M2", at="2026-12-12T00:00:00+00:00")
+    assert rep["overall_passed"] is False
+    assert [i["status"] for i in rep["items"]] == ["NOT_RUN", "NOT_RUN"]
