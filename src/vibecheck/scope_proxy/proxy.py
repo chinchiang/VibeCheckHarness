@@ -127,7 +127,6 @@ class ScopeProxy:
     def __init__(self, rule: B1CrawlRule) -> None:
         self.rule = rule
         self._origin = _origin_tuple(rule.base_url)
-        self._norm_exclusions = tuple(norm_path(p) for p in rule.excluded_paths)
         self._norm_state_reads = frozenset(norm_path(p) for p in rule.state_changing_reads)
         # Merge mandatory default skip keywords with any caller extensions (never weaken defaults).
         self._skip_keywords = tuple(
