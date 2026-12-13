@@ -4,6 +4,64 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 文件：現況敘述跟上 M2–M5 的實作，並與 ADR 0004 一致（2026-12-13）
+
+2026-12-13 的文件一致性審查（`scratch/docs-consistency-review-2026-12-13.md`，不進版控）：2026-12-12～12-13 合併的 29 個提交沒有回寫到狀態文件，而且 ADR 0004 與多處「保留 LangGraph」的敘述矛盾、沒有任何文件連到它。這一則只改文件，沒有改程式。
+
+- **README、00**：指令清單補上 `run estimate`、`gate show`／`reject`、`report show`／`export`／`publish`、`feedback add`、`calibrate` 四個子指令與 `db migrate`。「LLM 節點、黑箱階段沒有實作」改為實際的程度：有可單獨呼叫的確定性函式，沒有接進 `run whitebox`／`run start`，沒有真實的模型呼叫，adapter 不執行工具，`report publish` 不呼叫任何平台 API。
+- **ADR 0004**：README、00、03 §5、07、08（§1.1、§1.2、§7.1、U-24、§11.21）、09 BL-79、findings D3 都加上註記並連到 ADR。原句保留、只追加，因為 `tests/test_langgraph_spike.py` 釘住「保留 LangGraph」等字；08 §7.1 的套件版本是原設計，尚未依 ADR 改寫。
+- **09**：BL-10、30、31、38、50、67 的狀態欄補上 2026-12-13 的現況與 Issue 編號；BL-79 的註記寫在說明欄，狀態欄原文不動（突變清單 `langgraph_spike.json` 的錨點釘住它）。
+- **07**：現況段加一句——M2–M5 已有部分程式，沒有任何一條出口準則有正式驗收紀錄。
+- **findings**：A1、D1、D3 的狀態補上現況。
+- **沒有做的**：08 §4.2 指令表、§1.1 模組表、§2.4 仍是設計、沒有照實作重寫；09 的 BL-34、35、49 沒有重新查核；`docs/architecture.svg` 的「LangGraph 狀態機」標籤沒有改；ADR 0004 本身沒有改（它說相容性測試涵蓋 LG-05，但 `tests/test_lgapi_1121_compat.py` 裡沒有這個案例）。審查找到的程式問題（新模組與規格的出入）不在這一則的範圍。
+
+## 執行期：M2–M5 的模組與後續修正（2026-12-12～12-13，補記）
+
+下列提交合併時沒有寫變更紀錄，在這裡補記。**共同的限制**：除了另外註明的，這些都是可單獨呼叫的函式與 CLI 指令，沒有接進 `run whitebox`／`run start`；Model Gateway 只有錄製回放，沒有任何一項做過里程碑出口準則的正式驗收。
+
+**M2 白箱多家族審查**
+
+- #159：Slicer、工具結果正規化、Clusterer、`run estimate`。
+- #160：`GateService`、ASI09 抽查、`gate show`／`gate reject`。
+- #161：W0.5／W2／W3／Commander 節點與預算守衛。
+- #162：W4 本機測試、W5 敘事 linter、`report show`／`report export`。
+- #163：Calibration Lab、統計、模型退役檢查、`calibrate` 四個子指令。
+- #164：自測 ST-2／ST-4／ST-5、`db migrate`（只支援 SQLite）。
+
+**M3 威脅建模**
+
+- #166：Scope Proxy 的 B1 S0 規則、`B1_crawl`、`B1_model`、`b1_diff`。
+- #167：2025→2026 對照表、CMD-3 分類、B2 fan-out 與確定性 merger。
+- #168：G3 的威脅模型政策檢查、範例 A／B 的整合測試。
+- #169：離線的 pytm 部分匯出、G-08 召回率比較報告。
+- #170：Z3 的 `SignedJobLedger`、自測 INJ-DOC 與 B1-S0。
+
+**M4 黑箱執行**
+
+- #174（PR #181）：`SafetyClassifier`、B3 產物驗證、G4 政策檢查。
+- #175（PR #183）：黑箱工具 adapter（只產生指令與解析輸出）、OpenAPI 草稿、k6 的法務閘門、G-07 pilot 報告。
+- #176（PR #184）：PII 偵測、`B4_preflight`、停止條件、`abort_handler`。
+- #177（PR #185）：`SnapshotService`（記憶體內的紀錄，不做實際快照）、7 天還原演練檢查、G5 政策檢查。
+- #178（PR #187）：B5 重新裁決、B6 的 JSON／SARIF、`report publish`（不呼叫平台 API）、`feedback add`。
+- #179（PR #188）：自測 ST-6 與 INJ-HTTP。
+
+**M5 LLM 功能測試與報告**
+
+- #190（PR #195）：LLM Relay 的 Z1 端點、Z3 用戶端與多輪限制（下一輪內容由呼叫端傳入）。
+- #191（PR #196）：PyRIT 與 promptfoo 的離線 adapter、零出站稽核（檢查傳入的觀察紀錄）。
+- #192（PR #197）：B5 機率型驗證、oracle 判定、範例 B 的端到端測試。
+- #193（PR #198）：獨立的靜態 HTML 報告，`report export --format html`。
+- #194（PR #199）：自測 INJ-LLMAPP。
+
+**修正與決策**
+
+- #171（PR #172）：M2／M3 與 08 規格的七處出入（驗證者票不算獨立家族、`calibrate rerun-minimal` 不再直接給權重、RLS 的 regex 結果不再是 `E_proof`、ST-4／ST-5 沒有觀察資料時回 `NOT_RUN`、Clusterer 指紋與 schema、反斜線繞過 ROE 排除路徑等）。
+- #158（PR #173）：例外統一繼承 `VibeCheckError`、`AnchorRejected` 的結束碼改為 9、新增分層 import 測試 `tests/arch/test_imports.py`（涵蓋 08 §1.2 的部分規則）。
+- #180 B、C（PR #189）：`calibrate run` 在 M-2、M-3、M-8 沒有量測時失敗；補齊 #171 的突變清單。M-4、M-9、M-10、M-11 沒有量測時仍不擋。
+- #158（PR #200）：`run start` 的稽核檔改走 `AuditWriter` 的雜湊鏈（這是唯一接進 run 路徑的變更），checkpoint 的 `state_sha256` 與 `run.json` 用同一種算法。這條路徑仍不產生錨點；`state_sha256` 的對象還不是 `run.schema.json` 的那份文件。
+- #158（PR #201）：ADR 0004——編排層採用自建的 `vibecheck.graph.lgapi`，不引入 `langgraph` 套件；新增 `tests/test_lgapi_1121_compat.py`。
+- PR #202：G5 驗證、ROE 範圍與時間窗、`AuditConflict`、feedback 共同簽署與 SARIF 的強化；回歸測試 `tests/test_phase1_security_hardening.py`。
+
 ## 執行期：ROE 排除路徑的段內萬用字元恢復生效（2026-12-12）
 
 Issue #180 的 A 項。#172 把 Scope Proxy 的排除比對換成 `policy.path_matches_exclusion`，修好了反斜線繞過（#171 第 7 項），但新函式逐段比較時只接受「整段是 `*`」或「完全相等」，段內的萬用字元變成字面值：排除 `/users/*.csv` 時 `/users/export.csv` 被放行，排除 `/api/v*/admin` 時 `/api/v2/admin` 被放行（#172 之前兩者都會被擋下）。規格是 `roe.schema.json` 的 `exclusions.paths`（「fnmatch 逐段比對；最後一段為 `*` 代表該前綴與其下任何深度」）與 04 §5 的 `path_may_match`。

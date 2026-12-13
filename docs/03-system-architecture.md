@@ -246,6 +246,8 @@ LangGraph 的 supervisor 模式（「以其他 agent 為工具的 agent」[V][E:
 
 ## 5. Run Controller：LangGraph 狀態機
 
+> **2026-12-13**：編排層的實作改採自建的狀態機 `vibecheck.graph.lgapi`，不引入 LangGraph 套件（[ADR 0004](adr/0004-self-hosted-lgapi-state-machine.md)）。本文件 §1、§2、§3 與本節的「LangGraph」「PostgresSaver」是原設計的選型與用語，節點、狀態與邊界規則不變。
+
 ### 5.1 State（Pydantic，示意）
 
 State 只存**參照**（CAS 的 `sha256:` hash 或 Blackboard ID），不存大型內容。持久化的 run 紀錄（`run.schema.json`）是 RunState 的持久化形式：欄位以 `run.schema.json` 為準，下面的類別是示意，兩者的欄位名稱必須一一對應。checkpoint 的中繼資料依 checkpoint metadata schema；其中 `state_sha256` 是 run 紀錄的內容雜湊（[08 §7.1](08-implementation-spec.md#71-langgraph-checkpointer)），所以 **RunState 不得有 run 紀錄以外、又會影響續跑的欄位**——那樣的欄位不在雜湊保護之內。**checkpoint 內容不是授權依據**（§6）。
