@@ -1,0 +1,26 @@
+{
+ "tests": "tests/test_phase4_twin_selftest.py",
+ "mutations": [
+  {
+   "name": "Phase4 H-6: twin_eval hardcodes ST-4 fixed_confirmed_fp to 0",
+   "file": "src/vibecheck/selftest/twin_eval.py",
+   "old": "    fixed_confirmed_fp = 0 if (fixed_status == 403 and fixed_rls == 0) else 1",
+   "new": "    fixed_confirmed_fp = 0",
+   "k": "invoices_twin_selftest_detects_regression_when_fixed_twin_is_broken"
+  },
+  {
+   "name": "Phase4 C-6: twin_eval skips real twin_commits digest assignment",
+   "file": "src/vibecheck/selftest/twin_eval.py",
+   "old": "    report[\"twin_commits\"] = {\"vulnerable\": vuln_commit, \"fixed\": fixed_commit}",
+   "new": "    report[\"twin_commits\"] = {\"vulnerable\": \"0\" * 40, \"fixed\": \"1\" * 40}",
+   "k": "invoices_twin_selftest_detects_vulnerable_and_passes_fixed_control"
+  },
+  {
+   "name": "Phase4 C-6: fixed invoices-app omits owner check",
+   "file": "examples/invoices-app/app.py",
+   "old": "                    if mode == \"fixed\" and inv[\"owner\"] != caller:\n                        self._send_json(403, {\"error\": \"forbidden\", \"invoice_id\": inv_id})\n                        return",
+   "new": "                    if False:\n                        self._send_json(403, {\"error\": \"forbidden\", \"invoice_id\": inv_id})\n                        return",
+   "k": "invoices_twin_selftest_detects_vulnerable_and_passes_fixed_control"
+  }
+ ]
+}
