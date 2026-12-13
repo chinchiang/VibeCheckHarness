@@ -17,6 +17,7 @@ from .client import (
     compute_cache_key,
     degrade_schema_for_llm,
 )
+from .http_transport import HttpModelTransport, JobLedgerChecker
 from .relay import (
     RELAY_MODES,
     LlmRelayEndpoint,
@@ -37,6 +38,8 @@ __all__ = [
     "CompletionRequest",
     "CompletionResult",
     "EngagementLlmCache",
+    "HttpModelTransport",
+    "JobLedgerChecker",
     "LlmRelayEndpoint",
     "ModelGateway",
     "ModelTransport",

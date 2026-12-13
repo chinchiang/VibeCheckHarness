@@ -20,6 +20,7 @@ from .lgapi import (
     interrupt,
     pg_advisory_lock_key,
 )
+from .m2_runner import M2GraphRunResult, build_m2_graph, run_m2_graph
 from .runner import (
     RunLedger,
     RunOperationResult,
@@ -51,6 +52,7 @@ __all__ = [
     "EncryptedSerializer",
     "InterruptSignal",
     "LANGGRAPH_AVAILABLE",
+    "M2GraphRunResult",
     "PendingInterrupt",
     "PostgresCheckpointer",
     "RUN_STATE_SCHEMA_VERSION",
@@ -67,6 +69,7 @@ __all__ = [
     "abort_run",
     "build_checkpoint_metadata",
     "build_m1_graph",
+    "build_m2_graph",
     "default_sqlite_checkpointer",
     "generate_checkpoint_key",
     "get_run_status",
@@ -74,6 +77,7 @@ __all__ = [
     "migrate_state_dict",
     "pg_advisory_lock_key",
     "resume_run",
+    "run_m2_graph",
     "run_record_content_hash",
     "run_state_to_run_record",
     "start_run",

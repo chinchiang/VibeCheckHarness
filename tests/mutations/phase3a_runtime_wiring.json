@@ -1,0 +1,33 @@
+{
+ "tests": "tests/test_phase3a_runtime_wiring.py",
+ "mutations": [
+  {
+   "name": "Phase3A C-3: HttpModelTransport skips 429 retry mapping",
+   "file": "src/vibecheck/gateway/http_transport.py",
+   "old": "            if code == 429:\n                return TransportResponse(\n                    content=\"\",\n                    status_code=429,\n                    retry_after_s=_parse_retry_after(exc.headers),\n                )",
+   "new": "            if code == 429:\n                return TransportResponse(content=\"{\\\"ok\\\": false}\", status_code=200)",
+   "k": "http_model_transport_real_http_providers_429_retry_and_job_ledger"
+  },
+  {
+   "name": "Phase3A BL-31: HttpModelTransport skips job_ledger pre-dispatch check",
+   "file": "src/vibecheck/gateway/http_transport.py",
+   "old": "            if not self._job_ledger.check(job_id=jid, action=\"llm_call\"):\n                raise ProviderUnavailable(f\"job ledger denied llm_call for job_id={jid!r}\")",
+   "new": "            if False:\n                raise ProviderUnavailable(f\"job ledger denied llm_call for job_id={jid!r}\")",
+   "k": "http_model_transport_real_http_providers_429_retry_and_job_ledger"
+  },
+  {
+   "name": "Phase3A BL-32: ScopeProxyHttpServer allows blocked requests through",
+   "file": "src/vibecheck/scope_proxy/http_server.py",
+   "old": "                if not decision.allowed:",
+   "new": "                if False:",
+   "k": "scope_proxy_http_server_forwards_s0_and_blocks_out_of_scope_and_non_s0"
+  },
+  {
+   "name": "Phase3A C-4: run_m2_graph skips persisting clusters.json",
+   "file": "src/vibecheck/graph/m2_runner.py",
+   "old": "        (run_dir / \"clusters.json\").write_text(\n            json.dumps(wb_res.clusters, ensure_ascii=False, indent=2) + \"\\n\", encoding=\"utf-8\"\n        )",
+   "new": "        pass",
+   "k": "m2_graph_persists_report_bundle_and_reaches_confirmed"
+  }
+ ]
+}
