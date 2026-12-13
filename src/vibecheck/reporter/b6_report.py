@@ -16,6 +16,7 @@ from .. import __version__
 from ..aggregator.rules import RULE_VERSION
 from ..errors import PolicyDenied
 from ..keys import crypto
+from ..keys.registry import test_only_private_name
 from ..pii import detect_pii_hits
 
 SARIF_SCHEMA_URI = "https://json.schemastore.org/sarif-2.1.0.json"
@@ -26,7 +27,7 @@ _FAIL_LEVELS: dict[str, str] = {
     "high": "error",
     "medium": "warning",
     "low": "note",
-    "info": "note",
+    "info": "none",
 }
 _PUBLISHABLE_STATUSES = frozenset({"CONFIRMED_EXECUTABLE", "CONFIRMED_CORROBORATED", "LIKELY"})
 _HIGH_SEVERITIES = frozenset({"critical", "high"})
@@ -143,7 +144,11 @@ def build_b6_report_json(
         if broken:
             raise PolicyDenied("B6 traceability matrix has broken links: " + "; ".join(broken))
 
-    verdict_by_cluster = {str(v["cluster_id"]): v for v in verdicts}
+    verdict_by_cluster: dict[str, Mapping[str, Any]] = {}
+    for v in verdicts:
+        if v.get("superseded_by") is not None:
+            continue
+        verdict_by_cluster[str(v["cluster_id"])] = v
     counts: dict[str, int] = {}
     findings_out: list[dict[str, Any]] = []
     for cl in clusters:
@@ -185,7 +190,11 @@ def render_b6_sarif(
     feedbacks: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """Render B6 SARIF 2.1.0 compliant with §3.27.9-3.27.10 kind/level rules and signed feedback suppressions (M4-X7)."""
-    verdict_by_cluster = {str(v["cluster_id"]): v for v in verdicts}
+    verdict_by_cluster: dict[str, Mapping[str, Any]] = {}
+    for v in verdicts:
+        if v.get("superseded_by") is not None:
+            continue
+        verdict_by_cluster[str(v["cluster_id"])] = v
     suppression_by_fp: dict[str, list[dict[str, Any]]] = {}
     for fb in feedbacks:
         fp = str(fb.get("fingerprint") or "")
@@ -213,7 +222,7 @@ def render_b6_sarif(
                 "shortDescription": {"text": f"VibeCheck security finding ({bucket})"},
             }
 
-        # SARIF 2.1.0 §3.27.9 & §3.27.10: level only meaningful when kind == "fail"; otherwise "none"
+        # SARIF 2.1.0 §3.27.9 & §3.27.10 + docs/08 §11.16: level only meaningful when kind == "fail"; otherwise "none"
         if status in _FAIL_STATUSES:
             kind = "fail"
             level = _FAIL_LEVELS.get(severity, "warning")
@@ -221,6 +230,8 @@ def render_b6_sarif(
             kind, level = "pass", "none"
         elif status == "REJECTED":
             kind, level = "notApplicable", "none"
+        elif status == "UNCORROBORATED":
+            kind, level = "open", "none"
         else:
             kind, level = "review", "none"
 
@@ -374,7 +385,11 @@ def publish_report(
             message="publishing is disabled in engagement configuration (exit 5)",
         )
 
-    verdict_by_cluster = {str(v["cluster_id"]): v for v in verdicts}
+    verdict_by_cluster: dict[str, Mapping[str, Any]] = {}
+    for v in verdicts:
+        if v.get("superseded_by") is not None:
+            continue
+        verdict_by_cluster[str(v["cluster_id"])] = v
     existing = dict(existing_issues_by_fingerprint or {})
     inv_map = dict(invariants_by_cluster or {})
     acc_map = dict(acceptance_tests_by_cluster or {})
@@ -468,7 +483,9 @@ def create_signed_feedback(
     private_key_path: Path,
     duplicate_of: str | None = None,
     co_signed_by: Mapping[str, Any] | None = None,
+    co_signer_private_key_path: Path | None = None,
     assurance_profile: str = "team",
+    allow_test_keys: bool = True,
     signed_at: str | None = None,
     out_path: Path | None = None,
 ) -> dict[str, Any]:
@@ -500,10 +517,21 @@ def create_signed_feedback(
             raise PolicyDenied(f"invalid co_signed_by role: {co_role!r}")
         co_signer_obj = {"person_id": co_pid, "role": co_role, "key_fingerprint": co_fp}
 
+    co_signer_verified = False
+    if co_signer_obj is not None and co_signer_private_key_path is not None:
+        co_priv = crypto.load_private_pem(co_signer_private_key_path)
+        if not allow_test_keys and test_only_private_name(co_priv) is not None:
+            raise PolicyDenied("test-only private key cannot co-sign feedback in real runs")
+        actual_co_fp = crypto.fingerprint(crypto.raw_public(co_priv.public_key()))
+        if actual_co_fp != co_signer_obj["key_fingerprint"]:
+            raise PolicyDenied("co_signer_private_key_path does not match co_signed_by.key_fingerprint")
+        co_signer_verified = True
+
     if label == "false_positive":
-        # app_owner alone -> underReview; requires distinct security_reviewer co-signer for accepted (§11.16)
+        # app_owner alone or unverified co_signed_by -> underReview; requires cryptographically verified distinct security_reviewer co-signer for accepted (§11.16, H-4)
         has_sec_cosigner = (
             co_signer_obj is not None
+            and co_signer_verified
             and (signer_role == "security_reviewer" or co_signer_obj["role"] == "security_reviewer")
         )
         sarif_suppression: str | None = "accepted" if has_sec_cosigner else "underReview"
@@ -513,6 +541,8 @@ def create_signed_feedback(
         sarif_suppression = None
 
     priv = crypto.load_private_pem(private_key_path)
+    if not allow_test_keys and test_only_private_name(priv) is not None:
+        raise PolicyDenied("test-only private key cannot sign feedback in real runs")
     pub_fp = crypto.fingerprint(crypto.raw_public(priv.public_key()))
     ts = signed_at or dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 

@@ -98,19 +98,23 @@ def path_matches_exclusion(path: str, pattern: str) -> bool:
 
 def _in_roe_windows(at_dt: dt.datetime, windows: list[dict[str, Any]]) -> bool:
     if not windows:
-        return True
+        return False
     for win in windows:
         tz_name = win.get("tz")
-        if not isinstance(tz_name, str):
+        raw_start = win.get("start")
+        raw_end = win.get("end")
+        if not isinstance(tz_name, str) or not isinstance(raw_start, str) or not isinstance(raw_end, str):
             continue
         try:
             local = at_dt.astimezone(ZoneInfo(tz_name))
+            sh, sm = (int(x) for x in raw_start.split(":", 1))
+            eh, em = (int(x) for x in raw_end.split(":", 1))
         except Exception:  # noqa: BLE001
             continue
-        sh, sm = (int(x) for x in str(win.get("start", "00:00")).split(":", 1))
-        eh, em = (int(x) for x in str(win.get("end", "00:00")).split(":", 1))
         start_m = sh * 60 + sm
         end_m = eh * 60 + em
+        if start_m == end_m:
+            continue
         cur_m = local.hour * 60 + local.minute
         days = set(win.get("days") or [])
         today = _DAY_NAMES[local.weekday()]
@@ -417,18 +421,26 @@ def resolve_target(roe: dict[str, Any], url: str) -> dict[str, Any]:
         raise ScopeViolation(f"host {parsed.hostname!r} is in ROE exclusions.hosts")
 
     target_host = norm_host(parsed.hostname)
+    target_port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    np = norm_path(parsed.path or "/")
     matched: dict[str, Any] | None = None
     for tgt in roe.get("targets") or []:
         if not isinstance(tgt, dict) or tgt.get("kind") != "http":
             continue
         tu = urlsplit(str(tgt.get("base_url") or ""))
-        if tu.hostname and norm_host(tu.hostname) == target_host and tu.scheme == parsed.scheme:
-            matched = tgt
-            break
+        if not tu.hostname or tu.scheme != parsed.scheme or norm_host(tu.hostname) != target_host:
+            continue
+        tgt_port = tu.port or (443 if tu.scheme == "https" else 80)
+        if tgt_port != target_port:
+            continue
+        base_prefix = norm_path(tu.path or "/")
+        if base_prefix != "/" and np != base_prefix and not np.startswith(base_prefix.rstrip("/") + "/"):
+            continue
+        matched = tgt
+        break
     if matched is None:
         raise ScopeViolation(f"URL {url!r} does not match any HTTP target in ROE")
 
-    np = norm_path(parsed.path or "/")
     for pat in exclusions.get("paths") or []:
         if isinstance(pat, str) and path_matches_exclusion(parsed.path or "/", pat):
             raise PolicyDenied(f"path {parsed.path!r} (normalized {np!r}) matches ROE exclusion {pat!r}")

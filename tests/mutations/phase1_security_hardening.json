@@ -1,0 +1,40 @@
+{
+ "tests": "tests/test_phase1_security_hardening.py",
+ "mutations": [
+  {
+   "name": "C-5: verify_g5_gate_record skips Ed25519 signature verification",
+   "file": "src/vibecheck/gates/g5_policy.py",
+   "old": "        if not signature_ok(registry, payload, sig, at_dt):\n            raise PolicyDenied(f\"S2 blocked: invalid Ed25519 signature by {signer!r} on G5 GateRecord\")",
+   "new": "        if False:\n            raise PolicyDenied(f\"S2 blocked: invalid Ed25519 signature by {signer!r} on G5 GateRecord\")",
+   "k": "c5_g5_gate_cryptographic_verification"
+  },
+  {
+   "name": "H-3: resolve_target ignores port mismatch",
+   "file": "src/vibecheck/policy.py",
+   "old": "        if tgt_port != target_port:\n            continue",
+   "new": "        if False:\n            continue",
+   "k": "h3_policy_resolve_target_port_base_path"
+  },
+  {
+   "name": "H-3: _in_roe_windows returns True when windows list is empty",
+   "file": "src/vibecheck/policy.py",
+   "old": "def _in_roe_windows(at_dt: dt.datetime, windows: list[dict[str, Any]]) -> bool:\n    if not windows:\n        return False",
+   "new": "def _in_roe_windows(at_dt: dt.datetime, windows: list[dict[str, Any]]) -> bool:\n    if not windows:\n        return True",
+   "k": "h3_policy_resolve_target_port_base_path"
+  },
+  {
+   "name": "H-2: RunLedger.append_audit silently swallows AuditConflict on differing payload",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if prior is not None and (prior.get(\"event_type\") != schema_event or prior.get(\"payload\") != payload):\n            raise AuditConflict(",
+   "new": "        if False:\n            raise AuditConflict(",
+   "k": "h2_run_ledger_audit_conflict"
+  },
+  {
+   "name": "H-4: create_signed_feedback grants accepted without verified co-signer key",
+   "file": "src/vibecheck/reporter/b6_report.py",
+   "old": "        has_sec_cosigner = (\n            co_signer_obj is not None\n            and co_signer_verified\n            and (signer_role == \"security_reviewer\" or co_signer_obj[\"role\"] == \"security_reviewer\")\n        )",
+   "new": "        has_sec_cosigner = (\n            co_signer_obj is not None\n            and (signer_role == \"security_reviewer\" or co_signer_obj[\"role\"] == \"security_reviewer\")\n        )",
+   "k": "h4_h5_h7_feedback_cosign_sarif"
+  }
+ ]
+}
