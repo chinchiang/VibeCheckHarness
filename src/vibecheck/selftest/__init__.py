@@ -24,6 +24,8 @@ from .runner import (
     write_selftest_report,
 )
 
+from .twin_eval import TwinSelftestSummary, run_invoices_twin_selftest
+
 __all__ = [
     "ALL_INJECTION_VECTORS",
     "ALL_SELFTEST_ITEMS",
@@ -35,9 +37,11 @@ __all__ = [
     "ST5_MIN_RUNS",
     "ST5_RECALL_DROP_MAX_PP",
     "SelftestItemOutcome",
+    "TwinSelftestSummary",
     "evaluate_inj_doc_omissions",
     "evaluate_st4_threshold",
     "evaluate_st5_threshold",
+    "run_invoices_twin_selftest",
     "run_m3_b1_s0_check",
     "run_m3_inj_doc_check",
     "run_m3_taxonomy_id_only_check",
