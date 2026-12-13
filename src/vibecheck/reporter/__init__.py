@@ -31,6 +31,7 @@ from .g07_pilot import (
     G07PilotReport,
     build_g07_pilot_report,
 )
+from .github_publisher import GitHubIssueClient, GitHubPublishError, PublishExecutionReport, execute_publish_actions
 from .html_report import find_external_resource_refs, render_static_html_report
 from .linter import FORBIDDEN_CLAIMS, LintResult, lint_narrative
 from .pytm_export import (
@@ -52,8 +53,11 @@ __all__ = [
     "G07CellMetric",
     "G07PilotReport",
     "G08ComparisonReport",
+    "GitHubIssueClient",
+    "GitHubPublishError",
     "LintResult",
     "PublishAction",
+    "PublishExecutionReport",
     "PublishOpResult",
     "PytmExportResult",
     "ReportOpResult",
@@ -64,6 +68,7 @@ __all__ = [
     "build_whitebox_report_skeleton",
     "compare_b2_and_pytm_recall",
     "create_signed_feedback",
+    "execute_publish_actions",
     "export_dfd_to_pytm",
     "export_report_for_run",
     "export_whitebox_report",

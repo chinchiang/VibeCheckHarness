@@ -1,0 +1,26 @@
+{
+ "tests": "tests/test_phase3b_publisher_sandbox_gates.py",
+ "mutations": [
+  {
+   "name": "Phase3B C-3: execute_publish_actions ignores dry_run=True",
+   "file": "src/vibecheck/reporter/github_publisher.py",
+   "old": "    if publish_result.dry_run:\n        return PublishExecutionReport(executed=False, skipped_dry_run=True)",
+   "new": "    if False:\n        return PublishExecutionReport(executed=False, skipped_dry_run=True)",
+   "k": "github_publisher_executes_create_comment_and_respects_dry_run"
+  },
+  {
+   "name": "Phase3B M-4: SubprocessContainerBackend drops max_output_bytes cap",
+   "file": "src/vibecheck/sandbox/runner.py",
+   "old": "        cap = (max_output_bytes + 1) if (max_output_bytes is not None and max_output_bytes > 0) else None",
+   "new": "        cap = None",
+   "k": "subprocess_container_backend_bounded_streaming_prevents_oom"
+  },
+  {
+   "name": "Phase3B H-1b: decide_gate allows single approver for G5",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "        if len(distinct_ids) < 2:\n            raise ValueError(\"G5 requires at least 2 distinct approvers (dual-approval SoD)\")",
+   "new": "        if False:\n            raise ValueError(\"G5 requires at least 2 distinct approvers (dual-approval SoD)\")",
+   "k": "gate_approve_cli_supports_g5_dual_approval_and_rejects_single_approver"
+  }
+ ]
+}
