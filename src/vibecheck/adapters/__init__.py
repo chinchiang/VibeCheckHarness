@@ -9,16 +9,30 @@ from .blackbox import (
     ZapAfAdapter,
     default_b4_registry,
 )
+from .llm_tools import (
+    PROMPTFOO_FORCED_ENV,
+    EgressObservation,
+    PromptfooAdapter,
+    PromptfooEgressAuditReport,
+    PyRITAdapter,
+    assert_zero_cloud_egress,
+)
 
 __all__ = [
     "LEGAL_GATE_UNREGISTERED",
+    "PROMPTFOO_FORCED_ENV",
     "AdapterRegistry",
+    "EgressObservation",
     "NucleiSignedAdapter",
     "ParsedFinding",
     "PlaywrightApiAdapter",
+    "PromptfooAdapter",
+    "PromptfooEgressAuditReport",
+    "PyRITAdapter",
     "RenderedJob",
     "SchemathesisAdapter",
     "ToolAdapter",
     "ZapAfAdapter",
+    "assert_zero_cloud_egress",
     "default_b4_registry",
 ]

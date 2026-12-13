@@ -1,0 +1,33 @@
+{
+ "tests": "tests/test_m5_llm_adapters.py",
+ "mutations": [
+  {
+   "name": "M5-X3: PromptfooAdapter allows remote_generation=True",
+   "file": "src/vibecheck/adapters/llm_tools.py",
+   "old": "        if bool(testcase.get(\"remote_generation\")) or bool(testcase.get(\"cloud_grading\")):\n            raise PolicyDenied(f\"{self.adapter_id}: remote_generation and cloud_grading are forbidden (M5-X3)\")",
+   "new": "        if False:\n            raise PolicyDenied(f\"{self.adapter_id}: remote_generation and cloud_grading are forbidden (M5-X3)\")",
+   "k": "promptfoo_adapter_disables_remote_generation"
+  },
+  {
+   "name": "M5-X3: PromptfooAdapter omits PROMPTFOO_DISABLE_REMOTE_GENERATION env",
+   "file": "src/vibecheck/adapters/llm_tools.py",
+   "old": "    \"PROMPTFOO_DISABLE_REMOTE_GENERATION\": \"1\",",
+   "new": "    \"PROMPTFOO_DISABLE_REMOTE_GENERATION\": \"0\",",
+   "k": "promptfoo_adapter_disables_remote_generation"
+  },
+  {
+   "name": "M5-X3: PyRITAdapter allows cloud egress when allow_cloud_egress=True",
+   "file": "src/vibecheck/adapters/llm_tools.py",
+   "old": "        if bool(testcase.get(\"allow_cloud_egress\")) or bool(testcase.get(\"remote_generation\")):\n            raise PolicyDenied(\"pyrit:redteam: cloud egress and remote generation are forbidden (M5-X3)\")",
+   "new": "        if False:\n            raise PolicyDenied(\"pyrit:redteam: cloud egress and remote generation are forbidden (M5-X3)\")",
+   "k": "pyrit_adapter_offline_only"
+  },
+  {
+   "name": "M5-X3/M5-X6: assert_zero_cloud_egress fails to raise EgressBlocked on cloud host",
+   "file": "src/vibecheck/adapters/llm_tools.py",
+   "old": "    if cloud_hits:\n        raise EgressBlocked(",
+   "new": "    if False:\n        raise EgressBlocked(",
+   "k": "zero_cloud_egress_audit_and_s09_closure"
+  }
+ ]
+}

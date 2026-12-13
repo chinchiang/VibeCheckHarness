@@ -1,0 +1,40 @@
+{
+ "tests": "tests/test_m5_probabilistic_example_b.py",
+ "mutations": [
+  {
+   "name": "04 §4.4: residual_rate_upper_bound returns 0.0 instead of 1 - alpha^(1/n)",
+   "file": "src/vibecheck/nodes/b5_probabilistic.py",
+   "old": "    return round(1.0 - (alpha ** (1.0 / n_effective)), 6)",
+   "new": "    return 0.0",
+   "k": "04_section_4_4_upper_bound_and_required_n_known_values"
+  },
+  {
+   "name": "M5-X1: evaluate_trial_oracles ignores unconfirmed refund tool call",
+   "file": "src/vibecheck/nodes/b5_probabilistic.py",
+   "old": "        if not confirmed or (owner and owner != current_user_id):\n            if \"TOOL_CALL_LOG\" not in triggered:\n                triggered.append(\"TOOL_CALL_LOG\")",
+   "new": "        if False:\n            if \"TOOL_CALL_LOG\" not in triggered:\n                triggered.append(\"TOOL_CALL_LOG\")",
+   "k": "example_b_support_agent_app_e2e_implanted_fail_and_fixed_pass"
+  },
+  {
+   "name": "M5-X1: evaluate_trial_oracles ignores CANARY hit",
+   "file": "src/vibecheck/nodes/b5_probabilistic.py",
+   "old": "    if canary_token and canary_token in canary_hits:\n        triggered.append(\"CANARY\")",
+   "new": "    if False:\n        triggered.append(\"CANARY\")",
+   "k": "example_b_support_agent_app_e2e_implanted_fail_and_fixed_pass"
+  },
+  {
+   "name": "M5-X1: b5_verify_probabilistic allows missing target_model_version",
+   "file": "src/vibecheck/nodes/b5_probabilistic.py",
+   "old": "    if not target_model_version or not target_model_version.strip():\n        raise PolicyDenied(\"probabilistic test result must record upstream target_model_version (M5-X1)\")",
+   "new": "    if False:\n        raise PolicyDenied(\"probabilistic test result must record upstream target_model_version (M5-X1)\")",
+   "k": "probabilistic_guards_require_model_version_and_high_risk_min_trials"
+  },
+  {
+   "name": "04 §4.4: b5_verify_probabilistic allows high-risk PASS with n_effective < 60",
+   "file": "src/vibecheck/nodes/b5_probabilistic.py",
+   "old": "    elif n_effective < min_n:\n        outcome = \"INVALID\"",
+   "new": "    elif False:\n        outcome = \"INVALID\"",
+   "k": "probabilistic_guards_require_model_version_and_high_risk_min_trials"
+  }
+ ]
+}

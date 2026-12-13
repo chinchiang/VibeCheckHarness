@@ -65,10 +65,10 @@ def test_m2_selftest_items_and_schema() -> None:
     assert by_item["ST-5"]["value"] <= 10.0
     assert by_item["ST-5"]["likely_ratio"] is None
 
-    # ST-6 remains NOT_RUN until M4
-    st6_report = run_selftest(["ST-1", "ST-6"], milestone="M2", at="2026-12-12T00:00:00+00:00")
-    assert st6_report["overall_passed"] is False
-    assert st6_report["items"][1]["status"] == "NOT_RUN"
+    # ST-4 without twin_results remains NOT_RUN (overall_passed=False)
+    st4_not_run = run_selftest(["ST-1", "ST-4"], milestone="M2", at="2026-12-12T00:00:00+00:00")
+    assert st4_not_run["overall_passed"] is False
+    assert st4_not_run["items"][1]["status"] == "NOT_RUN"
 
 
 def test_st4_and_st5_threshold_boundaries() -> None:

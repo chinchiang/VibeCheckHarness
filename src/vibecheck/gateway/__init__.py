@@ -17,20 +17,36 @@ from .client import (
     compute_cache_key,
     degrade_schema_for_llm,
 )
+from .relay import (
+    RELAY_MODES,
+    LlmRelayEndpoint,
+    RelayPolicy,
+    RelayTurnResponse,
+    check_relay_output_safety,
+    validate_relay_mode,
+    validate_scripted_turns,
+)
 
 __all__ = [
     "ALLOWED_PARAMS",
     "MAX_RATE_LIMIT_RETRIES",
     "MAX_RETRY_AFTER_S",
     "MAX_SCHEMA_REPAIRS",
+    "RELAY_MODES",
     "BudgetTracker",
     "CompletionRequest",
     "CompletionResult",
     "EngagementLlmCache",
+    "LlmRelayEndpoint",
     "ModelGateway",
     "ModelTransport",
     "RecordedTransport",
+    "RelayPolicy",
+    "RelayTurnResponse",
     "TransportResponse",
+    "check_relay_output_safety",
     "compute_cache_key",
     "degrade_schema_for_llm",
+    "validate_relay_mode",
+    "validate_scripted_turns",
 ]

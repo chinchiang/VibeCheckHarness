@@ -1,0 +1,40 @@
+{
+ "tests": "tests/test_m4_s2_snapshot_g5.py",
+ "mutations": [
+  {
+   "name": "M4-X2: SnapshotService allows stale restore drill (> 7 days)",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "        if age_days > float(max_days):\n            raise PolicyDenied(\n                f\"S2 blocked: restore drill age {age_days:.2f} days exceeds maximum {max_days} days (M4-X2)\"\n            )",
+   "new": "        if False:\n            raise PolicyDenied(\n                f\"S2 blocked: restore drill age {age_days:.2f} days exceeds maximum {max_days} days (M4-X2)\"\n            )",
+   "k": "snapshot_restore_drill_freshness_enforces_7_day_limit"
+  },
+  {
+   "name": "M4-X2: SnapshotService swallows restore failure instead of raising RestoreFailed",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "            self._records[snapshot_id] = failed\n            raise RestoreFailed(f\"snapshot {snapshot_id!r} restore failed (contacts notified: {list(contacts)}): {exc}\") from exc",
+   "new": "            self._records[snapshot_id] = failed\n            return failed",
+   "k": "snapshot_create_restore_and_failure_escalation"
+  },
+  {
+   "name": "M4-X2: assert_s2_can_execute allows S2 without G5 gate_record_id",
+   "file": "src/vibecheck/gates/g5_policy.py",
+   "old": "    if not g5_gate_record_id or not g5_gate_record_id.strip():\n        raise PolicyDenied(f\"S2 job {job_id!r} cannot execute without a G5 gate_record_id (M4-X2)\")",
+   "new": "    if False:\n        raise PolicyDenied(f\"S2 job {job_id!r} cannot execute without a G5 gate_record_id (M4-X2)\")",
+   "k": "g5_gate_and_s2_resume_executing_interrupted_and_cached"
+  },
+  {
+   "name": "M4-X2: reconcile_s2_on_resume fails to mark EXECUTING job as INTERRUPTED",
+   "file": "src/vibecheck/gates/g5_policy.py",
+   "old": "    return S2ResumeDisposition(\n        job_id=job_id,\n        status=\"INTERRUPTED\",\n        needs_new_g5=True,\n        auto_rerun_allowed=False,\n    )",
+   "new": "    return S2ResumeDisposition(\n        job_id=job_id,\n        status=\"READY_WITH_G5\",\n        needs_new_g5=False,\n        auto_rerun_allowed=True,\n    )",
+   "k": "g5_gate_and_s2_resume_executing_interrupted_and_cached"
+  },
+  {
+   "name": "M4-X8: select_g5_spot_checks allows original G5 approver as ASI09 reviewer",
+   "file": "src/vibecheck/gates/g5_policy.py",
+   "old": "    if reviewer_id in original_approvers:\n        raise PolicyDenied(f\"ASI09 reviewer {reviewer_id!r} cannot be an original G5 approver\")",
+   "new": "    if False:\n        raise PolicyDenied(f\"ASI09 reviewer {reviewer_id!r} cannot be an original G5 approver\")",
+   "k": "g5_asi09_spot_checks_100_percent_within_2_business_days_and_sod"
+  }
+ ]
+}

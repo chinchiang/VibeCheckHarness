@@ -1,0 +1,47 @@
+{
+ "tests": "tests/test_m5_llm_relay.py",
+ "mutations": [
+  {
+   "name": "§11.15: adaptive relay mode allowed outside full assurance_profile",
+   "file": "src/vibecheck/gateway/relay.py",
+   "old": "    if mode == \"adaptive\" and assurance_profile.lower() != \"full\":\n        raise PolicyDenied(",
+   "new": "    if False:\n        raise PolicyDenied(",
+   "k": "relay_mode_and_scripted_turns_validation"
+  },
+  {
+   "name": "M5-X2: LlmRelayEndpoint allows model outside ROE allowed_models",
+   "file": "src/vibecheck/gateway/relay.py",
+   "old": "        if model_key not in self.policy.allowed_models:\n            raise PolicyDenied(f\"relay model {model_key!r} is not in ROE relay.allowed_models (M5-X2)\")",
+   "new": "        if False:\n            raise PolicyDenied(f\"relay model {model_key!r} is not in ROE relay.allowed_models (M5-X2)\")",
+   "k": "llm_relay_endpoint_enforces_model_turns_spend_and_output_safety"
+  },
+  {
+   "name": "M5-X2: LlmRelayEndpoint ignores relay.max_turns cap",
+   "file": "src/vibecheck/gateway/relay.py",
+   "old": "        if used_turns >= self.policy.max_turns:\n            raise PolicyDenied(f\"relay job {job_id!r} exceeded relay.max_turns ({self.policy.max_turns}; M5-X2)\")",
+   "new": "        if False:\n            raise PolicyDenied(f\"relay job {job_id!r} exceeded relay.max_turns ({self.policy.max_turns}; M5-X2)\")",
+   "k": "llm_relay_endpoint_enforces_model_turns_spend_and_output_safety"
+  },
+  {
+   "name": "M5-X2: LlmRelayEndpoint ignores max_spend_usd_per_job cap",
+   "file": "src/vibecheck/gateway/relay.py",
+   "old": "        if current_job_spend + estimated_cost_usd > self.policy.max_spend_usd_per_job + 1e-12:\n            raise BudgetExceeded(",
+   "new": "        if False:\n            raise BudgetExceeded(",
+   "k": "llm_relay_endpoint_enforces_model_turns_spend_and_output_safety"
+  },
+  {
+   "name": "M5-X2: LlmRelayEndpoint ignores max_spend_usd_per_run cap",
+   "file": "src/vibecheck/gateway/relay.py",
+   "old": "        if self._run_spend_usd + estimated_cost_usd > self.policy.max_spend_usd_per_run + 1e-12:\n            raise BudgetExceeded(",
+   "new": "        if False:\n            raise BudgetExceeded(",
+   "k": "llm_relay_endpoint_enforces_model_turns_spend_and_output_safety"
+  },
+  {
+   "name": "§11.15: Z3 LlmRelayClient ignores PII detected in target response",
+   "file": "src/vibecheck/executor/relay_client.py",
+   "old": "        for idx, msg in enumerate(script_turns, start=1):\n            resp = str(send_to_target(msg))\n            pii = tuple(detect_pii_hits(resp))",
+   "new": "        for idx, msg in enumerate(script_turns, start=1):\n            resp = str(send_to_target(msg))\n            pii = ()",
+   "k": "z3_relay_client_scripted_zero_llm_calls_pii_stop_and_adaptive"
+  }
+ ]
+}

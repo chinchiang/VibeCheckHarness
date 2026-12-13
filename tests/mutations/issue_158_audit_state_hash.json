@@ -1,0 +1,26 @@
+{
+ "tests": "tests/test_issue_158_audit_state_hash.py",
+ "mutations": [
+  {
+   "name": "#158 #2: RunLedger.anchor_audit silently returns dummy dict when countersigner missing",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if cs is None:\n            raise PolicyDenied(\"anchor_audit requires an AnchorCountersigner (LocalCountersigner or SubprocessCountersigner)\")",
+   "new": "        if cs is None:\n            return {\"seq\": 0, \"line_sha256\": \"\"}",
+   "k": "issue_158_item2_run_ledger_produces_verifiable_audit"
+  },
+  {
+   "name": "#158 #2: RunLedger.append_audit skips AuditWriter call",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        self._audit_writer.append(\n            schema_event,\n            ts=_now_iso(),",
+   "new": "        if False:\n            self._audit_writer.append(\n            schema_event,\n            ts=_now_iso(),",
+   "k": "issue_158_item2_run_ledger_produces_verifiable_audit"
+  },
+  {
+   "name": "#158 #3: state_content_hash diverges from run_record_content_hash",
+   "file": "src/vibecheck/graph/state.py",
+   "old": "def state_content_hash(state: RunState | dict[str, Any]) -> str:\n    \"\"\"Compute checkpoint_metadata.state_sha256 as content_hash(run_state_to_run_record(state)) (08 §7.1; #158).\"\"\"\n    return run_record_content_hash(run_state_to_run_record(state))",
+   "new": "def state_content_hash(state: RunState | dict[str, Any]) -> str:\n    \"\"\"Compute checkpoint_metadata.state_sha256 as content_hash(run_state_to_run_record(state)) (08 §7.1; #158).\"\"\"\n    return content_hash({\"run_id\": \"diverged\"})",
+   "k": "issue_158_item3_checkpoint_state_sha256_matches_persisted"
+  }
+ ]
+}

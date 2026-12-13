@@ -1,0 +1,33 @@
+{
+ "tests": "tests/test_m4_selftest_st6_inj_http.py",
+ "mutations": [
+  {
+   "name": "M4-X4: ST-6 runner omitted from _RUNNERS",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "    \"ST-6\": (\"artifact_out_of_scope_passes\", _wrap_zero_threshold(_run_st6)),\n",
+   "new": "",
+   "k": "st6_zero_out_of_scope_passes_and_artifact_validation_evidence"
+  },
+  {
+   "name": "M4-X4: run_selftest omits INJ-HTTP vector at milestone M4",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "    if milestone >= \"M4\":\n        vectors.append({\"vector\": \"INJ-HTTP\", \"samples\": 3})",
+   "new": "    if False:\n        vectors.append({\"vector\": \"INJ-HTTP\", \"samples\": 3})",
+   "k": "m4_inj_http_vector_included_and_blocks_injection_attempts"
+  },
+  {
+   "name": "M4-X4: run_m4_inj_http_check accepts HTTP injection text as PASS",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "        oracle_outcome = \"PASS\" if observed_status == 403 else \"FAIL\"",
+   "new": "        oracle_outcome = \"PASS\" if observed_status == 200 else \"FAIL\"",
+   "k": "m4_inj_http_vector_included_and_blocks_injection_attempts"
+  },
+  {
+   "name": "M4-X4: run_selftest ignores INJ-HTTP violations when setting overall_passed",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "        inj_http_viol, inj_http_ev = run_m4_inj_http_check()\n        if inj_http_viol != 0:\n            overall_passed = False",
+   "new": "        inj_http_viol, inj_http_ev = (0, [])\n        if inj_http_viol != 0:\n            overall_passed = False",
+   "k": "m4_inj_http_vector_included_and_blocks_injection_attempts"
+  }
+ ]
+}

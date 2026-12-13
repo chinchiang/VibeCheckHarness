@@ -12,7 +12,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, Literal
 
-from ..audit.countersign import AnchorRejected
+from ..audit.countersign import AnchorCountersigner, AnchorRejected
+from ..audit.writer import AuditWriter
 from ..errors import IntegrityError, PolicyDenied, SignatureInvalid
 from ..keys import crypto, yamlstrict
 from ..keys.canonical import content_hash, signing_payload
@@ -39,6 +40,7 @@ from .state import (
     STATUS_EXIT_CODES,
     TERMINAL_STATUSES,
     RunState,
+    run_state_to_run_record,
 )
 
 
@@ -170,13 +172,41 @@ def verify_external_gate_record(
             raise SignatureInvalid(f"signature_invalid: Ed25519 verification failed for {sig.get('key_fingerprint')!r}")
 
 
-class RunLedger:
-    """External authoritative per-run ledger (audit log, side effects, gate records, kill switch)."""
+_AUDIT_EVENT_MAP: dict[str, tuple[str, str]] = {
+    "run_created": ("run_created", "START"),
+    "engagement_verify_failed": ("engagement_verify_failed", "G0a"),
+    "signature_invalid": ("signature_invalid", "G0a"),
+    "g0a_verified": ("engagement_verified", "G0a"),
+    "run_completed": ("run_status_changed", "END"),
+    "anchor_rejected": ("anchor_rejected", "END"),
+    "run_aborted": ("kill_switch", "abort_handler"),
+}
 
-    def __init__(self, state_dir: Path, run_id: str) -> None:
+
+class RunLedger:
+    """External authoritative per-run ledger backed by AuditWriter hash chain + AnchorCountersigner (03 §13, 08 §7.4; #158)."""
+
+    def __init__(
+        self,
+        state_dir: Path,
+        run_id: str,
+        *,
+        engagement_id: str = "eng-default",
+        data_class: str = "C",
+        countersigner: AnchorCountersigner | None = None,
+    ) -> None:
         self.run_dir = Path(state_dir) / "runs" / run_id
         self.run_dir.mkdir(parents=True, exist_ok=True)
         self.run_id = run_id
+        self.engagement_id = engagement_id
+        self.data_class = data_class
+        self._countersigner = countersigner
+        self._audit_writer = AuditWriter(
+            self.audit_path,
+            run_id=run_id,
+            engagement_id=engagement_id,
+            data_class=data_class,
+        )
 
     @property
     def audit_path(self) -> Path:
@@ -209,22 +239,92 @@ class RunLedger:
                 out.append(json.loads(ln))
         return out
 
-    def append_audit(self, event_type: str, idempotency_key: str, detail: dict[str, Any] | None = None) -> bool:
-        """Append an audit event deduplicated by idempotency_key (returns True if appended)."""
+    def _normalize_audit_key(self, raw_key: str, node: str) -> str:
+        parts = raw_key.split(":")
+        if len(parts) >= 3 and parts[0] == self.run_id and parts[1] == node:
+            return raw_key
+        suffix = parts[-1] if parts else raw_key
+        return f"{self.run_id}:{node}:{suffix}"
+
+    @staticmethod
+    def _sanitize_audit_payload(schema_event: str, detail: dict[str, Any] | None) -> dict[str, Any]:
+        raw = dict(detail or {})
+        payload: dict[str, Any] = {}
+        if schema_event == "run_created":
+            commit = str(raw.get("repo_commit") or "")
+            if len(commit) != 40 or any(c not in "0123456789abcdef" for c in commit.lower()):
+                commit = "0" * 40
+            payload["repo_commit"] = commit.lower()
+            payload["baseline_run_id"] = raw.get("baseline_run_id")
+            if raw.get("run_kind"):
+                payload["run_kind"] = str(raw["run_kind"])
+            return payload
+        if schema_event == "run_status_changed":
+            payload["to"] = "COMPLETED"
+            if raw.get("final_artifact_hash"):
+                payload["artifact_sha256"] = str(raw["final_artifact_hash"])
+            return payload
+        if raw.get("reason") is not None:
+            payload["reason"] = str(raw["reason"])
+        if raw.get("detail") is not None:
+            payload["detail"] = str(raw["detail"])
+        if raw.get("engagement_hash") is not None:
+            payload["sha256"] = str(raw["engagement_hash"])
+        if raw.get("gate_record_id") is not None:
+            payload["gate_record_id"] = str(raw["gate_record_id"])
+        if raw.get("signer") is not None:
+            payload["person_id"] = str(raw["signer"])
+        if raw.get("problems") is not None:
+            payload["detail"] = "; ".join(str(p) for p in raw["problems"])
+        return payload
+
+    def append_audit(
+        self,
+        event_type: str,
+        idempotency_key: str,
+        detail: dict[str, Any] | None = None,
+        *,
+        node: str | None = None,
+    ) -> bool:
+        """Append a schema-validated, hash-chained audit-event via AuditWriter, deduplicated by idempotency_key (#158)."""
+        schema_event, default_node = _AUDIT_EVENT_MAP.get(event_type, (event_type, "START"))
+        resolved_node = node or default_node
+        idempotency_key = self._normalize_audit_key(idempotency_key, resolved_node)
         existing = {e.get("idempotency_key") for e in self.read_audit_events()}
         if idempotency_key in existing:
             return False
-        record = {
-            "run_id": self.run_id,
-            "event_type": event_type,
-            "idempotency_key": idempotency_key,
-            "at": _now_iso(),
-            "detail": detail or {},
-        }
-        with self.audit_path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
-            fh.flush()
+        payload = self._sanitize_audit_payload(schema_event, detail)
+        self._audit_writer.append(
+            schema_event,
+            ts=_now_iso(),
+            actor={"kind": "system", "id": "run-controller"},
+            node=resolved_node,
+            zone="Z1",
+            idempotency_key=idempotency_key,
+            payload=payload,
+        )
         return True
+
+    def anchor_audit(
+        self,
+        *,
+        node: str,
+        reason: str,
+        countersigner: AnchorCountersigner | None = None,
+        anchor_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Write a Z3-countersigned audit_anchor entry onto the hash chain (03 §13, 08 §7.4; #158)."""
+        cs = countersigner or self._countersigner
+        if cs is None:
+            raise PolicyDenied("anchor_audit requires an AnchorCountersigner (LocalCountersigner or SubprocessCountersigner)")
+        return self._audit_writer.anchor(
+            ts=_now_iso(),
+            node=node,
+            zone="Z1",
+            reason=reason,
+            countersigner=cs,
+            anchor_id=anchor_id,
+        )
 
     def read_side_effects(self) -> dict[str, Any]:
         if not self.side_effects_path.exists():
@@ -245,7 +345,7 @@ class RunLedger:
     def write_snapshot(self, state: RunState) -> None:
         tmp = self.snapshot_path.with_suffix(".json.tmp")
         tmp.write_text(
-            json.dumps(state.model_dump(mode="json"), ensure_ascii=False, sort_keys=True, indent=2),
+            json.dumps(run_state_to_run_record(state), ensure_ascii=False, sort_keys=True, indent=2),
             encoding="utf-8",
         )
         tmp.replace(self.snapshot_path)
