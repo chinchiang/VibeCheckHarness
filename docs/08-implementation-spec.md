@@ -43,7 +43,7 @@
 | `aggregator` | `Aggregator`（擴充）：R0–R16 有序規則（[05 §4.2](05-bias-calibration.md#42-裁決狀態與有序規則)）；嚴重度 rubric（§11.17） | Z1 | M2 |
 | `apispec`（擴充） | 沒有 OpenAPI 時，由 inventory 與 G1 起草 OpenAPI（§11.10） | Z1 | M4 |
 | `agents` | 每個 agent 的 prompt 範本、輸出 schema 與角色（`agents.yaml`）；Commander（CMD-1–CMD-5） | Z1 | M2（W）、M3–M4（B） |
-| `nodes` | LangGraph 節點函式，一個節點一個函式（[03 §5.7](03-system-architecture.md#57-節點規格表)） | Z1 | M1–M5（依節點，見 [07 §2](07-roadmap.md#2-元件與節點的歸屬)） |
+| `nodes` | LangGraph 節點函式（編排層的實作改採自建的 `lgapi`，見 [ADR 0004](adr/0004-self-hosted-lgapi-state-machine.md)），一個節點一個函式（[03 §5.7](03-system-architecture.md#57-節點規格表)） | Z1 | M1–M5（依節點，見 [07 §2](07-roadmap.md#2-元件與節點的歸屬)） |
 | `graph` | `RunState`、StateGraph 的組裝、checkpointer、`Send` fan-out、interrupt 與 resume | Z1 | M1（骨架）、M2（W 圖）、M3–M4（B 圖） |
 | `gates` | `GateService`（擴充）：開關卡、列表與顯示、提交簽章紀錄、逾時、ASI09 抽查；G1 問卷（§11.4） | Z1 | M2（M1 只有 G0a／G0b 的離線驗章，放在 `policy`） |
 | `reporter` | 確定性報告骨架＋Reporter agent 的敘事；JSON、SARIF（對應表見 §11.16）、靜態 HTML；敘事 linter（§11.17）；publisher（PR／issue 回饋，§11.16） | Z1 | M2（白箱）、M4（B6 JSON／SARIF、publisher）、M5（HTML） |
@@ -69,7 +69,7 @@ L1  keys, config, store, audit
 L0  errors, models
 ```
 
-- `lgapi`：唯一 import `langgraph` 的模組，只重新匯出 `interrupt`、`Send`、`Command` 與 checkpointer 的型別。v0.4 讓 `nodes`（L5）從 `graph`（L6）匯入這三個名字，違反「上層 import 下層」的方向；現在 `nodes` 與 `graph` 都從 L3 的 `lgapi` 匯入。
+- `lgapi`：唯一 import `langgraph` 的模組，只重新匯出 `interrupt`、`Send`、`Command` 與 checkpointer 的型別。v0.4 讓 `nodes`（L5）從 `graph`（L6）匯入這三個名字，違反「上層 import 下層」的方向；現在 `nodes` 與 `graph` 都從 L3 的 `lgapi` 匯入。**2026-12-13（[ADR 0004](adr/0004-self-hosted-lgapi-state-machine.md)）**：實際的 `lgapi` 是自建的狀態機（`src/vibecheck/graph/lgapi.py`，含 `StateGraph`、checkpointer 與序列化器），不依賴 `langgraph` 套件，位置在 `graph` 套件內而不是獨立的 L3 模組；本段與 §7.1 的套件版本是原設計，尚未依 ADR 改寫。
 
 - `adapters` 放在 L2（`executor`、`sandbox` 之下），因為 Z2／Z3 的執行器要呼叫 adapter 的 `render()`／`parse()`；`adapters` 本身只 import L0–L1（`errors`、`models`、`config`、`keys`），不 import 任何 L3 以上的模組，所以規則 4 不需要例外 [H]。
 - `pii` 也放在 L2：Z2（W0 的個資掃描，v0.5）、Z1（報告與發布前的掃描）與 Z3（回應的 PII 停止條件）都要用它，它只 import L0–L1 [H]。
@@ -821,6 +821,8 @@ class ToolAdapter(ABC):
 
 ### 7.1 LangGraph checkpointer
 
+> **2026-12-13**：[ADR 0004](adr/0004-self-hosted-lgapi-state-machine.md) 決定編排層採用自建的 `vibecheck.graph.lgapi`，不引入 `langgraph`、`langgraph-checkpoint-postgres`、`langgraph-checkpoint-sqlite`。本節以下的套件名稱與版本是原設計，保留供對照；設計規則（`thread_id`、state 只放 ref、checkpoint 不是授權依據、metadata 與 `state_sha256`）仍適用於自建實作。目前 `state_sha256` 算的是 `RunState` 的序列化結果，還不是 `run.schema.json` 的那份文件。
+
 - **正式環境**使用 PostgresSaver，以 `thread_id` 為鍵 [V][E:orchestration-05]，套件是 langgraph-checkpoint-postgres 3.1.2，依賴 psycopg [V][E:orchestration-42]。
   - psycopg 是 LGPL-3.0，屬於 **M1 前的法務閘門**：未確認前只做內部部署、不散布映像（[07 §3](07-roadmap.md#3-入口閘門法務與查證)）。
 - **測試**使用 InMemorySaver 與 SqliteSaver [V][E:orchestration-05]。SqliteSaver 來自 langgraph-checkpoint-sqlite 3.1.1（MIT）[V][E:orchestration-59]。它同時是**單機 profile 的正式 checkpointer**（[§11.20](#1120-lite-的單機部署-profile-與-vibecheck-inith)），所以隨單機 profile 散布，不只是測試依賴；兩種 saver 的行為差異還沒有實測（[§11.21](#1121-langgraph-相容性-spike原型關卡h)）。
@@ -1115,7 +1117,7 @@ $VIBECHECK_AUDIT_ROOT/<engagement_id>/
 | U-21 | Z2 本地 RLS 測試用的 PostgreSQL 版本，以及 BaaS 認證函式的替身 | `toolkit_maintainer` | 與 migrations 相容的 PostgreSQL 主版本，鎖 digest；替身只實作「取得目前使用者 ID」一類的函式（§11.17） | M2 |
 | U-22 | 校準前 W3 每個叢集派幾位驗證者（M） | 使用者（成本）、`toolkit_maintainer` | M＝1；票只當參考意見（§11.11） | M2 |
 | U-23 | staging 使用自簽憑證時，Scope Proxy 如何信任目標（例如 ROE 宣告目標的 CA） | 資安團隊、ROE 簽署人 | 不支援：TLS 驗證失敗 → 該目標的 job `ERROR` 並列入缺口；不提供略過驗證的選項（§11.7） | M4 |
-| U-24 | 編排層保留 LangGraph，或改為自寫的狀態機（[09 BL-79](09-backlog.md)） | `toolkit_maintainer`，依 §11.21 的 spike 報告（2026-12-11 已結案：保留 LangGraph，見 [spike 報告](evidence/langgraph-spike-2026-12-11.md)） | T-09 不開工：spike 沒有報告之前，不寫任何依賴 checkpointer 的產品程式（T-01–T-08 不受影響） | M1 |
+| U-24 | 編排層保留 LangGraph，或改為自寫的狀態機（[09 BL-79](09-backlog.md)） | `toolkit_maintainer`，依 §11.21 的 spike 報告（2026-12-11 已結案：保留 LangGraph，見 [spike 報告](evidence/langgraph-spike-2026-12-11.md)；2026-12-13 此結論由 [ADR 0004](adr/0004-self-hosted-lgapi-state-machine.md) 取代：改採自建的 `lgapi`，不引入 `langgraph` 套件） | T-09 不開工：spike 沒有報告之前，不寫任何依賴 checkpointer 的產品程式（T-01–T-08 不受影響） | M1 |
 | U-25 | **已決定（2026-11-24，使用者）**：LangGraph spike（§11.21）的時間上限是 5 人日，由一位工程師專做；另一位照做第 1 週的工單（T-01–T-06），這些工單最多順延 5 人日（[07 §1.5](07-roadmap.md#15-人力與時程估算-h)、發現 A6）。到上限仍有必要案例沒有結果時停止並回報，由使用者決定延長或改為自寫的狀態機；不得以減少案例或放寬通過條件來趕上限 | 使用者 | 不壓縮：spike 實際用掉多少人日（至多 5），第 1 週的工單就順延多少；M1 的 12 人週不含 spike，實際用量記入 BL-63 | M1 |
 
 ## 11. 元件規格補充
@@ -2282,7 +2284,7 @@ MVP-0a 發布 `inventory.json`、`tool-results.json`、`results.sarif` 與 `stat
 
 ### 11.21 LangGraph 相容性 spike（原型關卡）[H]
 
-**為什麼要有**：本設計把權威資料都放在圖外——job 帳本、GateRecord 驗章、kill switch、每個 run 一把鎖、稽核去重（[03 §5.8](03-system-architecture.md#58-節點邊界規則)、§7.1）。這些規則最初都標 [H]，依據是文件，不是實測：研究階段沒有執行過任何框架程式（[證據帳本](evidence/ledger.md)的研究限制）。2026-11-22 內部審查的發現 D3 把它列為待辦（[09 BL-79](09-backlog.md)）。本節訂出 spike 要回答什麼、怎樣算通過；**2026-12-11 已依本節於 PostgresSaver 與 SqliteSaver 完成實測（30/30 通過，U-24 結論保留 LangGraph），詳見 [LangGraph 相容性 spike 報告](evidence/langgraph-spike-2026-12-11.md)**。
+**為什麼要有**：本設計把權威資料都放在圖外——job 帳本、GateRecord 驗章、kill switch、每個 run 一把鎖、稽核去重（[03 §5.8](03-system-architecture.md#58-節點邊界規則)、§7.1）。這些規則最初都標 [H]，依據是文件，不是實測：研究階段沒有執行過任何框架程式（[證據帳本](evidence/ledger.md)的研究限制）。2026-11-22 內部審查的發現 D3 把它列為待辦（[09 BL-79](09-backlog.md)）。本節訂出 spike 要回答什麼、怎樣算通過；**2026-12-11 已依本節於 PostgresSaver 與 SqliteSaver 完成實測（30/30 通過，U-24 結論保留 LangGraph），詳見 [LangGraph 相容性 spike 報告](evidence/langgraph-spike-2026-12-11.md)**。**2026-12-13 補**：[ADR 0004](adr/0004-self-hosted-lgapi-state-machine.md) 改採自建的 `lgapi`，上述 spike 驗的是外部套件，結論不再直接套用；自建實作由 `tests/test_lgapi_1121_compat.py` 驗證，目前只在 SQLite 上涵蓋本節的一部分案例（沒有 LG-05，也沒有 PostgreSQL），尚未達到本節的通過條件。
 
 **做法**：
 
