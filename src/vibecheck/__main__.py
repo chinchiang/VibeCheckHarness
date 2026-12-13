@@ -410,6 +410,20 @@ def main(argv: list[str] | None = None) -> int:
     db_mig.add_argument("--migrations-dir", type=Path, default=None, help="override SQL migrations directory")
     db_mig.add_argument("--at", default=None, help="ISO 8601 timestamp (default: now)")
     db_mig.add_argument("--json", dest="as_json", action="store_true")
+
+    mvp0a_cmd = commands.add_parser("mvp0a", help="offline MVP-0a static scan and local report viewer (docs/08 §4.2)").add_subparsers(dest="action", required=True)
+    mvp0a_scan = mvp0a_cmd.add_parser("scan", help="run offline MVP-0a static check")
+    mvp0a_web = mvp0a_cmd.add_parser("web", help="start local MVP-0a report web server")
+    for mvp_sub in (mvp0a_scan, mvp0a_web):
+        mvp_sub.add_argument("--dir", dest="work_dir", type=Path, required=True, help="engagement/workspace directory")
+        mvp_sub.add_argument("--repo", dest="repo_dir", type=Path, required=True, help="target repository directory")
+        mvp_sub.add_argument("--out", dest="out_dir", type=Path, required=True, help="output directory for MVP-0a artifacts")
+        mvp_sub.add_argument("--commit", required=True, help="target repository commit hash (7..64 hex chars)")
+        mvp_sub.add_argument("--package-snapshot", type=Path, default=None)
+        mvp_sub.add_argument("--advisory-snapshot", type=Path, default=None)
+        mvp_sub.add_argument("--build-provenance", default=None)
+    mvp0a_scan.add_argument("--json", dest="as_json", action="store_true", help="emit machine-readable status JSON")
+    mvp0a_web.add_argument("--no-open", action="store_true", help="print local URL without opening browser")
     args = parser.parse_args(argv)
     if args.command == "run" and args.action in ("init", "whitebox"):
         from .runs.manifest import config_path
@@ -508,30 +522,46 @@ def main(argv: list[str] | None = None) -> int:
             hmac_key = args.hmac_key_file.read_bytes()
             at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
             at_dt = datetime.fromisoformat(at.replace("Z", "+00:00"))
+            use_builtin_w0_w1 = False
+            w0_mod: Any = None
+            w1_mod: Any = None
+            sarif_mod: Any = None
             try:
                 import importlib
 
                 w0_mod = importlib.import_module("vchlib.w0_inventory")
                 w1_mod = importlib.import_module("vchlib.w1_toolresults")
                 sarif_mod = importlib.import_module("vchlib.sarif")
-            except ImportError as exc:
-                print(f"vibecheck: W0/W1 scanner backend unavailable: {exc}", file=sys.stderr)
-                return 9
+            except ImportError:
+                use_builtin_w0_w1 = True
 
-            def _scan_w0(rec: dict[str, Any]) -> Any:
-                return w0_mod.scan_inventory(
-                    args.target, run_id=rec["run_id"], repo_commit=rec["repo_commit"],
-                    generated_at=at_dt, hmac_key=hmac_key, hmac_key_ref=args.hmac_key_ref,
-                    build_provenance=args.build_provenance,
-                )
+            if use_builtin_w0_w1:
+                from .runs.w0_w1_builtin import scan_inventory_builtin, scan_w1_builtin
 
-            def _scan_w1(inv_result: Any) -> tuple[Any, Any]:
-                rep = w1_mod.run_w1(
-                    args.target, inventory=inv_result,
-                    package_snapshot=args.package_snapshot, advisory_snapshot=args.advisory_snapshot,
-                    build_provenance=args.build_provenance, hmac_key=hmac_key,
-                )
-                return sarif_mod.export_sarif(rep).results, rep.gaps
+                def _scan_w0(rec: dict[str, Any]) -> Any:
+                    return scan_inventory_builtin(
+                        args.target, run_id=rec["run_id"], repo_commit=rec["repo_commit"],
+                        generated_at=at_dt, hmac_key=hmac_key, hmac_key_ref=args.hmac_key_ref,
+                        build_provenance=args.build_provenance,
+                    )
+
+                def _scan_w1(inv_result: Any) -> tuple[Any, Any]:
+                    return scan_w1_builtin(inv_result)
+            else:
+                def _scan_w0(rec: dict[str, Any]) -> Any:
+                    return w0_mod.scan_inventory(
+                        args.target, run_id=rec["run_id"], repo_commit=rec["repo_commit"],
+                        generated_at=at_dt, hmac_key=hmac_key, hmac_key_ref=args.hmac_key_ref,
+                        build_provenance=args.build_provenance,
+                    )
+
+                def _scan_w1(inv_result: Any) -> tuple[Any, Any]:
+                    rep = w1_mod.run_w1(
+                        args.target, inventory=inv_result,
+                        package_snapshot=args.package_snapshot, advisory_snapshot=args.advisory_snapshot,
+                        build_provenance=args.build_provenance, hmac_key=hmac_key,
+                    )
+                    return sarif_mod.export_sarif(rep).results, rep.gaps
 
             run_whitebox(
                 args.root, out_dir=args.out_dir, run_id=args.run_id, repo_commit=args.repo_commit,
@@ -1395,6 +1425,57 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"vibecheck: {dbm_res.message}", file=sys.stdout if dbm_res.ok else sys.stderr)
         return dbm_res.exit_code
+    elif args.command == "mvp0a" and args.action in ("scan", "web"):
+        import importlib
+        import json
+
+        try:
+            mvp_mod = importlib.import_module("vchlib.mvp0a")
+            request = mvp_mod.ScanRequest(
+                args.work_dir, args.repo_dir, args.commit, args.out_dir,
+                args.package_snapshot, args.advisory_snapshot, args.build_provenance,
+            )
+            if args.action == "web":
+                web_mod = importlib.import_module("vchlib.mvp0a_web")
+                return int(web_mod.serve(request, open_browser=not args.no_open))
+            outcome = mvp_mod.scan(request)
+            if args.as_json:
+                print(json.dumps(outcome.status, ensure_ascii=True))
+            elif outcome.directory is None:
+                print(f"vibecheck mvp0a: {outcome.status['status']} ({outcome.status.get('reason', '')})")
+            else:
+                print(f"vibecheck mvp0a: {outcome.status['status']}, {outcome.status.get('finding_count', 0)} findings -> {outcome.directory}")
+            return int(outcome.code)
+        except ImportError:
+            from .models import RecordInvalid
+            from .runs.w0_w1_builtin import run_mvp0a_builtin
+
+            try:
+                mvp_status = run_mvp0a_builtin(
+                    repo_dir=args.repo_dir,
+                    out_dir=args.out_dir,
+                    commit=args.commit,
+                    build_provenance=args.build_provenance,
+                )
+            except (RecordInvalid, ValueError) as exc:
+                print(f"vibecheck: {exc}", file=sys.stderr)
+                return 3
+            except FileNotFoundError as exc:
+                print(f"vibecheck: {exc}", file=sys.stderr)
+                return 6
+            if args.action == "web":
+                report_url = (args.out_dir / "index.html").resolve().as_uri()
+                print(report_url)
+                if not args.no_open:
+                    import webbrowser
+
+                    webbrowser.open(report_url)
+                return 0
+            if args.as_json:
+                print(json.dumps(mvp_status, ensure_ascii=True))
+            else:
+                print(f"vibecheck mvp0a: {mvp_status['status']}, {mvp_status['finding_count']} findings -> {args.out_dir}")
+            return 0
     return 0
 
 
