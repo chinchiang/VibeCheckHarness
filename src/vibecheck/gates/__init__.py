@@ -24,6 +24,7 @@ from .g5_policy import (
     assert_s2_can_execute,
     reconcile_s2_on_resume,
     select_g5_spot_checks,
+    verify_g5_gate_record,
 )
 from .service import (
     DEFAULT_GATE_TIMEOUT_HOURS,
@@ -65,4 +66,5 @@ __all__ = [
     "sort_presentation_items",
     "validate_decisions",
     "verify_g0a",
+    "verify_g5_gate_record",
 ]

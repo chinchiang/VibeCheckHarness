@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
+import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, Literal
 
 from ..audit.countersign import AnchorCountersigner, AnchorRejected
-from ..audit.writer import AuditWriter
+from ..audit.writer import AuditConflict, AuditWriter
 from ..errors import IntegrityError, PolicyDenied, SignatureInvalid
 from ..keys import crypto, yamlstrict
 from ..keys.canonical import content_hash, signing_payload
@@ -251,10 +253,10 @@ class RunLedger:
         raw = dict(detail or {})
         payload: dict[str, Any] = {}
         if schema_event == "run_created":
-            commit = str(raw.get("repo_commit") or "")
-            if len(commit) != 40 or any(c not in "0123456789abcdef" for c in commit.lower()):
-                commit = "0" * 40
-            payload["repo_commit"] = commit.lower()
+            commit = str(raw.get("repo_commit") or "").strip().lower()
+            if len(commit) != 40 or any(c not in "0123456789abcdef" for c in commit):
+                raise PolicyDenied(f"run_created requires a 40-hex repo_commit, got {raw.get('repo_commit')!r}")
+            payload["repo_commit"] = commit
             payload["baseline_run_id"] = raw.get("baseline_run_id")
             if raw.get("run_kind"):
                 payload["run_kind"] = str(raw["run_kind"])
@@ -290,10 +292,16 @@ class RunLedger:
         schema_event, default_node = _AUDIT_EVENT_MAP.get(event_type, (event_type, "START"))
         resolved_node = node or default_node
         idempotency_key = self._normalize_audit_key(idempotency_key, resolved_node)
-        existing = {e.get("idempotency_key") for e in self.read_audit_events()}
+        payload = self._sanitize_audit_payload(schema_event, detail)
+        prior_by_key = {str(e.get("idempotency_key")): e for e in self.read_audit_events()}
+        existing = set(prior_by_key)
+        prior = prior_by_key.get(idempotency_key)
+        if prior is not None and (prior.get("event_type") != schema_event or prior.get("payload") != payload):
+            raise AuditConflict(
+                f"{self.audit_path}: idempotency_key {idempotency_key!r} already exists with different content"
+            )
         if idempotency_key in existing:
             return False
-        payload = self._sanitize_audit_payload(schema_event, detail)
         self._audit_writer.append(
             schema_event,
             ts=_now_iso(),
@@ -395,6 +403,8 @@ def load_or_create_checkpoint_key(state_dir: Path) -> bytes:
             return raw
     key = generate_checkpoint_key()
     kf.write_text(key.hex(), encoding="ascii")
+    if sys.platform != "win32":
+        os.chmod(kf, 0o600)
     return key
 
 
@@ -848,6 +858,7 @@ def resume_run(
                 key_registry_path=key_registry_path,
                 require_roles={"test_lead"},
                 allow_test_keys=allow_test_keys,
+                at=at,
             )
         except PolicyDenied as exc:
             return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=5, message=str(exc))
