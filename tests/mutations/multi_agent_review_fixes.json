@@ -1,0 +1,26 @@
+{
+ "tests": "tests/test_multi_agent_review_fixes.py",
+ "mutations": [
+  {
+   "name": "W3 drops redacted code_context from verify_payload",
+   "file": "src/vibecheck/nodes/whitebox_llm.py",
+   "old": "            if code_context:\n                verify_payload[\"code_context\"] = code_context",
+   "new": "            if False:\n                verify_payload[\"code_context\"] = code_context",
+   "k": "w3_receives_redacted_code_context_and_system_prompts"
+  },
+  {
+   "name": "W3 omits system prompt message",
+   "file": "src/vibecheck/nodes/whitebox_llm.py",
+   "old": "                    messages=(\n                        {\"role\": \"system\", \"content\": W3_SYSTEM_PROMPT},\n                        {\"role\": \"user\", \"content\": json.dumps(verify_payload, sort_keys=True)},\n                    ),",
+   "new": "                    messages=(\n                        {\"role\": \"user\", \"content\": json.dumps(verify_payload, sort_keys=True)},\n                    ),",
+   "k": "w3_receives_redacted_code_context_and_system_prompts"
+  },
+  {
+   "name": "W2_REVIEWER_SCHEMA removes canonical cwe_bucket enum",
+   "file": "src/vibecheck/agents/prompts.py",
+   "old": "                    \"cwe_bucket\": {\"type\": \"string\", \"enum\": list(CANONICAL_CWE_BUCKETS)},\n                    \"summary\": {\"type\": \"string\"},",
+   "new": "                    \"cwe_bucket\": {\"type\": \"string\"},\n                    \"summary\": {\"type\": \"string\"},",
+   "k": "w2_schema_rejects_facet_name_and_repairs_to_canonical_cwe_bucket"
+  }
+ ]
+}

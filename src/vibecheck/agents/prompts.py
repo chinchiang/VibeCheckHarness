@@ -21,10 +21,45 @@ MANDATORY_FACETS: tuple[str, ...] = (
     "secrets_config",
 )
 
+# Canonical CWE buckets aligned with docs/schemas/cluster.schema.json (never mix with facet names like data_access).
+CANONICAL_CWE_BUCKETS: tuple[str, ...] = (
+    "injection",
+    "authz",
+    "authn",
+    "crypto",
+    "secrets",
+    "config",
+    "deserialization",
+    "ssrf",
+    "path_traversal",
+    "llm_specific",
+    "other",
+)
+
 W05_PROMPT_TEMPLATE = "vibecheck/w05_invariants/v1: Draft verifiable security invariants from redacted inventory."
 W2_PROMPT_TEMPLATE = "vibecheck/w2_reviewer/v1: Independently review redacted code slice for security vulnerabilities."
 W3_PROMPT_TEMPLATE = "vibecheck/w3_verifier/v1: Cross-family verify candidate cluster from redacted code slice."
 COMMANDER_PROMPT_TEMPLATE = "vibecheck/commander/v1: Plan additional slices/facets above deterministic coverage floor."
+
+_BUCKET_LIST = ", ".join(CANONICAL_CWE_BUCKETS)
+W05_SYSTEM_PROMPT = (
+    "You are VibeCheckHarness W0.5 Invariants Drafter. Draft verifiable security invariants from the redacted "
+    f"inventory JSON. Always use canonical cwe_bucket values from: [{_BUCKET_LIST}] (map missing RLS/IDOR to 'authz'). "
+    "Return ONLY valid JSON conforming strictly to the required schema."
+)
+W2_SYSTEM_PROMPT = (
+    "You are VibeCheckHarness W2 Blind Security Reviewer. Independently analyze the redacted code slice for concrete "
+    "security vulnerabilities. Use exact file paths, exact function/table symbols, and accurate line ranges. "
+    f"Always use canonical cwe_bucket values from: [{_BUCKET_LIST}] (map missing RLS, tenant isolation, and IDOR to 'authz'; "
+    "SQL/command/XSS injection to 'injection'). Return ONLY valid JSON conforming strictly to the required schema."
+)
+W3_SYSTEM_PROMPT = (
+    "You are VibeCheckHarness W3 Cross-Family Independent Verifier. Given a candidate cluster location, cwe_bucket, "
+    "and the corresponding redacted code_context, independently verify whether the vulnerability exists in the code. "
+    "Respond 'support' if the provided code confirms the vulnerability, 'refute' if the code shows effective controls "
+    "or false positive, and 'uncertain' ONLY if the provided code_context is genuinely insufficient. "
+    "Return ONLY valid JSON conforming strictly to the required schema."
+)
 
 PROMPT_TEMPLATE_HASHES: dict[str, str] = {
     "W0.5": content_hash({"template": W05_PROMPT_TEMPLATE}),
@@ -45,7 +80,7 @@ W05_INVARIANTS_SCHEMA: dict[str, Any] = {
                 "properties": {
                     "invariant_id": {"type": "string"},
                     "title": {"type": "string"},
-                    "cwe_bucket": {"type": "string"},
+                    "cwe_bucket": {"type": "string", "enum": list(CANONICAL_CWE_BUCKETS)},
                     "description": {"type": "string"},
                 },
                 "required": ["invariant_id", "title", "cwe_bucket", "description"],
@@ -69,7 +104,7 @@ W2_REVIEWER_SCHEMA: dict[str, Any] = {
                     "symbol": {"type": "string"},
                     "line_start": {"type": "integer"},
                     "line_end": {"type": "integer"},
-                    "cwe_bucket": {"type": "string"},
+                    "cwe_bucket": {"type": "string", "enum": list(CANONICAL_CWE_BUCKETS)},
                     "summary": {"type": "string"},
                 },
                 "required": ["file", "symbol", "line_start", "line_end", "cwe_bucket", "summary"],

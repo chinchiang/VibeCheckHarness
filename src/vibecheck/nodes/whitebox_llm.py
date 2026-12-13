@@ -10,7 +10,10 @@ from typing import Any
 from ..agents import (
     PROMPT_TEMPLATE_HASHES,
     W05_INVARIANTS_SCHEMA,
+    W05_SYSTEM_PROMPT,
     W2_REVIEWER_SCHEMA,
+    W2_SYSTEM_PROMPT,
+    W3_SYSTEM_PROMPT,
     W3_VERIFIER_SCHEMA,
     CommanderPlan,
     build_commander_plan,
@@ -120,7 +123,10 @@ def run_w05_invariants(
             data_class=data_class,
             redaction_map_ref=redaction_map_ref,
             prompt_template_sha256=PROMPT_TEMPLATE_HASHES["W0.5"],
-            messages=({"role": "user", "content": json.dumps(inventory_summary, sort_keys=True)},),
+            messages=(
+                {"role": "system", "content": W05_SYSTEM_PROMPT},
+                {"role": "user", "content": json.dumps(inventory_summary, sort_keys=True)},
+            ),
             output_schema=W05_INVARIANTS_SCHEMA,
             estimated_cost_usd=estimated_call_cost_usd,
         ))
@@ -173,7 +179,10 @@ def run_w2_multi_family_review(
                     data_class=data_class,
                     redaction_map_ref=redaction_map_ref,
                     prompt_template_sha256=PROMPT_TEMPLATE_HASHES["W2"],
-                    messages=({"role": "user", "content": msg_content},),
+                    messages=(
+                        {"role": "system", "content": W2_SYSTEM_PROMPT},
+                        {"role": "user", "content": msg_content},
+                    ),
                     output_schema=W2_REVIEWER_SCHEMA,
                     estimated_cost_usd=estimated_call_cost_usd,
                 ))
@@ -205,6 +214,43 @@ def run_w2_multi_family_review(
     return findings, missing, False
 
 
+def _extract_redacted_code_for_cluster(
+    cluster: dict[str, Any],
+    slices: list[dict[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """Collect redacted file entries from `slices` matching the cluster's canonical file (never W1 ToolResults)."""
+    if not slices:
+        return []
+    loc = cluster.get("canonical_location") or {}
+    target_file = str(loc.get("file") or "")
+    if not target_file:
+        return []
+    matched: list[dict[str, Any]] = []
+    seen: set[tuple[str, int | None, int | None]] = set()
+    for sl in slices:
+        for fentry in sl.get("files") or []:
+            if not isinstance(fentry, dict):
+                continue
+            fpath = str(fentry.get("path") or fentry.get("file") or "")
+            if fpath != target_file:
+                continue
+            key = (fpath, fentry.get("line_start"), fentry.get("line_end"))
+            if key in seen:
+                continue
+            seen.add(key)
+            item: dict[str, Any] = {"path": fpath}
+            if fentry.get("line_start") is not None:
+                item["line_start"] = fentry["line_start"]
+            if fentry.get("line_end") is not None:
+                item["line_end"] = fentry["line_end"]
+            if "content" in fentry:
+                item["content"] = fentry["content"]
+            elif "snippet" in fentry:
+                item["content"] = fentry["snippet"]
+            matched.append(item)
+    return matched
+
+
 def run_w3_verify_and_adjudicate(
     *,
     gateway: ModelGateway,
@@ -216,6 +262,7 @@ def run_w3_verify_and_adjudicate(
     findings: list[FindingInput],
     tool_results: list[ToolResult],
     verifiers: list[AgentBinding],
+    slices: list[dict[str, Any]] | None = None,
     calibration: dict[str, Any] | None = None,
     lane_a: bool = False,
     estimated_call_cost_usd: float = 0.08,
@@ -242,14 +289,18 @@ def run_w3_verify_and_adjudicate(
         score = 0.0
         votes: list[dict[str, Any]] = []
 
+        code_context = _extract_redacted_code_for_cluster(cl, slices)
+
         for ver in eligible_verifiers:
             if not budget_guard.check_before_call(estimated_call_cost_usd):
                 return clusters, verdicts, seed_threats, missing, True
-            verify_payload = {
+            verify_payload: dict[str, Any] = {
                 "cluster_id": cl["cluster_id"],
                 "canonical_location": cl["canonical_location"],
                 "cwe_bucket": cl["cwe_bucket"],
             }
+            if code_context:
+                verify_payload["code_context"] = code_context
             try:
                 res = gateway.complete(CompletionRequest(
                     engagement_id=engagement_id,
@@ -259,7 +310,10 @@ def run_w3_verify_and_adjudicate(
                     data_class=data_class,
                     redaction_map_ref=redaction_map_ref,
                     prompt_template_sha256=PROMPT_TEMPLATE_HASHES["W3"],
-                    messages=({"role": "user", "content": json.dumps(verify_payload, sort_keys=True)},),
+                    messages=(
+                        {"role": "system", "content": W3_SYSTEM_PROMPT},
+                        {"role": "user", "content": json.dumps(verify_payload, sort_keys=True)},
+                    ),
                     output_schema=W3_VERIFIER_SCHEMA,
                     estimated_cost_usd=estimated_call_cost_usd,
                 ))
@@ -418,6 +472,7 @@ def run_m2_whitebox_pipeline(
         findings=findings,
         tool_results=tool_results or [],
         verifiers=verifiers,
+        slices=slices,
         calibration=calibration,
         lane_a=lane_a,
         estimated_call_cost_usd=estimated_call_cost_usd,
