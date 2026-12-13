@@ -6,10 +6,11 @@ from __future__ import annotations
 import hashlib
 import shutil
 import subprocess
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from ..errors import EgressBlocked, SandboxInfraError
 from ..keys.canonical import jcs
@@ -61,18 +62,73 @@ class ContainerBackend(Protocol):
 
 
 class SubprocessContainerBackend:
-    """Real container CLI execution backend via subprocess.run."""
+    """Real container CLI execution backend via bounded streaming Popen (prevents OOM on runaway output, M-4)."""
 
-    def execute(self, argv: list[str], *, timeout_s: float) -> tuple[int, bytes, bytes, bool]:
+    def execute(
+        self,
+        argv: list[str],
+        *,
+        timeout_s: float,
+        max_output_bytes: int | None = None,
+    ) -> tuple[int, bytes, bytes, bool]:
         try:
-            proc = subprocess.run(argv, capture_output=True, timeout=timeout_s, check=False)
-            return proc.returncode, proc.stdout, proc.stderr, False
-        except subprocess.TimeoutExpired as exc:
-            out = exc.stdout if isinstance(exc.stdout, bytes) else (exc.stdout or "").encode("utf-8")
-            err = exc.stderr if isinstance(exc.stderr, bytes) else (exc.stderr or "").encode("utf-8")
-            return 124, out, err, True
+            proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         except OSError as exc:
             raise SandboxInfraError(f"failed to execute container runtime {argv[0]!r}: {exc}") from exc
+
+        cap = (max_output_bytes + 1) if (max_output_bytes is not None and max_output_bytes > 0) else None
+        out_buf = bytearray()
+        err_buf = bytearray()
+        overflow = threading.Event()
+
+        def _drain(stream: Any, buf: bytearray) -> None:
+            if stream is None:
+                return
+            try:
+                while True:
+                    chunk = stream.read(4096)
+                    if not chunk:
+                        break
+                    if cap is None:
+                        buf.extend(chunk)
+                    else:
+                        remaining = cap - len(buf)
+                        if remaining > 0:
+                            buf.extend(chunk[:remaining])
+                        if len(buf) >= cap:
+                            overflow.set()
+                            try:
+                                proc.kill()
+                            except OSError:
+                                pass
+                            break
+            finally:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+
+        t_out = threading.Thread(target=_drain, args=(proc.stdout, out_buf), daemon=True)
+        t_err = threading.Thread(target=_drain, args=(proc.stderr, err_buf), daemon=True)
+        t_out.start()
+        t_err.start()
+
+        timed_out = False
+        try:
+            proc.wait(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            proc.wait()
+        finally:
+            t_out.join(timeout=2.0)
+            t_err.join(timeout=2.0)
+
+        code = 124 if timed_out else int(proc.returncode or 0)
+        return code, bytes(out_buf), bytes(err_buf), timed_out
 
 
 def compute_spec_hash(spec: SandboxSpec) -> str:
@@ -185,7 +241,12 @@ class SandboxRunner:
                 runtime_cmd=prior.runtime_cmd,
             )
 
-        exit_code, stdout, stderr, timed_out = self._backend.execute(argv, timeout_s=spec.limits.timeout_s)
+        if isinstance(self._backend, SubprocessContainerBackend):
+            exit_code, stdout, stderr, timed_out = self._backend.execute(
+                argv, timeout_s=spec.limits.timeout_s, max_output_bytes=spec.limits.max_output_bytes
+            )
+        else:
+            exit_code, stdout, stderr, timed_out = self._backend.execute(argv, timeout_s=spec.limits.timeout_s)
 
         killed_reason: str | None = None
         if timed_out:

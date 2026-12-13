@@ -36,6 +36,7 @@ from .service import (
     select_asi09_spot_checks,
     sort_presentation_items,
 )
+from .decide import decide_gate
 from .writer import Approver, decide_g1, verify_g0a
 
 __all__ = [
@@ -58,6 +59,7 @@ __all__ = [
     "assert_s2_can_execute",
     "compute_approval_hash",
     "decide_g1",
+    "decide_gate",
     "evaluate_g3_approval",
     "reconcile_s2_on_resume",
     "select_asi09_spot_checks",

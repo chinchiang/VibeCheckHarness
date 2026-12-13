@@ -176,17 +176,22 @@ def main(argv: list[str] | None = None) -> int:
     g_ver.add_argument("--at", help="ISO 8601 timestamp (default: now)")
     g_ver.add_argument("--allow-test-keys", action="store_true")
 
-    g_app = gate.add_parser("approve", help="decide G1 on invariants (with optional BL-84 --decisions file)")
+    g_app = gate.add_parser("approve", help="decide G1..G5 gate record (G1 on invariants, G2-G5 on --subject)")
+    g_app.add_argument("--gate", dest="gate_name", choices=["G1", "G2", "G3", "G4", "G5"], default="G1",
+                       help="gate to decide (default: G1)")
     g_app.add_argument("--root", type=Path, required=True)
     g_app.add_argument("--run", dest="run_path", type=Path, required=True)
     g_app.add_argument("--audit-log", type=Path, required=True)
     g_app.add_argument("--z3-key", type=Path, required=True)
     g_app.add_argument("--anchor-state", type=Path, required=True)
-    g_app.add_argument("--invariants", required=True, help="invariants.yaml path relative to --root")
+    g_app.add_argument("--invariants", default=None, help="invariants.yaml path relative to --root (required for G1)")
+    g_app.add_argument("--subject", default=None, help="artifact path relative to --root (required for G2..G5)")
+    g_app.add_argument("--job-id", default=None, help="S2 job_id (required for G5)")
+    g_app.add_argument("--g4-gate-record-id", default=None, help="G4 GateRecord ID (required for G5)")
     g_app.add_argument("--gate-record-id", required=True)
     g_app.add_argument("--approver", action="append", required=True, help="person_id:role:key_pem (repeatable)")
     g_app.add_argument("--decisions", type=Path, default=None, help="optional decisions.yaml/json file (BL-84)")
-    g_app.add_argument("--out", type=Path, required=True, help="output path for the G1 gate-record JSON")
+    g_app.add_argument("--out", type=Path, required=True, help="output path for the gate-record JSON")
     g_app.add_argument("--at", help="ISO 8601 timestamp (default: now)")
     g_app.add_argument("--allow-test-keys", action="store_true")
 
@@ -809,7 +814,7 @@ def main(argv: list[str] | None = None) -> int:
         from datetime import datetime, timezone
 
         from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
-        from .gates import Approver, decide_g1, verify_g0a
+        from .gates import Approver, decide_g1, decide_gate, verify_g0a
         from .keys import jsonstrict, yamlstrict
         from .keys.registry import parse_dt
         from .keys.yamlstrict import StrictYAMLError
@@ -837,10 +842,22 @@ def main(argv: list[str] | None = None) -> int:
                         parser.error("--approver must be person_id:role:key_pem")
                     ak, _ = load_key(Path(parts[2]), parser)
                     approvers.append(Approver(parts[0], parts[1], ak))
-                dec_doc = yamlstrict.load(args.decisions.read_text(encoding="utf-8")) if args.decisions is not None else None
-                gate_rec = decide_g1(args.root, writer, record, invariants=args.invariants, approvers=approvers,
-                                     gate_record_id=args.gate_record_id, opened_at=at, at=at, countersigner=z3,
-                                     allow_test_keys=args.allow_test_keys, decisions_doc=dec_doc)
+                if args.gate_name == "G1":
+                    if not args.invariants:
+                        parser.error("--invariants is required when --gate=G1")
+                    dec_doc = yamlstrict.load(args.decisions.read_text(encoding="utf-8")) if args.decisions is not None else None
+                    gate_rec = decide_g1(args.root, writer, record, invariants=args.invariants, approvers=approvers,
+                                         gate_record_id=args.gate_record_id, opened_at=at, at=at, countersigner=z3,
+                                         allow_test_keys=args.allow_test_keys, decisions_doc=dec_doc)
+                else:
+                    if not args.subject:
+                        parser.error(f"--subject is required when --gate={args.gate_name}")
+                    gate_rec = decide_gate(
+                        args.root, writer, record, gate=args.gate_name, subject=args.subject, approvers=approvers,
+                        gate_record_id=args.gate_record_id, opened_at=at, at=at, countersigner=z3,
+                        job_id=args.job_id, g4_gate_record_id=args.g4_gate_record_id,
+                        allow_test_keys=args.allow_test_keys,
+                    )
             write_text_atomic(args.out, json.dumps(gate_rec, ensure_ascii=False, indent=2) + "\n")
             write_run(args.run_path, record)
             if args.action == "verify" and gate_rec["outcome"] != "VERIFIED":
