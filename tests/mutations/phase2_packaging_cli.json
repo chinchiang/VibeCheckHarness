@@ -1,0 +1,33 @@
+{
+ "tests": "tests/test_phase2_packaging_cli.py",
+ "mutations": [
+  {
+   "name": "C-1: scan_w1_builtin skips rls_enabled check",
+   "file": "src/vibecheck/runs/w0_w1_builtin.py",
+   "old": "        if not tbl.get(\"rls_enabled\"):",
+   "new": "        if False:",
+   "k": "builtin_w0_w1_detects_unrls_table_and_secret"
+  },
+  {
+   "name": "H-1: _load_run_bundle drops run whitebox bundle fallback",
+   "file": "src/vibecheck/reporter/exporter.py",
+   "old": "        if wb_run.is_file():",
+   "new": "        if False:",
+   "k": "run_whitebox_falls_back_without_vchlib_and_report_reads_bundle"
+  },
+  {
+   "name": "C-1: run whitebox CLI exits 9 instead of falling back to builtin W0/W1",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            except ImportError:\n                use_builtin_w0_w1 = True",
+   "new": "            except ImportError:\n                return 9",
+   "k": "run_whitebox_falls_back_without_vchlib_and_report_reads_bundle"
+  },
+  {
+   "name": "C-2: mvp0a scan builtin fallback returns error code 9",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            if args.as_json:\n                print(json.dumps(mvp_status, ensure_ascii=True))\n            else:\n                print(f\"vibecheck mvp0a: {mvp_status['status']}, {mvp_status['finding_count']} findings -> {args.out_dir}\")\n            return 0",
+   "new": "            if args.as_json:\n                print(json.dumps(mvp_status, ensure_ascii=True))\n            else:\n                print(f\"vibecheck mvp0a: {mvp_status['status']}, {mvp_status['finding_count']} findings -> {args.out_dir}\")\n            return 9",
+   "k": "mvp0a_scan_and_web_cli_wheel_safe_fallback"
+  }
+ ]
+}

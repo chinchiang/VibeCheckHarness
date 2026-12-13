@@ -215,21 +215,33 @@ def export_whitebox_report(
 
 
 def _load_run_bundle(state_dir: Path, run_id: str) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]] | None:
-    run_dir = Path(state_dir) / "runs" / run_id
+    base = Path(state_dir)
+    run_dir = base / "runs" / run_id
     snap = run_dir / "run.json"
-    if not snap.is_file():
-        return None
-    rec = dict(json.loads(snap.read_text(encoding="utf-8")))
-    def _read_list(name: str) -> list[dict[str, Any]]:
-        p = run_dir / name
-        return list(json.loads(p.read_text(encoding="utf-8"))) if p.is_file() else []
-    return (
-        rec,
-        _read_list("clusters.json"),
-        _read_list("verdicts.json"),
-        _read_list("seed_threats.json"),
-        _read_list("gaps.json"),
-    )
+    if snap.is_file():
+        rec = dict(json.loads(snap.read_text(encoding="utf-8")))
+        def _read_list(name: str) -> list[dict[str, Any]]:
+            p = run_dir / name
+            return list(json.loads(p.read_text(encoding="utf-8"))) if p.is_file() else []
+        return (
+            rec,
+            _read_list("clusters.json"),
+            _read_list("verdicts.json"),
+            _read_list("seed_threats.json"),
+            _read_list("gaps.json"),
+        )
+
+    # Also support `vibecheck run whitebox` bundle layout (`run.<run_id>.example.json` + per-item JSONs; Phase 2 H-1)
+    for candidate_dir in (base, run_dir):
+        wb_run = candidate_dir / f"run.{run_id}.example.json"
+        if wb_run.is_file():
+            rec = dict(json.loads(wb_run.read_text(encoding="utf-8")))
+            clusters = [dict(json.loads(p.read_text(encoding="utf-8"))) for p in sorted(candidate_dir.glob("cluster.*.example.json"))]
+            verdicts = [dict(json.loads(p.read_text(encoding="utf-8"))) for p in sorted(candidate_dir.glob("verdict.*.example.json"))]
+            seed_threats = [dict(json.loads(p.read_text(encoding="utf-8"))) for p in sorted(candidate_dir.glob("seed-threat*.json"))]
+            gaps = list(rec.get("gaps") or [])
+            return (rec, clusters, verdicts, seed_threats, gaps)
+    return None
 
 
 def show_report_for_run(state_dir: Path, run_id: str) -> ReportOpResult:
