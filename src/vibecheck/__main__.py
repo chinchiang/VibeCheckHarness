@@ -351,7 +351,6 @@ def main(argv: list[str] | None = None) -> int:
     roe_ver.add_argument("--tools", dest="tools_path", type=Path, default=None)
     roe_ver.add_argument("--licenses", dest="licenses_path", type=Path, default=None)
     roe_ver.add_argument("--at", default=None)
-    roe_ver.add_argument("--no-window-check", action="store_true")
     roe_ver.add_argument("--allow-test-keys", action="store_true")
     roe_ver.add_argument("--json", dest="as_json", action="store_true")
 
@@ -1243,7 +1242,7 @@ def main(argv: list[str] | None = None) -> int:
             tools_path=args.tools_path,
             licenses_path=args.licenses_path,
             at=args.at,
-            check_window=not args.no_window_check,
+            check_window=True,
             allow_test_keys=args.allow_test_keys,
         )
         if args.as_json:

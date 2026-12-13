@@ -3,13 +3,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
 from ..errors import PolicyDenied
 from ..executor import JobLedgerEntry
-from ..keys.registry import REQUIRED_AUTOMATION, parse_dt
+from ..keys.canonical import signing_payload
+from ..keys.registry import REQUIRED_AUTOMATION, parse_dt, signature_ok
 from ..snapshot import RESTORE_DRILL_MAX_DAYS, SnapshotService
 from .service import add_business_days
 
@@ -80,6 +81,54 @@ def reconcile_s2_on_resume(
     )
 
 
+def verify_g5_gate_record(
+    gate_record: Mapping[str, Any],
+    *,
+    registry: dict[str, Any],
+    expected_gate_record_id: str | None = None,
+    expected_run_id: str | None = None,
+    at: str | None = None,
+    require_dual_approval: bool = False,
+) -> tuple[str, ...]:
+    """Verify G5 GateRecord outcome, binding, Ed25519 signature(s), and optional dual-approval SoD (C-5 hardening)."""
+    if gate_record.get("gate") != "G5":
+        raise PolicyDenied(f"S2 blocked: expected gate='G5', got {gate_record.get('gate')!r}")
+    outcome = gate_record.get("outcome")
+    if outcome not in ("APPROVED", "PARTIALLY_APPROVED"):
+        raise PolicyDenied(f"S2 blocked: G5 gate outcome must be APPROVED/PARTIALLY_APPROVED, got {outcome!r}")
+    if expected_gate_record_id is not None and gate_record.get("gate_record_id") != expected_gate_record_id:
+        raise PolicyDenied(
+            f"S2 blocked: G5 gate_record_id mismatch ({gate_record.get('gate_record_id')!r} != {expected_gate_record_id!r})"
+        )
+    if expected_run_id is not None and gate_record.get("run_id") != expected_run_id:
+        raise PolicyDenied(f"S2 blocked: G5 gate run_id mismatch ({gate_record.get('run_id')!r} != {expected_run_id!r})")
+
+    sigs = gate_record.get("signatures")
+    if not isinstance(sigs, list) or not sigs:
+        raise PolicyDenied("S2 blocked: G5 GateRecord has no Ed25519 signatures")
+
+    at_dt = parse_dt(at or gate_record.get("decided_at"))
+    payload = signing_payload(dict(gate_record))
+    verified_signers: list[str] = []
+    for sig in sigs:
+        if not isinstance(sig, dict):
+            raise PolicyDenied("S2 blocked: malformed signature entry on G5 GateRecord")
+        signer = str(sig.get("signer") or "")
+        if signer.strip().lower() in REQUIRED_AUTOMATION:
+            raise PolicyDenied(f"S2 blocked: automation account {signer!r} cannot approve G5")
+        if not signature_ok(registry, payload, sig, at_dt):
+            raise PolicyDenied(f"S2 blocked: invalid Ed25519 signature by {signer!r} on G5 GateRecord")
+        if signer not in verified_signers:
+            verified_signers.append(signer)
+
+    required_count = 2 if require_dual_approval else 1
+    if len(verified_signers) < required_count:
+        raise PolicyDenied(
+            f"S2 blocked: G5 requires {required_count} distinct human approver signature(s), got {len(verified_signers)}"
+        )
+    return tuple(verified_signers)
+
+
 def assert_s2_can_execute(
     *,
     job_id: str,
@@ -88,10 +137,25 @@ def assert_s2_can_execute(
     now: str,
     ledger_entry: JobLedgerEntry | None = None,
     max_drill_days: int = RESTORE_DRILL_MAX_DAYS,
+    gate_record: Mapping[str, Any] | None = None,
+    registry: dict[str, Any] | None = None,
+    expected_run_id: str | None = None,
+    require_dual_approval: bool = False,
 ) -> None:
-    """Enforce M4-X2 pre-conditions for S2 execution: G5 present, restore drill <= 7d, no unresumed EXECUTING job."""
+    """Enforce M4-X2 pre-conditions for S2 execution: G5 present (+ cryptographic verification when supplied), restore drill <= 7d, no unresumed EXECUTING job."""
     if not g5_gate_record_id or not g5_gate_record_id.strip():
         raise PolicyDenied(f"S2 job {job_id!r} cannot execute without a G5 gate_record_id (M4-X2)")
+    if gate_record is not None or registry is not None or require_dual_approval:
+        if gate_record is None or registry is None:
+            raise PolicyDenied(f"S2 job {job_id!r} requires both gate_record and key registry for G5 verification")
+        verify_g5_gate_record(
+            gate_record,
+            registry=registry,
+            expected_gate_record_id=g5_gate_record_id,
+            expected_run_id=expected_run_id,
+            at=now,
+            require_dual_approval=require_dual_approval,
+        )
     SnapshotService.assert_restore_drill_fresh(last_restore_drill_at, now=now, max_days=max_drill_days)
     disp = reconcile_s2_on_resume(job_id=job_id, ledger_entry=ledger_entry)
     if disp.status == "INTERRUPTED":

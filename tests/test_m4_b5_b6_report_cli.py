@@ -9,7 +9,6 @@ from typing import Any
 
 import jsonschema
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from referencing import Registry, Resource
 
 from vibecheck.__main__ import main as cli_main
@@ -334,8 +333,10 @@ def test_feedback_add_cli_schema_and_sod_rules(tmp_path: Path, capsys: pytest.Ca
     validator = jsonschema.Draft202012Validator(fb_schema, registry=reg)
     validator.validate(fb)
 
-    # With distinct security_reviewer co-signer -> accepted
-    sec_priv = Ed25519PrivateKey.generate()
+    # With cryptographically verified distinct security_reviewer co-signer -> accepted
+    sec_key_path = tmp_path / "sec-bob.pem"
+    sec_key_path.write_bytes(crypto.new_private_pem())
+    sec_priv = crypto.load_private_pem(sec_key_path)
     sec_fp = crypto.fingerprint(crypto.raw_public(sec_priv.public_key()))
     fb_accepted = create_signed_feedback(
         feedback_id="FB-002",
@@ -349,6 +350,7 @@ def test_feedback_add_cli_schema_and_sod_rules(tmp_path: Path, capsys: pytest.Ca
         signer_role="app_owner",
         private_key_path=key_path,
         co_signed_by={"person_id": "sec-bob", "role": "security_reviewer", "key_fingerprint": sec_fp},
+        co_signer_private_key_path=sec_key_path,
     )
     assert fb_accepted["sarif_suppression"] == "accepted"
     validator.validate(fb_accepted)
