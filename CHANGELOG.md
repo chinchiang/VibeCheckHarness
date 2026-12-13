@@ -8,7 +8,7 @@
 
 2026-12-13 的文件一致性審查（`scratch/docs-consistency-review-2026-12-13.md`，不進版控）：2026-12-12～12-13 合併的 29 個提交沒有回寫到狀態文件，而且 ADR 0004 與多處「保留 LangGraph」的敘述矛盾、沒有任何文件連到它。這一則只改文件，沒有改程式。
 
-- **README、00**：指令清單補上 `run estimate`、`gate show`／`reject`、`report show`／`export`／`publish`、`feedback add`、`calibrate` 四個子指令與 `db migrate`。「LLM 節點、黑箱階段沒有實作」改為實際的程度：有可單獨呼叫的確定性函式，沒有接進 `run whitebox`／`run start`，沒有真實的模型呼叫，adapter 不執行工具，`report publish` 不呼叫任何平台 API。
+- **README、00**：指令清單補上 `run estimate`、`gate show`／`reject`、`report show`／`export`／`publish`、`feedback add`、`calibrate` 四個子指令、`db migrate` 與 `mvp0a`（`scan`、`web`）。「LLM 節點、黑箱階段沒有實作」改為實際的程度：有可單獨呼叫的確定性函式，沒有接進 `run whitebox`／`run start`，沒有真實的模型呼叫，adapter 不執行工具，`report publish` 不呼叫任何平台 API。
 - **ADR 0004**：README、00、03 §5、07、08（§1.1、§1.2、§7.1、U-24、§11.21）、09 BL-79、findings D3 都加上註記並連到 ADR。原句保留、只追加，因為 `tests/test_langgraph_spike.py` 釘住「保留 LangGraph」等字；08 §7.1 的套件版本是原設計，尚未依 ADR 改寫。
 - **09**：BL-10、30、31、38、50、67 的狀態欄補上 2026-12-13 的現況與 Issue 編號；BL-79 的註記寫在說明欄，狀態欄原文不動（突變清單 `langgraph_spike.json` 的錨點釘住它）。
 - **07**：現況段加一句——M2–M5 已有部分程式，沒有任何一條出口準則有正式驗收紀錄。
@@ -61,6 +61,8 @@
 - #158（PR #200）：`run start` 的稽核檔改走 `AuditWriter` 的雜湊鏈（這是唯一接進 run 路徑的變更），checkpoint 的 `state_sha256` 與 `run.json` 用同一種算法。這條路徑仍不產生錨點；`state_sha256` 的對象還不是 `run.schema.json` 的那份文件。
 - #158（PR #201）：ADR 0004——編排層採用自建的 `vibecheck.graph.lgapi`，不引入 `langgraph` 套件；新增 `tests/test_lgapi_1121_compat.py`。
 - PR #202：G5 驗證、ROE 範圍與時間窗、`AuditConflict`、feedback 共同簽署與 SARIF 的強化；回歸測試 `tests/test_phase1_security_hardening.py`。
+- PR #203：`run whitebox` 在沒有 `tools/vchlib` 時改用內建的掃描（`runs/w0_w1_builtin.py`）；新增 `vibecheck mvp0a scan`／`web`；`report show`／`export` 可以讀 `run whitebox` 的輸出。
+- PR #205：W3 驗證者收到遮蔽後的程式碼片段、`cwe_bucket` 限定為規定的列舉值、補上系統提示；回歸測試 `tests/test_multi_agent_review_fixes.py`。
 
 ## 執行期：ROE 排除路徑的段內萬用字元恢復生效（2026-12-12）
 
