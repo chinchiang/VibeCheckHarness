@@ -25,7 +25,7 @@
   {
    "name": "ST-6: B3 artifact validator ignores forbidden tool flags",
    "file": "src/vibecheck/nodes/b3_artifacts.py",
-   "old": "        if flag_name in FORBIDDEN_TOOL_FLAGS:\n            violations.append(f\"forbidden tool flag rejected: {arg!r}\")",
+   "old": "        if forbidden_flag(arg):\n            violations.append(f\"forbidden tool flag rejected: {arg!r}\")",
    "new": "        if False:\n            violations.append(f\"forbidden tool flag rejected: {arg!r}\")",
    "k": "b3_derive_validate_artifacts_and_g4_gate_blocks_s3"
   },

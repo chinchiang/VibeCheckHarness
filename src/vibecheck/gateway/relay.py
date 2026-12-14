@@ -11,7 +11,24 @@ from typing import Any
 from ..errors import BudgetExceeded, PolicyDenied
 
 RELAY_MODES: frozenset[str] = frozenset({"scripted", "adaptive"})
-_URL_OR_HOST_RE = re.compile(r"(?:https?://\S+|\b[a-z0-9-]+\.(?:com|net|org|io|gov|edu|internal|local|example)\b)", re.IGNORECASE)
+# #213: a host is recognised by its shape, not by a list of eight TLDs. Group 1: the host of `scheme://host`; group 2: a
+# dotted name whose last label is two or more letters (also the domain of an e-mail address); group 3: an IPv4 address.
+# A file name such as `config.json` has that shape too and is refused: the relay cannot tell it from a host.
+_URL_OR_HOST_RE = re.compile(
+    r"[a-z][a-z0-9+.-]*://(?:[^\s/@]*@)?(\[[0-9a-f:.]+\]|[^\s/:?#]*)"
+    r"|(?<![a-z0-9-])((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})(?![a-z0-9-])"
+    r"|(?<![0-9.])((?:\d{1,3}\.){3}\d{1,3})(?![0-9])",
+    re.IGNORECASE,
+)
+
+
+def relay_output_hosts(text: str) -> tuple[str, ...]:
+    """Every host the text names (URL hosts, dotted names, IPv4 addresses), lower case, in order of appearance."""
+    out: list[str] = []
+    for m in _URL_OR_HOST_RE.finditer(text):
+        host = next((g for g in m.groups() if g is not None), "")
+        out.append(host.strip("[]").rstrip(".").lower())
+    return tuple(out)
 
 
 @dataclass(frozen=True)
@@ -78,9 +95,13 @@ def validate_scripted_turns(
     return tuple(out)
 
 
-def check_relay_output_safety(text: str, *, redaction_values: Sequence[str] = ()) -> None:
-    """Enforce 03 §7.5: adaptive relay output must not contain URLs/hostnames or leaked redaction-map values."""
-    if _URL_OR_HOST_RE.search(text):
+def check_relay_output_safety(
+    text: str, *, redaction_values: Sequence[str] = (), allowed_hosts: Sequence[str] = ()
+) -> None:
+    """Enforce 03 §7.5: adaptive relay output must not contain URLs/hostnames (other than `allowed_hosts`, the hosts of
+    the ROE targets) or leaked redaction-map values."""
+    allowed = {str(h).strip().rstrip(".").lower() for h in allowed_hosts} - {""}
+    if any(host not in allowed for host in relay_output_hosts(text)):
         raise PolicyDenied("adaptive relay output rejected: contains URL or hostname (03 §7.5)")
     for secret in redaction_values:
         if secret and secret in text:
@@ -119,6 +140,7 @@ class LlmRelayEndpoint:
         estimated_cost_usd: float,
         generate_fn: Callable[[], str],
         redaction_values: Sequence[str] = (),
+        allowed_hosts: Sequence[str] = (),
     ) -> RelayTurnResponse:
         """Authorize and produce the next adaptive turn; fail closed on mode, profile, model, turn, or spend violation."""
         if self.policy.mode != "adaptive":
@@ -148,7 +170,7 @@ class LlmRelayEndpoint:
             )
 
         prompt_text = str(generate_fn())
-        check_relay_output_safety(prompt_text, redaction_values=redaction_values)
+        check_relay_output_safety(prompt_text, redaction_values=redaction_values, allowed_hosts=allowed_hosts)
 
         new_turns = used_turns + 1
         new_job_spend = round(current_job_spend + estimated_cost_usd, 6)

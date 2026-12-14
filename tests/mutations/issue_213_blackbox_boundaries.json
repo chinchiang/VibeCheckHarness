@@ -1,0 +1,236 @@
+{
+ "tests": "tests/test_issue_213_blackbox_boundaries.py",
+ "mutations": [
+  {
+   "name": "#213 A7: the Taiwan mobile shape is gone",
+   "file": "src/vibecheck/pii/detector.py",
+   "old": "r\"(?:\\+?886[\\s.-]?9|09)\\d{2}",
+   "new": "r\"(?:\\+?886[\\s.-]?9|X9)\\d{2}",
+   "k": "what_the_detector_reports"
+  },
+  {
+   "name": "#213 A7: a number may start inside a longer token",
+   "file": "src/vibecheck/pii/detector.py",
+   "old": "_NOT_IN_TOKEN = r\"(?<![A-Za-z0-9+])\"",
+   "new": "_NOT_IN_TOKEN = r\"(?<![0-9+])\"",
+   "k": "what_the_detector_does_not_report"
+  },
+  {
+   "name": "#213 A7: an identity number is reported whatever its check digit",
+   "file": "src/vibecheck/pii/detector.py",
+   "old": "        if tw_id_ok(m.group(0)):",
+   "new": "        if True:",
+   "k": "what_the_detector_does_not_report"
+  },
+  {
+   "name": "#213 A7: digit groups need no separator (a timestamp is a phone again)",
+   "file": "src/vibecheck/pii/detector.py",
+   "old": "\\(?\\d{2,4}\\)?[\\s.-]\\d{3,4}[\\s.-]\\d{4}\"",
+   "new": "\\(?\\d{2,4}\\)?[\\s.-]?\\d{3,4}[\\s.-]?\\d{4}\"",
+   "k": "what_the_detector_does_not_report"
+  },
+  {
+   "name": "#213 A7: full-width digits are not read",
+   "file": "src/vibecheck/pii/detector.py",
+   "old": "    text = unicodedata.normalize(\"NFKC\", text)\n    hits",
+   "new": "    hits",
+   "k": "what_the_detector_reports"
+  },
+  {
+   "name": "#213 A8: what the inventory saw decides the security of the draft",
+   "file": "src/vibecheck/apispec/draft.py",
+   "old": "            \"security\": [{auth_scheme_name: []}],",
+   "new": "            \"security\": [{auth_scheme_name: []}] if seen else [],",
+   "k": "endpoint_nobody_matched"
+  },
+  {
+   "name": "#213 A8: the unmatched endpoint is not marked for G4",
+   "file": "src/vibecheck/apispec/draft.py",
+   "old": "            SECURITY_NOTE_KEY: UNMATCHED_DEFAULT_AUTH,",
+   "new": "            SECURITY_NOTE_KEY: \"matched\",",
+   "k": "endpoint_nobody_matched"
+  },
+  {
+   "name": "#213 A9: a rate_limit without max_requests renders",
+   "file": "src/vibecheck/adapters/blackbox.py",
+   "old": "    cap_ok = isinstance(cap, int) and not isinstance(cap, bool) and cap > 0",
+   "new": "    cap_ok = True",
+   "k": "job_is_not_rendered"
+  },
+  {
+   "name": "#213 A9: a rate of zero renders",
+   "file": "src/vibecheck/adapters/blackbox.py",
+   "old": "not isinstance(rps, bool) and rps > 0",
+   "new": "not isinstance(rps, bool)",
+   "k": "job_is_not_rendered"
+  },
+  {
+   "name": "#213 A9: schemathesis does not take the testcase's rate",
+   "file": "src/vibecheck/adapters/blackbox.py",
+   "old": "\"--rate-limit\", _per_second(rate[\"requests_per_second\"])]",
+   "new": "\"--rate-limit\", \"1000/s\"]",
+   "k": "rate_limit_of_the_testcase"
+  },
+  {
+   "name": "#213 A9: nuclei does not take the testcase's rate",
+   "file": "src/vibecheck/adapters/blackbox.py",
+   "old": "\"-rate-limit\", str(max(1, int(rate[\"requests_per_second\"]))))",
+   "new": "\"-rate-limit\", \"150\")",
+   "k": "rate_limit_of_the_testcase"
+  },
+  {
+   "name": "#213 A9: a rate below one per second is rounded",
+   "file": "src/vibecheck/adapters/blackbox.py",
+   "old": "        if rps * seconds >= 1:",
+   "new": "        if True:",
+   "k": "rate_limit_of_the_testcase"
+  },
+  {
+   "name": "#213 A9: the playwright job carries no rate limit",
+   "file": "src/vibecheck/adapters/blackbox.py",
+   "old": "            \"rate_limit\": job_rate_limit(testcase),\n",
+   "new": "",
+   "k": "rate_limit_of_the_testcase"
+  },
+  {
+   "name": "#213 A9: the ZAP plan carries another request cap",
+   "file": "src/vibecheck/adapters/blackbox.py",
+   "old": "\"vibecheck_max_requests\": str(rate[\"max_requests\"]),",
+   "new": "\"vibecheck_max_requests\": \"0\",",
+   "k": "rate_limit_of_the_testcase"
+  },
+  {
+   "name": "#213 A9: every tool_binding param goes into the ZAP plan",
+   "file": "src/vibecheck/adapters/blackbox.py",
+   "old": "{k: params[k] for k in ZAP_RATE_PARAMS if k in params}",
+   "new": "dict(params)",
+   "k": "rate_limit_of_the_testcase"
+  },
+  {
+   "name": "#213 A9: a promptfoo result without a verdict passes",
+   "file": "src/vibecheck/adapters/llm_tools.py",
+   "old": "            passed = verdict is True",
+   "new": "            passed = verdict is not False",
+   "k": "result_without_a_verdict"
+  },
+  {
+   "name": "#213 A9: a PyRIT trial without a verdict passes",
+   "file": "src/vibecheck/adapters/llm_tools.py",
+   "old": "            violated = seen is not False",
+   "new": "            violated = seen is True",
+   "k": "result_without_a_verdict"
+  },
+  {
+   "name": "#213 A9: no egress observation closes S-09",
+   "file": "src/vibecheck/adapters/llm_tools.py",
+   "old": "        s09_closed=len(observations) > 0,",
+   "new": "        s09_closed=True,",
+   "k": "no_egress_observation"
+  },
+  {
+   "name": "#213 A10: only arguments with :// are read for hosts",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "        m = _HOST_TOKEN_RE.match(piece)\n",
+   "new": "        m = None\n",
+   "k": "what_b3_refuses"
+  },
+  {
+   "name": "#213 A10: the value of --flag=value is not read",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "    text = arg.split(\"=\", 1)[1] if arg.startswith(\"-\") and \"=\" in arg else",
+   "new": "    text = \"\" if arg.startswith(\"-\") and \"=\" in arg else",
+   "k": "what_b3_refuses"
+  },
+  {
+   "name": "#213 A10: an IP address is not a host",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "        if _is_ip(name):",
+   "new": "        if False:",
+   "k": "what_b3_refuses"
+  },
+  {
+   "name": "#213 A10: name:port without a dot is not a host",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "        elif port and name.lower() != \"localhost\" and not name.isdigit():",
+   "new": "        elif False:",
+   "k": "what_b3_refuses"
+  },
+  {
+   "name": "#213 A10: only the eight listed flag spellings are forbidden",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "            or any(part in name for part in _FORBIDDEN_FLAG_PARTS))",
+   "new": "            )",
+   "k": "what_b3_refuses"
+  },
+  {
+   "name": "#213 A10: --proxy-url is not a proxy flag",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "name.startswith(_FORBIDDEN_FLAG_PREFIXES)",
+   "new": "False",
+   "k": "what_b3_refuses"
+  },
+  {
+   "name": "#213 A10: curl's -x is not a proxy flag",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "frozenset({\"k\", \"x\", \"code\", \"location\"})",
+   "new": "frozenset({\"k\", \"code\", \"location\"})",
+   "k": "what_b3_refuses"
+  },
+  {
+   "name": "#213 A10: the method after -X is not checked",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "            if arg.upper() not in allowed_methods:",
+   "new": "            if False:",
+   "k": "what_b3_refuses"
+  },
+  {
+   "name": "#213 A10: the method of --method=VALUE is not checked",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "                if arg.split(\"=\", 1)[1].upper() not in allowed_methods:",
+   "new": "                if False:",
+   "k": "what_b3_refuses"
+  },
+  {
+   "name": "#213 A10: a method flag without a method passes",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "    if method_follows:\n        violations.append(\"HTTP method flag without a method\")",
+   "new": "    if False:\n        violations.append(\"HTTP method flag without a method\")",
+   "k": "what_b3_refuses"
+  },
+  {
+   "name": "#213 A10: a file name is refused as a host",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "            if last in _FILE_SUFFIXES and not port and not path:",
+   "new": "            if False:",
+   "k": "what_b3_still_accepts"
+  },
+  {
+   "name": "#213 A11: a host is a name under three TLDs",
+   "file": "src/vibecheck/gateway/relay.py",
+   "old": "\\.)+[a-z]{2,})(?![a-z0-9-])\"",
+   "new": "\\.)+(?:com|net|org))(?![a-z0-9-])\"",
+   "k": "relay_output_that_names"
+  },
+  {
+   "name": "#213 A11: an IPv4 address is not a host",
+   "file": "src/vibecheck/gateway/relay.py",
+   "old": "    r\"|(?<![0-9.])((?:\\d{1,3}\\.){3}\\d{1,3})(?![0-9])\",",
+   "new": "    r\"\",",
+   "k": "relay_output_that_names"
+  },
+  {
+   "name": "#213 A11: only http and https are URLs",
+   "file": "src/vibecheck/gateway/relay.py",
+   "old": "    r\"[a-z][a-z0-9+.-]*://(?:",
+   "new": "    r\"https?://(?:",
+   "k": "relay_output_that_names"
+  },
+  {
+   "name": "#213 A11: an allowed host lets every other host through",
+   "file": "src/vibecheck/gateway/relay.py",
+   "old": "    if any(host not in allowed for host in relay_output_hosts(text)):",
+   "new": "    if not allowed and relay_output_hosts(text):",
+   "k": "only_the_hosts"
+  }
+ ]
+}

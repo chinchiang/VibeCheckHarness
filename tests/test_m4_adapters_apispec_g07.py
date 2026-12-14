@@ -48,6 +48,7 @@ def test_all_four_blackbox_adapters_render_and_parse() -> None:
     tc = {
         "testcase_id": "TC-012-01",
         "request_allowlist": [{"target_id": "tgt-app", "method": "GET", "path": "/api/invoices/1"}],
+        "rate_limit": {"requests_per_second": 2, "max_requests": 50},
         "tool_binding": {
             "kind": "AUTOMATED",
             "adapter": "nuclei:signed_templates",
@@ -104,7 +105,9 @@ def test_apispec_draft_openapi_includes_security_definitions() -> None:
     assert spec["openapi"] == "3.1.0"
     assert "bearerAuth" in spec["components"]["securitySchemes"]
     assert spec["paths"]["/api/invoices/{id}"]["get"]["security"] == [{"bearerAuth": []}]
-    assert spec["paths"]["/health"]["get"]["security"] == []
+    # #213: no endpoint can be matched to the access matrix, so none is drafted as anonymous (08 section 11.10 rule 5)
+    assert spec["paths"]["/health"]["get"]["security"] == [{"bearerAuth": []}]
+    assert spec["paths"]["/health"]["get"]["x-vibecheck-inventory-auth-required"] is False
 
 
 def test_g07_pilot_report_requires_all_3_apps_and_3_tools() -> None:

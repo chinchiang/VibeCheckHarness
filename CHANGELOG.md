@@ -4,6 +4,20 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：黑箱執行邊界五處修正（#213，2026-12-14）
+
+Issue #213：五處在黑箱執行邊界上「該擋的沒擋，或缺資料時當成通過」。2026-12-14 在 `main` @ `7c3581a` 上重驗，五項都仍成立。這些模組還沒有接進 `run` 或 CLI。這一則改程式使它符合規格（03 §7.2、§7.5，04 §4，08 §11.10、§11.17）；規格沒有改，缺資料一律往保守方向。
+
+- **PII 偵測**（`pii/detector.py`）：電話改為明確的樣式（臺灣手機、臺灣市話、以 `+` 開頭的國際號碼、有分隔符號的數字組），不再是「任何 9 到 15 位數字」。`0912-345-678` 現在會命中；毫秒時間戳與身分證字號的數字部分不再被當成電話。新增臺灣身分證字號（含檢查碼；檢查碼錯的不算）。先做 NFKC，全形數字也算。
+- **apispec 草稿**（`apispec/draft.py`）：每個 operation 都需要認證，並加註 `x-vibecheck-security: unmatched_default_auth` 給 G4 審；inventory 的 `auth_required` 只保留為註記（`x-vibecheck-inventory-auth-required`），不再讓端點變成 `security: []`。原因：存取矩陣（`invariants.schema.json`）只有角色、資源、動作，沒有任何欄位能把端點對到矩陣，所以每個端點都走 08 §11.10 規則 5 的最後一條。沒有新增 `access_matrix` 參數（加了也用不到）。
+- **工具 adapter**（`adapters/blackbox.py`）：testcase 的 `rate_limit` 寫進每個產物——Schemathesis `--rate-limit`、Nuclei `-rate-limit`、Playwright 與 Schemathesis／Nuclei 的設定檔、ZAP plan 的 `env.vars` 與 `tool_binding.params` 的 `delayInMs`／`threadPerHost`／`maxScanDurationInMins`。沒有可用的 `rate_limit`（`requests_per_second` 與 `max_requests` 都要大於 0）時 `render` 丟 `PolicyDenied`。
+- **缺判定不算通過**（`adapters/llm_tools.py`）：promptfoo 的結果沒有 `success`／`pass`、PyRIT 的 trial 沒有 `violated` 時是 `FAIL`，摘要註明缺判定（原本是 `PASS`）。`assert_zero_cloud_egress([])` 回 `s09_closed=False`（原本是 `True`）。
+- **B3 產物驗證**（`nodes/b3_artifacts.py`）：每個參數都抽主機——`scheme://host`、`//host`、`host:port`、裸主機名稱、IP，以及 `--flag=value` 的值與 `Name: value` 標頭的值；不在 ROE 目標內就拒絕。禁用旗標改為依作用比對（含 `--insecure-skip-verify`、`--proxy-url`、curl 的 `-x`、`-code`）。`-X`／`--method`／`--request` 的方法必須在 testcase 的 `request_allowlist` 內。
+- **Relay 輸出檢查**（`gateway/relay.py`）：主機依形狀判斷（任何 `scheme://`、最後一段是兩個以上字母的點分名稱、email 的網域、IPv4），不再只認八個 TLD。`check_relay_output_safety` 與 `LlmRelayEndpoint.next_turn` 新增選用的 `allowed_hosts`（ROE 目標的主機，03 §7.5）。
+- **已知代價**：Relay 輸出中的 `config.json` 這類檔名會被當成主機而拒絕；B3 的參數裡，副檔名不在內建清單（`json`、`yaml`、`txt` 等 15 種）的檔名、以及 `zap.sh` 這種本身就是合法網域形狀的名稱，會被當成越界主機；apispec 草稿會讓 Schemathesis 對公開端點也跑 `ignored_auth`，由 G4 審查時排除。
+- **測試**：新增 `tests/test_issue_213_blackbox_boundaries.py` 與 `tests/mutations/issue_213_blackbox_boundaries.json`（33 項）；`tests/test_m4_adapters_apispec_g07.py` 的 testcase 補 `rate_limit`，`/health` 的預期由 `security: []` 改為需要認證；`m4_adapters_apispec_g07.json`、`m4_safety_b3_g4.json` 各更新 1 個錨點。
+- **沒有做的**：其他國家的身分證格式、具名 PII 偵測器（U-16 未決）；08 §11.10 的規則 1–4、6、7；ZAP 的速率由 plan 的變數與參數帶出，沒有實際執行 ZAP 確認工具會照做（Schemathesis、Nuclei 的旗標同樣沒有實跑工具）；promptfoo／PyRIT adapter 的速率；產物內容（ZAP YAML、Playwright 腳本）的抽取——B3 目前只讀 `tool_args`；IDN 與 IPv6 字面值在 Relay 輸出中的偵測。
+
 ## 執行期：S2 執行前置三處修正（#212，2026-12-14）
 
 Issue #212：G5 的驗章是選用的、還原演練的新鮮度只比對呼叫端給的時間字串、停止條件算的是整個 run 的累計值。這些模組還沒有接進 `run` 或 CLI。這一則改程式使它符合 03 §5.6、§7.3、§7.6、§15；規格沒有改。

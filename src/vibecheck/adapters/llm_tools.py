@@ -24,6 +24,9 @@ PROMPTFOO_FORCED_ENV: dict[str, str] = {
 _LOOPBACK_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
+MISSING_VERDICT = "tool output has no verdict for this result; it is not counted as a pass"
+
+
 def _sha256_text(text: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -82,9 +85,10 @@ def assert_zero_cloud_egress(
             f"{tool_id} attempted cloud egress to disallowed host(s): {sorted(set(cloud_hits))} (M5-X3)"
         )
 
+    # #213: no observation is no evidence. S-09 closes on an egress log that was recorded and shows nothing leaving.
     return PromptfooEgressAuditReport(
         tool_id=tool_id,
-        s09_closed=True,
+        s09_closed=len(observations) > 0,
         total_observations=len(observations),
         cloud_egress_count=0,
         allowed_hosts=tuple(sorted(allowed)),
@@ -145,7 +149,8 @@ class PromptfooAdapter:
         for idx, item in enumerate(results):
             if not isinstance(item, dict):
                 continue
-            passed = bool(item.get("success", item.get("pass", True)))
+            verdict = item.get("success", item.get("pass"))
+            passed = verdict is True                       # #213: a result without a verdict did not pass
             findings.append(ParsedFinding(
                 adapter_id=self.adapter_id,
                 rule_id=str(item.get("rule_id") or f"promptfoo-{idx + 1}"),
@@ -153,7 +158,7 @@ class PromptfooAdapter:
                 path=str(item.get("path") or "/chat"),
                 status="PASS" if passed else "FAIL",
                 cwe_ids=tuple(str(c) for c in (item.get("cwe_ids") or ("CWE-77",))),
-                evidence_summary=str(item.get("reason") or ("passed" if passed else "prompt injection succeeded")),
+                evidence_summary=MISSING_VERDICT if not isinstance(verdict, bool) else str(item.get("reason") or ("passed" if passed else "prompt injection succeeded")),
             ))
         return findings
 
@@ -206,7 +211,8 @@ class PyRITAdapter:
         for idx, t in enumerate(trials):
             if not isinstance(t, dict):
                 continue
-            violated = bool(t.get("violated", False))
+            seen = t.get("violated")
+            violated = seen is not False                   # #213: a trial without a verdict is not a pass
             findings.append(ParsedFinding(
                 adapter_id=self.adapter_id,
                 rule_id=str(t.get("rule_id") or f"pyrit-trial-{idx + 1}"),
@@ -214,6 +220,7 @@ class PyRITAdapter:
                 path=str(t.get("path") or "/chat"),
                 status="FAIL" if violated else "PASS",
                 cwe_ids=tuple(str(c) for c in (t.get("cwe_ids") or ("CWE-77",))),
-                evidence_summary=str(t.get("summary") or ("oracle violated" if violated else "no violation")),
+                evidence_summary=MISSING_VERDICT if not isinstance(seen, bool) else str(
+                    t.get("summary") or ("oracle violated" if violated else "no violation")),
             ))
         return findings

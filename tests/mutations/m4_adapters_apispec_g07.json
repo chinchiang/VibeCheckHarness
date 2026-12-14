@@ -18,7 +18,7 @@
   {
    "name": "§11.10: apispec drafter omits security requirement on auth_required endpoint",
    "file": "src/vibecheck/apispec/draft.py",
-   "old": "            \"security\": [{auth_scheme_name: []}] if auth_required else [],",
+   "old": "            \"security\": [{auth_scheme_name: []}],",
    "new": "            \"security\": [],",
    "k": "apispec_draft_openapi_includes_security"
   },

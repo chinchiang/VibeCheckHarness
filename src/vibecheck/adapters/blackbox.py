@@ -12,6 +12,31 @@ from ..errors import PolicyDenied
 from .base import AdapterRegistry, ParsedFinding, RenderedJob
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+ZAP_RATE_PARAMS: tuple[str, ...] = ("delayInMs", "threadPerHost", "maxScanDurationInMins")     # docs/04 section 4.2
+
+
+def job_rate_limit(testcase: dict[str, Any]) -> dict[str, Any]:
+    """The testcase's `rate_limit` as the rendered job carries it (#213). A testcase without a positive
+    `requests_per_second` and `max_requests` is refused: a job is never rendered without a ceiling."""
+    raw = testcase.get("rate_limit")
+    rps = raw.get("requests_per_second") if isinstance(raw, dict) else None
+    cap = raw.get("max_requests") if isinstance(raw, dict) else None
+    rps_ok = isinstance(rps, (int, float)) and not isinstance(rps, bool) and rps > 0
+    cap_ok = isinstance(cap, int) and not isinstance(cap, bool) and cap > 0
+    if not (rps_ok and cap_ok):
+        raise PolicyDenied(
+            f"testcase {testcase.get('testcase_id')!r} has no usable rate_limit "
+            "(requests_per_second > 0 and max_requests > 0 are required to render a job)"
+        )
+    return {"requests_per_second": rps, "max_requests": cap}
+
+
+def _per_second(rps: float) -> str:
+    """`2` -> `2/s`; a rate below one request per second is written per minute or per hour (never rounded up)."""
+    for unit, seconds in (("s", 1), ("m", 60), ("h", 3600)):
+        if rps * seconds >= 1:
+            return f"{int(rps * seconds)}/{unit}"
+    return "1/h"
 
 
 def _sha256_text(text: str) -> str:
@@ -32,8 +57,10 @@ class SchemathesisAdapter:
     ) -> RenderedJob:
         reqs = list(testcase.get("request_allowlist") or [])
         paths = sorted({str(r.get("path", "/")) for r in reqs})
-        cfg = json.dumps({"base_url": base_url, "include_paths": paths}, sort_keys=True, indent=2)
-        cmd = ["schemathesis", "run", "--base-url", base_url, "--checks", "not_a_server_error"]
+        rate = job_rate_limit(testcase)
+        cfg = json.dumps({"base_url": base_url, "include_paths": paths, "rate_limit": rate}, sort_keys=True, indent=2)
+        cmd = ["schemathesis", "run", "--base-url", base_url, "--checks", "not_a_server_error",
+               "--rate-limit", _per_second(rate["requests_per_second"])]
         for p in paths:
             cmd.extend(["--include-path", p])
         env = {"HTTPS_PROXY": proxy_url, "HTTP_PROXY": proxy_url} if proxy_url else {}
@@ -77,8 +104,15 @@ class ZapAfAdapter:
     ) -> RenderedJob:
         reqs = list(testcase.get("request_allowlist") or [])
         paths = sorted({str(r.get("path", "/")) for r in reqs})
+        rate = job_rate_limit(testcase)
+        params = (testcase.get("tool_binding") or {}).get("params") or {}
         plan = {
             "env": {
+                "vars": {
+                    "vibecheck_requests_per_second": str(rate["requests_per_second"]),
+                    "vibecheck_max_requests": str(rate["max_requests"]),
+                },
+                "parameters": {k: params[k] for k in ZAP_RATE_PARAMS if k in params},
                 "contexts": [
                     {
                         "name": str(testcase.get("testcase_id", "tc")),
@@ -136,6 +170,7 @@ class PlaywrightApiAdapter:
             "base_url": base_url,
             "proxy_url": proxy_url,
             "requests": list(testcase.get("request_allowlist") or []),
+            "rate_limit": job_rate_limit(testcase),
         }
         cfg = json.dumps(script_spec, sort_keys=True, indent=2)
         cmd = ("npx", "playwright", "test", "--reporter=json", "pw-api-spec.json")
@@ -185,13 +220,15 @@ class NucleiSignedAdapter:
             raise PolicyDenied(
                 "nuclei:signed_templates requires signed template_path and sha256 template_sha256"
             )
+        rate = job_rate_limit(testcase)
         cfg = json.dumps(
-            {"base_url": base_url, "template_path": tpl_path, "template_sha256": tpl_sha},
+            {"base_url": base_url, "template_path": tpl_path, "template_sha256": tpl_sha, "rate_limit": rate},
             sort_keys=True,
             indent=2,
         )
         # Never passes -code or -insecure
-        cmd = ("nuclei", "-u", base_url, "-t", tpl_path, "-jsonl", "-no-interactsh")
+        cmd = ("nuclei", "-u", base_url, "-t", tpl_path, "-jsonl", "-no-interactsh",
+               "-rate-limit", str(max(1, int(rate["requests_per_second"]))))
         env = {"HTTPS_PROXY": proxy_url, "HTTP_PROXY": proxy_url} if proxy_url else {}
         return RenderedJob(
             adapter_id=self.adapter_id,
