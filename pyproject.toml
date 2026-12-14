@@ -24,6 +24,9 @@ test = ["pytest>=8"]
 # requirements.txt, so docs/examples/licenses.yaml (pinned by the signed engagement) does not list them.
 dev = ["pytest-xdist==3.8.0", "pytest-cov==7.1.0", "ruff==0.17.6", "datamodel-code-generator==0.108.0", "hypothesis==6.170.32",
        "hypothesis-jsonschema==0.23.2"]
+# PostgreSQL driver for the checkpointer tests only (requirements-pg.txt pins it with hashes). LGPL-3.0-only: docs/06
+# section 2.3 keeps psycopg under a legal gate; nothing under src/ imports it.
+postgres = ["psycopg[binary]==3.3.10"]
 reference = ["rfc8785==0.1.4"]   # RFC 8785 cross-check only; the validator warns (W-JCS-REFERENCE-MISSING) without it (r12 PR6)
 
 [project.scripts]

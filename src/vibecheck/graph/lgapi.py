@@ -344,7 +344,7 @@ class SqliteCheckpointer:
                     state=state,
                     state_sha256=state_sha,
                     created_at=created_at,
-                    encrypted=True,
+                    encrypted=self._encrypted,
                 )
                 conn.execute(
                     "INSERT OR REPLACE INTO checkpoint_metadata (checkpoint_id, thread_id, metadata_json) VALUES (?, ?, ?)",
@@ -443,7 +443,7 @@ class SqliteCheckpointer:
                         state=st,
                         state_sha256=cp.state_sha256,
                         created_at=cp.created_at,
-                        encrypted=True,
+                        encrypted=self._encrypted,
                     )
                     conn.execute(
                         "INSERT OR REPLACE INTO checkpoint_metadata (checkpoint_id, thread_id, metadata_json) VALUES (?, ?, ?)",
@@ -567,7 +567,7 @@ class PostgresCheckpointer:
                     state=state,
                     state_sha256=state_sha,
                     created_at=created_at,
-                    encrypted=True,
+                    encrypted=self._encrypted,
                 )
                 cur.execute(
                     """
@@ -608,8 +608,9 @@ class PostgresCheckpointer:
         finally:
             if hasattr(cur, "close"):
                 cur.close()
-        if row is None:
-            return None
+        return self._row_to_tuple(row) if row is not None else None
+
+    def _row_to_tuple(self, row: Any) -> CheckpointTuple:
         raw_state = self._serializer.loads_typed((str(row[5]), bytes(row[6])))
         if not isinstance(raw_state, dict):
             raise IntegrityError("checkpoint state payload must be a JSON object")
@@ -630,8 +631,22 @@ class PostgresCheckpointer:
         )
 
     def list_checkpoints(self, thread_id: str) -> list[CheckpointTuple]:
-        latest = self.get_latest(thread_id)
-        return [latest] if latest else []
+        """Every checkpoint of the thread, oldest first, as SqliteCheckpointer does (it returned only the last one)."""
+        cur = self._conn.cursor()
+        try:
+            cur.execute(
+                """
+                SELECT checkpoint_id, parent_checkpoint_id, thread_id, node, next_node,
+                       payload_type, payload_blob, state_sha256, created_at
+                FROM vch_checkpoints WHERE thread_id = %s ORDER BY seq ASC
+                """,
+                (thread_id,),
+            )
+            rows = cur.fetchall()
+        finally:
+            if hasattr(cur, "close"):
+                cur.close()
+        return [self._row_to_tuple(row) for row in rows]
 
     def get_metadata(self, checkpoint_id: str) -> dict[str, Any] | None:
         cur = self._conn.cursor()
@@ -655,7 +670,7 @@ class PostgresCheckpointer:
             state=st,
             state_sha256=latest.state_sha256,
             created_at=latest.created_at,
-            encrypted=True,
+            encrypted=self._encrypted,
         )
         cur = self._conn.cursor()
         try:
