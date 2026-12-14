@@ -133,30 +133,34 @@ def assert_s2_can_execute(
     *,
     job_id: str,
     g5_gate_record_id: str | None,
-    last_restore_drill_at: str | None,
+    gate_record: Mapping[str, Any] | None,
+    registry: dict[str, Any] | None,
+    expected_run_id: str,
+    snapshots: SnapshotService,
+    target_id: str,
     now: str,
     ledger_entry: JobLedgerEntry | None = None,
     max_drill_days: int = RESTORE_DRILL_MAX_DAYS,
-    gate_record: Mapping[str, Any] | None = None,
-    registry: dict[str, Any] | None = None,
-    expected_run_id: str | None = None,
     require_dual_approval: bool = False,
 ) -> None:
-    """Enforce M4-X2 pre-conditions for S2 execution: G5 present (+ cryptographic verification when supplied), restore drill <= 7d, no unresumed EXECUTING job."""
+    """Enforce M4-X2 pre-conditions for S2 execution: a G5 GateRecord of this run whose signatures verify (#212: always,
+    there is no path that takes the id on trust), a successful restore drill of `target_id` recorded by `snapshots`
+    within `max_drill_days`, and no unresumed EXECUTING job."""
     if not g5_gate_record_id or not g5_gate_record_id.strip():
         raise PolicyDenied(f"S2 job {job_id!r} cannot execute without a G5 gate_record_id (M4-X2)")
-    if gate_record is not None or registry is not None or require_dual_approval:
-        if gate_record is None or registry is None:
-            raise PolicyDenied(f"S2 job {job_id!r} requires both gate_record and key registry for G5 verification")
-        verify_g5_gate_record(
-            gate_record,
-            registry=registry,
-            expected_gate_record_id=g5_gate_record_id,
-            expected_run_id=expected_run_id,
-            at=now,
-            require_dual_approval=require_dual_approval,
-        )
-    SnapshotService.assert_restore_drill_fresh(last_restore_drill_at, now=now, max_days=max_drill_days)
+    if gate_record is None or registry is None:
+        raise PolicyDenied(f"S2 job {job_id!r} requires both gate_record and key registry for G5 verification")
+    if not expected_run_id or not expected_run_id.strip():
+        raise PolicyDenied(f"S2 job {job_id!r} requires the run_id its G5 GateRecord must name")
+    verify_g5_gate_record(
+        gate_record,
+        registry=registry,
+        expected_gate_record_id=g5_gate_record_id,
+        expected_run_id=expected_run_id,
+        at=now,
+        require_dual_approval=require_dual_approval,
+    )
+    snapshots.assert_restore_drill_fresh(target_id, now=now, max_days=max_drill_days)
     disp = reconcile_s2_on_resume(job_id=job_id, ledger_entry=ledger_entry)
     if disp.status == "INTERRUPTED":
         raise PolicyDenied(

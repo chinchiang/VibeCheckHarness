@@ -4,6 +4,18 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：S2 執行前置三處修正（#212，2026-12-14）
+
+Issue #212：G5 的驗章是選用的、還原演練的新鮮度只比對呼叫端給的時間字串、停止條件算的是整個 run 的累計值。這些模組還沒有接進 `run` 或 CLI。這一則改程式使它符合 03 §5.6、§7.3、§7.6、§15；規格沒有改。
+
+- **G5 一律驗章**（`gates/g5_policy.py`）：`assert_s2_can_execute` 的 `gate_record`、`registry`、`expected_run_id` 改為必填，一律呼叫 `verify_g5_gate_record`；沒有紀錄、沒有金鑰登錄或 `run_id` 空白都拒絕。`last_restore_drill_at` 參數移除，改收 `snapshots`（`SnapshotService`）與 `target_id`。`require_dual_approval` 仍預設 `False`。
+- **還原演練由服務記錄**（`snapshot/service.py`）：新增 `restore_drill`（快照 → 改一筆種子 → 還原 → 驗 checksum；任一步丟例外、變更沒有改變 checksum、還原後 checksum 不同，都記為失敗的演練）與 `RestoreDrillRecord`。`assert_restore_drill_fresh` 改為實例方法，只認本服務為該目標記錄的最近一次演練：沒有紀錄、最近一次失敗、超過 7 天、時間在未來都拒絕；別的目標的演練不算。
+- **還原失敗的回傳**：新增 `restore(...) -> bool`（03 §15；失敗回 `False` 並記 `RESTORE_FAILED`，可帶 `verify_fn` 驗 checksum）。`restore_snapshot` 失敗時重試 2 次（`RESTORE_RETRIES`；08 錯誤表），三次都失敗才通知聯絡人一次並丟 `RestoreFailed`。
+- **停止條件改為每個目標的滑動視窗**（`executor/stop_conditions.py`）：`record_http_response` 的 `target_id`、`now_s` 改為必填；5xx 比例、連線錯誤比例、p95、連續 5xx、429 都以該目標最近 `window_seconds`（預設 60 秒）的樣本計算。429 的「持續 5 分鐘」從連續出現的第一次起算，兩次 429 相隔超過一個視窗就重新起算。`StopDecision` 新增 `target_id`。
+- **中止後的 run 狀態**（`nodes/b4_preflight_abort.py`）：`run_abort_handler` 新增必填的 `cause`。還原失敗 → `FAILED`；`stop_condition`、`kill_switch`、`ownership_lost` → `STOPPED`；`roe_verify_failed`、`gb_abort`、`policy_violation` → `ABORTED`（03 §5.6 `ah_report`）。原本停止條件觸發後一律是 `ABORTED`。不認得的 `cause` 照常跑完五個步驟並得到 `ABORTED`：中止處理不應該因為原因寫錯而不中止，也不該讓 run 變成可續跑。
+- **測試**：新增 `tests/test_issue_212_s2_preconditions.py` 與 `tests/mutations/issue_212_s2_preconditions.json`（24 項）；`tests/test_m4_s2_snapshot_g5.py`、`tests/test_m4_preflight_stop_abort.py`、`tests/test_phase1_security_hardening.py` 改用新介面，`m4_s2_snapshot_g5.json`、`m4_preflight_stop_abort.json` 更新 3 個錨點。既有 abort 測試的第一例（停止條件觸發、還原成功）預期值由 `ABORTED` 改為 `STOPPED`。
+- **沒有做的**：`SnapshotService` 的 `oracle_capture`／`oracle_diff`／`oracle_count`／`reset_seeds`；演練紀錄只在記憶體中，沒有持久化，也沒有 `restore_drill` 稽核事件；`run_b4_preflight` 的 `baseline_p95_ms` 仍由呼叫端提供；G3／G4 的簽章檢查沒有重驗；p95 沒有最少樣本數門檻（沿用原行為）；健康檢查失敗仍是整個 run 一個計數，沒有分目標。
+
 ## 執行期：機率型 B5 改用同一套判定規則（#211，2026-12-14）
 
 PR #215 之後，`nodes/b5_probabilistic.py` 的 `b5_verify_probabilistic` 仍自己決定證據等級與 FIXED，而且比參考規則寬。它沒有接進 `run` 或 CLI。

@@ -149,16 +149,31 @@ class SeedLifecycleManager:
         return method
 
 
+# docs/03 section 5.6 ah_report: what the run becomes when the restore succeeded. STOPPED can be resumed by the test lead.
+STOPPED_CAUSES: tuple[str, ...] = ("stop_condition", "kill_switch", "ownership_lost")
+ABORTED_CAUSES: tuple[str, ...] = ("roe_verify_failed", "gb_abort", "policy_violation")
+
+
+def final_status_after_abort(cause: str, *, restore_ok: bool) -> str:
+    """FAILED when the restore failed (staging state unknown); STOPPED for a stop condition, the kill switch or every
+    target losing ownership; ABORTED otherwise. A cause this table does not know is ABORTED, the state nobody can
+    resume: the handler still has to finish, and an unknown cause must not make a run resumable."""
+    if not restore_ok:
+        return "FAILED"
+    return "STOPPED" if cause in STOPPED_CAUSES else "ABORTED"
+
+
 @dataclass(frozen=True)
 class AbortHandlerReport:
     """Result of executing the 5-step M4 abort_handler (ah_cancel, ah_restore, ah_escalate, ah_revoke, ah_report)."""
 
     run_id: str
     reason: str
-    final_run_status: str  # "ABORTED" | "FAILED"
+    final_run_status: str  # "STOPPED" | "ABORTED" | "FAILED"
     steps_executed: tuple[str, ...]
     restore_ok: bool
     escalated_contacts: tuple[str, ...]
+    cause: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -168,13 +183,15 @@ def run_abort_handler(
     *,
     run_id: str,
     reason: str,
+    cause: str,
     cancel_jobs: Callable[[], None],
     restore_snapshot: Callable[[], None],
     escalate_contacts: Callable[[str], list[str]],
     revoke_sessions: Callable[[], None],
     write_report: Callable[[str, str], None],
 ) -> AbortHandlerReport:
-    """Execute all 5 abort_handler steps in canonical order; restore failure escalates and sets final_run_status=FAILED."""
+    """Execute all 5 abort_handler steps in canonical order; restore failure escalates and sets final_run_status=FAILED.
+    `cause` (STOPPED_CAUSES / ABORTED_CAUSES) decides between STOPPED and ABORTED; `reason` is the free text."""
     steps: list[str] = []
     cancel_jobs()
     steps.append("ah_cancel")
@@ -193,7 +210,7 @@ def run_abort_handler(
     revoke_sessions()
     steps.append("ah_revoke")
 
-    final_status = "ABORTED" if restore_ok else "FAILED"
+    final_status = final_status_after_abort(cause, restore_ok=restore_ok)
     write_report(final_status, reason)
     steps.append("ah_report")
 
@@ -204,4 +221,5 @@ def run_abort_handler(
         steps_executed=tuple(steps),
         restore_ok=restore_ok,
         escalated_contacts=contacts,
+        cause=cause,
     )

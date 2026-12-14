@@ -6,6 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from test_issue_212_s2_preconditions import drilled, signed_g5
 
 from vibecheck.errors import PolicyDenied, RestoreFailed
 from vibecheck.executor import SqliteJobLedger
@@ -23,21 +24,22 @@ def test_snapshot_restore_drill_freshness_enforces_7_day_limit() -> None:
     now = "2026-04-10T12:00:00Z"
     assert RESTORE_DRILL_MAX_DAYS == 7
 
+    # #212: the age is that of the drill the service recorded for the target, not of a timestamp the caller passes
     # Fresh (0 days and exactly 7 days)
-    assert SnapshotService.assert_restore_drill_fresh("2026-04-10T12:00:00Z", now=now) == 0.0
-    assert SnapshotService.assert_restore_drill_fresh("2026-04-03T12:00:00Z", now=now) == 7.0
+    assert drilled("db", at="2026-04-10T12:00:00Z").assert_restore_drill_fresh("db", now=now) == 0.0
+    assert drilled("db", at="2026-04-03T12:00:00Z").assert_restore_drill_fresh("db", now=now) == 7.0
 
     # Stale (> 7 days) blocked
     with pytest.raises(PolicyDenied, match="exceeds maximum 7 days"):
-        SnapshotService.assert_restore_drill_fresh("2026-04-03T11:59:59Z", now=now)
+        drilled("db", at="2026-04-03T11:59:59Z").assert_restore_drill_fresh("db", now=now)
 
     # Missing, invalid, or future timestamp blocked
     with pytest.raises(PolicyDenied, match="no restore drill"):
-        SnapshotService.assert_restore_drill_fresh(None, now=now)
+        SnapshotService().assert_restore_drill_fresh("db", now=now)
     with pytest.raises(PolicyDenied, match="invalid RFC 3339"):
-        SnapshotService.assert_restore_drill_fresh("not-a-timestamp", now=now)
+        drilled("db", at="2026-04-10T12:00:00Z").assert_restore_drill_fresh("db", now="not-a-timestamp")
     with pytest.raises(PolicyDenied, match="in the future"):
-        SnapshotService.assert_restore_drill_fresh("2026-04-11T00:00:00Z", now=now)
+        drilled("db", at="2026-04-11T00:00:00Z").assert_restore_drill_fresh("db", now=now)
 
 
 def test_snapshot_create_restore_and_failure_escalation() -> None:
@@ -71,7 +73,7 @@ def test_snapshot_create_restore_and_failure_escalation() -> None:
     with pytest.raises(RestoreFailed, match="restore failed"):
         svc.restore_snapshot(rec2.snapshot_id, restore_fn=_boom, notify_contacts=_notify, at="2026-04-10T11:05:00Z")
 
-    assert len(notified_calls) == 1
+    assert len(notified_calls) == 1            # once, after the retries (#212)
     assert notified_calls[0][0] == rec2.snapshot_id
     failed_rec = svc.get(rec2.snapshot_id)
     assert failed_rec is not None
@@ -84,29 +86,35 @@ def test_snapshot_create_restore_and_failure_escalation() -> None:
 
 def test_g5_gate_and_s2_resume_executing_interrupted_and_cached(tmp_path: Path) -> None:
     now = "2026-04-10T12:00:00Z"
-    fresh_drill = "2026-04-08T12:00:00Z"
-    stale_drill = "2026-04-01T12:00:00Z"
+    # #212: a signed G5 GateRecord of the run and the service's own drill record, never an id or a timestamp on trust
+    gate_record, registry = signed_g5("alice", run_id="run-s2-1", gate_record_id="g5-rec-001", decided_at=now)
+    g5 = dict(gate_record=gate_record, registry=registry, expected_run_id="run-s2-1", target_id="staging-db")
+    fresh_drill = drilled("staging-db", at="2026-04-08T12:00:00Z")
+    stale_drill = drilled("staging-db", at="2026-04-01T12:00:00Z")
 
     # S2 without G5 or with stale drill is blocked
     with pytest.raises(PolicyDenied, match="without a G5"):
         assert_s2_can_execute(
             job_id="job-s2-1",
             g5_gate_record_id=None,
-            last_restore_drill_at=fresh_drill,
+            snapshots=fresh_drill,
+            **g5,
             now=now,
         )
     with pytest.raises(PolicyDenied, match="without a G5"):
         assert_s2_can_execute(
             job_id="job-s2-1",
             g5_gate_record_id="   ",
-            last_restore_drill_at=fresh_drill,
+            snapshots=fresh_drill,
+            **g5,
             now=now,
         )
     with pytest.raises(PolicyDenied, match="exceeds maximum 7 days"):
         assert_s2_can_execute(
             job_id="job-s2-1",
             g5_gate_record_id="g5-rec-001",
-            last_restore_drill_at=stale_drill,
+            snapshots=stale_drill,
+            **g5,
             now=now,
         )
 
@@ -114,7 +122,8 @@ def test_g5_gate_and_s2_resume_executing_interrupted_and_cached(tmp_path: Path) 
     assert_s2_can_execute(
         job_id="job-s2-1",
         g5_gate_record_id="g5-rec-001",
-        last_restore_drill_at=fresh_drill,
+        snapshots=fresh_drill,
+        **g5,
         now=now,
         ledger_entry=None,
     )
@@ -140,7 +149,8 @@ def test_g5_gate_and_s2_resume_executing_interrupted_and_cached(tmp_path: Path) 
         assert_s2_can_execute(
             job_id="job-s2-1",
             g5_gate_record_id="g5-rec-001",
-            last_restore_drill_at=fresh_drill,
+            snapshots=fresh_drill,
+            **g5,
             now=now,
             ledger_entry=executing_entry,
         )
@@ -157,7 +167,8 @@ def test_g5_gate_and_s2_resume_executing_interrupted_and_cached(tmp_path: Path) 
         assert_s2_can_execute(
             job_id="job-s2-1",
             g5_gate_record_id="g5-rec-001",
-            last_restore_drill_at=fresh_drill,
+            snapshots=fresh_drill,
+            **g5,
             now=now,
             ledger_entry=completed_entry,
         )

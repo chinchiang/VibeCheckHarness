@@ -1,10 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
-"""L3 Z3 StopConditionMonitor covering every row of docs/03 §7.3 (M4-X3; #176)."""
+"""L3 Z3 StopConditionMonitor covering every row of docs/03 §7.3 (M4-X3; #176).
+
+#212: the target metrics (5xx ratio, connection errors, p95 latency, 429) are those of one target over a sliding window
+of `window_seconds` (docs/03 section 7.3: 60 seconds per target), not totals of the whole run: a long healthy start no
+longer hides a target that starts failing, and one target's errors do not count against another.
+"""
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from ..pii import detect_pii_hits, pii_stop_hits
@@ -14,6 +20,7 @@ from ..pii import detect_pii_hits, pii_stop_hits
 class StopConditionConfig:
     """Default thresholds from docs/03 §7.3 (overridable by ROE stop_conditions)."""
 
+    window_seconds: float = 60.0
     max_5xx_ratio: float = 0.05
     min_window_requests: int = 20
     max_consecutive_5xx: int = 10
@@ -39,6 +46,7 @@ class StopDecision:
     b5_self_hosted_only: bool = False
     artifact_suspect: bool = False
     audit_event_type: str | None = None
+    target_id: str | None = None     # the target whose window triggered a run-scoped condition
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -52,6 +60,25 @@ def _p95(values: Sequence[float]) -> float:
     return s[idx]
 
 
+@dataclass
+class _TargetWindow:
+    """One target's samples inside the sliding window: (time, unexpected 5xx, connection error, latency ms, counted).
+    `counted` is False for a sample with neither a status nor a connection error: the ratios cannot judge it."""
+
+    samples: deque[tuple[float, bool, bool, float, bool]] = field(default_factory=deque)
+    consecutive_5xx: int = 0
+    rate_429_times: deque[float] = field(default_factory=deque)
+    rate_429_since: float | None = None      # first 429 of the current unbroken streak
+    rate_429_last: float | None = None
+
+    def prune(self, now_s: float, window_seconds: float) -> None:
+        horizon = now_s - window_seconds
+        while self.samples and self.samples[0][0] < horizon:
+            self.samples.popleft()
+        while self.rate_429_times and self.rate_429_times[0] < horizon:
+            self.rate_429_times.popleft()
+
+
 class StopConditionMonitor:
     """Stateful evaluator for every row in docs/03 §7.3 stop-conditions table (M4-X3)."""
 
@@ -63,13 +90,8 @@ class StopConditionMonitor:
     ) -> None:
         self.config = config or StopConditionConfig()
         self.baseline_p95_ms = baseline_p95_ms
-        self._window_statuses: list[tuple[int, bool]] = []
-        self._window_latencies_ms: list[float] = []
-        self._window_conn_errors: int = 0
-        self._consecutive_5xx: int = 0
+        self._targets: dict[str, _TargetWindow] = {}
         self._health_failures: int = 0
-        self._rate_429_count: int = 0
-        self._rate_429_first_ts: float | None = None
         self._job_requests: dict[str, int] = {}
         self._job_blocked: dict[str, int] = {}
         self._upstream_llm_spent_usd: float = 0.0
@@ -80,87 +102,78 @@ class StopConditionMonitor:
         self,
         *,
         job_id: str,
+        target_id: str,
         status_code: int | None,
         latency_ms: float,
+        now_s: float,
         conn_error: bool = False,
         expected_error_statuses: Sequence[int] = (),
-        now_s: float = 0.0,
         max_job_requests: int | None = None,
     ) -> StopDecision:
-        """Record one target HTTP outcome and evaluate 5xx, consecutive 5xx, p95 latency, conn error, 429, and job cap."""
+        """Record one HTTP outcome of `target_id` at `now_s` (seconds on the caller's monotonic clock) and evaluate that
+        target's window: 5xx ratio, consecutive 5xx, p95 latency, connection errors, 429; then the job's request cap."""
         if self.kill_switch_active:
             return StopDecision(True, "kill_switch", "run", "abort_handler", "manual kill switch active")
 
+        cfg = self.config
         self._job_requests[job_id] = self._job_requests.get(job_id, 0) + 1
-        self._window_latencies_ms.append(float(latency_ms))
+        window = self._targets.setdefault(target_id, _TargetWindow())
         expected = set(expected_error_statuses)
         is_unexpected_5xx = (status_code is not None and 500 <= status_code <= 599 and status_code not in expected)
-        if conn_error:
-            self._window_conn_errors += 1
-        elif status_code is not None:
-            self._window_statuses.append((status_code, is_unexpected_5xx))
+        counted = bool(conn_error) or status_code is not None
+        window.samples.append((float(now_s), is_unexpected_5xx and not conn_error, bool(conn_error), float(latency_ms), counted))
+        window.prune(float(now_s), cfg.window_seconds)
 
         if is_unexpected_5xx:
-            self._consecutive_5xx += 1
+            window.consecutive_5xx += 1
         elif status_code is not None:
-            self._consecutive_5xx = 0
+            window.consecutive_5xx = 0
+
+        def stop(condition: str, reason: str) -> StopDecision:
+            return StopDecision(True, condition, "run", "abort_handler", f"target {target_id}: {reason}",
+                                audit_event_type="stop_condition", target_id=target_id)
 
         # Row 2: consecutive 5xx >= 10
-        if self._consecutive_5xx >= self.config.max_consecutive_5xx:
-            return StopDecision(
-                True, "consecutive_5xx", "run", "abort_handler",
-                f"consecutive unexpected 5xx count {self._consecutive_5xx} >= {self.config.max_consecutive_5xx}",
-                audit_event_type="stop_condition",
-            )
+        if window.consecutive_5xx >= cfg.max_consecutive_5xx:
+            return stop("consecutive_5xx", f"consecutive unexpected 5xx count {window.consecutive_5xx} >= {cfg.max_consecutive_5xx}")
 
-        total_window = len(self._window_statuses) + self._window_conn_errors
-        # Row 1: 5xx ratio > 5% (with >= 20 requests)
-        if total_window >= self.config.min_window_requests:
-            unexp_5xx_total = sum(1 for _st, is_unexp in self._window_statuses if is_unexp)
-            ratio_5xx = unexp_5xx_total / total_window
-            if ratio_5xx > self.config.max_5xx_ratio:
-                return StopDecision(
-                    True, "5xx_ratio", "run", "abort_handler",
-                    f"5xx ratio {ratio_5xx:.3f} > {self.config.max_5xx_ratio}",
-                    audit_event_type="stop_condition",
-                )
+        judged = [x for x in window.samples if x[4]]
+        total_window = len(judged)
+        # Row 1: 5xx ratio > 5% (with >= 20 requests in the window)
+        if total_window >= cfg.min_window_requests:
+            ratio_5xx = sum(1 for x in judged if x[1]) / total_window
+            if ratio_5xx > cfg.max_5xx_ratio:
+                return stop("5xx_ratio", f"5xx ratio {ratio_5xx:.3f} > {cfg.max_5xx_ratio} over {cfg.window_seconds:.0f}s")
             # Row 4: connection error / timeout ratio > 10%
-            conn_ratio = self._window_conn_errors / total_window
-            if conn_ratio > self.config.max_conn_error_ratio:
-                return StopDecision(
-                    True, "conn_error_ratio", "run", "abort_handler",
-                    f"connection error ratio {conn_ratio:.3f} > {self.config.max_conn_error_ratio}",
-                    audit_event_type="stop_condition",
-                )
+            conn_ratio = sum(1 for x in judged if x[2]) / total_window
+            if conn_ratio > cfg.max_conn_error_ratio:
+                return stop("conn_error_ratio", f"connection error ratio {conn_ratio:.3f} > {cfg.max_conn_error_ratio} over {cfg.window_seconds:.0f}s")
 
         # Row 3: p95 latency > 3000ms or > 3x baseline p95
-        cur_p95 = _p95(self._window_latencies_ms)
-        latency_cap = self.config.max_p95_latency_ms
+        cur_p95 = _p95([x[3] for x in window.samples])
+        latency_cap = cfg.max_p95_latency_ms
         if self.baseline_p95_ms is not None and self.baseline_p95_ms > 0:
-            latency_cap = min(latency_cap, self.baseline_p95_ms * self.config.latency_baseline_multiplier)
+            latency_cap = min(latency_cap, self.baseline_p95_ms * cfg.latency_baseline_multiplier)
         if cur_p95 > latency_cap:
-            return StopDecision(
-                True, "p95_latency", "run", "abort_handler",
-                f"p95 latency {cur_p95:.1f}ms > cap {latency_cap:.1f}ms",
-                audit_event_type="stop_condition",
-            )
+            return stop("p95_latency", f"p95 latency {cur_p95:.1f}ms > cap {latency_cap:.1f}ms")
 
-        # Row 5: HTTP 429 -> halve rate at >=3, stop run if sustained >= 5 min
+        # Row 5: >= 3 HTTP 429 inside the window -> halve the rate; 429s that keep coming for 5 minutes -> stop the run.
+        # A gap longer than one window ends the streak: two 429s hours apart are not "sustained".
         if status_code == 429 and 429 not in expected:
-            self._rate_429_count += 1
-            if self._rate_429_first_ts is None:
-                self._rate_429_first_ts = now_s
-            if self._rate_429_count >= self.config.rate_429_threshold:
-                if (now_s - self._rate_429_first_ts) >= self.config.rate_429_sustain_seconds:
-                    return StopDecision(
-                        True, "rate_429_sustained", "run", "abort_handler",
-                        f"HTTP 429 sustained for {now_s - self._rate_429_first_ts:.0f}s >= {self.config.rate_429_sustain_seconds}s",
-                        audit_event_type="stop_condition",
-                    )
+            if window.rate_429_last is None or (now_s - window.rate_429_last) > cfg.window_seconds:
+                window.rate_429_since = float(now_s)
+            window.rate_429_last = float(now_s)
+            window.rate_429_times.append(float(now_s))
+            sustained = float(now_s) - (window.rate_429_since if window.rate_429_since is not None else float(now_s))
+            if sustained >= cfg.rate_429_sustain_seconds:
+                return stop("rate_429_sustained", f"HTTP 429 sustained for {sustained:.0f}s >= {cfg.rate_429_sustain_seconds}s")
+            if len(window.rate_429_times) >= cfg.rate_429_threshold:
                 self.rate_halved = True
                 return StopDecision(
                     True, "rate_429_throttle", "run", "throttle_half",
-                    f"HTTP 429 count {self._rate_429_count} >= {self.config.rate_429_threshold}; halving rate",
+                    f"target {target_id}: {len(window.rate_429_times)} HTTP 429 in {cfg.window_seconds:.0f}s "
+                    f">= {cfg.rate_429_threshold}; halving rate",
+                    target_id=target_id,
                 )
 
         # Row 8: per-job request cap

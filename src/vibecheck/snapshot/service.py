@@ -1,5 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""L3 Z3 SnapshotService: 7-day restore drill freshness, snapshot/restore lifecycle, and failure escalation (M4-X2; #177)."""
+"""L3 Z3 SnapshotService: 7-day restore drill freshness, snapshot/restore lifecycle, and failure escalation (M4-X2; #177).
+
+#212: the service runs and records the restore drill itself (docs/03 section 7.6: snapshot, change one seed row, restore,
+compare checksums); S2 freshness is judged from that record, never from a timestamp the caller supplies. restore()
+answers True/False as docs/03 section 15 defines it; restore_snapshot() retries it twice and only then raises
+RestoreFailed (docs/08 error table). Not here: oracle_capture / oracle_diff / oracle_count / reset_seeds, persistence
+of the records, and the restore_drill audit event.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +19,7 @@ from ..errors import PolicyDenied, RestoreFailed
 from ..keys.registry import parse_dt
 
 RESTORE_DRILL_MAX_DAYS: int = 7
+RESTORE_RETRIES: int = 2             # docs/03 section 5.5, docs/08 error table: RestoreFailed is retried twice
 
 
 @dataclass(frozen=True)
@@ -29,23 +37,85 @@ class SnapshotRecord:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class RestoreDrillRecord:
+    """One restore drill of a target, as this service ran it (docs/03 section 7.6)."""
+
+    drill_id: str
+    target_id: str
+    at: str
+    ok: bool
+    detail: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
 class SnapshotService:
     """Z3 snapshot and restore lifecycle manager enforcing M4-X2 invariants."""
 
     def __init__(self) -> None:
         self._records: dict[str, SnapshotRecord] = {}
         self._counter: int = 0
+        self._drills: dict[str, list[RestoreDrillRecord]] = {}
+        self._restore_errors: dict[str, str] = {}
 
-    @staticmethod
+    def restore_drill(
+        self,
+        target_id: str,
+        *,
+        snapshot_fn: Callable[[], str],
+        mutate_fn: Callable[[], None],
+        restore_fn: Callable[[str], None],
+        checksum_fn: Callable[[], str],
+        at: str,
+    ) -> RestoreDrillRecord:
+        """Run "snapshot -> change one seed row -> restore -> compare checksums" and record the outcome. A step that
+        raises, a change the checksum does not see, or a checksum that differs after the restore is a failed drill
+        (recorded, not raised): the drill then proves nothing about restoring this target."""
+        if parse_dt(at) is None:
+            raise ValueError(f"invalid RFC 3339 drill time: {at!r}")
+        try:
+            before = checksum_fn()
+            snapshot_ref = snapshot_fn()
+            mutate_fn()
+            changed = checksum_fn()
+            restore_fn(snapshot_ref)
+            after = checksum_fn()
+        except Exception as exc:  # noqa: BLE001 -- any failing step is a failed drill
+            ok, detail = False, f"{type(exc).__name__}: {exc}"
+        else:
+            if changed == before:
+                ok, detail = False, "the drill's change did not alter the checksum, so the restore was not tested"
+            elif after != before:
+                ok, detail = False, "checksum after the restore differs from the checksum before the snapshot"
+            else:
+                ok, detail = True, "restored state has the checksum of the snapshot"
+        drills = self._drills.setdefault(target_id, [])
+        record = RestoreDrillRecord(f"drill-{target_id}-{len(drills) + 1:04d}", target_id, at, ok, detail)
+        drills.append(record)
+        return record
+
+    def last_restore_drill(self, target_id: str) -> RestoreDrillRecord | None:
+        """The most recent drill this service ran for `target_id` (by drill time), or None."""
+        drills = self._drills.get(target_id) or []
+        return max(drills, key=lambda d: parse_dt(d.at)) if drills else None  # type: ignore[arg-type,return-value]
+
     def assert_restore_drill_fresh(
-        last_drill_at: str | None,
+        self,
+        target_id: str,
         *,
         now: str,
         max_days: int = RESTORE_DRILL_MAX_DAYS,
     ) -> float:
-        """Verify restore drill occurred within `max_days` (default 7 days; M4-X2); return age in days or raise PolicyDenied."""
-        if not last_drill_at:
-            raise PolicyDenied("S2 blocked: no restore drill timestamp recorded (must be <= 7 days)")
+        """The last drill this service recorded for `target_id` succeeded and is at most `max_days` old (default 7;
+        M4-X2); return its age in days or raise PolicyDenied. Another target's drill does not count."""
+        last = self.last_restore_drill(target_id)
+        if last is None:
+            raise PolicyDenied(f"S2 blocked: no restore drill recorded for target {target_id!r} (must be <= {max_days} days)")
+        if not last.ok:
+            raise PolicyDenied(f"S2 blocked: the last restore drill of target {target_id!r} failed ({last.detail})")
+        last_drill_at = last.at
         drill_dt = parse_dt(last_drill_at)
         now_dt = parse_dt(now)
         if drill_dt is None or now_dt is None:
@@ -67,35 +137,41 @@ class SnapshotService:
         self._records[sid] = rec
         return rec
 
-    def restore_snapshot(
+    def restore(
         self,
         snapshot_id: str,
         *,
         restore_fn: Callable[[str], None],
-        notify_contacts: Callable[[str, str], list[str]],
+        verify_fn: Callable[[str], bool] | None = None,
         at: str | None = None,
-    ) -> SnapshotRecord:
-        """Restore snapshot; on failure, notify contacts, record RESTORE_FAILED, and raise RestoreFailed (M4-X2)."""
+    ) -> bool:
+        """One restore attempt (docs/03 section 15: `restore(snapshot_ref) -> bool`). False when `restore_fn` raises or
+        `verify_fn` (the checksum check after the restore) does not answer True; the record is then RESTORE_FAILED.
+        An unknown snapshot is a caller error and raises RestoreFailed."""
         existing = self._records.get(snapshot_id)
         if existing is None:
             raise RestoreFailed(f"unknown snapshot_id: {snapshot_id!r}")
         ts = at or dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        error: str | None = None
         try:
             restore_fn(snapshot_id)
-        except Exception as exc:
-            contacts = tuple(notify_contacts(snapshot_id, str(exc)))
-            failed = SnapshotRecord(
+            if verify_fn is not None and verify_fn(snapshot_id) is not True:
+                error = "checksum verification after the restore failed"
+        except Exception as exc:  # noqa: BLE001 -- the answer is False, whatever the restore raised
+            error = str(exc)
+        if error is not None:
+            self._restore_errors[snapshot_id] = error
+            self._records[snapshot_id] = SnapshotRecord(
                 snapshot_id=existing.snapshot_id,
                 target_id=existing.target_id,
                 created_at=existing.created_at,
                 status="RESTORE_FAILED",
                 restored_at=None,
-                notified_contacts=contacts,
+                notified_contacts=existing.notified_contacts,
             )
-            self._records[snapshot_id] = failed
-            raise RestoreFailed(f"snapshot {snapshot_id!r} restore failed (contacts notified: {list(contacts)}): {exc}") from exc
-
-        restored = SnapshotRecord(
+            return False
+        self._restore_errors.pop(snapshot_id, None)
+        self._records[snapshot_id] = SnapshotRecord(
             snapshot_id=existing.snapshot_id,
             target_id=existing.target_id,
             created_at=existing.created_at,
@@ -103,8 +179,37 @@ class SnapshotService:
             restored_at=ts,
             notified_contacts=(),
         )
-        self._records[snapshot_id] = restored
-        return restored
+        return True
+
+    def restore_snapshot(
+        self,
+        snapshot_id: str,
+        *,
+        restore_fn: Callable[[str], None],
+        notify_contacts: Callable[[str, str], list[str]],
+        verify_fn: Callable[[str], bool] | None = None,
+        at: str | None = None,
+    ) -> SnapshotRecord:
+        """Restore, retrying a failed attempt RESTORE_RETRIES times; when every attempt failed, notify the contacts
+        once, record RESTORE_FAILED and raise RestoreFailed (M4-X2; the run then ends FAILED)."""
+        attempts = 1 + RESTORE_RETRIES
+        for _ in range(attempts):
+            if self.restore(snapshot_id, restore_fn=restore_fn, verify_fn=verify_fn, at=at):
+                return self._records[snapshot_id]
+        reason = self._restore_errors.get(snapshot_id, "restore failed")
+        contacts = tuple(notify_contacts(snapshot_id, reason))
+        failed = self._records[snapshot_id]
+        self._records[snapshot_id] = SnapshotRecord(
+            snapshot_id=failed.snapshot_id,
+            target_id=failed.target_id,
+            created_at=failed.created_at,
+            status="RESTORE_FAILED",
+            restored_at=None,
+            notified_contacts=contacts,
+        )
+        raise RestoreFailed(
+            f"snapshot {snapshot_id!r} restore failed after {attempts} attempts (contacts notified: {list(contacts)}): {reason}"
+        )
 
     def get(self, snapshot_id: str) -> SnapshotRecord | None:
         return self._records.get(snapshot_id)
