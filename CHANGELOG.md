@@ -4,6 +4,16 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：`report publish` 不再假回報，並先驗 engagement 的簽章（#214 第 1 項，2026-12-14）
+
+Issue #214 第 1 項，2026-12-14 在 `main` @ `cbd1911` 上重驗仍成立：`report publish` 不帶 `--dry-run` 時回 `ok`、結束碼 0、訊息 `published: 1 action(s)`，實際上沒有任何 HTTP 呼叫；`--engagement` 以 `yaml.safe_load` 直接讀，一份沒有有效簽章的檔案就能把 `publishing.enabled` 打開。
+
+- **先驗章**：`report publish` 新增必填的 `--key-registry`、`--toolkit`，以及 `--allow-test-keys`、`--at`；先以 `verify_engagement` 驗證 engagement（與 `engagement verify` 同一個函式），失敗回結束碼 4，不讀 `publishing`。engagement 改以嚴格 YAML 讀取。
+- **沒有發布就不說發布**：不帶 `--dry-run` 時，指令列出規劃的動作，訊息為 `not published: N action(s) planned …`，`ok` 為 false，結束碼 9（相依服務無法使用；這個指令還沒有接上發布用戶端）。`--dry-run` 不變（結束碼 0）。`publish_report` 的訊息由 `published` 改為 `planned`——它只規劃，不送出；`execute_publish_actions` 照常接受它的結果。
+- **介面變更**：`report publish` 沒有 `--key-registry`、`--toolkit` 時 argparse 會拒絕（結束碼 2）。08 §4.2 的指令表已更新。
+- **測試**：新增 `tests/test_issue_214_report_publish.py`（5 個）與 `tests/mutations/issue_214_report_publish.json`（7 項）；`tests/test_m4_b5_b6_report_cli.py` 的 publisher 測試改用重新簽過章的範例 engagement。
+- **沒有做的**：把 `execute_publish_actions` 接上 CLI（另案；接上後才有結束碼 0 的非 dry-run 路徑）；沒有檢查 `run.json` 的 `engagement_id` 與傳入的 engagement 是否相同（`run.json` 目前一律是 `eng-default`，見 #214 第 3 項）；#214 第 2、3 項。
+
 ## 執行期：黑箱執行邊界五處修正（#213，2026-12-14）
 
 Issue #213：五處在黑箱執行邊界上「該擋的沒擋，或缺資料時當成通過」。2026-12-14 在 `main` @ `7c3581a` 上重驗，五項都仍成立。這些模組還沒有接進 `run` 或 CLI。這一則改程式使它符合規格（03 §7.2、§7.5，04 §4，08 §11.10、§11.17）；規格沒有改，缺資料一律往保守方向。

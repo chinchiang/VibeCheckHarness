@@ -10,6 +10,7 @@ from typing import Any
 
 import jsonschema
 import pytest
+import yaml
 from referencing import Registry, Resource
 
 from vibecheck.__main__ import main as cli_main
@@ -231,7 +232,7 @@ def test_b6_json_sarif_schema_and_traceability_matrix() -> None:
     assert by_cid["K-008"]["suppressions"][0]["status"] == "underReview"
 
 
-def test_publisher_cli_and_dedup_pii_secret_filter(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_publisher_cli_and_dedup_pii_secret_filter(tmp_path: Path, capsys: pytest.CaptureFixture[str], keys) -> None:
     """§4.2, §11.16: report publish disabled -> exit 5; enabled -> fingerprint dedup, absent comment only, secret/PII filter."""
     fp_new = "sha256:" + "a" * 64
     fp_existing = "sha256:" + "b" * 64
@@ -256,12 +257,24 @@ def test_publisher_cli_and_dedup_pii_secret_filter(tmp_path: Path, capsys: pytes
     existing_path.write_text(json.dumps({fp_existing: 42, fp_absent: 7}), encoding="utf-8")
 
     # Disabled publishing -> exit 5
-    eng_off = tmp_path / "eng-off.yaml"
-    eng_off.write_text("engagement_id: eng-1\npublishing:\n  enabled: false\n", encoding="utf-8")
+    # #214: the command verifies the engagement first, so both engagements are the example's, re-signed after the edit
+    examples = Path(__file__).resolve().parents[1] / "docs" / "examples"
+    verify_args = ["--key-registry", str(examples / "key-registry.yaml"), "--toolkit", str(examples / "toolkit.yaml"),
+                   "--allow-test-keys", "--at", "2026-10-15T12:00:00Z"]
+
+    def signed_engagement(name: str, publishing: dict[str, Any]) -> Path:
+        eng = yaml.safe_load((examples / "engagement.yaml").read_text(encoding="utf-8"))
+        eng["publishing"] = publishing
+        eng["signatures"] = [crypto.sign_document(eng, s["signer"], keys[s["signer"]]) for s in eng["signatures"]]
+        path = tmp_path / name
+        path.write_text(json.dumps(eng, ensure_ascii=False), encoding="utf-8")
+        return path
+
+    eng_off = signed_engagement("eng-off.yaml", {"enabled": False, "platform": None, "token_scopes": []})
     rc_off = cli_main([
         "report", "publish", "run-pub-1",
         "--state-dir", str(state_dir),
-        "--engagement", str(eng_off),
+        "--engagement", str(eng_off), *verify_args,
         "--dry-run", "--json",
     ])
     assert rc_off == 5
@@ -269,12 +282,11 @@ def test_publisher_cli_and_dedup_pii_secret_filter(tmp_path: Path, capsys: pytes
     assert out_off["ok"] is False and out_off["exit_code"] == 5
 
     # Enabled publishing --dry-run -> dedup create/update + comment_absent
-    eng_on = tmp_path / "eng-on.yaml"
-    eng_on.write_text("engagement_id: eng-1\npublishing:\n  enabled: true\n  platform: github\n", encoding="utf-8")
+    eng_on = signed_engagement("eng-on.yaml", {"enabled": True, "platform": "github", "token_scopes": ["issues:write"]})
     rc_on = cli_main([
         "report", "publish", "run-pub-1",
         "--state-dir", str(state_dir),
-        "--engagement", str(eng_on),
+        "--engagement", str(eng_on), *verify_args,
         "--existing-issues", str(existing_path),
         "--dry-run", "--json",
     ])
