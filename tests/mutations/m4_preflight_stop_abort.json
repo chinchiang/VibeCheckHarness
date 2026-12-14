@@ -18,7 +18,7 @@
   {
    "name": "03 §7.3: StopConditionMonitor ignores consecutive 5xx threshold",
    "file": "src/vibecheck/executor/stop_conditions.py",
-   "old": "        if self._consecutive_5xx >= self.config.max_consecutive_5xx:",
+   "old": "        if window.consecutive_5xx >= cfg.max_consecutive_5xx:",
    "new": "        if False:",
    "k": "stop_conditions_every_03_section_7_3_row"
   },
@@ -39,8 +39,8 @@
   {
    "name": "M4-X3: abort_handler marks FAILED restore as ABORTED instead of FAILED",
    "file": "src/vibecheck/nodes/b4_preflight_abort.py",
-   "old": "    final_status = \"ABORTED\" if restore_ok else \"FAILED\"",
-   "new": "    final_status = \"ABORTED\"",
+   "old": "    if not restore_ok:\n        return \"FAILED\"",
+   "new": "    if False:\n        return \"FAILED\"",
    "k": "abort_handler_five_steps_and_restore_failure"
   }
  ]

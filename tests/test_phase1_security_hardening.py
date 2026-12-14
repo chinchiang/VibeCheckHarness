@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from test_issue_212_s2_preconditions import drilled
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from vibecheck import __main__ as cli
@@ -62,7 +63,8 @@ def test_c5_g5_gate_cryptographic_verification_and_dual_approval() -> None:
         assert_s2_can_execute(
             job_id="job-s2",
             g5_gate_record_id="GR-G5-001",
-            last_restore_drill_at="2026-12-12T00:00:00Z",
+            snapshots=drilled("tgt-db", at="2026-12-12T00:00:00Z"),
+            target_id="tgt-db",
             now="2026-12-13T00:00:00Z",
             gate_record=single_signed,
             registry=registry,
@@ -74,7 +76,8 @@ def test_c5_g5_gate_cryptographic_verification_and_dual_approval() -> None:
     assert_s2_can_execute(
         job_id="job-s2",
         g5_gate_record_id="GR-G5-001",
-        last_restore_drill_at="2026-12-12T00:00:00Z",
+        snapshots=drilled("tgt-db", at="2026-12-12T00:00:00Z"),
+        target_id="tgt-db",
         now="2026-12-13T00:00:00Z",
         gate_record=dual_signed,
         registry=registry,

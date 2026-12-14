@@ -11,8 +11,8 @@
   {
    "name": "M4-X2: SnapshotService swallows restore failure instead of raising RestoreFailed",
    "file": "src/vibecheck/snapshot/service.py",
-   "old": "            self._records[snapshot_id] = failed\n            raise RestoreFailed(f\"snapshot {snapshot_id!r} restore failed (contacts notified: {list(contacts)}): {exc}\") from exc",
-   "new": "            self._records[snapshot_id] = failed\n            return failed",
+   "old": "        raise RestoreFailed(\n            f\"snapshot {snapshot_id!r} restore failed after {attempts} attempts (contacts notified: {list(contacts)}): {reason}\"\n        )",
+   "new": "        return self._records[snapshot_id]",
    "k": "snapshot_create_restore_and_failure_escalation"
   },
   {

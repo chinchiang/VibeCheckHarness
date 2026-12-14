@@ -84,42 +84,47 @@ def test_stop_conditions_every_03_section_7_3_row_fault_injection() -> None:
     # Row 1: 5xx ratio > 5% (with >= 20 requests), excluding expected_error_statuses
     m1 = StopConditionMonitor()
     for _ in range(18):
-        assert m1.record_http_response(job_id="j1", status_code=200, latency_ms=50).triggered is False
+        assert m1.record_http_response(target_id="tgt-app", job_id="j1", status_code=200, latency_ms=50, now_s=0.0).triggered is False
     # Expected 500 does not trigger run stop
-    assert m1.record_http_response(job_id="j1", status_code=500, latency_ms=50, expected_error_statuses=[500]).triggered is False
+    assert m1.record_http_response(target_id="tgt-app", job_id="j1", status_code=500, latency_ms=50, expected_error_statuses=[500], now_s=0.0).triggered is False
     # 2 unexpected 500s out of 21 -> 9.5% > 5% -> abort_handler
-    assert m1.record_http_response(job_id="j1", status_code=500, latency_ms=50).triggered is False
-    d1 = m1.record_http_response(job_id="j1", status_code=502, latency_ms=50)
+    assert m1.record_http_response(target_id="tgt-app", job_id="j1", status_code=500, latency_ms=50, now_s=0.0).triggered is False
+    d1 = m1.record_http_response(target_id="tgt-app", job_id="j1", status_code=502, latency_ms=50, now_s=0.0)
     assert d1.triggered and d1.condition == "5xx_ratio" and d1.action == "abort_handler"
 
     # Row 2: consecutive 5xx >= 10
     m2 = StopConditionMonitor()
     d2 = None
     for _ in range(10):
-        d2 = m2.record_http_response(job_id="j2", status_code=503, latency_ms=50)
+        d2 = m2.record_http_response(target_id="tgt-app", job_id="j2", status_code=503, latency_ms=50, now_s=0.0)
     assert d2 is not None and d2.triggered and d2.condition == "consecutive_5xx" and d2.action == "abort_handler"
 
     # Row 3: p95 latency > 3000ms OR > 3x baseline
     m3 = StopConditionMonitor(baseline_p95_ms=100.0)
-    d3 = m3.record_http_response(job_id="j3", status_code=200, latency_ms=350.0)
+    d3 = m3.record_http_response(target_id="tgt-app", job_id="j3", status_code=200, latency_ms=350.0, now_s=0.0)
     assert d3.triggered and d3.condition == "p95_latency" and d3.action == "abort_handler"
 
     # Row 4: connection error / timeout ratio > 10%
     m4 = StopConditionMonitor()
     for _ in range(17):
-        m4.record_http_response(job_id="j4", status_code=200, latency_ms=20)
+        m4.record_http_response(target_id="tgt-app", job_id="j4", status_code=200, latency_ms=20, now_s=0.0)
     d4 = None
     for _ in range(3):
-        d4 = m4.record_http_response(job_id="j4", status_code=None, latency_ms=500, conn_error=True)
+        d4 = m4.record_http_response(target_id="tgt-app", job_id="j4", status_code=None, latency_ms=500, conn_error=True, now_s=0.0)
     assert d4 is not None and d4.triggered and d4.condition == "conn_error_ratio" and d4.action == "abort_handler"
 
     # Row 5: HTTP 429 -> halve rate at 3, stop run if sustained >= 300s
     m5 = StopConditionMonitor()
-    m5.record_http_response(job_id="j5", status_code=429, latency_ms=20, now_s=0.0)
-    m5.record_http_response(job_id="j5", status_code=429, latency_ms=20, now_s=10.0)
-    d5_half = m5.record_http_response(job_id="j5", status_code=429, latency_ms=20, now_s=20.0)
+    m5.record_http_response(target_id="tgt-app", job_id="j5", status_code=429, latency_ms=20, now_s=0.0)
+    m5.record_http_response(target_id="tgt-app", job_id="j5", status_code=429, latency_ms=20, now_s=10.0)
+    d5_half = m5.record_http_response(target_id="tgt-app", job_id="j5", status_code=429, latency_ms=20, now_s=20.0)
     assert d5_half.triggered and d5_half.action == "throttle_half" and m5.rate_halved is True
-    d5_stop = m5.record_http_response(job_id="j5", status_code=429, latency_ms=20, now_s=310.0)
+    # #212: "sustained" means the 429s keep coming (no gap longer than the window), here every 30 s up to 300 s
+    d5_stop = d5_half
+    for at in range(50, 301, 30):
+        d5_stop = m5.record_http_response(target_id="tgt-app", job_id="j5", status_code=429, latency_ms=20, now_s=float(at))
+    assert at == 290 and d5_stop.condition == "rate_429_throttle"
+    d5_stop = m5.record_http_response(target_id="tgt-app", job_id="j5", status_code=429, latency_ms=20, now_s=300.0)
     assert d5_stop.triggered and d5_stop.condition == "rate_429_sustained" and d5_stop.action == "abort_handler"
 
     # Row 6: 3 consecutive health check failures
@@ -138,8 +143,8 @@ def test_stop_conditions_every_03_section_7_3_row_fault_injection() -> None:
 
     # Row 8: per-job request cap
     m8 = StopConditionMonitor()
-    assert m8.record_http_response(job_id="j8", status_code=200, latency_ms=10, max_job_requests=2).triggered is False
-    d8 = m8.record_http_response(job_id="j8", status_code=200, latency_ms=10, max_job_requests=2)
+    assert m8.record_http_response(target_id="tgt-app", job_id="j8", status_code=200, latency_ms=10, max_job_requests=2, now_s=0.0).triggered is False
+    d8 = m8.record_http_response(target_id="tgt-app", job_id="j8", status_code=200, latency_ms=10, max_job_requests=2, now_s=0.0)
     assert d8.triggered and d8.condition == "job_request_cap" and d8.scope == "job"
 
     # Row 9: out-of-scope blocked >= 3 OR 1 outside ROE host
@@ -173,15 +178,17 @@ def test_abort_handler_five_steps_and_restore_failure_escalation() -> None:
     ok_rep = run_abort_handler(
         run_id="run-1",
         reason="5xx_ratio",
+        cause="stop_condition",
         cancel_jobs=lambda: log.append("cancel"),
         restore_snapshot=lambda: log.append("restore"),
         escalate_contacts=lambda r: ["ops@example.com"],
         revoke_sessions=lambda: log.append("revoke"),
         write_report=lambda st, r: log.append(f"report:{st}"),
     )
-    assert ok_rep.final_run_status == "ABORTED" and ok_rep.restore_ok is True
+    # #212 (docs/03 section 5.6): a run stopped by a stop condition is STOPPED, which the test lead can resume
+    assert ok_rep.final_run_status == "STOPPED" and ok_rep.restore_ok is True
     assert ok_rep.steps_executed == ("ah_cancel", "ah_restore", "ah_escalate", "ah_revoke", "ah_report")
-    assert log == ["cancel", "restore", "revoke", "report:ABORTED"]
+    assert log == ["cancel", "restore", "revoke", "report:STOPPED"]
 
     def _fail_restore() -> None:
         raise RestoreFailed("snapshot disk offline")
@@ -189,6 +196,7 @@ def test_abort_handler_five_steps_and_restore_failure_escalation() -> None:
     fail_rep = run_abort_handler(
         run_id="run-2",
         reason="kill_switch",
+        cause="kill_switch",
         cancel_jobs=lambda: None,
         restore_snapshot=_fail_restore,
         escalate_contacts=lambda r: ["infra@example.com"],

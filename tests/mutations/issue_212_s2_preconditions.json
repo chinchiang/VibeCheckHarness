@@ -1,0 +1,173 @@
+{
+ "tests": "tests/test_issue_212_s2_preconditions.py",
+ "mutations": [
+  {
+   "name": "#212 A4: a missing GateRecord or registry skips the G5 verification (the old optional path)",
+   "file": "src/vibecheck/gates/g5_policy.py",
+   "old": "    if gate_record is None or registry is None:\n        raise PolicyDenied(f\"S2 job {job_id!r} requires both gate_record and key registry for G5 verification\")",
+   "new": "    if gate_record is None or registry is None:\n        return",
+   "k": "reproduction_of_the_issue"
+  },
+  {
+   "name": "#212 A4: a blank expected_run_id is not refused",
+   "file": "src/vibecheck/gates/g5_policy.py",
+   "old": "    if not expected_run_id or not expected_run_id.strip():",
+   "new": "    if False:",
+   "k": "does_not_verify"
+  },
+  {
+   "name": "#212 A4: the G5 record is not bound to the run",
+   "file": "src/vibecheck/gates/g5_policy.py",
+   "old": "        expected_run_id=expected_run_id,\n        at=now,",
+   "new": "        expected_run_id=str(gate_record.get(\"run_id\")),\n        at=now,",
+   "k": "does_not_verify"
+  },
+  {
+   "name": "#212 A4: the G5 signatures are never verified",
+   "file": "src/vibecheck/gates/g5_policy.py",
+   "old": "    verify_g5_gate_record(\n        gate_record,\n        registry=registry,",
+   "new": "    (lambda *a, **k: None)(\n        gate_record,\n        registry=registry,",
+   "k": "unsigned_a_rejected"
+  },
+  {
+   "name": "#212 A5: S2 runs without asking the service for a restore drill",
+   "file": "src/vibecheck/gates/g5_policy.py",
+   "old": "    snapshots.assert_restore_drill_fresh(target_id, now=now, max_days=max_drill_days)",
+   "new": "    pass",
+   "k": "freshness_is_what_the_service_recorded"
+  },
+  {
+   "name": "#212 A5: any target's drill counts",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "        drills = self._drills.get(target_id) or []",
+   "new": "        drills = [d for ds in self._drills.values() for d in ds]",
+   "k": "another_targets_drill"
+  },
+  {
+   "name": "#212 A5: a failed drill counts as a drill",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "        if not last.ok:",
+   "new": "        if False:",
+   "k": "did_not_restore_or_tested_nothing"
+  },
+  {
+   "name": "#212 A5: a drill whose change the checksum did not see passes",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "            if changed == before:",
+   "new": "            if False:",
+   "k": "did_not_restore_or_tested_nothing"
+  },
+  {
+   "name": "#212 A5: a drill whose restore left another checksum passes",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "            elif after != before:",
+   "new": "            elif False:",
+   "k": "did_not_restore_or_tested_nothing"
+  },
+  {
+   "name": "#212 A5: a drill step that raises is recorded as a success",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "            ok, detail = False, f\"{type(exc).__name__}: {exc}\"",
+   "new": "            ok, detail = True, f\"{type(exc).__name__}: {exc}\"",
+   "k": "drill_step_that_raises"
+  },
+  {
+   "name": "#212 A5: an earlier success outlives a later failed drill",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "        return max(drills, key=lambda d: parse_dt(d.at)) if drills else None",
+   "new": "        return max(drills, key=lambda d: (d.ok, parse_dt(d.at))) if drills else None",
+   "k": "drill_step_that_raises"
+  },
+  {
+   "name": "#212 A5: a stale drill passes",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "        if age_days > float(max_days):",
+   "new": "        if False:",
+   "k": "freshness_is_what_the_service_recorded"
+  },
+  {
+   "name": "#212 A5: restore ignores the checksum verification",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "            if verify_fn is not None and verify_fn(snapshot_id) is not True:",
+   "new": "            if False:",
+   "k": "restore_answers_false"
+  },
+  {
+   "name": "#212 A5: restore_snapshot does not retry",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "        attempts = 1 + RESTORE_RETRIES",
+   "new": "        attempts = 1",
+   "k": "restore_answers_false"
+  },
+  {
+   "name": "#212 A5: restore_snapshot returns instead of raising RestoreFailed",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "        raise RestoreFailed(\n            f\"snapshot {snapshot_id!r} restore failed after {attempts} attempts (contacts notified: {list(contacts)}): {reason}\"\n        )",
+   "new": "        return self._records[snapshot_id]",
+   "k": "restore_answers_false"
+  },
+  {
+   "name": "#212 A6: samples are never dropped from the window (run totals again)",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "        while self.samples and self.samples[0][0] < horizon:",
+   "new": "        while False:",
+   "k": "long_healthy_start"
+  },
+  {
+   "name": "#212 A6: the default window is not 60 seconds",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "    window_seconds: float = 60.0",
+   "new": "    window_seconds: float = 6000.0",
+   "k": "samples_older_than_the_window"
+  },
+  {
+   "name": "#212 A6: every target shares one window",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "        window = self._targets.setdefault(target_id, _TargetWindow())",
+   "new": "        window = self._targets.setdefault(\"*\", _TargetWindow())",
+   "k": "one_targets_errors"
+  },
+  {
+   "name": "#212 A6: a gap in the 429s does not end the streak",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "            if window.rate_429_last is None or (now_s - window.rate_429_last) > cfg.window_seconds:",
+   "new": "            if window.rate_429_last is None:",
+   "k": "429_is_sustained"
+  },
+  {
+   "name": "#212 A6: 429s older than the window still count toward the throttle",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "        while self.rate_429_times and self.rate_429_times[0] < horizon:",
+   "new": "        while False:",
+   "k": "429_is_sustained"
+  },
+  {
+   "name": "#212 A6: a stop condition ends the run ABORTED",
+   "file": "src/vibecheck/nodes/b4_preflight_abort.py",
+   "old": "    return \"STOPPED\" if cause in STOPPED_CAUSES else \"ABORTED\"",
+   "new": "    return \"ABORTED\"",
+   "k": "what_a_run_becomes"
+  },
+  {
+   "name": "#212 A6: an unknown cause leaves the run resumable (STOPPED)",
+   "file": "src/vibecheck/nodes/b4_preflight_abort.py",
+   "old": "    return \"STOPPED\" if cause in STOPPED_CAUSES else \"ABORTED\"",
+   "new": "    return \"ABORTED\" if cause in ABORTED_CAUSES else \"STOPPED\"",
+   "k": "unknown_cause"
+  },
+  {
+   "name": "#212 A6: a failed restore does not end the run FAILED",
+   "file": "src/vibecheck/nodes/b4_preflight_abort.py",
+   "old": "    if not restore_ok:\n        return \"FAILED\"",
+   "new": "    if False:\n        return \"FAILED\"",
+   "k": "what_a_run_becomes"
+  },
+  {
+   "name": "#212 A6: losing ownership of every target ends the run ABORTED",
+   "file": "src/vibecheck/nodes/b4_preflight_abort.py",
+   "old": "\"stop_condition\", \"kill_switch\", \"ownership_lost\")",
+   "new": "\"stop_condition\", \"kill_switch\")",
+   "k": "what_a_run_becomes"
+  }
+ ]
+}
