@@ -91,7 +91,10 @@ def test_a_document_the_classifier_cannot_read_is_s3_and_never_an_exception(dama
     tc = json.loads((SCHEMA_EXAMPLES / "testcase.idor.example.json").read_text(encoding="utf-8"))
     assert SafetyClassifier().classify(tc, roe, tools, manifest=manifest).level == "S1"
     damage(tc, roe, tools)
-    got = SafetyClassifier().classify(tc, roe, tools, manifest=manifest)
+    try:
+        got = SafetyClassifier().classify(tc, roe, tools, manifest=manifest)
+    except Exception as exc:                                               # fail closed: a gate that raises decides nothing
+        pytest.fail(f"the classifier raised {type(exc).__name__} instead of returning S3")
     assert got.level == "S3" and got.admissible is False
 
 

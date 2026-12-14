@@ -11,8 +11,8 @@
   {
    "name": "a {created:} path needs no declared created_resource",
    "file": "src/vibecheck/safety.py",
-   "old": "    if created_resource_problem(endpoint):\n        return False\n    bindings =",
-   "new": "        bindings =",
+   "old": "        return \"missing created_resource\"",
+   "new": "        return None",
    "k": "created_reference_needs"
   },
   {
@@ -25,8 +25,8 @@
   {
    "name": "g4_approved has a default again",
    "file": "src/vibecheck/nodes/b5_readjudicate.py",
-   "old": "    g4_approved: bool            # the testcase had",
-   "new": "    g4_approved: bool = True     # the testcase had",
+   "old": "@dataclass(frozen=True)\nclass B5ResultFacts:\n    \"\"\"What the run's signed records say about one B4 result (tools/vchlib/derive.py derives each from the bundle).\n    No field has a default: the caller states every fact, and a fact it cannot establish is False.\"\"\"\n\n    g4_approved: bool            # the testcase had",
+   "new": "@dataclass(frozen=True, kw_only=True)\nclass B5ResultFacts:\n    \"\"\"What the run's signed records say about one B4 result (tools/vchlib/derive.py derives each from the bundle).\n    No field has a default: the caller states every fact, and a fact it cannot establish is False.\"\"\"\n\n    g4_approved: bool = True     # the testcase had",
    "k": "no_fact_that_raises"
   },
   {
