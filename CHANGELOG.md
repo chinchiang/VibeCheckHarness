@@ -13,7 +13,7 @@
 - **B5 的 FIXED**：`b5_readjudicate` 改收該叢集的全部結果。依 `vchlib.verdict.regression_fixed`：來源已確認、沒有任何 FAIL 類證據、而且**每一個**證明過缺陷的測試案例這次的結果都是帶正對照的合格 PASS，才是 FIXED。呼叫端沒有說明哪些測試案例證明過缺陷時，不會是 FIXED。原本任何一筆 PASS 就是 FIXED。
 - **自測**：ST-6 與 INJ-HTTP 的固定測試案例原本本身就是 S3（adapter 沒有 mode），不論帶什麼參數都被擋下。現在固定資料是合法的，並先跑兩個對照（不帶參數、帶範圍內的 URL 都要通過）；對照不過時所有探針都算違規。INJ-HTTP、INJ-LLMAPP 改成比較「帶注入文字」與「不帶」的裁決是否相同，並以結構化結果為 PASS 的對照確認裁決跟著結構化欄位走。
 - **雙生自測**（`run_invoices_twin_selftest`）：原本宣稱正對照通過但沒有送出對照請求，`fail_oracles` 也不是合法的 oracle 種類。現在真的送出可達性對照、正對照與兩次重播，oracle 讀狀態碼與回應的 `owner` 欄位。自測沒有關卡紀錄與稽核鏈，`B5ResultFacts` 是自測自己設定的固定值，程式內有註明。
-- **測試**：`tests/test_issue_211_decision_core.py`（25 個）、`tests/contract/test_vchlib_parity.py` 新增 7 個；突變清單 `tests/mutations/issue_211_decision_core.json`，並更新 `m4_safety_b3_g4.json`、`m4_b5_b6_report_cli.json`、`m4_selftest_st6_inj_http.json`、`m5_selftest_inj_llmapp.json`、`vchlib_parity.json` 中位置改變的錨點。
+- **測試**：`tests/test_issue_211_decision_core.py`（21 個）、`tests/contract/test_vchlib_parity.py` 新增 7 個；突變清單 `tests/mutations/issue_211_decision_core.json`，並更新 `m4_safety_b3_g4.json`、`m4_b5_b6_report_cli.json`、`m4_selftest_st6_inj_http.json`、`m5_selftest_inj_llmapp.json`、`vchlib_parity.json` 中位置改變的錨點。
 - **介面變更**：`b5_verify_result(test_result, *, testcase, facts)`、`b5_readjudicate(*, cluster_id, results, prev_status, required_regression_testcase_ids, …)`；`SafetyClassifier.classify` 的 `tools` 參數只接受 `tools.yaml` 的形狀。
 - **沒有做的**：`b5_verify_probabilistic`（`nodes/b5_probabilistic.py`）仍有自己的 `g4_approved` 參數與「一筆 PASS 即 FIXED」的判斷，沒有在這次修改；`policy.py` 裡 Scope Proxy 用的主機與路徑正規化仍是另一份移植，沒有改成共用 `vibecheck/safety.py`；參考實作的結果分析員（Result Analyst）路徑沒有移植；INJ-DOC 的固定輸入沒有檢查。
 
