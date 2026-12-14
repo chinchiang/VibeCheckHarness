@@ -14,6 +14,7 @@ from . import __version__
 
 PASSPHRASE_ENV = "VIBECHECK_KEY_PASSPHRASE"
 CONFIG_DIR = "docs/examples"
+PUBLISH_NOT_CONNECTED_EXIT = 9      # docs/08 exit codes: a service the command depends on is unavailable
 
 
 def load_key(path: Path, parser: argparse.ArgumentParser) -> tuple[Any, bool]:
@@ -280,6 +281,10 @@ def main(argv: list[str] | None = None) -> int:
     rep_pub.add_argument("run_id")
     rep_pub.add_argument("--state-dir", type=Path, default=Path(".vibecheck-state"))
     rep_pub.add_argument("--engagement", dest="engagement_path", type=Path, required=True)
+    rep_pub.add_argument("--key-registry", type=Path, required=True, help="key-registry.yaml the engagement is verified against")
+    rep_pub.add_argument("--toolkit", type=Path, required=True, help="toolkit.yaml (trusted root keys)")
+    rep_pub.add_argument("--allow-test-keys", action="store_true")
+    rep_pub.add_argument("--at", default=None, help="verification time (RFC 3339); default now")
     rep_pub.add_argument("--existing-issues", dest="existing_issues_path", type=Path, default=None)
     rep_pub.add_argument("--dry-run", action="store_true")
     rep_pub.add_argument("--json", dest="as_json", action="store_true")
@@ -1065,9 +1070,10 @@ def main(argv: list[str] | None = None) -> int:
         return rexp_res.exit_code
     elif args.command == "report" and args.action == "publish":
         import json
+        from dataclasses import replace
 
-        import yaml
-
+        from .keys import yamlstrict
+        from .policy import verify_engagement
         from .reporter import publish_report
 
         run_dir = Path(args.state_dir) / "runs" / args.run_id
@@ -1078,8 +1084,24 @@ def main(argv: list[str] | None = None) -> int:
         if not args.engagement_path.is_file():
             print(f"vibecheck: engagement file not found: {args.engagement_path}", file=sys.stderr)
             return 6
+        # #214: `publishing.enabled` is read from an engagement whose signatures verify, never from a bare file.
+        pub_ev = verify_engagement(
+            args.engagement_path,
+            registry_path=args.key_registry,
+            toolkit_path=args.toolkit,
+            at=args.at,
+            allow_test_keys=args.allow_test_keys,
+        )
+        if not pub_ev.ok:
+            if args.as_json:
+                print(json.dumps({"ok": False, "exit_code": pub_ev.exit_code, "run_id": args.run_id,
+                                  "message": "engagement verification failed", "problems": list(pub_ev.problems)},
+                                 ensure_ascii=False))
+            else:
+                print(f"vibecheck: engagement verification failed: {'; '.join(pub_ev.problems)}", file=sys.stderr)
+            return pub_ev.exit_code
         run_rec = dict(json.loads(snap_path.read_text(encoding="utf-8")))
-        eng_doc = dict(yaml.safe_load(args.engagement_path.read_text(encoding="utf-8")) or {})
+        eng_doc = dict(yamlstrict.load(args.engagement_path.read_text(encoding="utf-8")) or {})
         clusters_p = run_dir / "clusters.json"
         verdicts_p = run_dir / "verdicts.json"
         absent_p = run_dir / "absent_fingerprints.json"
@@ -1098,6 +1120,14 @@ def main(argv: list[str] | None = None) -> int:
             absent_fingerprints=absent_list,
             dry_run=args.dry_run,
         )
+        if pub_res.ok and not args.dry_run:
+            # #214: no publishing client is connected to this command (docs/08 section 4.2), so nothing was sent. It says
+            # so and exits 9 (a dependency is unavailable); exit 0 is for a run whose actions reached the platform.
+            pub_res = replace(
+                pub_res, ok=False, exit_code=PUBLISH_NOT_CONNECTED_EXIT,
+                message=f"not published: {len(pub_res.actions)} action(s) planned, {len(pub_res.blocked_items)} blocked; "
+                        "this command has no publishing client yet (use --dry-run to list the actions)",
+            )
         if args.as_json:
             print(json.dumps(pub_res.to_dict(), ensure_ascii=False))
         else:

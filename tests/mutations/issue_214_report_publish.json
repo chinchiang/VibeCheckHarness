@@ -1,0 +1,54 @@
+{
+ "tests": "tests/test_issue_214_report_publish.py",
+ "mutations": [
+  {
+   "name": "#214 A12: report publish does not stop on a failed engagement verification",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        if not pub_ev.ok:",
+   "new": "        if False:",
+   "k": "unsigned_change"
+  },
+  {
+   "name": "#214 A12: report publish always accepts the TEST ONLY keys",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            allow_test_keys=args.allow_test_keys,\n        )\n        if not pub_ev.ok:",
+   "new": "            allow_test_keys=True,\n        )\n        if not pub_ev.ok:",
+   "k": "keys_of_the_examples"
+  },
+  {
+   "name": "#214 A12: a run that sent nothing exits 0 again",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        if pub_res.ok and not args.dry_run:",
+   "new": "        if False:",
+   "k": "sent_nothing"
+  },
+  {
+   "name": "#214 A12: --dry-run is refused as not published",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        if pub_res.ok and not args.dry_run:",
+   "new": "        if pub_res.ok:",
+   "k": "verified_engagement_decides"
+  },
+  {
+   "name": "#214 A12: the not-connected exit code is 0",
+   "file": "src/vibecheck/__main__.py",
+   "old": "PUBLISH_NOT_CONNECTED_EXIT = 9 ",
+   "new": "PUBLISH_NOT_CONNECTED_EXIT = 0 ",
+   "k": "sent_nothing"
+  },
+  {
+   "name": "#214 A12: the command says published",
+   "file": "src/vibecheck/__main__.py",
+   "old": "                message=f\"not published: {len(pub_res.actions)}",
+   "new": "                message=f\"published: {len(pub_res.actions)}",
+   "k": "sent_nothing"
+  },
+  {
+   "name": "#214 A12: the planner says published",
+   "file": "src/vibecheck/reporter/b6_report.py",
+   "old": "    mode = \"dry-run\" if dry_run else \"planned\"",
+   "new": "    mode = \"dry-run\" if dry_run else \"published\"",
+   "k": "planner_does_not_use_the_word"
+  }
+ ]
+}

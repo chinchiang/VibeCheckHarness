@@ -619,7 +619,7 @@ class ToolAdapter(ABC):
 | `vibecheck calibrate report` | `CALIBRATION_ID [--format json\|md]` | 輸出 M-1–M-11 與主要假設的結果 | 0/6 | M2 |
 | `vibecheck report show` | `RUN_ID` | 摘要 | 0/6 | M2 |
 | `vibecheck report export` | `RUN_ID --format json\|sarif\|markdown\|html --out DIR [--include-rejected] [--include-pass]` | `json`（M2 白箱、M4 完整）、`sarif`（M2 白箱、M4 完整；對應表見 §11.16）、`markdown`（M2／MVP-0：W5 的 `whitebox-report.md`，區段見 §11.16；MVP0-X5 的「報告首頁」就是它的第一節）、`html`（M5，靜態檔案） | 0/6/7 | M2/M4/M5 |
-| `vibecheck report publish` | `RUN_ID [--dry-run]` | publisher：把摘要留言、以指紋去重的 issue 與修正說明發布到程式碼託管平台（§11.16）。委任設定沒有開啟 → 結束碼 5（開啟用的欄位是 engagement 的 `publishing`，v0.5，[09 BL-17](09-backlog.md)）；`--dry-run` 只輸出將要發布的內容 | 0/5/6/9 | M4 |
+| `vibecheck report publish` | `RUN_ID [--dry-run]` | publisher：把摘要留言、以指紋去重的 issue 與修正說明發布到程式碼託管平台（§11.16）。委任設定沒有開啟 → 結束碼 5（開啟用的欄位是 engagement 的 `publishing`，v0.5，[09 BL-17](09-backlog.md)）；`--dry-run` 只輸出將要發布的內容。執行前先以 `--key-registry`、`--toolkit` 驗證 `--engagement` 的簽章，失敗 → 結束碼 4（#214）。目前這個指令還沒有接上發布用戶端：不帶 `--dry-run` 時列出規劃的動作、註明未發布並回結束碼 9 | 0/4/5/6/9 | M4 |
 | `vibecheck feedback add` | `--fingerprint FP --label LABEL --reason TEXT --sign ...` | 登錄中的人（`security_reviewer` 或 `app_owner`）簽署的誤報／確認回饋；標籤與去向見 §11.16（回饋紀錄：`feedback.schema.json`，v0.5，[09 BL-18](09-backlog.md)） | 0/3/4/5 | M4 |
 | `vibecheck selftest run` | `[--items ST-1,ST-3,...] --out selftest-report.json` | 06 §1.2.1 的自測；任一個 0 門檻失敗 → 10 | 0/10 | M1 |
 | `vibecheck licenses check` | `[--lock FILE]` | 鎖檔中每個依賴在 `licenses.yaml` 都要有一列，否則失敗（[06 §2.3](06-security-legal-limitations.md#23-授權登錄表)） | 0/10 | M1 |

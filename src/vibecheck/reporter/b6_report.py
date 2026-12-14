@@ -457,7 +457,9 @@ def publish_report(
                 body=f"Run `{run_id}`: fingerprint `{fp}` not observed in this run (manual close required).",
             ))
 
-    mode = "dry-run" if dry_run else "published"
+    # #214: this function plans, it sends nothing. "published" is for whoever executed the actions to say
+    # (reporter.github_publisher.execute_publish_actions), so the word is not used here.
+    mode = "dry-run" if dry_run else "planned"
     return PublishOpResult(
         ok=True,
         exit_code=0,
