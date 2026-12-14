@@ -4,6 +4,17 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 文件：現況敘述跟上 #206–#208，補回「還沒有接上指令」的限制（2026-12-14）
+
+2026-12-14 審查 PR #209（`scratch/pr-209-review-2026-12-14.md`，不進版控）：#209 把 #206–#208 記進 README 與本檔，但 README 的改寫拿掉了三個仍然成立的限制，00、07、09 也還有句子沒跟上。這一則只改文件。
+
+- **README**：補回三個限制——`HttpModelTransport`、`run_m2_graph`、`ScopeProxyHttpServer` 沒有任何 CLI 指令或 run 使用；`report publish` 還沒有接上發布用戶端，不會真的發布；雙生自測要直接呼叫，`selftest run` 的 ST-4／ST-5 仍是 `NOT_RUN`。`gate approve --gate G1..G5` 是唯一接上指令的新功能。
+- **00**：「只有錄製回放」「沒有真實的模型呼叫」「Scope Proxy 不是代理行程」改為現況，並列出 #206–#208 的新元件與各自的接線狀態。
+- **07、09**：總括句的範圍延到 #208；09 的 BL-31、BL-38 補上 2026-12-14 的註記。BL-32 的狀態欄不動（突變清單 `scope_proxy_prototype.json` 釘住「原型未執行」，而且 SP-01–SP-16 確實沒有逐案查核），說明寫在 BL-38。
+- **本檔**：PR #208 一則加上「需直接呼叫」的限定語。
+- **查證方式**：以 grep 確認各元件在 `src/` 內的呼叫端，並讀 `report publish`、`gate approve`、`selftest run` 的指令段；沒有執行這些元件。
+- **沒有做的**：08 §4.2 指令表、§1.1 模組表仍是設計；09 的 BL-34、35、49 沒有重新查核；`docs/architecture.svg` 沒有改。
+
 ## 文件：現況敘述跟上 M2–M5 的實作，並與 ADR 0004 一致（2026-12-13）
 
 2026-12-13 的文件一致性審查（`scratch/docs-consistency-review-2026-12-13.md`，不進版控）：2026-12-12～12-13 合併的 29 個提交沒有回寫到狀態文件，而且 ADR 0004 與多處「保留 LangGraph」的敘述矛盾、沒有任何文件連到它。這一則只改文件，沒有改程式。
@@ -65,7 +76,7 @@
 - PR #205：W3 驗證者收到遮蔽後的程式碼片段、`cwe_bucket` 限定為規定的列舉值、補上系統提示；回歸測試 `tests/test_multi_agent_review_fixes.py`。
 - PR #206（Phase 3A）：新增無外部相依的真實 HTTP 模型傳輸層 `HttpModelTransport`（`gateway/http_transport.py`，支援 Gemini REST／OpenAI 相容／Anthropic Messages、HTTP 429 `Retry-After` 與 `JobLedgerChecker` 派送前檢查）、真實本機 HTTP 轉發代理 `ScopeProxyHttpServer`（`scope_proxy/http_server.py`，對非 S0／排除路徑／跨來源直接回 403）、以及 M2 白箱編排圖 `build_m2_graph`／`run_m2_graph`（`graph/m2_runner.py`，落盤 `run.json`、`clusters.json`、`verdicts.json`、`seed_threats.json`、`gaps.json` 供 `report show`／`export` 直接讀取）；回歸測試 `tests/test_phase3a_runtime_wiring.py`，突變清單 `phase3a_runtime_wiring.json`。
 - PR #207（Phase 3B）：新增 GitHub Issues REST 發布用戶端 `GitHubIssueClient` 與 `execute_publish_actions`（`reporter/github_publisher.py`，嚴格遵守 `ok`／`dry_run` 且不自動關閉 issue）；`SubprocessContainerBackend`（`sandbox/runner.py`）改為有界串流 `Popen` 讀取以防止大輸出 OOM；新增 `decide_gate`（`gates/decide.py`）與 `vibecheck gate approve --gate {G1..G5}` 支援 G2–G5 簽章核准與 G5 雙人職責分離；回歸測試 `tests/test_phase3b_publisher_sandbox_gates.py`，突變清單 `phase3b_publisher_sandbox_gates.json`。
-- PR #208（Phase 4）：新增可實際執行的雙生範例應用 `examples/invoices-app/`（`vulnerable` 跨租戶 IDOR＋缺 RLS vs `fixed` 403＋啟用 RLS）與實證型雙生自測引擎 `run_invoices_twin_selftest()`（`selftest/twin_eval.py`，以真實檔案 SHA-256 摘要透過 `ScopeProxyHttpServer` 發送真實 HTTP 探針、串接 `b5_readjudicate` 與 `scan_w1_builtin`，使 ST-4／ST-5 進入實證 `RUN`）；回歸測試 `tests/test_phase4_twin_selftest.py`，突變清單 `phase4_twin_selftest.json`。
+- PR #208（Phase 4）：新增可實際執行的雙生範例應用 `examples/invoices-app/`（`vulnerable` 跨租戶 IDOR＋缺 RLS vs `fixed` 403＋啟用 RLS）與實證型雙生自測引擎 `run_invoices_twin_selftest()`（`selftest/twin_eval.py`，以真實檔案 SHA-256 摘要透過 `ScopeProxyHttpServer` 發送真實 HTTP 探針、串接 `b5_readjudicate` 與 `scan_w1_builtin`，直接呼叫此函式時 ST-4／ST-5 為實證 `RUN`；`vibecheck selftest run` 還沒有接上它，從 CLI 執行仍是 `NOT_RUN`）；回歸測試 `tests/test_phase4_twin_selftest.py`，突變清單 `phase4_twin_selftest.json`。
 
 ## 執行期：ROE 排除路徑的段內萬用字元恢復生效（2026-12-12）
 
