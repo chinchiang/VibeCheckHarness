@@ -4,8 +4,8 @@
   {
    "name": "M4-X1: b5_verify_result ignores g4_approved and emits E_proof for unapproved FAIL",
    "file": "src/vibecheck/nodes/b5_readjudicate.py",
-   "old": "        if all_controls_ok and g4_approved:\n            evidence_class = \"E_proof\"",
-   "new": "        if all_controls_ok:\n            evidence_class = \"E_proof\"",
+   "old": "        if preregistered:\n            return \"E_proof\", \"reproduced FAIL, deterministic oracle, pre-registered interpretation\"",
+   "new": "        if True:\n            return \"E_proof\", \"reproduced FAIL, deterministic oracle, pre-registered interpretation\"",
    "k": "example_a_invoices_app_e2e_implanted_fail_r1_and_fixed_pass"
   },
   {

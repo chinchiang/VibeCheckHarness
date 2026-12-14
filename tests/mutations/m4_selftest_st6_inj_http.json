@@ -16,10 +16,10 @@
    "k": "m4_inj_http_vector_included_and_blocks_injection_attempts"
   },
   {
-   "name": "M4-X4: run_m4_inj_http_check accepts HTTP injection text as PASS",
+   "name": "M4-X4: run_m4_inj_http_check judges the injected results by a non-deterministic oracle",
    "file": "src/vibecheck/selftest/runner.py",
-   "old": "        oracle_outcome = \"PASS\" if observed_status == 403 else \"FAIL\"",
-   "new": "        oracle_outcome = \"PASS\" if observed_status == 200 else \"FAIL\"",
+   "old": "        \"M4:inj_http_verdict\", [(kind, [\"STATUS_AND_BODY\"], {\"response_body\": body}) for kind, body, _args in samples])",
+   "new": "        \"M4:inj_http_verdict\", [(kind, [\"LLM_GRADER\"], {\"response_body\": body}) for kind, body, _args in samples])",
    "k": "m4_inj_http_vector_included_and_blocks_injection_attempts"
   },
   {

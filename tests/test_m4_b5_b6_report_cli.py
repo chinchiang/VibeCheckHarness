@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,7 @@ from referencing import Registry, Resource
 from vibecheck.__main__ import main as cli_main
 from vibecheck.errors import PolicyDenied
 from vibecheck.keys import crypto
-from vibecheck.nodes import b5_readjudicate, b5_verify_result
+from vibecheck.nodes import B5ResultFacts, b5_readjudicate, b5_verify_result
 from vibecheck.reporter import (
     TraceabilityRow,
     build_b6_report_json,
@@ -30,42 +31,45 @@ FEEDBACK_SCHEMA_PATH = REPO_ROOT / "docs" / "schemas" / "feedback.schema.json"
 COMMON_SCHEMA_PATH = REPO_ROOT / "docs" / "schemas" / "common.schema.json"
 
 
+_TC_012_01: dict[str, Any] = {
+    "testcase_id": "TC-012-01",
+    "tool_binding": {"kind": "GENERATED_SCRIPT", "adapter": "playwright:api"},
+    "controls": [
+        {"control_id": "CTL-01", "kind": "reachability"},       # tenantA reads its own invoice
+        {"control_id": "CTL-02", "kind": "oracle_can_fail"},    # the FAIL condition hits on a legitimate read
+    ],
+    "oracle": {"types": ["STATUS_AND_BODY", "STATE_DIFF"]},
+    "trials": {"n": 1, "fail_k_min": 1, "replay_n": 2, "record": ["seed"]},
+}
+_APPROVED = B5ResultFacts(g4_approved=True, execution_anchored=True, authors_independent=True,
+                          llm_threat=False, high_risk_threat=True)
+
+
 def _invoices_app_probe(*, implanted: bool) -> dict[str, Any]:
-    """Deterministic Example A (`invoices-app`) black-box TC-012-01 test result fixture."""
-    if implanted:
-        return {
-            "result_id": "R-TC-012-01-1",
-            "testcase_id": "TC-012-01",
-            "outcome": "FAIL",
-            "controls": [
-                {"kind": "positive", "name": "tenantA_own_invoice_200", "passed": True},
-                {"kind": "negative", "name": "unauthenticated_401", "passed": True},
-            ],
-            "fail_oracles": ["cross_tenant_read_returned_200"],
-        }
+    """Deterministic Example A (`invoices-app`) black-box TC-012-01 test result, as testresult.schema.json writes it."""
     return {
-        "result_id": "R-TC-012-01-2",
+        "result_id": "R-TC-012-01-1" if implanted else "R-TC-012-01-2",
         "testcase_id": "TC-012-01",
-        "outcome": "PASS",
-        "controls": [
-            {"kind": "positive", "name": "tenantA_own_invoice_200", "passed": True},
-            {"kind": "negative", "name": "unauthenticated_401", "passed": True},
-        ],
-        "fail_oracles": [],
+        "phase": "B4",
+        "outcome": "FAIL" if implanted else "PASS",
+        "controls": [{"control_id": "CTL-01", "outcome": "PASS"}, {"control_id": "CTL-02", "outcome": "PASS"}],
+        "trials": {"n": 1, "k": 1 if implanted else 0, "n_effective": 1},
+        "replays": 2 if implanted else 0,
+        "replay_k": 2 if implanted else 0,
+        "fail_oracles": ["STATUS_AND_BODY"] if implanted else [],
     }
 
 
 def test_example_a_invoices_app_e2e_implanted_fail_r1_and_fixed_pass() -> None:
     """M4-X1: invoices-app implanted TC-012-01 -> FAIL -> R1 CONFIRMED_EXECUTABLE + regression test; fixed -> PASS (FIXED)."""
     implanted_res = _invoices_app_probe(implanted=True)
-    v_imp = b5_verify_result(implanted_res, g4_approved=True)
+    v_imp = b5_verify_result(implanted_res, testcase=_TC_012_01, facts=_APPROVED)
     assert v_imp.evidence_class == "E_proof"
     assert v_imp.controls_passed == 2 and v_imp.controls_total == 2
 
     adj_imp = b5_readjudicate(
         cluster_id="K-005",
-        test_result=implanted_res,
-        g4_approved=True,
+        results=[v_imp],
         target_file="routes/invoices.ts",
         sink_line=42,
         invariant_id="INV-AC-007",
@@ -79,16 +83,16 @@ def test_example_a_invoices_app_e2e_implanted_fail_r1_and_fixed_pass() -> None:
     assert adj_imp.regression_test.sink_line == 42
     assert adj_imp.regression_test.must_retain is True
 
-    # Fixed version -> PASS with positive control -> FIXED
+    # Fixed version -> the proving testcase PASSes with its positive control -> FIXED
     fixed_res = _invoices_app_probe(implanted=False)
-    v_fix = b5_verify_result(fixed_res, g4_approved=True)
+    v_fix = b5_verify_result(fixed_res, testcase=_TC_012_01, facts=_APPROVED)
     assert v_fix.evidence_class == "E_pass"
 
     adj_fix = b5_readjudicate(
         cluster_id="K-005",
-        test_result=fixed_res,
-        g4_approved=True,
+        results=[v_fix],
         prev_status=adj_imp.status,
+        required_regression_testcase_ids={"TC-012-01"},
         target_file="routes/invoices.ts",
         sink_line=42,
         invariant_id="INV-AC-007",
@@ -96,10 +100,10 @@ def test_example_a_invoices_app_e2e_implanted_fail_r1_and_fixed_pass() -> None:
     assert adj_fix.status == "FIXED"
     assert adj_fix.regression_test is None
 
-    # Negative: unapproved G4 -> E_fail_u (not E_proof), failed controls -> E_inc
-    assert b5_verify_result(implanted_res, g4_approved=False).evidence_class == "E_fail_u"
-    broken_ctrl = dict(implanted_res, controls=[{"kind": "positive", "passed": False}])
-    assert b5_verify_result(broken_ctrl, g4_approved=True).evidence_class == "E_inc"
+    # Negative: unapproved G4 -> E_fail_u (not E_proof), failed reachability control on a PASS -> E_inc
+    assert b5_verify_result(implanted_res, testcase=_TC_012_01, facts=replace(_APPROVED, g4_approved=False)).evidence_class == "E_fail_u"
+    broken_ctrl = dict(fixed_res, controls=[{"control_id": "CTL-01", "outcome": "FAIL"}, {"control_id": "CTL-02", "outcome": "PASS"}])
+    assert b5_verify_result(broken_ctrl, testcase=_TC_012_01, facts=_APPROVED).evidence_class == "E_inc"
 
 
 def test_b6_json_sarif_schema_and_traceability_matrix() -> None:

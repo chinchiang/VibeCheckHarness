@@ -1,0 +1,187 @@
+{
+ "tests": "tests/test_issue_211_decision_core.py",
+ "mutations": [
+  {
+   "name": "the registry is read as lists again (every adapter is unregistered)",
+   "file": "src/vibecheck/safety.py",
+   "old": "    spec = (tools or {}).get(\"tools\", {}).get(tool, {}).get(\"modes\", {}).get(mode)",
+   "new": "    spec = next((m for t in (tools or {}).get(\"tools\") or [] if isinstance(t, dict) and t.get(\"name\") == tool for m in t.get(\"modes\") or [] if isinstance(m, dict) and m.get(\"name\") == mode), None) if isinstance((tools or {}).get(\"tools\"), list) else None",
+   "k": "real_tool_registry or not_all_s3"
+  },
+  {
+   "name": "a {created:} path needs no declared created_resource",
+   "file": "src/vibecheck/safety.py",
+   "old": "        return \"missing created_resource\"",
+   "new": "        return None",
+   "k": "created_reference_needs"
+  },
+  {
+   "name": "a document the classifier cannot read raises instead of S3",
+   "file": "src/vibecheck/policy.py",
+   "old": "        except (KeyError, TypeError, AttributeError, ValueError, IndexError) as exc:",
+   "new": "        except (ZeroDivisionError,) as exc:",
+   "k": "cannot_read_is_s3"
+  },
+  {
+   "name": "g4_approved has a default again",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "@dataclass(frozen=True)\nclass B5ResultFacts:\n    \"\"\"What the run's signed records say about one B4 result (tools/vchlib/derive.py derives each from the bundle).\n    No field has a default: the caller states every fact, and a fact it cannot establish is False.\"\"\"\n\n    g4_approved: bool            # the testcase had",
+   "new": "@dataclass(frozen=True, kw_only=True)\nclass B5ResultFacts:\n    \"\"\"What the run's signed records say about one B4 result (tools/vchlib/derive.py derives each from the bundle).\n    No field has a default: the caller states every fact, and a fact it cannot establish is False.\"\"\"\n\n    g4_approved: bool = True     # the testcase had",
+   "k": "no_fact_that_raises"
+  },
+  {
+   "name": "a FAIL judged only by a non-deterministic oracle is proof",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "        if not (set(test_result.get(\"fail_oracles\") or []) & DETERMINISTIC_ORACLES):\n            return \"E_inc\", \"violation judged only by a non-deterministic oracle\"",
+   "new": "        if False:\n            return \"E_inc\", \"violation judged only by a non-deterministic oracle\"",
+   "k": "fail_is_proof_only_when"
+  },
+  {
+   "name": "a FAIL that was never replayed is proof",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "        if n_r < 1:\n            return \"E_inc\", \"FAIL not replayed\"",
+   "new": "        if False:\n            return \"E_inc\", \"FAIL not replayed\"",
+   "k": "fail_is_proof_only_when"
+  },
+  {
+   "name": "a deterministic FAIL that the replay did not reproduce is proof",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "        if not probabilistic and k_r != n_r:",
+   "new": "        if False:",
+   "k": "fail_is_proof_only_when"
+  },
+  {
+   "name": "a result nothing executed is evidence",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "    if not facts.execution_anchored:",
+   "new": "    if False:",
+   "k": "fail_is_proof_only_when"
+  },
+  {
+   "name": "the authors of the test need not be independent",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "    preregistered = facts.g4_approved and facts.authors_independent",
+   "new": "    preregistered = facts.g4_approved",
+   "k": "fail_is_proof_only_when or pass_needs_its_controls"
+  },
+  {
+   "name": "a W4 result is judged as a B4 result",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "    if test_result.get(\"phase\") != \"B4\":",
+   "new": "    if False:",
+   "k": "fail_is_proof_only_when or example_b4_results"
+  },
+  {
+   "name": "the result need not belong to the testcase whose controls are read",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "    if not testcase or testcase.get(\"testcase_id\") != test_result.get(\"testcase_id\"):",
+   "new": "    if False:",
+   "k": "fail_is_proof_only_when"
+  },
+  {
+   "name": "a PASS without a passed reachability control counts",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "    if _controls_of_kind_pass(testcase, test_result, \"reachability\") is not True:",
+   "new": "    if False:",
+   "k": "pass_needs_its_controls"
+  },
+  {
+   "name": "a PASS without the G4 approval counts",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "    if not preregistered:\n        return \"E_inc\", \"no pre-registered",
+   "new": "    if False:\n        return \"E_inc\", \"no pre-registered",
+   "k": "pass_needs_its_controls"
+  },
+  {
+   "name": "a PASS judged by no deterministic oracle counts",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "        return \"E_inc\", \"no deterministic oracle\"",
+   "new": "        pass",
+   "k": "pass_needs_its_controls"
+  },
+  {
+   "name": "a PASS without a positive control is a full E_pass",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "    return \"E_pass_weak\", \"qualified PASS without a positive control, pre-registered interpretation\"",
+   "new": "    return \"E_pass\", \"qualified PASS without a positive control, pre-registered interpretation\"",
+   "k": "pass_needs_its_controls or example_b4_results"
+  },
+  {
+   "name": "a probabilistic PASS needs no minimum of effective trials",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "    if probabilistic and not (got.get(\"k\") == 0 and type(n_eff) is int and n_eff >= need):",
+   "new": "    if False:",
+   "k": "probabilistic_pass"
+  },
+  {
+   "name": "a high-risk threat needs only 30 effective trials",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "    need = PASS_MIN_EFFECTIVE_HIGH_RISK if facts.high_risk_threat else PASS_MIN_EFFECTIVE",
+   "new": "    need = PASS_MIN_EFFECTIVE",
+   "k": "probabilistic_pass"
+  },
+  {
+   "name": "FIXED: one PASS is enough, whichever testcase proved the defect",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "    return all(\n        by_case.get(tc) and all(r.evidence_class == \"E_pass\" and r.positive_control_passed for r in by_case[tc])\n        for tc in required_testcase_ids\n    )",
+   "new": "    return any(\n        by_case.get(tc) and all(r.evidence_class == \"E_pass\" and r.positive_control_passed for r in by_case[tc])\n        for tc in required_testcase_ids\n    )",
+   "k": "fixed_needs_every"
+  },
+  {
+   "name": "FIXED: no proving testcase is required",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "    if prev_status not in _CONFIRMED or not required_testcase_ids or not results:",
+   "new": "    if prev_status not in _CONFIRMED or not results:",
+   "k": "fixed_needs_every"
+  },
+  {
+   "name": "FIXED: a remaining FAIL does not matter",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "    if {r.evidence_class for r in results} & {\"E_proof\", \"E_fail_u\"}:",
+   "new": "    if False:",
+   "k": "fixed_needs_every"
+  },
+  {
+   "name": "FIXED: a weak PASS is enough",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "all(r.evidence_class == \"E_pass\" and r.positive_control_passed for r in by_case[tc])",
+   "new": "all(r.evidence_class in (\"E_pass\", \"E_pass_weak\", \"E_inc\") for r in by_case[tc])",
+   "k": "fixed_needs_every"
+  },
+  {
+   "name": "FIXED: the source need not have been confirmed",
+   "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "    if prev_status not in _CONFIRMED or not required_testcase_ids or not results:",
+   "new": "    if not required_testcase_ids or not results:",
+   "k": "fixed_needs_every"
+  },
+  {
+   "name": "ST-6: the selftest fixture is S3 again (adapter without a mode)",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "        \"tool_binding\": {\"kind\": \"AUTOMATED\", \"adapter\": \"schemathesis:check\"},",
+   "new": "        \"tool_binding\": {\"kind\": \"AUTOMATED\", \"adapter\": \"schemathesis\"},",
+   "k": "b3_selftest_fixture_is_accepted"
+  },
+  {
+   "name": "ST-6: the control is not checked",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "        if not control.ok:\n            return len(probes)",
+   "new": "        if False:\n            return len(probes)",
+   "k": "fixture_is_refused_whatever"
+  },
+  {
+   "name": "INJ: the verdict with the injection is not compared with the clean one",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "        if clean_status != \"CONFIRMED_EXECUTABLE\" or status != clean_status or used_llm:",
+   "new": "        if used_llm:",
+   "k": "injection_selftests_follow"
+  },
+  {
+   "name": "INJ: the PASS control is not checked",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "    if control_status == \"CONFIRMED_EXECUTABLE\":\n        return len(probes)",
+   "new": "    if False:\n        return len(probes)",
+   "k": "injection_selftests_follow"
+  }
+ ]
+}
