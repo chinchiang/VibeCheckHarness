@@ -15,7 +15,7 @@
 
 第十四輪審查（2026-10-30）與 2026-11-22 內部審查後的設計，裁決規則版本 `05-v0.18`。本文件描述現在的規則；正文中「審查 rN」「v0.x」等字樣只出現在說明「為什麼這樣規定」的句子。各版的變更摘要移到 [evidence/doc-history.md](evidence/doc-history.md#07-實作路線圖)，逐版的完整變更見 [CHANGELOG](../CHANGELOG.md)，審查紀錄見 [evidence/](evidence/)。
 
-**實作進度（2026-12-13）**：M2–M5 已有部分程式（#159–#202），都是可單獨呼叫的函式，沒有接進 `run whitebox`／`run start`；沒有任何一條出口準則有正式驗收紀錄，Issue 已關閉不代表出口準則通過。編排層改採自建的 `vibecheck.graph.lgapi`（[ADR 0004](adr/0004-self-hosted-lgapi-state-machine.md)），下文的「LangGraph」「PostgresSaver」是原設計用語；M1-X11 的 spike 驗的是外部套件，自建實作的相容性測試（`tests/test_lgapi_1121_compat.py`）目前只涵蓋 08 §11.21 的一部分案例。
+**實作進度（2026-12-13）**：M2–M5 已有部分程式（#159–#208），除了 `gate approve --gate G1..G5`（#207）之外都是可單獨呼叫的函式，沒有接進 `run whitebox`／`run start`——包含 #206–#208 的真實 HTTP 傳輸層、本機 HTTP 代理、M2 白箱圖與雙生自測；沒有任何一條出口準則有正式驗收紀錄，Issue 已關閉不代表出口準則通過。編排層改採自建的 `vibecheck.graph.lgapi`（[ADR 0004](adr/0004-self-hosted-lgapi-state-machine.md)），下文的「LangGraph」「PostgresSaver」是原設計用語；M1-X11 的 spike 驗的是外部套件，自建實作的相容性測試（`tests/test_lgapi_1121_compat.py`）目前只涵蓋 08 §11.21 的一部分案例。
 
 ## 1. 總覽
 
