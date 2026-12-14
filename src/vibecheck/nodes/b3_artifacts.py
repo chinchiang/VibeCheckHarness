@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import ipaddress
+import re
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -22,6 +24,77 @@ FORBIDDEN_TOOL_FLAGS: frozenset[str] = frozenset({
     "--proxy",
     "--code",
 })
+
+
+# #213: the flags are matched by what they do, not by eight spellings; hosts are read from every argument.
+_FORBIDDEN_FLAG_PARTS: tuple[str, ...] = ("insecure", "skip-verify", "no-check-cert", "no-verify", "allow-out-of-scope",
+                                          "follow-redirect")
+_FORBIDDEN_FLAG_PREFIXES: tuple[str, ...] = ("proxy",)
+_FORBIDDEN_FLAG_NAMES: frozenset[str] = frozenset({"k", "x", "code", "location"})   # after the dashes; -x is curl's proxy
+_METHOD_FLAGS: frozenset[str] = frozenset({"-X", "--method", "--request"})
+# Not top-level domains: a bare `plan.json` is a file. Anything else with a dot and letters at the end is read as a host.
+_FILE_SUFFIXES: frozenset[str] = frozenset({"json", "jsonl", "yaml", "yml", "txt", "xml", "csv", "log", "toml", "conf",
+                                            "cfg", "sarif", "html", "js", "ts"})
+_HOST_TOKEN_RE = re.compile(
+    r"^(?:[^@/\s]+@)?(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(:\d+)?(/.*)?$"
+)
+
+
+def forbidden_flag(arg: str) -> bool:
+    """A flag that turns off TLS verification, redirects the traffic, widens the scope or runs code."""
+    if not arg.startswith("-"):
+        return False
+    if arg.split("=", 1)[0] in _METHOD_FLAGS:
+        return False
+    name = arg.split("=", 1)[0].lstrip("-").lower()
+    if name in FORBIDDEN_TOOL_FLAGS or ("-" + name) in FORBIDDEN_TOOL_FLAGS or ("--" + name) in FORBIDDEN_TOOL_FLAGS:
+        return True
+    return (name in _FORBIDDEN_FLAG_NAMES or name.startswith(_FORBIDDEN_FLAG_PREFIXES)
+            or any(part in name for part in _FORBIDDEN_FLAG_PARTS))
+
+
+def _is_ip(text: str) -> bool:
+    try:
+        ipaddress.ip_address(text.strip("[]"))
+    except ValueError:
+        return False
+    return True
+
+
+def hosts_in_tool_arg(arg: str) -> tuple[list[str], list[str]]:
+    """(hosts, unparseable pieces) named by one tool argument: `scheme://host`, `//host`, `host:port`, a bare dotted
+    name, an IP address; also inside `--flag=value` and after the name of a `Name: value` header. A first check only
+    (docs/03 section 7.2): generated code can hide a host from any static reader; the Scope Proxy is what enforces."""
+    hosts: list[str] = []
+    bad: list[str] = []
+    text = arg.split("=", 1)[1] if arg.startswith("-") and "=" in arg else ("" if arg.startswith("-") else arg)
+    for piece in re.split(r"[\s,;]+", text):
+        piece = piece.strip("\"'")
+        if re.fullmatch(r"[A-Za-z0-9-]+:", piece) or not piece:       # the name of a header, `Host:`
+            continue
+        if "://" in piece or piece.startswith("//"):
+            host = urlsplit(piece).hostname
+            if host:
+                hosts.append(host)
+            else:
+                bad.append(piece)
+            continue
+        m = _HOST_TOKEN_RE.match(piece)
+        if not m:
+            continue
+        name, port, path = m.group(1), m.group(2), m.group(3)
+        last = name.rsplit(".", 1)[-1].lower()
+        if _is_ip(name):
+            hosts.append(name.strip("[]"))
+        elif "." in name and last.isalpha() and len(last) >= 2:
+            if last in _FILE_SUFFIXES and not port and not path:
+                continue
+            hosts.append(name)
+        elif port and name.lower() != "localhost" and not name.isdigit():
+            hosts.append(name)                                        # `intranet:8443`
+        elif name.lower() == "localhost":
+            hosts.append(name)
+    return hosts, bad
 
 
 @dataclass(frozen=True)
@@ -107,20 +180,36 @@ def validate_b3_artifact(
     allowed_hosts = _roe_allowed_hosts(roe)
     excl_hosts = list((roe.get("exclusions") or {}).get("hosts") or [])
 
+    allowed_methods = {str(r.get("method", "")).upper() for r in testcase.get("request_allowlist") or []
+                       if isinstance(r, dict)}
+    method_follows = False
     for raw_arg in tool_args:
         arg = str(raw_arg).strip()
-        flag_name = arg.split("=", 1)[0].lower()
-        if flag_name in FORBIDDEN_TOOL_FLAGS:
+        if method_follows:
+            method_follows = False
+            if arg.upper() not in allowed_methods:
+                violations.append(f"HTTP method not in request_allowlist: {arg!r}")
+            continue
+        flag = arg.split("=", 1)[0]
+        if flag in _METHOD_FLAGS:
+            if "=" in arg:
+                if arg.split("=", 1)[1].upper() not in allowed_methods:
+                    violations.append(f"HTTP method not in request_allowlist: {arg!r}")
+            else:
+                method_follows = True
+            continue
+        if forbidden_flag(arg):
             violations.append(f"forbidden tool flag rejected: {arg!r}")
             continue
-        if "://" in arg:
-            parsed = urlsplit(arg)
-            if not parsed.hostname:
-                violations.append(f"unparseable URL in tool_args: {arg!r}")
-            else:
-                nh = norm_host(parsed.hostname)
-                if host_excluded(nh, excl_hosts) or nh not in allowed_hosts:
-                    violations.append(f"out-of-ROE host in tool_args: {nh!r} ({arg!r})")
+        hosts, bad = hosts_in_tool_arg(arg)
+        for piece in bad:
+            violations.append(f"unparseable URL in tool_args: {piece!r}")
+        for host in hosts:
+            nh = norm_host(host)
+            if host_excluded(nh, excl_hosts) or nh not in allowed_hosts:
+                violations.append(f"out-of-ROE host in tool_args: {nh!r} ({arg!r})")
+    if method_follows:
+        violations.append("HTTP method flag without a method")
 
     ok = len(violations) == 0
     audit_event: dict[str, Any] = {
