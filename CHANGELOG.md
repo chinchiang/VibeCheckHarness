@@ -4,6 +4,20 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：run 紀錄跟著 checkpoint、稽核事件帶真正的 engagement、run 結束可寫錨點（#214 第 3 項的一部分，2026-12-15）
+
+Issue #214 第 3 項，2026-12-14 在 `main` @ `cbd1911` 上重驗仍成立：最後一個 checkpoint 的 `state_sha256` 不等於 `run.json` 的內容雜湊；每一筆稽核事件的 `engagement_id` 都是 `eng-default`；`RunLedger.anchor_audit` 沒有呼叫端。
+
+- **`run.json` 就是最後一個 checkpoint 的那一份**：原因是節點先寫 `run.json`，圖才更新 `current_node`／`completed_nodes` 並寫 checkpoint。`CompiledGraph.invoke` 新增 `on_checkpoint`，每個 checkpoint 提交後才寫 `run.json`（一般節點、關卡中斷、kill switch 三條路徑）；節點自己不再寫。`state_content_hash` 的定義沒有改。
+- **稽核事件帶 run 的 engagement**：`RunLedger` 的 `engagement_id` 改為必填（拿掉 `"eng-default"`）；M1、M2 的節點由 run 狀態取得，`status`／`abort`／`resume` 由新的 `open_run_ledger` 從 `run.json` 取得。engagement 的 `engagement_id` 不符合 `^eng-[a-z0-9-]+$` 時 `start_run` 回結束碼 3，不寫任何東西（以前被預設值蓋住；這種 id 的稽核事件寫不進去）。
+- **run 結束的錨點**：`start_run`、`resume_run`、`abort_run` 新增選用的 `countersigner`；有給而且 run 進入終止狀態時，以 `reason: run_end` 的 `audit_anchor` 收尾（03 §13）。Z3 拒簽 → run 進 `SUSPENDED`（checkpoint 與 `run.json` 一起）、記 `anchor_rejected`、結束碼 9。節點內的拒簽也改由最後一個 checkpoint 的狀態進 `SUSPENDED`，不再退回初始狀態。
+- **介面變更**：`RunLedger(state_dir, run_id)` 少了 `engagement_id` 會是 `TypeError`；查詢不存在的 run 不再建立它的目錄。
+- **測試**：新增 `tests/test_issue_214_run_record.py`（15 個）與 `tests/mutations/issue_214_run_record.json`（15 項）。更新 `tests/test_m1_graph.py`、`tests/test_z3_subprocess_and_cas.py`（改用 `open_run_ledger`）與 `tests/test_phase3a_runtime_wiring.py`（原本傳 `ENG-M2`，不是合法的 engagement_id）。
+- **沒有做的**：
+  - **CLI 沒有接上**：`run start`／`resume`／`abort` 還沒有 `--z3-key`、`--anchor-state`，所以從指令啟動的 run 仍然沒有 `run_end` 錨點。
+  - **`run.json` 仍不符合 `run.schema.json`**：它是 `RunState` 的傾印；schema 要求的 `run_owner`、`trigger`、`toolkit_config_ref`、`engagement_ref`、`config_refs`、`budgets` 等在 `start_run` 目前拿不到，需要介面決定，另案。
+  - `run.json` 的 `audit_anchors` 沒有記錄錨點；每 500 個事件與每階段結束的錨點沒有做；#214 第 2 項。
+
 ## 執行期：`report publish` 不再假回報，並先驗 engagement 的簽章（#214 第 1 項，2026-12-14）
 
 Issue #214 第 1 項，2026-12-14 在 `main` @ `cbd1911` 上重驗仍成立：`report publish` 不帶 `--dry-run` 時回 `ok`、結束碼 0、訊息 `published: 1 action(s)`，實際上沒有任何 HTTP 呼叫；`--engagement` 以 `yaml.safe_load` 直接讀，一份沒有有效簽章的檔案就能把 `publishing.enabled` 打開。

@@ -734,7 +734,10 @@ class CompiledGraph:
         durability: str = "sync",
         stop_after_node: str | None = None,
         kill_check: Callable[[], str | None] | None = None,
+        on_checkpoint: Callable[[RunState], None] | None = None,
     ) -> RunState:
+        """`on_checkpoint` is called with the state of every checkpoint right after it is committed, so that the run
+        record on disk is the one the last checkpoint's state_sha256 was computed from (08 section 7.1; #214)."""
         if durability != "sync":
             raise ValueError("VibeCheck requires durability='sync'")
         with self._checkpointer.run_lock(thread_id):
@@ -767,6 +770,8 @@ class CompiledGraph:
                             state=state,
                             parent_checkpoint_id=parent_id,
                         )
+                        if on_checkpoint is not None:
+                            on_checkpoint(state)
                         return state
 
                 node_fn = self._nodes[current]
@@ -791,6 +796,8 @@ class CompiledGraph:
                         parent_checkpoint_id=parent_id,
                     )
                     parent_id = cp.checkpoint_id
+                    if on_checkpoint is not None:
+                        on_checkpoint(state)
                     return state
 
                 nxt = self._edges.get(current, END)
@@ -812,6 +819,8 @@ class CompiledGraph:
                     parent_checkpoint_id=parent_id,
                 )
                 parent_id = cp.checkpoint_id
+                if on_checkpoint is not None:
+                    on_checkpoint(state)
                 if stop_after_node is not None and current == stop_after_node:
                     # Simulate process exit/kill right after synced checkpoint commit.
                     return state

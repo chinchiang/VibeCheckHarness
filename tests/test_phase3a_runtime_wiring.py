@@ -236,7 +236,7 @@ def test_m2_graph_persists_report_bundle_and_reaches_confirmed(tmp_path: Path):
     res = run_m2_graph(
         state_dir=state_dir,
         run_id="run-m2-graph-001",
-        engagement_id="ENG-M2",
+        engagement_id="eng-m2",
         repo_commit=COMMIT,
         gateway=gw,
         max_cost_usd=5.0,

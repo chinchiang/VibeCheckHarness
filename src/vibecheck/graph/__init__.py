@@ -23,6 +23,7 @@ from .lgapi import (
 from .m2_runner import M2GraphRunResult, build_m2_graph, run_m2_graph
 from .runner import (
     RunLedger,
+    open_run_ledger,
     RunOperationResult,
     abort_run,
     build_m1_graph,
@@ -57,6 +58,7 @@ __all__ = [
     "PostgresCheckpointer",
     "RUN_STATE_SCHEMA_VERSION",
     "RunLedger",
+    "open_run_ledger",
     "RunOperationResult",
     "RunState",
     "START",

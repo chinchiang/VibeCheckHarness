@@ -525,7 +525,7 @@ def test_z2_z4_s3_subprocess_key_protection_client_verify_and_state_integrity(tm
 
 
 def test_z1_runtime_wiring_cas_and_anchor_rejected_in_graph(tmp_path: Path) -> None:
-    from vibecheck.graph import RunLedger, start_run
+    from vibecheck.graph import open_run_ledger, start_run
 
     examples = ROOT / "docs" / "examples"
     alice_key = ROOT / "tests" / "fixtures" / "TEST_ONLY_private_keys" / "alice.TEST_ONLY.pem"
@@ -568,5 +568,5 @@ def test_z1_runtime_wiring_cas_and_anchor_rejected_in_graph(tmp_path: Path) -> N
         on_m1_finish=_raise_anchor,
     )
     assert not res_susp.ok and res_susp.status == "SUSPENDED" and res_susp.exit_code == 9
-    events = RunLedger(tmp_path / "state2", "run-s3-susp").read_audit_events()
+    events = open_run_ledger(tmp_path / "state2", "run-s3-susp").read_audit_events()
     assert any(e["event_type"] == "anchor_rejected" for e in events)

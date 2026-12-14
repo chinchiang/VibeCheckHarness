@@ -16,7 +16,7 @@ from vibecheck.errors import IntegrityError
 from vibecheck.graph import (
     EncryptedSerializer,
     PostgresCheckpointer,
-    RunLedger,
+    open_run_ledger,
     RunState,
     SqliteCheckpointer,
     StrictJsonSerializer,
@@ -262,7 +262,7 @@ def test_n15_rejects_forged_or_unsigned_gate_record_on_resume(tmp_path: Path) ->
     assert finish_calls == []
 
     # Case B: unsigned/forged gate record placed in external store -> still exit 4, m1_finish not executed
-    ledger = RunLedger(state_dir, "run-n15-001")
+    ledger = open_run_ledger(state_dir, "run-n15-001")
     ledger.store_gate_record("GR-forged", {"gate_record_id": "GR-forged", "run_id": "run-n15-001", "signatures": []})
     bad_forged = resume_run(
         state_dir=state_dir,
@@ -372,7 +372,7 @@ def test_m1_x4_kill_at_every_node_boundary_matches_baseline_with_zero_duplicates
     assert step3.state["final_artifact_hash"] == baseline_hash
     assert side_effect_runs == ["run-m1x4-001"]
 
-    ledger = RunLedger(kill_dir, "run-m1x4-001")
+    ledger = open_run_ledger(kill_dir, "run-m1x4-001")
     # Simulate in-node crash replay: re-emitting an already-recorded audit event & side effect must deduplicate (LG-07/LG-13).
     assert ledger.append_audit("run_completed", "run-m1x4-001:m1_finish", {"final_artifact_hash": baseline_hash}) is False
     assert ledger.record_side_effect("run-m1x4-001:m1_finish:emit_artifact", {"artifact_hash": baseline_hash}) is False

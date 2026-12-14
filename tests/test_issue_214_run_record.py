@@ -1,0 +1,236 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Issue #214, item 3 (the parts that need no new input): the run record on disk is the one the last checkpoint hashed,
+the audit events name the run's engagement, and a run that ends is closed with a `run_end` anchor.
+
+Before: the nodes wrote run.json and the graph then changed the state and checkpointed it, so state_sha256 never matched
+the record; every ledger was opened with the default engagement_id "eng-default"; RunLedger.anchor_audit had no caller."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from vibecheck.audit import LocalCountersigner
+from vibecheck.audit.countersign import AnchorRejected
+from vibecheck.graph import (
+    abort_run,
+    default_sqlite_checkpointer,
+    get_run_status,
+    open_run_ledger,
+    resume_run,
+    start_run,
+)
+from vibecheck.graph.state import run_record_content_hash
+from vibecheck.keys import crypto
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "docs" / "examples"
+KEYS = ROOT / "tests" / "fixtures" / "TEST_ONLY_private_keys"
+ENGAGEMENT = EXAMPLES / "engagement.yaml"
+ALICE_KEY = KEYS / "alice.TEST_ONLY.pem"
+Z3_KEY = KEYS / "z3_executor.TEST_ONLY.pem"
+AT = "2026-10-15T12:00:00Z"
+ENGAGEMENT_ID = "eng-acme-invoices-2026q4"
+RUN = "run-214-0001"
+
+
+def start(state_dir, **more):
+    return start_run(**{
+        "state_dir": state_dir, "run_id": RUN, "engagement_path": ENGAGEMENT,
+        "key_registry_path": EXAMPLES / "key-registry.yaml", "toolkit_path": EXAMPLES / "toolkit.yaml",
+        "repo_path": state_dir, "repo_commit": "a" * 40, "signer_id": "alice", "signer_key_path": ALICE_KEY,
+        "allow_test_keys": True, "at": AT, **more,
+    })
+
+
+def resume(state_dir, **more):
+    return resume_run(**{
+        "state_dir": state_dir, "run_id": RUN, "engagement_path": ENGAGEMENT,
+        "key_registry_path": EXAMPLES / "key-registry.yaml", "toolkit_path": EXAMPLES / "toolkit.yaml",
+        "allow_test_keys": True, "at": AT, **more,
+    })
+
+
+def abort(state_dir, **more):
+    return abort_run(state_dir=state_dir, run_id=RUN, reason="operator stop", signer_id="alice",
+                     signer_key_path=ALICE_KEY, key_registry_path=EXAMPLES / "key-registry.yaml",
+                     allow_test_keys=True, at=AT, **more)
+
+
+def events(state_dir):
+    path = state_dir / "runs" / RUN / "audit.jsonl"
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def record_and_last_checkpoint(state_dir):
+    """(content hash of run.json, state_sha256 of the last checkpoint, number of checkpoints)"""
+    path = state_dir / "runs" / RUN / "run.json"
+    record = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+    checkpoints = default_sqlite_checkpointer(state_dir).list_checkpoints(RUN)
+    last = default_sqlite_checkpointer(state_dir).get_latest(RUN)
+    return run_record_content_hash(record) if record is not None else None, last.state_sha256 if last else None, len(checkpoints)
+
+
+def countersigner(tmp_path):
+    return LocalCountersigner(tmp_path / "z3-anchors.json", crypto.load_private_pem(Z3_KEY))
+
+
+class Refuses:
+    def countersign(self, request, timeout_s=10.0):
+        raise AnchorRejected("chain_mismatch", "refused by the test")
+
+
+# ================================================================ the record and the last checkpoint
+def test_the_run_record_is_the_one_the_last_checkpoint_hashed(tmp_path):
+    """The reproduction in the issue: three checkpoints, and state_sha256 of the last one was not the hash of run.json."""
+    result = start(tmp_path)
+    assert (result.ok, result.status) == (True, "COMPLETED")
+    record_hash, checkpoint_hash, count = record_and_last_checkpoint(tmp_path)
+    assert count == 3
+    assert record_hash == checkpoint_hash
+
+
+@pytest.mark.parametrize("node", ["run_init", "G0a_engagement_check"])
+def test_a_run_killed_after_any_checkpoint_leaves_the_record_of_that_checkpoint(tmp_path, node):
+    start(tmp_path, stop_after_node=node)
+    record_hash, checkpoint_hash, _ = record_and_last_checkpoint(tmp_path)
+    assert record_hash == checkpoint_hash
+    record = json.loads((tmp_path / "runs" / RUN / "run.json").read_text(encoding="utf-8"))
+    assert (record["current_node"], record["completed_nodes"][-1]) == (node, node)
+
+
+def test_the_record_follows_the_checkpoint_through_a_gate_an_abort_and_a_resume(tmp_path):
+    waiting = start(tmp_path, require_gate_interrupt=True)
+    assert waiting.status == "WAITING_GATE"
+    record_hash, checkpoint_hash, _ = record_and_last_checkpoint(tmp_path)
+    assert record_hash == checkpoint_hash
+
+    aborted = abort(tmp_path)
+    assert (aborted.ok, aborted.status) == (True, "ABORTED")
+    record_hash, checkpoint_hash, _ = record_and_last_checkpoint(tmp_path)
+    assert record_hash == checkpoint_hash
+
+    other = tmp_path / "resumed"
+    other.mkdir()
+    start(other, stop_after_node="run_init")
+    resumed = resume(other)
+    assert (resumed.ok, resumed.status) == (True, "COMPLETED")
+    record_hash, checkpoint_hash, count = record_and_last_checkpoint(other)
+    assert (record_hash == checkpoint_hash, count) == (True, 3)
+
+
+def test_a_kill_switch_seen_by_the_graph_leaves_the_record_of_its_checkpoint(tmp_path):
+    start(tmp_path, stop_after_node="run_init")
+    open_run_ledger(tmp_path, RUN).write_kill_switch("operator stop", "alice")
+    killed = resume(tmp_path)
+    assert killed.status == "ABORTED"
+    record_hash, checkpoint_hash, count = record_and_last_checkpoint(tmp_path)
+    assert (record_hash == checkpoint_hash, count) == (True, 2)
+
+
+# ================================================================ the engagement in the audit log
+def test_every_audit_event_names_the_engagement_of_the_run(tmp_path):
+    start(tmp_path, require_gate_interrupt=True)
+    abort(tmp_path)
+    get_run_status(state_dir=tmp_path, run_id=RUN)
+    log = events(tmp_path)
+    assert [event["event_type"] for event in log] == ["run_created", "kill_switch"]
+    assert {event["engagement_id"] for event in log} == {ENGAGEMENT_ID}
+
+
+def test_a_resumed_run_keeps_writing_under_its_engagement(tmp_path):
+    start(tmp_path, stop_after_node="run_init")
+    before = len(events(tmp_path))
+    resume(tmp_path)
+    log = events(tmp_path)
+    assert len(log) > before
+    assert {event["engagement_id"] for event in log} == {ENGAGEMENT_ID}
+
+
+def test_a_malformed_engagement_id_stops_the_run_before_anything_is_written(tmp_path):
+    bad = tmp_path / "engagement.yaml"
+    text = ENGAGEMENT.read_text(encoding="utf-8")
+    assert text.count("engagement_id: " + ENGAGEMENT_ID) == 1
+    bad.write_text(text.replace("engagement_id: " + ENGAGEMENT_ID, "engagement_id: ENG_Acme"), encoding="utf-8")
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    try:
+        result = start(state_dir, engagement_path=bad)
+    except Exception as exc:  # an audit event with this id cannot be written: the run must not get that far
+        pytest.fail(f"start_run raised {type(exc).__name__}")
+    assert (result.ok, result.exit_code) == (False, 3)
+    assert "malformed" in result.message
+    assert events(state_dir) == []
+
+
+def test_asking_for_a_run_that_does_not_exist_creates_nothing(tmp_path):
+    result = get_run_status(state_dir=tmp_path, run_id="run-214-none")
+    assert (result.ok, result.exit_code) == (False, 6)
+    assert not (tmp_path / "runs" / "run-214-none").exists()
+
+
+# ================================================================ the run_end anchor
+def test_a_run_that_ends_is_closed_with_a_run_end_anchor(tmp_path):
+    result = start(tmp_path, countersigner=countersigner(tmp_path))
+    assert (result.ok, result.status) == (True, "COMPLETED")
+    last = events(tmp_path)[-1]
+    assert (last["event_type"], last["payload"].get("reason")) == ("audit_anchor", "run_end")
+    assert last["payload"]["z3_countersignature"]
+    record_hash, checkpoint_hash, _ = record_and_last_checkpoint(tmp_path)
+    assert record_hash == checkpoint_hash
+
+
+def test_a_run_that_has_not_ended_gets_no_run_end_anchor(tmp_path):
+    result = start(tmp_path, require_gate_interrupt=True, countersigner=countersigner(tmp_path))
+    assert result.status == "WAITING_GATE"
+    assert [event["event_type"] for event in events(tmp_path)].count("audit_anchor") == 0
+
+
+def test_an_aborted_and_a_resumed_run_are_closed_too(tmp_path):
+    start(tmp_path, require_gate_interrupt=True)
+    aborted = abort(tmp_path, countersigner=countersigner(tmp_path))
+    assert aborted.status == "ABORTED"
+    types = [event["event_type"] for event in events(tmp_path)]
+    assert (types[-2:], events(tmp_path)[-1]["payload"].get("reason")) == (["kill_switch", "audit_anchor"], "run_end")
+
+    other = tmp_path / "resumed"
+    other.mkdir()
+    start(other, stop_after_node="run_init")
+    resumed = resume(other, countersigner=countersigner(other))
+    assert resumed.status == "COMPLETED"
+    last = events(other)[-1]
+    assert (last["event_type"], last["payload"].get("reason")) == ("audit_anchor", "run_end")
+
+
+def test_without_a_countersigner_no_anchor_is_written(tmp_path):
+    result = start(tmp_path)
+    assert (result.ok, result.status) == (True, "COMPLETED")
+    assert [event["event_type"] for event in events(tmp_path)].count("audit_anchor") == 0
+
+
+def test_a_refused_run_end_anchor_suspends_the_run_in_the_checkpoint_and_in_the_record(tmp_path):
+    result = start(tmp_path, countersigner=Refuses())
+    assert (result.ok, result.status, result.exit_code) == (False, "SUSPENDED", 9)
+    record = json.loads((tmp_path / "runs" / RUN / "run.json").read_text(encoding="utf-8"))
+    assert (record["status"], record["completed_nodes"]) == (
+        "SUSPENDED", ["run_init", "G0a_engagement_check", "m1_finish"])
+    record_hash, checkpoint_hash, count = record_and_last_checkpoint(tmp_path)
+    assert (record_hash == checkpoint_hash, count) == (True, 4)
+    assert events(tmp_path)[-1]["event_type"] == "anchor_rejected"
+
+
+def test_an_anchor_refused_inside_a_node_keeps_what_the_run_had_reached(tmp_path):
+    def refuse(_state):
+        raise AnchorRejected("chain_mismatch", "refused by the test")
+
+    result = start(tmp_path, on_m1_finish=refuse)
+    assert (result.status, result.exit_code) == ("SUSPENDED", 9)
+    record = json.loads((tmp_path / "runs" / RUN / "run.json").read_text(encoding="utf-8"))
+    assert (record["status"], record["completed_nodes"], record["engagement_hash"] is not None) == (
+        "SUSPENDED", ["run_init", "G0a_engagement_check"], True)
+    record_hash, checkpoint_hash, _ = record_and_last_checkpoint(tmp_path)
+    assert record_hash == checkpoint_hash
