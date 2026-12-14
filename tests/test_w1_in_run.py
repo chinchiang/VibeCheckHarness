@@ -49,7 +49,10 @@ def w1_run(tmp_path, results):
 
 
 def test_a_tool_only_run_passes_the_validator(tmp_path):
-    run, events, clusters = w1_run(tmp_path, w1_results())
+    results = w1_results()
+    # asserted here: a cluster without a CWE is refused when it is written (RecordInvalid), before any check below
+    assert [(r.cwe, r.cwe_bucket) for r in results if r.adapter == "rules:rls"] == [(("CWE-862",), "authz")]
+    run, events, clusters = w1_run(tmp_path, results)
 
     assert run.record["tool_results_ref"] is not None
     assert {e["event_type"] for e in events} >= {"tool_invocation_start", "tool_invocation_end"}

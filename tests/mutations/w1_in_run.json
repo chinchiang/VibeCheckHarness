@@ -58,6 +58,13 @@
       "k": "passes_the_validator"
     },
     {
+      "name": "#216: W1 reports a table without RLS under another CWE",
+      "file": "tools/vchlib/w1_toolresults.py",
+      "old": "_RLS_CWE = (\"CWE-862\",)",
+      "new": "_RLS_CWE = (\"CWE-79\",)",
+      "k": "passes_the_validator"
+    },
+    {
       "name": "#118: W1 reports a secret without its CWE",
       "file": "tools/vchlib/w1_toolresults.py",
       "old": "_SECRET_CWE = (\"CWE-798\",)",
