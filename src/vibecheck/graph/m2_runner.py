@@ -15,7 +15,7 @@ from ..gateway.client import DataClass
 from ..nodes.whitebox_llm import AgentBinding, WhiteboxLlmResult, run_m2_whitebox_pipeline
 from ..toolresult import ToolResult
 from .lgapi import END, START, Checkpointer, StateGraph
-from .runner import RunLedger, default_sqlite_checkpointer
+from .runner import _ledger_of, default_sqlite_checkpointer
 from .state import RunState
 
 
@@ -55,7 +55,7 @@ def build_m2_graph(
     captured: dict[str, WhiteboxLlmResult] = {}
 
     def node_run_init(state: RunState, _resume: Any) -> RunState:
-        ledger = RunLedger(state_dir, state.run_id)
+        ledger = _ledger_of(state_dir, state)
         ev_key = f"{state.run_id}:run_init"
         ledger.append_audit("run_created", ev_key, {"run_kind": state.run_kind, "repo_commit": state.repo_commit})
         audit_ids = list(state.audit_event_ids)
@@ -64,11 +64,10 @@ def build_m2_graph(
         updated = state.model_copy(
             update={"status": "RUNNING", "audit_event_ids": audit_ids, "updated_at": _utc_now()}
         )
-        ledger.write_snapshot(updated)
         return updated
 
     def node_m2_whitebox(state: RunState, _resume: Any) -> RunState:
-        ledger = RunLedger(state_dir, state.run_id)
+        ledger = _ledger_of(state_dir, state)
         wb_res = run_m2_whitebox_pipeline(
             gateway=gateway,
             max_cost_usd=max_cost_usd,
@@ -124,11 +123,10 @@ def build_m2_graph(
                 "updated_at": _utc_now(),
             }
         )
-        ledger.write_snapshot(updated)
         return updated
 
     def node_m2_finish(state: RunState, _resume: Any) -> RunState:
-        ledger = RunLedger(state_dir, state.run_id)
+        ledger = _ledger_of(state_dir, state)
         final_status = "WAITING_GATE" if state.status == "WAITING_GATE" else "COMPLETED"
         ev_key = f"{state.run_id}:m2_finish"
         ledger.append_audit("run_status_changed", ev_key, {"final_artifact_hash": state.final_artifact_hash})
@@ -138,7 +136,6 @@ def build_m2_graph(
         updated = state.model_copy(
             update={"status": final_status, "audit_event_ids": audit_ids, "updated_at": _utc_now()}
         )
-        ledger.write_snapshot(updated)
         return updated
 
     builder = StateGraph(RunState)
@@ -205,8 +202,9 @@ def run_m2_graph(
         created_at=now,
         updated_at=now,
     )
-    final_state: RunState = graph.invoke(initial_state, thread_id=run_id)
-    run_dir = RunLedger(state_dir, run_id).run_dir
+    ledger = _ledger_of(state_dir, initial_state)
+    final_state: RunState = graph.invoke(initial_state, thread_id=run_id, on_checkpoint=ledger.write_snapshot)
+    run_dir = ledger.run_dir
     return M2GraphRunResult(
         run_id=run_id,
         status=str(final_state.status),

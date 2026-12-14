@@ -1,0 +1,110 @@
+{
+ "tests": "tests/test_issue_214_run_record.py",
+ "mutations": [
+  {
+   "name": "#214 B1: a completed node's checkpoint is not passed on",
+   "file": "src/vibecheck/graph/lgapi.py",
+   "old": "                if on_checkpoint is not None:\n                    on_checkpoint(state)\n                if stop_after_node",
+   "new": "                if stop_after_node",
+   "k": "killed_after_any_checkpoint"
+  },
+  {
+   "name": "#214 B1: the checkpoint of an interrupt is not passed on",
+   "file": "src/vibecheck/graph/lgapi.py",
+   "old": "                    parent_id = cp.checkpoint_id\n                    if on_checkpoint is not None:\n                        on_checkpoint(state)\n",
+   "new": "                    parent_id = cp.checkpoint_id\n",
+   "k": "gate_an_abort"
+  },
+  {
+   "name": "#214 B1: the checkpoint of a kill switch is not passed on",
+   "file": "src/vibecheck/graph/lgapi.py",
+   "old": "                        if on_checkpoint is not None:\n                            on_checkpoint(state)\n                        return state",
+   "new": "                        return state",
+   "k": "kill_switch_seen"
+  },
+  {
+   "name": "#214 B1: start_run does not write the record at a checkpoint",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            initial,\n            thread_id=run_id,\n            durability=\"sync\",\n            stop_after_node=stop_after_node,\n            kill_check=ledger.read_kill_switch,\n            on_checkpoint=ledger.write_snapshot,",
+   "new": "            initial,\n            thread_id=run_id,\n            durability=\"sync\",\n            stop_after_node=stop_after_node,\n            kill_check=ledger.read_kill_switch,",
+   "k": "last_checkpoint_hashed"
+  },
+  {
+   "name": "#214 B1: resume_run does not write the record at a checkpoint",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            Command(resume=gate_record_id),\n            thread_id=run_id,\n            durability=\"sync\",\n            stop_after_node=stop_after_node,\n            kill_check=ledger.read_kill_switch,\n            on_checkpoint=ledger.write_snapshot,",
+   "new": "            Command(resume=gate_record_id),\n            thread_id=run_id,\n            durability=\"sync\",\n            stop_after_node=stop_after_node,\n            kill_check=ledger.read_kill_switch,",
+   "k": "gate_an_abort"
+  },
+  {
+   "name": "#214 B1: the ledger is opened under a made-up engagement",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    return RunLedger(state_dir, state.run_id, engagement_id=state.engagement_id,",
+   "new": "    return RunLedger(state_dir, state.run_id, engagement_id=\"eng-default\",",
+   "k": "every_audit_event"
+  },
+  {
+   "name": "#214 B1: a malformed engagement_id is not stopped",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if ENGAGEMENT_ID_RE.fullmatch(engagement_id) is None:",
+   "new": "    if False:",
+   "k": "malformed_engagement_id"
+  },
+  {
+   "name": "#214 B1: a run that has not ended is anchored as ended",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if countersigner is None or state.status not in TERMINAL_STATUSES:",
+   "new": "    if countersigner is None:",
+   "k": "has_not_ended"
+  },
+  {
+   "name": "#214 B1: the closing anchor has another reason",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "reason=\"run_end\", countersigner=countersigner)",
+   "new": "reason=\"run_completed\", countersigner=countersigner)",
+   "k": "that_ends_is_closed"
+  },
+  {
+   "name": "#214 B1: start_run does not close the run",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "final_state, rejected = _anchor_run_end(ledger, cp, final_state, countersigner)\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    return RunOperationResult(\n        ok=True,\n        run_id=run_id,\n        status=final_state.status,\n        exit_code=0,\n        message=f\"run {run_id} is",
+   "new": "final_state, rejected = _anchor_run_end(ledger, cp, final_state, None)\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    return RunOperationResult(\n        ok=True,\n        run_id=run_id,\n        status=final_state.status,\n        exit_code=0,\n        message=f\"run {run_id} is",
+   "k": "that_ends_is_closed"
+  },
+  {
+   "name": "#214 B1: resume_run does not close the run",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "final_state, rejected = _anchor_run_end(ledger, cp, final_state, countersigner)\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    return RunOperationResult(\n        ok=True,\n        run_id=run_id,\n        status=final_state.status,\n        exit_code=0,\n        message=f\"run {run_id} resumed",
+   "new": "final_state, rejected = _anchor_run_end(ledger, cp, final_state, None)\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    return RunOperationResult(\n        ok=True,\n        run_id=run_id,\n        status=final_state.status,\n        exit_code=0,\n        message=f\"run {run_id} resumed",
+   "k": "aborted_and_a_resumed"
+  },
+  {
+   "name": "#214 B1: abort_run does not close the run",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    updated, rejected = _anchor_run_end(ledger, cp, updated, countersigner)",
+   "new": "    updated, rejected = _anchor_run_end(ledger, cp, updated, None)",
+   "k": "aborted_and_a_resumed"
+  },
+  {
+   "name": "#214 B1: a refused anchor suspends the record but not the checkpoint",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            state=suspended,\n            parent_checkpoint_id=latest.checkpoint_id if latest else None,\n        )\n        ledger.write_snapshot(suspended)",
+   "new": "            state=state,\n            parent_checkpoint_id=latest.checkpoint_id if latest else None,\n        )\n        ledger.write_snapshot(suspended)",
+   "k": "refused_run_end"
+  },
+  {
+   "name": "#214 B1: a refused anchor does not suspend the run",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    suspended = state.model_copy(update={\"status\": \"SUSPENDED\", \"updated_at\": _now_iso()})\n    with cp.run_lock",
+   "new": "    suspended = state.model_copy(update={\"updated_at\": _now_iso()})\n    with cp.run_lock",
+   "k": "refused_run_end"
+  },
+  {
+   "name": "#214 B1: an anchor refused in a node throws away what the run had reached",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "ledger.read_snapshot() or initial, exc)",
+   "new": "initial, exc)",
+   "k": "inside_a_node"
+  }
+ ]
+}

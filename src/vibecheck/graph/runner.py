@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import os
 import sys
 from dataclasses import asdict, dataclass
@@ -44,6 +45,9 @@ from .state import (
     RunState,
     run_state_to_run_record,
 )
+
+
+ENGAGEMENT_ID_RE = re.compile(r"eng-[a-z0-9-]+")  # common.schema.json engagement_id
 
 
 def _now_iso() -> str:
@@ -193,7 +197,7 @@ class RunLedger:
         state_dir: Path,
         run_id: str,
         *,
-        engagement_id: str = "eng-default",
+        engagement_id: str,
         data_class: str = "C",
         countersigner: AnchorCountersigner | None = None,
     ) -> None:
@@ -389,6 +393,55 @@ class RunLedger:
         return dict(json.loads(p.read_text(encoding="utf-8")))
 
 
+def _ledger_of(state_dir: Path, state: RunState, countersigner: AnchorCountersigner | None = None) -> RunLedger:
+    """The ledger of a run, under the engagement and data class the run itself carries (#214: every audit event said
+    engagement_id "eng-default")."""
+    return RunLedger(state_dir, state.run_id, engagement_id=state.engagement_id, data_class=state.data_class,
+                     countersigner=countersigner)
+
+
+def open_run_ledger(state_dir: Path, run_id: str, *, countersigner: AnchorCountersigner | None = None) -> RunLedger | None:
+    """The ledger of a run that already has a run record, or None. The engagement comes from that record."""
+    path = Path(state_dir) / "runs" / run_id / "run.json"
+    if not path.exists():
+        return None
+    state = RunState.model_validate(json.loads(path.read_text(encoding="utf-8")))
+    return _ledger_of(state_dir, state, countersigner)
+
+
+def _anchor_run_end(
+    ledger: RunLedger, cp: Checkpointer, state: RunState, countersigner: AnchorCountersigner | None,
+) -> tuple[RunState, AnchorRejected | None]:
+    """Close a terminal run with the `run_end` anchor (03 section 13). Without a countersigner nothing is written: the
+    caller decides whether one is configured. A rejected anchor suspends the run, in the checkpoint and in the record."""
+    if countersigner is None or state.status not in TERMINAL_STATUSES:
+        return state, None
+    try:
+        ledger.anchor_audit(node="END", reason="run_end", countersigner=countersigner)
+    except AnchorRejected as exc:
+        return _suspend_on_rejected_anchor(ledger, cp, state, exc), exc
+    return state, None
+
+
+def _suspend_on_rejected_anchor(ledger: RunLedger, cp: Checkpointer, state: RunState, exc: AnchorRejected) -> RunState:
+    """Z3 refused an anchor: the run is SUSPENDED (03 section 13), in a checkpoint and in the run record alike."""
+    suspended = state.model_copy(update={"status": "SUSPENDED", "updated_at": _now_iso()})
+    with cp.run_lock(state.run_id):
+        latest = cp.get_latest(state.run_id)
+        cp.put(
+            thread_id=state.run_id,
+            node=state.current_node,
+            next_node=latest.next_node if latest else END,
+            state=suspended,
+            parent_checkpoint_id=latest.checkpoint_id if latest else None,
+        )
+        ledger.write_snapshot(suspended)
+    ledger.append_audit(
+        "anchor_rejected", f"{state.run_id}:anchor_rejected:{exc.reason}", {"reason": exc.reason, "detail": exc.detail}
+    )
+    return suspended
+
+
 def _key_file(state_dir: Path) -> Path:
     return Path(state_dir) / ".checkpoint.key"
 
@@ -431,7 +484,7 @@ def build_m1_graph(
     """Assemble the M1 skeleton StateGraph: START -> run_init -> G0a_engagement_check -> m1_finish -> END."""
 
     def node_run_init(state: RunState, _resume: Any) -> RunState:
-        ledger = RunLedger(state_dir, state.run_id)
+        ledger = _ledger_of(state_dir, state)
         ev_key = f"{state.run_id}:run_init"
         ledger.append_audit("run_created", ev_key, {"run_kind": state.run_kind, "repo_commit": state.repo_commit})
         audit_ids = list(state.audit_event_ids)
@@ -440,11 +493,10 @@ def build_m1_graph(
         updated = state.model_copy(
             update={"status": "RUNNING", "audit_event_ids": audit_ids, "updated_at": _now_iso()}
         )
-        ledger.write_snapshot(updated)
         return updated
 
     def node_g0a_engagement_check(state: RunState, resume_val: Any) -> RunState:
-        ledger = RunLedger(state_dir, state.run_id)
+        ledger = _ledger_of(state_dir, state)
         # Always verify engagement offline (G0a).
         res = verify_engagement(
             engagement_path,
@@ -517,11 +569,10 @@ def build_m1_graph(
                 "updated_at": _now_iso(),
             }
         )
-        ledger.write_snapshot(updated)
         return updated
 
     def node_m1_finish(state: RunState, _resume: Any) -> RunState:
-        ledger = RunLedger(state_dir, state.run_id)
+        ledger = _ledger_of(state_dir, state)
         artifact_payload = {
             "run_id": state.run_id,
             "engagement_id": state.engagement_id,
@@ -574,7 +625,6 @@ def build_m1_graph(
                 "updated_at": _now_iso(),
             }
         )
-        ledger.write_snapshot(updated)
         return updated
 
     sg = StateGraph(RunState)
@@ -621,6 +671,7 @@ def start_run(
     on_m1_finish: Callable[[RunState], None] | None = None,
     cas_root: Path | None = None,
     kek_provider: KekProvider | None = None,
+    countersigner: AnchorCountersigner | None = None,
 ) -> RunOperationResult:
     """Create and run an M1 orchestrated run (enforcing N-24 / D7 and G0a)."""
     # N-24 / D7: non-lane_a runs MUST be signed by a registered human.
@@ -657,6 +708,10 @@ def start_run(
     if not isinstance(eng_doc, dict):
         return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=3, message="engagement must be a YAML mapping")
     engagement_id = str(eng_doc.get("engagement_id", "eng-unknown"))
+    if ENGAGEMENT_ID_RE.fullmatch(engagement_id) is None:
+        # the run's audit events carry this id (#214), and an event with a malformed one cannot be written
+        return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=3,
+                                  message=f"engagement_id {engagement_id!r} is malformed")
     data_class_raw = str(eng_doc.get("data_class", "C"))
     data_class: Literal["P", "C"] = "P" if data_class_raw == "P" else "C"
 
@@ -689,7 +744,7 @@ def start_run(
         created_at=now,
         updated_at=now,
     )
-    ledger = RunLedger(state_dir, run_id)
+    ledger = _ledger_of(state_dir, initial, countersigner)
     try:
         final_state: RunState = graph.invoke(
             initial,
@@ -697,11 +752,11 @@ def start_run(
             durability="sync",
             stop_after_node=stop_after_node,
             kill_check=ledger.read_kill_switch,
+            on_checkpoint=ledger.write_snapshot,
         )
     except AnchorRejected as exc:
-        suspended = initial.model_copy(update={"status": "SUSPENDED", "updated_at": _now_iso()})
-        ledger.write_snapshot(suspended)
-        ledger.append_audit("anchor_rejected", f"{run_id}:anchor_rejected:{exc.reason}", {"reason": exc.reason, "detail": exc.detail})
+        # from the last checkpoint, not from the initial state: the record keeps what the run had reached (#214)
+        suspended = _suspend_on_rejected_anchor(ledger, cp, ledger.read_snapshot() or initial, exc)
         return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(exc), state=suspended.model_dump(mode="json"))
     except SignatureInvalid as exc:
         return RunOperationResult(ok=False, run_id=run_id, status="ABORTED", exit_code=4, message=str(exc))
@@ -710,6 +765,10 @@ def start_run(
     except IntegrityError as exc:
         return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
 
+    final_state, rejected = _anchor_run_end(ledger, cp, final_state, countersigner)
+    if rejected is not None:
+        return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(rejected),
+                                  state=final_state.model_dump(mode="json"))
     return RunOperationResult(
         ok=True,
         run_id=run_id,
@@ -728,8 +787,8 @@ def get_run_status(
     checkpointer: Checkpointer | None = None,
 ) -> RunOperationResult:
     """Inspect run status without mutating checkpoints (LG-03)."""
-    ledger = RunLedger(state_dir, run_id)
-    snap = ledger.read_snapshot()
+    ledger = open_run_ledger(state_dir, run_id)
+    snap = ledger.read_snapshot() if ledger is not None else None
     if snap is None and checkpointer is not None:
         cp = checkpointer.get_latest(run_id)
         if cp is not None:
@@ -758,11 +817,12 @@ def abort_run(
     allow_test_keys: bool = False,
     at: str | None = None,
     checkpointer: Checkpointer | None = None,
+    countersigner: AnchorCountersigner | None = None,
 ) -> RunOperationResult:
     """Set external kill switch and transition run to ABORTED (docs/08 §4.2)."""
-    ledger = RunLedger(state_dir, run_id)
-    snap = ledger.read_snapshot()
-    if snap is None:
+    ledger = open_run_ledger(state_dir, run_id, countersigner=countersigner)
+    snap = ledger.read_snapshot() if ledger is not None else None
+    if ledger is None or snap is None:
         return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=6, message=f"run {run_id!r} not found")
     if snap.status in TERMINAL_STATUSES:
         return RunOperationResult(
@@ -801,6 +861,10 @@ def abort_run(
         )
         ledger.write_snapshot(updated)
         ledger.append_audit("run_aborted", f"{run_id}:aborted", {"reason": reason, "signer": signer_id})
+    updated, rejected = _anchor_run_end(ledger, cp, updated, countersigner)
+    if rejected is not None:
+        return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(rejected),
+                                  state=updated.model_dump(mode="json"))
     return RunOperationResult(
         ok=True,
         run_id=run_id,
@@ -827,11 +891,12 @@ def resume_run(
     stop_after_node: str | None = None,
     require_gate_interrupt: bool = False,
     on_m1_finish: Callable[[RunState], None] | None = None,
+    countersigner: AnchorCountersigner | None = None,
 ) -> RunOperationResult:
     """Resume an interrupted/crashed/suspended/stopped run from its last synced checkpoint."""
-    ledger = RunLedger(state_dir, run_id)
-    snap = ledger.read_snapshot()
-    if snap is None:
+    ledger = open_run_ledger(state_dir, run_id, countersigner=countersigner)
+    snap = ledger.read_snapshot() if ledger is not None else None
+    if ledger is None or snap is None:
         return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=6, message=f"run {run_id!r} not found")
     if snap.status in TERMINAL_STATUSES:
         return RunOperationResult(
@@ -898,6 +963,7 @@ def resume_run(
             durability="sync",
             stop_after_node=stop_after_node,
             kill_check=ledger.read_kill_switch,
+            on_checkpoint=ledger.write_snapshot,
         )
     except SignatureInvalid as exc:
         return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=4, message=str(exc))
@@ -906,6 +972,10 @@ def resume_run(
     except IntegrityError as exc:
         return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
 
+    final_state, rejected = _anchor_run_end(ledger, cp, final_state, countersigner)
+    if rejected is not None:
+        return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(rejected),
+                                  state=final_state.model_dump(mode="json"))
     return RunOperationResult(
         ok=True,
         run_id=run_id,
