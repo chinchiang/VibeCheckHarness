@@ -277,9 +277,15 @@ def test_test_keys_are_refused_by_default(tmp_path):
     frank, real = Approver("frank", "app_owner", key("frank")), Ed25519PrivateKey.generate()
     for approver, z3, message in ((frank, real, "the key of approver frank is the published TEST ONLY key 'frank'"),
                                   (Approver("frank", "app_owner", real), key("z3_executor"), "z3_key is the published TEST ONLY key")):
-        with pytest.raises(ValueError, match=message):
+        try:
             decide_g1(run.root, run.writer, run.record, invariants=INVARIANTS, approvers=[approver], gate_record_id="GR-G1-gates",
                       opened_at=T2, at=T3, countersigner=run.z3(z3))
+        except ValueError as refused:
+            assert message in str(refused)
+        except Exception as exc:  # noqa: BLE001 -- e.g. the countersigner's own check (#216): that is past the key check
+            pytest.fail(f"G1 went past the TEST ONLY key check and stopped later: {exc!r}")
+        else:
+            pytest.fail("G1 took a TEST ONLY key without being asked to")
     assert [g["gate"] for g in run.record["gate_records"]] == ["G0a"]
 
 

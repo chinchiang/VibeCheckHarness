@@ -240,7 +240,7 @@ def test_g0a_reads_the_directory_the_run_was_started_with(tmp_path):
     claim_run(writer, record, person_id="alice", role="test_lead", key=key("alice"), at=T0, countersigner=z3, allow_test_keys=True)
     # the default directory now holds an engagement nobody signed: reading it would fail the gate
     default = root / "docs" / "examples" / "engagement.yaml"
-    default.write_text(default.read_text(encoding="utf-8").replace("engagement_id: ", "engagement_id: tampered-", 1), encoding="utf-8")
+    default.write_text(default.read_text(encoding="utf-8").replace("engagement_id: eng-", "engagement_id: eng-tampered-", 1), encoding="utf-8")
     gate_record = verify_g0a(root, writer, record, gate_record_id="GR-G0a-alt", opened_at=T0, at=T1, countersigner=z3,
                              allow_test_keys=True)
     assert gate_record["outcome"] == "VERIFIED" and gate_record["engagement_id"] == record["engagement_id"]
