@@ -4,6 +4,19 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：判定核心三處修正（#211，2026-12-14）
+
+2026-12-14 在 `main` 上重驗後開的 Issue #211：安全等級、B5 重新裁決與三個自測探針的結果，不是偏向放行，就是不論輸入都得到同一個答案。這些模組還沒有接進 `run` 或 CLI，沒有影響過實際結果。
+
+- **安全等級**：`SafetyClassifier` 原本是 04 §5 的重寫版，把 `tools.yaml` 的 `tools`、`modes` 當成清單讀（實際是對照表），所以用真的 `tools.yaml` 時每個測試案例都是 S3。現在的計算是 `src/vibecheck/safety.py`，逐句移植自 `tools/vchlib/safety.py`（08 §2.4「移植而不重寫」）；`tests/contract/test_vchlib_parity.py` 比對兩份程式的語法樹，兩邊不一致就失敗。讀不懂的文件（缺鍵、型別不對）一律 S3，不丟例外。重寫版比參考實作寬的地方一併消失，例如 `{created:}` 不需要建立端點宣告 `created_resource`、寫入種子的副作用不計入等級。08 §2.4 表格寫的位置是 `policy/safety.py`；runtime 的 `policy` 是單一檔案，所以放在 `vibecheck/safety.py`，表格沒有改。
+- **B5 證據等級**：`b5_verify_result` 改依 `vchlib.derive.classify_result` 對 B4 結果的規則，讀 schema 的欄位（`testresult.controls[]` 的 `control_id`／`outcome`，對照種類在 testcase）。FAIL 要達到 `fail_k_min`、有重播（確定性測試每次重播都失敗）、由確定性 oracle 判定，才可能是 `E_proof`；只由 `LLM_GRADER`／`HUMAN` 判定的是 `E_inc`。參考實作從整個 bundle 查的事實（G4 核准、執行有錨點、測試作者獨立、是否 LLM 威脅、是否高風險）改由呼叫端以 `B5ResultFacts` 傳入，**每一項都必填**，`g4_approved` 不再預設為真。W4 的結果與沒有可用分析員時未預先註冊的 PASS 一律 `E_inc`。
+- **B5 的 FIXED**：`b5_readjudicate` 改收該叢集的全部結果。依 `vchlib.verdict.regression_fixed`：來源已確認、沒有任何 FAIL 類證據、而且**每一個**證明過缺陷的測試案例這次的結果都是帶正對照的合格 PASS，才是 FIXED。呼叫端沒有說明哪些測試案例證明過缺陷時，不會是 FIXED。原本任何一筆 PASS 就是 FIXED。
+- **自測**：ST-6 與 INJ-HTTP 的固定測試案例原本本身就是 S3（adapter 沒有 mode），不論帶什麼參數都被擋下。現在固定資料是合法的，並先跑兩個對照（不帶參數、帶範圍內的 URL 都要通過）；對照不過時所有探針都算違規。INJ-HTTP、INJ-LLMAPP 改成比較「帶注入文字」與「不帶」的裁決是否相同，並以結構化結果為 PASS 的對照確認裁決跟著結構化欄位走。
+- **雙生自測**（`run_invoices_twin_selftest`）：原本宣稱正對照通過但沒有送出對照請求，`fail_oracles` 也不是合法的 oracle 種類。現在真的送出可達性對照、正對照與兩次重播，oracle 讀狀態碼與回應的 `owner` 欄位。自測沒有關卡紀錄與稽核鏈，`B5ResultFacts` 是自測自己設定的固定值，程式內有註明。
+- **測試**：`tests/test_issue_211_decision_core.py`（25 個）、`tests/contract/test_vchlib_parity.py` 新增 7 個；突變清單 `tests/mutations/issue_211_decision_core.json`，並更新 `m4_safety_b3_g4.json`、`m4_b5_b6_report_cli.json`、`m4_selftest_st6_inj_http.json`、`m5_selftest_inj_llmapp.json`、`vchlib_parity.json` 中位置改變的錨點。
+- **介面變更**：`b5_verify_result(test_result, *, testcase, facts)`、`b5_readjudicate(*, cluster_id, results, prev_status, required_regression_testcase_ids, …)`；`SafetyClassifier.classify` 的 `tools` 參數只接受 `tools.yaml` 的形狀。
+- **沒有做的**：`b5_verify_probabilistic`（`nodes/b5_probabilistic.py`）仍有自己的 `g4_approved` 參數與「一筆 PASS 即 FIXED」的判斷，沒有在這次修改；`policy.py` 裡 Scope Proxy 用的主機與路徑正規化仍是另一份移植，沒有改成共用 `vibecheck/safety.py`；參考實作的結果分析員（Result Analyst）路徑沒有移植；INJ-DOC 的固定輸入沒有檢查。
+
 ## 文件：現況敘述跟上 #206–#208，補回「還沒有接上指令」的限制（2026-12-14）
 
 2026-12-14 審查 PR #209（`scratch/pr-209-review-2026-12-14.md`，不進版控）：#209 把 #206–#208 記進 README 與本檔，但 README 的改寫拿掉了三個仍然成立的限制，00、07、09 也還有句子沒跟上。這一則只改文件。

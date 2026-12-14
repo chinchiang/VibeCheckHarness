@@ -51,10 +51,12 @@ from .b5_probabilistic import (
 )
 from .b5_readjudicate import (
     B5ReadjudicateResult,
+    B5ResultFacts,
     B5VerifyResult,
     RegressionTestStub,
     b5_readjudicate,
     b5_verify_result,
+    regression_fixed,
 )
 from .w4_local import (
     W4Status,
@@ -91,6 +93,7 @@ __all__ = [
     "B1ModelResult",
     "B2ThreatModelResult",
     "B5ReadjudicateResult",
+    "B5ResultFacts",
     "B5VerifyResult",
     "BudgetGuard",
     "ObservedEndpoint",
@@ -114,6 +117,7 @@ __all__ = [
     "evaluate_trial_oracles",
     "has_lockfile",
     "high_risk_boundary_crossings",
+    "regression_fixed",
     "required_trials_for_bound",
     "residual_rate_upper_bound",
     "rule_of_three_upper_bound",

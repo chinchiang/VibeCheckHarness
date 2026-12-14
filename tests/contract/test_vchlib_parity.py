@@ -3,7 +3,8 @@
 
 The same inputs go through both copies and must give the same result, so the two cannot drift apart silently.
 Ported so far: canonical (JCS and the content hashes), yamlstrict and jsonstrict (#100), crypto (#109), and the
-registry signature check with its time parsing (#111), the cluster fingerprint and rubric tables (#103), the G1 approval view of the invariants (#119), and the validator's format checks (#117).
+registry signature check with its time parsing (#111), the cluster fingerprint and rubric tables (#103), the G1 approval view of the invariants (#119), the validator's format checks (#117), and the safety-class
+computation with the oracle and probabilistic-tool tables B5 reads (#211).
 """
 
 import json
@@ -443,3 +444,51 @@ def test_both_copies_adjudicate_hypothesis_inputs_alike():
         assert trace_statuses(rt_out) == ref_adj.trace_statuses(ref_out)
 
     check()
+
+
+def test_the_safety_class_port_is_the_reference_code():
+    """#211: src/vibecheck/safety.py is tools/vchlib/safety.py below the module docstring, statement for statement. The
+    runtime had a rewrite of docs/04 section 5 that had drifted (the registry shape, created_resource, seed side
+    effects); an identical copy cannot drift without this test failing."""
+    import ast
+
+    def code(path):
+        tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
+        assert isinstance(tree.body[0], ast.Expr) and isinstance(tree.body[0].value, ast.Constant)   # the docstring
+        return ast.dump(ast.Module(body=tree.body[1:], type_ignores=[]))
+
+    assert code("src/vibecheck/safety.py") == code("tools/vchlib/safety.py")
+
+
+def test_the_runtime_has_one_toolkit_denylist():
+    from vchlib import safety as ref_safety
+
+    from vibecheck import config, safety
+
+    assert safety.TOOLKIT_DENYLIST == ref_safety.TOOLKIT_DENYLIST == config.TOOLKIT_DENYLIST
+
+
+@pytest.mark.parametrize("path", sorted((ROOT / "docs/schemas/examples").glob("testcase.*.json")), ids=lambda p: p.name)
+def test_both_copies_compute_the_safety_class_of_an_example_testcase_alike(path):
+    from vchlib import safety as ref_safety
+
+    from vibecheck import safety
+
+    roe, tools, manifest = (ref_yamlstrict.load((ROOT / "docs/examples" / name).read_text(encoding="utf-8"))
+                            for name in ("roe.yaml", "tools.yaml", "seed-manifest.yaml"))
+    testcase = ref_jsonstrict.loads(path.read_text(encoding="utf-8"))
+    assert safety.compute_safety_class(testcase, roe, tools, manifest) == ref_safety.compute_safety_class(testcase, roe, tools, manifest)
+
+
+def test_b5_reads_the_reference_oracle_and_probabilistic_tool_tables():
+    from vchlib import derive
+
+    import importlib
+
+    from vibecheck.aggregator import EVIDENCE_ORDER
+
+    b5 = importlib.import_module("vibecheck.nodes.b5_readjudicate")   # the package re-exports a function of this name
+
+    assert b5.ORACLE_TYPES == derive.ORACLE_TYPES and b5.DETERMINISTIC_ORACLES == derive.DETERMINISTIC_ORACLES
+    assert b5.PROBABILISTIC_TOOLS == derive.PROBABILISTIC_TOOLS
+    assert {"E_proof", "E_fail_u", "E_pass", "E_pass_weak", "E_inc"} == set(EVIDENCE_ORDER)

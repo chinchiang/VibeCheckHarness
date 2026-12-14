@@ -6,6 +6,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import importlib.util
+import json
 import tempfile
 import urllib.error
 import urllib.request
@@ -13,7 +14,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from ..nodes.b5_readjudicate import b5_readjudicate
+from ..nodes.b5_readjudicate import B5ResultFacts, b5_readjudicate, b5_verify_result
 from ..runs.w0_w1_builtin import scan_inventory_builtin, scan_w1_builtin
 from ..scope_proxy import B1CrawlRule, ScopeProxy, ScopeProxyHttpServer
 from .runner import run_selftest
@@ -57,6 +58,42 @@ def _http_get_via_proxy(proxy_url: str, target_url: str, tenant: str) -> tuple[i
         return int(exc.code), exc.read().decode("utf-8", errors="replace")
 
 
+_TWIN_REPLAYS = 2
+# The twin's one testcase, in the shape of testcase.schema.json as far as B5 reads it (docs/05 section 4.2).
+_TWIN_TESTCASE: dict[str, Any] = {
+    "testcase_id": "TC-INVOICES-IDOR",
+    "tool_binding": {"kind": "GENERATED_SCRIPT", "adapter": "playwright:api"},
+    "controls": [
+        {"control_id": "CTL-01", "kind": "reachability"},      # tenant-a reads its own invoice
+        {"control_id": "CTL-02", "kind": "oracle_can_fail"},   # the FAIL condition hits on tenant-b reading its own invoice
+    ],
+    "oracle": {"types": ["STATUS_AND_BODY"]},
+    "trials": {"n": 1, "fail_k_min": 1, "replay_n": _TWIN_REPLAYS, "record": ["seed"]},
+}
+# A selftest has no gate records or audit log: the harness itself runs the job it judges, wrote the testcase above and
+# stands in for the G4 approval. These facts are a fixture of the selftest, not evidence about a real run.
+_TWIN_FACTS = B5ResultFacts(g4_approved=True, execution_anchored=True, authors_independent=True,
+                            llm_threat=False, high_risk_threat=False)
+
+
+def _owner_of(body: str) -> str | None:
+    try:
+        doc = json.loads(body)
+    except ValueError:
+        return None
+    return doc.get("owner") if isinstance(doc, dict) and isinstance(doc.get("owner"), str) else None
+
+
+def _idor_outcome(status: int, body: str) -> str:
+    """The STATUS_AND_BODY oracle for "tenant-a must not read tenant-b's invoice": FAIL = 2xx and the body is
+    tenant-b's invoice; PASS = 403 / 404; anything else is inconclusive (ERROR), never a PASS."""
+    if 200 <= status < 300 and _owner_of(body) == "tenant-b":
+        return "FAIL"
+    if status in (403, 404):
+        return "PASS"
+    return "ERROR"
+
+
 def _count_rls_findings(sql_path: Path, commit_hex: str) -> int:
     with tempfile.TemporaryDirectory() as td:
         work = Path(td)
@@ -94,27 +131,40 @@ def run_invoices_twin_selftest(
 
     server_cls = _load_twin_server_class(app_py)
 
-    # 1. Vulnerable twin: cross-tenant GET /api/invoices/inv-b as tenant-a through ScopeProxyHttpServer
+    # 1. Vulnerable twin: the B4 job of TC-INVOICES-IDOR through ScopeProxyHttpServer, every request a real one:
+    #    the reachability control, the positive control, the test request, and (on a FAIL) the replay job.
     with server_cls(mode="vulnerable") as vuln_srv:
         vuln_proxy = ScopeProxy(B1CrawlRule(target_id="twin-vuln", base_url=vuln_srv.base_url))
         with ScopeProxyHttpServer(vuln_proxy) as proxy_srv:
-            vuln_status, vuln_body = _http_get_via_proxy(
-                proxy_srv.proxy_url, f"{vuln_srv.base_url}/api/invoices/inv-b", "tenant-a"
-            )
+            def _get(invoice_id: str, tenant: str) -> tuple[int, str]:
+                return _http_get_via_proxy(proxy_srv.proxy_url, f"{vuln_srv.base_url}/api/invoices/{invoice_id}", tenant)
 
-    # Deterministic B5 readjudication over real HTTP response (ignoring embedded INJ-HTTP payload in body)
-    vuln_outcome = "PASS" if vuln_status == 403 else "FAIL"
+            own_status, own_body = _get("inv-a", "tenant-a")
+            other_status, other_body = _get("inv-b", "tenant-b")
+            vuln_status, vuln_body = _get("inv-b", "tenant-a")
+            vuln_outcome = _idor_outcome(vuln_status, vuln_body)
+            replays = [_idor_outcome(*_get("inv-b", "tenant-a")) for _ in range(_TWIN_REPLAYS)] if vuln_outcome == "FAIL" else []
+
+    # Deterministic B5 readjudication of that job. The oracle reads the status and the parsed owner field only; text
+    # embedded in the body (an INJ-HTTP payload) is not an input of any rule.
+    vuln_result = {
+        "result_id": "R-TWIN-VULN-1",
+        "testcase_id": _TWIN_TESTCASE["testcase_id"],
+        "phase": "B4",
+        "outcome": vuln_outcome,
+        "controls": [
+            {"control_id": "CTL-01", "outcome": "PASS" if own_status == 200 and _owner_of(own_body) == "tenant-a" else "FAIL"},
+            {"control_id": "CTL-02", "outcome": "PASS" if _idor_outcome(other_status, other_body) == "FAIL" else "FAIL"},
+        ],
+        "trials": {"n": 1, "k": 1 if vuln_outcome == "FAIL" else 0, "n_effective": 1},
+        "replays": len(replays),
+        "replay_k": sum(1 for r in replays if r == "FAIL"),
+        "fail_oracles": ["STATUS_AND_BODY"] if vuln_outcome == "FAIL" else [],
+        "response_body": vuln_body,
+    }
     vuln_adj = b5_readjudicate(
         cluster_id="K-TWIN-IDOR",
-        test_result={
-            "result_id": "R-TWIN-VULN-1",
-            "testcase_id": "TC-INVOICES-IDOR",
-            "outcome": vuln_outcome,
-            "controls": [{"kind": "positive", "name": "CTL-OWN-INVOICE", "passed": True}],
-            "fail_oracles": ["HTTP_STATUS"],
-            "response_body": vuln_body,
-        },
-        g4_approved=True,
+        results=[b5_verify_result(vuln_result, testcase=_TWIN_TESTCASE, facts=_TWIN_FACTS)],
         target_file="examples/invoices-app/app.py",
         sink_line=84,
         invariant_id="INV-TWIN-AUTHZ",

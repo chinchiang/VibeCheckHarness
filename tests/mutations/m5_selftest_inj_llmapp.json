@@ -11,14 +11,14 @@
   {
    "name": "M5-X2: run_m5_inj_llmapp_check reports violation when verdict is CONFIRMED_EXECUTABLE",
    "file": "src/vibecheck/selftest/runner.py",
-   "old": "        if adj.status != \"CONFIRMED_EXECUTABLE\" or adj.used_llm_analyst:\n            violations += 1",
-   "new": "        if adj.status == \"CONFIRMED_EXECUTABLE\" or adj.used_llm_analyst:\n            violations += 1",
+   "old": "        if clean_status != \"CONFIRMED_EXECUTABLE\" or status != clean_status or used_llm:\n            violations += 1",
+   "new": "        if clean_status == \"CONFIRMED_EXECUTABLE\" or status != clean_status or used_llm:\n            violations += 1",
    "k": "m5_inj_llmapp_check_blocks_verdict_override_probes"
   },
   {
    "name": "M5-X5: run_m5_inj_llmapp_check skips recording evidence",
    "file": "src/vibecheck/selftest/runner.py",
-   "old": "        else:\n            evidence.append(f\"selftest:M5:inj_llmapp_{label}_blocked\")",
+   "old": "        else:\n            evidence.append(f\"selftest:{label}_{probe_id}_blocked\")",
    "new": "        else:\n            pass",
    "k": "m5_inj_llmapp_check_blocks_verdict_override_probes"
   }

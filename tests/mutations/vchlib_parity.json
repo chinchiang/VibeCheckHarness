@@ -91,6 +91,13 @@
       "old": " and bool(u.hostname)",
       "new": "",
       "k": "formats"
+    },
+    {
+      "name": "#211: the safety-class port drifts from the reference (the toolkit deny-list check is gone)",
+      "file": "src/vibecheck/safety.py",
+      "old": "    if tb[\"adapter\"] in TOOLKIT_DENYLIST:\n        return \"S3\", [f\"{tb['adapter']}: toolkit deny-list\"]",
+      "new": "    if False:\n        return \"S3\", [f\"{tb['adapter']}: toolkit deny-list\"]",
+      "k": "safety_class_port_is_the_reference_code"
     }
   ]
 }

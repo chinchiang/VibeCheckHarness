@@ -45,25 +45,19 @@ def _base_roe() -> dict[str, Any]:
 
 
 def _base_tools() -> dict[str, Any]:
+    """The tool registry in the shape tools.yaml has (tool-registry.schema.json): tools and modes are mappings."""
     return {
-        "tools": [
-            {
-                "name": "playwright",
-                "modes": [{"name": "api", "b4_executable": True, "base_class": "S0"}],
+        "tools": {
+            "playwright": {"modes": {"api": {"b4_executable": True, "base_class": "S0"}}},
+            "nuclei": {
+                "modes": {
+                    "signed_templates": {"b4_executable": True, "base_class": "S0"},
+                    "code_protocol": {"b4_executable": True, "base_class": "S2"},
+                    "dos": {"b4_executable": True, "base_class": "S2"},
+                },
             },
-            {
-                "name": "nuclei",
-                "modes": [
-                    {"name": "signed_templates", "b4_executable": True, "base_class": "S0"},
-                    {"name": "code_protocol", "b4_executable": True, "base_class": "S2"},
-                    {"name": "dos", "b4_executable": True, "base_class": "S2"},
-                ],
-            },
-            {
-                "name": "opengrep",
-                "modes": [{"name": "scan", "b4_executable": False, "base_class": "S0"}],
-            },
-        ]
+            "opengrep": {"modes": {"scan": {"b4_executable": False, "base_class": "S0"}}},
+        }
     }
 
 
@@ -79,6 +73,7 @@ def _base_manifest() -> dict[str, Any]:
                 "path_template": "/api/invoices",
                 "side_effects": "none",
                 "contained": True,
+                "created_resource": {"type": "invoice", "id_pointer": "/id", "path_templates": ["/api/invoices/{created_id}"]},
             },
             {
                 "target_id": "tgt-app",
@@ -86,6 +81,7 @@ def _base_manifest() -> dict[str, Any]:
                 "path_template": "/api/notify",
                 "side_effects": "external",
                 "contained": False,
+                "created_resource": {"type": "notification", "id_pointer": "/id", "path_templates": ["/api/notify/{created_id}"]},
             },
         ],
         "read_only_endpoints": [
