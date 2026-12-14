@@ -4,6 +4,16 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：機率型 B5 改用同一套判定規則（#211，2026-12-14）
+
+PR #215 之後，`nodes/b5_probabilistic.py` 的 `b5_verify_probabilistic` 仍自己決定證據等級與 FIXED，而且比參考規則寬。它沒有接進 `run` 或 CLI。
+
+- **只留一份規則**：`b5_verify_probabilistic` 把 trial 結果寫成 testresult／testcase 的形狀，交給 `b5_verify_result` 與 `regression_fixed`（`nodes/b5_readjudicate.py`）。試驗次數、上界與摘要句子的計算不變。
+- **不再假設任何事實**：`g4_approved`、`high_risk` 兩個參數移除，改為必填的 `facts: B5ResultFacts`（高風險取 `facts.high_risk_threat`）；`controls_passed`、`positive_control_passed` 不再有預設值；新增必填的 `replays`、`replay_k`。
+- **行為改變**：沒有重播的 FAIL 是 `E_inc`（原本是 `E_proof`）；未在 G4 核准或作者不獨立時，FAIL 是 `E_fail_u`、PASS 是 `E_inc`（原本是 `E_proof`／`E_pass`）；沒有錨定執行紀錄的結果是 `E_inc`；FIXED 需要 `required_regression_testcase_ids` 指明的每個測試案例都有合格 PASS（原本一筆 PASS 即 FIXED）。被判 `E_inc` 的 PASS／FAIL，摘要句子會附上原因。
+- **測試**：`tests/test_m5_probabilistic_example_b.py` 新增 9 個（共 12 個）；`tests/mutations/m5_probabilistic_example_b.json` 新增 11 項。
+- **沒有做的**（#211 仍未完成的部分）：`policy.py` 的 Scope Proxy 正規化仍是另一份移植；結果分析員（Result Analyst）路徑沒有移植；INJ-DOC 的固定輸入沒有逐一檢查；08 §2.4 表格的檔案位置沒有改。
+
 ## 測試：每週全清單突變檢查的 5 項 VERIFY（#216，2026-12-14）
 
 2026-12-14 的每週 `all-lists`（`.github/workflows/mutations.yml`）在 `main` 上有 5 項 `VERIFY`。沒有程式缺陷：`9268c95`（寫入前驗證紀錄）與 `85b6a91`（副簽器狀態檔完整性檢查）加入後，突變後的程式在走到測試的斷言之前就先丟出別的例外。這一則只改測試與突變清單。

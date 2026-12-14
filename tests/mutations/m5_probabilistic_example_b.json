@@ -35,6 +35,83 @@
    "old": "    elif n_effective < min_n:\n        outcome = \"INVALID\"",
    "new": "    elif False:\n        outcome = \"INVALID\"",
    "k": "probabilistic_guards_require_model_version_and_high_risk_min_trials"
+  },
+  {
+   "name": "#211: the probabilistic path decides E_proof by itself again",
+   "file": "src/vibecheck/nodes/b5_probabilistic.py",
+   "old": "    evidence_class = verified.evidence_class\n",
+   "new": "    evidence_class = verified.evidence_class\n    evidence_class = \"E_proof\" if outcome == \"FAIL\" else evidence_class\n",
+   "k": "fail_nobody_replayed"
+  },
+  {
+   "name": "#211: a probabilistic PASS is E_pass whatever the facts say",
+   "file": "src/vibecheck/nodes/b5_probabilistic.py",
+   "old": "    evidence_class = verified.evidence_class\n",
+   "new": "    evidence_class = verified.evidence_class\n    evidence_class = \"E_pass\" if outcome == \"PASS\" else evidence_class\n",
+   "k": "preregistered_interpretation"
+  },
+  {
+   "name": "#211: the replay count is not passed on",
+   "file": "src/vibecheck/nodes/b5_probabilistic.py",
+   "old": "        \"replays\": replays,\n",
+   "new": "        \"replays\": max(replays, 1),\n",
+   "k": "fail_nobody_replayed"
+  },
+  {
+   "name": "#211: the caller's facts are replaced by approving ones",
+   "file": "src/vibecheck/nodes/b5_probabilistic.py",
+   "old": "    verified = b5_verify_result(test_result, testcase=testcase, facts=facts)",
+   "new": "    verified = b5_verify_result(test_result, testcase=testcase, facts=B5ResultFacts(True, True, True, facts.llm_threat, facts.high_risk_threat))",
+   "k": "preregistered_interpretation"
+  },
+  {
+   "name": "#211: execution_anchored is assumed",
+   "file": "src/vibecheck/nodes/b5_probabilistic.py",
+   "old": "    verified = b5_verify_result(test_result, testcase=testcase, facts=facts)",
+   "new": "    verified = b5_verify_result(test_result, testcase=testcase, facts=B5ResultFacts(facts.g4_approved, True, facts.authors_independent, facts.llm_threat, facts.high_risk_threat))",
+   "k": "never_ran"
+  },
+  {
+   "name": "#211: the positive control is reported as passed",
+   "file": "src/vibecheck/nodes/b5_probabilistic.py",
+   "old": "\"outcome\": \"PASS\" if positive_control_passed else \"FAIL\"}",
+   "new": "\"outcome\": \"PASS\"}",
+   "k": "without_a_positive_control"
+  },
+  {
+   "name": "#211: one PASS is FIXED whatever testcases proved the defect",
+   "file": "src/vibecheck/nodes/b5_probabilistic.py",
+   "old": "    is_regression_fixed = regression_fixed([verified], prev_status=prev_status,\n                                           required_testcase_ids=required_regression_testcase_ids)\n",
+   "new": "    is_regression_fixed = prev_status in (\"CONFIRMED_EXECUTABLE\", \"CONFIRMED_CORROBORATED\") and evidence_class == \"E_pass\"\n",
+   "k": "fixed_needs_the_testcases"
+  },
+  {
+   "name": "#211: g4_approved is a parameter with a default again",
+   "file": "src/vibecheck/nodes/b5_probabilistic.py",
+   "old": "    facts: B5ResultFacts,\n    replays: int,\n",
+   "new": "    facts: B5ResultFacts,\n    replays: int,\n    g4_approved: bool = True,\n",
+   "k": "no_fact_that_raises"
+  },
+  {
+   "name": "#211: replays default to 1",
+   "file": "src/vibecheck/nodes/b5_probabilistic.py",
+   "old": "    replays: int,\n    replay_k: int,\n",
+   "new": "    replays: int = 1,\n    replay_k: int = 1,\n",
+   "k": "no_fact_that_raises"
+  },
+  {
+   "name": "#211: a standard-risk PASS needs no minimum number of trials",
+   "file": "src/vibecheck/nodes/b5_probabilistic.py",
+   "old": "    min_n = HIGH_RISK_MIN_TRIALS if high_risk else STANDARD_MIN_TRIALS",
+   "new": "    min_n = HIGH_RISK_MIN_TRIALS if high_risk else 1",
+   "k": "standard_risk_pass_needs_30"
+  },
+  {
+   "name": "#211: the testcase is not stated as probabilistic",
+   "file": "src/vibecheck/nodes/b5_probabilistic.py",
+   "old": "\"record\": [\"target_model\"]}",
+   "new": "\"record\": []}",
+   "k": "probabilistic_whatever_its_threat"
   }
  ]
 }
