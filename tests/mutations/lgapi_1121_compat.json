@@ -1,0 +1,68 @@
+{
+ "tests": "tests/test_lgapi_1121_compat.py",
+ "mutations": [
+  {
+   "name": "#214 C: the SQLite metadata always says encrypted",
+   "file": "src/vibecheck/graph/lgapi.py",
+   "old": "            conn.commit()\n            if write_metadata:\n                meta = build_checkpoint_metadata(\n                    checkpoint_id=checkpoint_id,\n                    parent_checkpoint_id=parent_checkpoint_id,\n                    node=node,\n                    state=state,\n                    state_sha256=state_sha,\n                    created_at=created_at,\n                    encrypted=self._encrypted,",
+   "new": "            conn.commit()\n            if write_metadata:\n                meta = build_checkpoint_metadata(\n                    checkpoint_id=checkpoint_id,\n                    parent_checkpoint_id=parent_checkpoint_id,\n                    node=node,\n                    state=state,\n                    state_sha256=state_sha,\n                    created_at=created_at,\n                    encrypted=True,",
+   "k": "metadata_says_whether and sqlite"
+  },
+  {
+   "name": "#214 C: the repaired SQLite metadata always says encrypted",
+   "file": "src/vibecheck/graph/lgapi.py",
+   "old": "cp.created_at,\n                        encrypted=self._encrypted,",
+   "new": "cp.created_at,\n                        encrypted=True,",
+   "k": "metadata_says_whether and sqlite"
+  },
+  {
+   "name": "#214 C: a record that is behind its checkpoint is left as it is",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if latest.state_sha256 == state_content_hash(snap):\n        return snap\n    if write:",
+   "new": "    if latest.state_sha256 is not None:\n        return snap\n    if write:",
+   "k": "killed_at_any_checkpoint and sqlite"
+  },
+  {
+   "name": "#214 C: the newer state is used but not written to run.json",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if write:\n        ledger.write_snapshot(state)\n    return state",
+   "new": "    return state",
+   "k": "abort_sees and sqlite"
+  },
+  {
+   "name": "#214 C: start_run writes no record before the first checkpoint",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    ledger.write_snapshot(initial)  # the run exists from here on, whatever happens before its first checkpoint\n",
+   "new": "",
+   "k": "before_its_first_checkpoint and sqlite"
+  },
+  {
+   "name": "#214 C: the side effect of m1_finish runs again after a kill",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if executed and on_m1_finish is not None:",
+   "new": "        if on_m1_finish is not None:",
+   "k": "killed_at_any_checkpoint and sqlite"
+  },
+  {
+   "name": "#214 C: a gate record of another run is accepted",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if gate_record.get(\"run_id\") != expected_run_id:",
+   "new": "    if False:",
+   "k": "missing_or_unsigned and sqlite"
+  },
+  {
+   "name": "#214 C: a missing gate record is accepted",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if not isinstance(gate_record, dict):\n        raise SignatureInvalid(\"signature_invalid: external gate record missing\")",
+   "new": "    if not isinstance(gate_record, dict):\n        return",
+   "k": "missing_or_unsigned and sqlite"
+  },
+  {
+   "name": "#214 C: a gate id found in the checkpoint is trusted without its record",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if gate_record_id is not None:\n            rec = ledger.load_gate_record(gate_record_id)",
+   "new": "        if gate_record_id is not None and gate_record_id not in state.gate_records.values():\n            rec = ledger.load_gate_record(gate_record_id)",
+   "k": "forged_in_the_database and sqlite"
+  }
+ ]
+}

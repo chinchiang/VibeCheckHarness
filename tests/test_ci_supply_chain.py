@@ -54,6 +54,26 @@ def test_every_pinned_requirement_carries_a_hash(lh, name):
     assert lh.render(lh.parse(text)) == text                  # the file is exactly what the tool writes
 
 
+def test_the_postgres_driver_is_hashed_and_its_job_cannot_skip(lh):
+    """Issue #214: the checkpointer tests run on a real PostgreSQL in their own job. The driver is pinned like every
+    other requirement, it stays out of the validator's requirements, and the job fails where the tests would skip."""
+    text = (ROOT / "requirements-pg.txt").read_text(encoding="utf-8")
+    assert lh.problems(text) == []
+    pins = {e["name"]: e for e in lh.parse(text) if "name" in e}
+    assert sorted(pins) == ["psycopg", "psycopg-binary"] and all(e["hashes"] for e in pins.values())
+    assert lh.render(lh.parse(text)) == text
+    assert "psycopg" not in (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    assert "psycopg" not in (ROOT / "requirements.lock").read_text(encoding="utf-8")
+    job = workflow("validate.yml")["jobs"]["postgres"]
+    assert job["env"]["VCH_REQUIRE_POSTGRES"] == "1" and job["env"]["VCH_TEST_POSTGRES_DSN"].startswith("postgresql://")
+    steps = [str(s.get("run", "")) for s in job["steps"]]
+    assert "services" not in job and "container" not in job              # no image to pin
+    assert any("tools/lock_hashes.py --check" in c and "requirements-pg.txt" in c for c in steps)
+    assert any("pytest" in c and "tests/test_lgapi_1121_compat.py" in c for c in steps)
+    sources = "".join(p.read_text(encoding="utf-8") for d in ("src", "tools") for p in (ROOT / d).rglob("*.py"))
+    assert "import psycopg" not in sources
+
+
 def test_a_pin_without_a_hash_is_reported(lh):
     assert lh.problems("a==1.0\nb==2.0 \\\n    --hash=sha256:" + "0" * 64 + "\n") == ["a==1.0: no --hash line"]
     assert lh.problems("# only a comment\n") == ["no pinned requirement"]
@@ -78,7 +98,8 @@ def test_ci_installs_every_requirement_file_with_require_hashes():
                     seen += 1
                     assert "--require-hashes" in line, (name, line)
     assert seen >= 7
-    assert any("tools/lock_hashes.py --check requirements.lock requirements-dev.txt" in c for c in runs(workflow("validate.yml")))
+    validate = [s["run"] for s in workflow("validate.yml")["jobs"]["validate"]["steps"] if "run" in s]    # this job, not another's
+    assert any("tools/lock_hashes.py --check requirements.lock requirements-dev.txt" in c for c in validate)
 
 
 def test_a_dependency_only_some_platforms_need_must_be_pinned(lh):

@@ -17,3 +17,12 @@ status: accepted
 - `docs/evidence/langgraph-spike-2026-12-11.md`（驗證外部 `langgraph` 套件）的結論**不再直接套用**於自建 `lgapi`；取而代之的是新增 `tests/test_lgapi_1121_compat.py`，直接在自建 `vibecheck.graph.lgapi` 上驗證 §11.21 的決定性案例（`LG-02`、`LG-03`、`LG-05`、`LG-06`、`LG-07`、`LG-09`、`LG-13`、`LG-15`）與關鍵合約（`LG-01`、`LG-04`、`LG-10`、`LG-11`、`LG-12`、`LG-14`），並納入每次 PR 的 12 項 CI 驗證。
 - `docs/08-implementation-spec.md` §11.21 原文作為歷史原型關卡紀錄保留不動（避免破壞既有 `tests/test_langgraph_spike.py` 與 `tests/mutations/langgraph_spike.json` 契約）；本 ADR 作為現行架構決策的權威紀錄。
 - 未來若因多執行緒分散式圖編排需求決定切回外部 `langgraph`，須另立新 ADR 並完成 `pyproject.toml` hash-lock 與 `licenses.yaml` 審查。
+
+## 2026-12-15 更新：相容測試的涵蓋範圍（#214 第 2 項）
+
+到 2026-12-14 為止，`tests/test_lgapi_1121_compat.py` 只在 `SqliteCheckpointer` 上執行，`PostgresCheckpointer` 只對假的連線物件測過，LG-05 沒有測試，「當機」是以 `stop_after_node` 模擬。現在：
+
+- 與 checkpointer 有關的案例（LG-04、LG-05、LG-07、LG-09、LG-10、LG-11、LG-15）對兩種 checkpointer 參數化。PostgreSQL 那一半在環境變數 `VCH_TEST_POSTGRES_DSN` 指向資料庫時執行，否則略過；CI 的 `postgres` job 設 `VCH_REQUIRE_POSTGRES=1`，略過會變成失敗。
+- LG-15 與 LG-07 以真的被 kill 的子行程執行（每個節點的 checkpoint 提交前、後各一次）。
+- 第一個 checkpoint 之前被 kill 的 run **不能 resume**（結束碼 8）：沒有任何持久化的狀態，而 `run.json` 本身不是可以據以啟動 run 的授權依據（N-24）。
+- 仍然沒有涵蓋：LG-08（不在決定性案例內）；LG-06 的兩個寫入者同時操作只驗了 advisory lock 的互斥，沒有並行的 `submit`；PostgreSQL 上的唯讀帳號（LG-03）。

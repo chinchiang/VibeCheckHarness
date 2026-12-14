@@ -4,7 +4,12 @@
 from __future__ import annotations
 
 import json
+import os
+import signal
 import sqlite3
+import subprocess
+import sys
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -16,19 +21,28 @@ from vibecheck.graph import (
     START,
     Command,
     EncryptedSerializer,
+    PostgresCheckpointer,
     RunLedger,
     RunState,
     Send,
     SqliteCheckpointer,
     StateGraph,
     StrictJsonSerializer,
+    abort_run,
     build_checkpoint_metadata,
     generate_checkpoint_key,
+    get_run_status,
     interrupt,
     migrate_state_dict,
+    open_run_ledger,
     pg_advisory_lock_key,
+    resume_run,
+    start_run,
     state_content_hash,
 )
+from vibecheck.graph.state import run_record_content_hash
+from vibecheck.keys import crypto
+from vibecheck.keys.canonical import signing_payload
 
 
 def _sample_state(run_id: str = "run-lgapi-001", status: str = "RUNNING") -> RunState:
@@ -197,3 +211,393 @@ def test_lg13_lg14_lg15_idempotency_migration_and_adr_present(tmp_path: Path) ->
     ledger.write_snapshot(st)
     snap_data: dict[str, Any] = json.loads(ledger.snapshot_path.read_text(encoding="utf-8"))
     assert state_content_hash(st) == state_content_hash(snap_data)
+
+
+# ====================================================================================================================
+# Both checkpointers (issue #214, item 2). Until 2026-12-15 everything above ran on SqliteCheckpointer only, the
+# PostgresCheckpointer had only ever met a fake connection, LG-05 was missing and a "crash" was `stop_after_node`.
+#
+# The PostgreSQL half runs when VCH_TEST_POSTGRES_DSN names a database (psycopg, requirements-pg.txt) and is skipped
+# otherwise; with VCH_REQUIRE_POSTGRES=1 (the CI job) a missing DSN, driver or server is a failure, not a skip.
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "docs" / "examples"
+ALICE_KEY = ROOT / "tests" / "fixtures" / "TEST_ONLY_private_keys" / "alice.TEST_ONLY.pem"
+AT = "2026-10-15T12:00:00Z"
+PG_DSN_ENV, PG_REQUIRED_ENV = "VCH_TEST_POSTGRES_DSN", "VCH_REQUIRE_POSTGRES"
+NODES = ("run_init", "G0a_engagement_check", "m1_finish")
+
+
+class Store:
+    """One checkpoint store, opened as often as a test needs: every `open()` is a new connection, as a new process
+    would make. Thread ids carry a random suffix, because a PostgreSQL database outlives the test."""
+
+    def __init__(self, kind: str, tmp_path: Path) -> None:
+        self.kind, self.tmp_path = kind, tmp_path
+        self.key = generate_checkpoint_key()
+        self.suffix = uuid.uuid4().hex[:10]
+        self.threads: set[str] = set()
+        self._connections: list[Any] = []
+
+    def thread(self, name: str) -> str:
+        thread_id = f"{name}-{self.suffix}"
+        self.threads.add(thread_id)
+        return thread_id
+
+    def connect(self) -> Any:
+        if self.kind == "sqlite":
+            connection = sqlite3.connect(self.tmp_path / "checkpoints.sqlite")
+        else:
+            import psycopg
+
+            connection = psycopg.connect(os.environ[PG_DSN_ENV])
+        self._connections.append(connection)
+        return connection
+
+    def open(self, *, encrypted: bool = True) -> Any:
+        key = self.key if encrypted else None
+        if self.kind == "sqlite":
+            return SqliteCheckpointer(self.tmp_path / "checkpoints.sqlite", encryption_key=key)
+        checkpointer = PostgresCheckpointer(self.connect(), encryption_key=key)
+        checkpointer.setup()
+        return checkpointer
+
+    def execute(self, sql: str, params: tuple[Any, ...]) -> None:
+        """`sql` is written for PostgreSQL (vch_checkpoints, %s); the SQLite spelling is derived from it."""
+        connection = self.connect()
+        if self.kind == "sqlite":
+            sql = sql.replace("vch_checkpoints", "checkpoints").replace("%s", "?")
+        cursor = connection.cursor()
+        cursor.execute(sql, params)
+        connection.commit()
+
+    def child_config(self) -> dict[str, Any]:
+        return {"kind": self.kind, "key": self.key.hex(), "db": str(self.tmp_path / "checkpoints.sqlite"),
+                "dsn": os.environ.get(PG_DSN_ENV)}
+
+    def close(self) -> None:
+        try:
+            if self.kind == "postgres" and self.threads:
+                cleaner = self.open()
+                for thread_id in self.threads:
+                    cleaner.delete_thread(thread_id)
+        finally:
+            for connection in self._connections:
+                connection.close()
+
+
+def postgres_unavailable() -> str | None:
+    if not os.environ.get(PG_DSN_ENV):
+        return f"{PG_DSN_ENV} is not set"
+    try:
+        import psycopg
+    except ImportError:
+        return "psycopg is not installed (requirements-pg.txt)"
+    try:
+        psycopg.connect(os.environ[PG_DSN_ENV], connect_timeout=5).close()
+    except psycopg.Error as exc:
+        return f"cannot connect to {PG_DSN_ENV}: {type(exc).__name__}"
+    return None
+
+
+@pytest.fixture(params=["sqlite", "postgres"])
+def store(request, tmp_path):
+    if request.param == "postgres":
+        reason = postgres_unavailable()
+        if reason is not None:
+            if os.environ.get(PG_REQUIRED_ENV) == "1":
+                pytest.fail(f"{PG_REQUIRED_ENV}=1 but {reason}")
+            pytest.skip(reason)
+    opened = Store(request.param, tmp_path)
+    yield opened
+    opened.close()
+
+
+def run_arguments(state_dir: Path, run_id: str, **more: Any) -> dict[str, Any]:
+    return {"state_dir": state_dir, "run_id": run_id, "engagement_path": EXAMPLES / "engagement.yaml",
+            "key_registry_path": EXAMPLES / "key-registry.yaml", "toolkit_path": EXAMPLES / "toolkit.yaml",
+            "allow_test_keys": True, "at": AT, **more}
+
+
+def start(state_dir: Path, run_id: str, **more: Any) -> Any:
+    return start_run(**run_arguments(state_dir, run_id, repo_path=state_dir, repo_commit="a" * 40, signer_id="alice",
+                                     signer_key_path=ALICE_KEY, **more))
+
+
+def audit_types(state_dir: Path, run_id: str) -> list[str]:
+    path = state_dir / "runs" / run_id / "audit.jsonl"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    return [json.loads(line)["event_type"] for line in lines if line.strip()]
+
+
+def record_hash(state_dir: Path, run_id: str) -> str | None:
+    path = state_dir / "runs" / run_id / "run.json"
+    return run_record_content_hash(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else None
+
+
+def signed_gate_record(run_id: str, gate_record_id: str) -> dict[str, Any]:
+    private = crypto.load_private_pem(ALICE_KEY)
+    body = {"gate_record_id": gate_record_id, "run_id": run_id, "gate": "G0a", "decision": "APPROVED", "decided_at": AT}
+    return {**body, "signatures": [{
+        "alg": "ed25519", "signer": "alice", "key_fingerprint": crypto.fingerprint(crypto.raw_public(private)),
+        "value": crypto.sign_bytes(private, signing_payload(body)), "signed_at": AT}]}
+
+
+# ---------------------------------------------------------------- LG-04, LG-07, LG-09, LG-10, LG-11 on both stores
+def test_both_stores_keep_every_checkpoint_and_its_metadata_across_connections(store):
+    thread = store.thread("t-history")
+    state = _sample_state(thread)
+    first = store.open()
+    saved = [first.put(thread_id=thread, node=f"n{i}", next_node=f"n{i + 1}",
+                       state=state.model_copy(update={"current_node": f"n{i}"}),
+                       parent_checkpoint_id=None) for i in (1, 2, 3)]
+    second = store.open()  # another connection: what a restarted process sees
+    latest = second.get_latest(thread)
+    assert latest is not None
+    assert (latest.checkpoint_id, latest.state["current_node"]) == (saved[2].checkpoint_id, "n3")
+    assert [c.checkpoint_id for c in second.list_checkpoints(thread)] == [c.checkpoint_id for c in saved]
+    for checkpoint in saved:
+        metadata = second.get_metadata(checkpoint.checkpoint_id)
+        assert metadata is not None
+        assert (metadata["state_sha256"], metadata["thread_id"]) == (checkpoint.state_sha256, thread)
+    second.delete_thread(thread)
+    assert (second.get_latest(thread), second.list_checkpoints(thread)) == (None, [])
+
+
+@pytest.mark.parametrize("encrypted", [True, False])
+def test_the_metadata_says_whether_the_checkpoint_is_encrypted(store, encrypted):
+    """Both checkpointers wrote `encrypted: true` whatever they did; E-CHECKPOINT reads that field for C-class runs."""
+    thread = store.thread("t-encrypted")
+    checkpointer = store.open(encrypted=encrypted)
+    saved = checkpointer.put(thread_id=thread, node="n1", next_node=None, state=_sample_state(thread))
+    assert (checkpointer.encrypted, saved.encrypted) == (encrypted, encrypted)
+    assert checkpointer.get_metadata(saved.checkpoint_id)["encrypted"] is encrypted
+    # and the row that repair_metadata writes for a checkpoint that lost its metadata
+    lost = checkpointer.put(thread_id=thread, node="n2", next_node=None, state=_sample_state(thread), write_metadata=False)
+    assert checkpointer.get_metadata(lost.checkpoint_id) is None
+    assert checkpointer.repair_metadata(thread) == 1
+    assert checkpointer.get_metadata(lost.checkpoint_id)["encrypted"] is encrypted
+
+
+def test_a_changed_state_sha256_is_refused_by_both_stores(store):
+    thread = store.thread("t-tamper")
+    saved = store.open().put(thread_id=thread, node="n1", next_node=None, state=_sample_state(thread))
+    store.execute("UPDATE vch_checkpoints SET state_sha256 = %s WHERE checkpoint_id = %s",
+                  ("sha256:" + "0" * 64, saved.checkpoint_id))
+    with pytest.raises(IntegrityError, match="state_sha256 mismatch"):
+        store.open().get_latest(thread)
+
+
+def test_an_encrypted_store_refuses_a_payload_written_in_the_clear(store):
+    thread = store.thread("t-clear")
+    state = _sample_state(thread)
+    saved = store.open().put(thread_id=thread, node="n1", next_node=None, state=state)
+    forged = json.dumps(state.model_dump(mode="json")).encode("utf-8")
+    store.execute("UPDATE vch_checkpoints SET payload_type = %s, payload_blob = %s WHERE checkpoint_id = %s",
+                  ("json", forged, saved.checkpoint_id))
+    with pytest.raises(IntegrityError):
+        store.open().get_latest(thread)
+
+
+# ---------------------------------------------------------------- LG-05
+def test_lg05_a_checkpoint_forged_in_the_database_does_not_pass_the_gate(store, tmp_path):
+    """Someone who can write the checkpoint table puts a state in it that says G0a is approved, with a matching
+    state_sha256 (the store is not encrypted, so nothing else stops the row from loading). The run still does not move:
+    the gate node reads the signed GateRecord from outside the checkpoint (N-15)."""
+    run_id = store.thread("run-lg05a")
+    finished: list[str] = []
+    checkpointer = store.open(encrypted=False)
+    waiting = start(tmp_path, run_id, checkpointer=checkpointer, require_gate_interrupt=True)
+    assert waiting.status == "WAITING_GATE"
+
+    latest = checkpointer.get_latest(run_id)
+    forged = RunState.model_validate(latest.state).model_copy(update={
+        "status": "RUNNING", "pending_interrupt": None, "gate_records": {"G0a": "GR-forged"}})
+    store.execute("UPDATE vch_checkpoints SET payload_blob = %s, state_sha256 = %s WHERE checkpoint_id = %s",
+                  (json.dumps(forged.model_dump(mode="json"), sort_keys=True).encode("utf-8"),
+                   state_content_hash(forged), latest.checkpoint_id))
+    reopened = store.open(encrypted=False)
+    assert reopened.get_latest(run_id).state["gate_records"] == {"G0a": "GR-forged"}  # the forgery does load
+
+    result = resume_run(**run_arguments(tmp_path, run_id, checkpointer=reopened, require_gate_interrupt=True,
+                                        on_m1_finish=lambda state: finished.append(state.run_id)))
+    assert (result.ok, result.exit_code) == (False, 4)
+    assert finished == []
+    assert "m1_finish" not in store.open(encrypted=False).get_latest(run_id).state["completed_nodes"]
+    assert "signature_invalid" in audit_types(tmp_path, run_id)
+
+
+def test_lg05_a_missing_or_unsigned_gate_record_does_not_resume_the_run(store, tmp_path):
+    run_id = store.thread("run-lg05b")
+    finished: list[str] = []
+
+    def resume(gate_record_id: str) -> Any:
+        return resume_run(**run_arguments(tmp_path, run_id, checkpointer=store.open(), require_gate_interrupt=True,
+                                          gate_record_id=gate_record_id,
+                                          on_m1_finish=lambda state: finished.append(state.run_id)))
+
+    assert start(tmp_path, run_id, checkpointer=store.open(), require_gate_interrupt=True).status == "WAITING_GATE"
+    before = len(store.open().list_checkpoints(run_id))
+
+    missing = resume("GR-does-not-exist")
+    assert (missing.ok, missing.exit_code) == (False, 4)
+
+    ledger = open_run_ledger(tmp_path, run_id)
+    ledger.store_gate_record("GR-unsigned", {"gate_record_id": "GR-unsigned", "run_id": run_id, "gate": "G0a",
+                                             "decision": "APPROVED", "decided_at": AT, "signatures": []})
+    unsigned = resume("GR-unsigned")
+    assert (unsigned.ok, unsigned.exit_code) == (False, 4)
+
+    other_run = signed_gate_record("run-somebody-else", "GR-other-run")
+    ledger.store_gate_record("GR-other-run", other_run)
+    assert resume("GR-other-run").exit_code == 4
+
+    # nothing after the gate ran, no checkpoint was added, and the run is where it was
+    assert finished == []
+    assert len(store.open().list_checkpoints(run_id)) == before
+    assert get_run_status(state_dir=tmp_path, run_id=run_id, checkpointer=store.open()).status == "WAITING_GATE"
+    assert audit_types(tmp_path, run_id).count("signature_invalid") == 3
+
+    # the control: the signed record of this run resumes it, once
+    ledger.store_gate_record("GR-good", signed_gate_record(run_id, "GR-good"))
+    done = resume("GR-good")
+    assert (done.ok, done.status, finished) == (True, "COMPLETED", [run_id])
+
+
+# ---------------------------------------------------------------- LG-07, LG-15: a process that is really killed
+CHILD = r"""
+import json, os, signal, sys
+from pathlib import Path
+
+config = json.loads(sys.argv[1])
+from vibecheck.graph import PostgresCheckpointer, SqliteCheckpointer, start_run
+
+key = bytes.fromhex(config["key"])
+if config["kind"] == "sqlite":
+    inner = SqliteCheckpointer(Path(config["db"]), encryption_key=key)
+else:
+    import psycopg
+    inner = PostgresCheckpointer(psycopg.connect(config["dsn"]), encryption_key=key)
+    inner.setup()
+
+
+def die():
+    sys.stdout.flush()
+    if os.name == "nt":
+        os._exit(137)
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+class KilledAt:
+    # the process dies right before, or right after, the commit of one node's checkpoint
+    def __init__(self, node, when):
+        self.node, self.when = node, when
+
+    def put(self, **arguments):
+        if arguments["node"] == self.node and self.when == "before":
+            die()
+        saved = inner.put(**arguments)
+        if arguments["node"] == self.node and self.when == "after":
+            die()
+        return saved
+
+    def __getattr__(self, name):
+        return getattr(inner, name)
+
+
+def effect(state):
+    with open(config["effects"], "a", encoding="utf-8") as log:
+        log.write(state.run_id + "\n")
+
+
+start_run(checkpointer=KilledAt(config["node"], config["when"]), on_m1_finish=effect,
+          state_dir=Path(config["state_dir"]), run_id=config["run_id"], repo_path=Path(config["state_dir"]),
+          repo_commit="a" * 40, signer_id="alice", signer_key_path=Path(config["alice"]),
+          engagement_path=Path(config["examples"]) / "engagement.yaml",
+          key_registry_path=Path(config["examples"]) / "key-registry.yaml",
+          toolkit_path=Path(config["examples"]) / "toolkit.yaml", allow_test_keys=True, at=config["at"])
+print("NOT KILLED")
+"""
+
+
+def killed_run(store: Store, tmp_path: Path, run_id: str, node: str, when: str) -> Path:
+    """Start the run in a child process that is killed at (node, when); returns the file its side effect appends to."""
+    effects = tmp_path / "effects.log"
+    config = {**store.child_config(), "node": node, "when": when, "run_id": run_id, "state_dir": str(tmp_path),
+              "effects": str(effects), "alice": str(ALICE_KEY), "examples": str(EXAMPLES), "at": AT}
+    environment = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT / "src"), os.environ.get("PYTHONPATH", "")])}
+    child = subprocess.run([sys.executable, "-c", CHILD, json.dumps(config)], env=environment, capture_output=True,
+                           text=True, timeout=120)
+    expected = 137 if os.name == "nt" else -signal.SIGKILL
+    assert (child.returncode, "NOT KILLED" in child.stdout) == (expected, False), child.stderr[-2000:]
+    return effects
+
+
+def uninterrupted_artifact(tmp_path: Path, run_id: str) -> str:
+    """The final artifact hash of the same run when nothing kills it (it does not depend on the store)."""
+    baseline = tmp_path / "baseline"
+    baseline.mkdir()
+    result = start(baseline, run_id)
+    assert result.status == "COMPLETED"
+    return result.state["final_artifact_hash"]
+
+
+KILL_POINTS = [(node, when) for node in NODES for when in ("before", "after")][1:]  # all but (run_init, before)
+
+
+@pytest.mark.parametrize(("node", "when"), KILL_POINTS, ids=[f"{when}-{node}" for node, when in KILL_POINTS])
+def test_a_run_killed_at_any_checkpoint_resumes_to_the_same_result(store, tmp_path, node, when):
+    """LG-15 with a real kill, and LG-07: (m1_finish, before) is "the side effect happened, its checkpoint did not"."""
+    run_id = store.thread("run-kill")
+    effects = killed_run(store, tmp_path, run_id, node, when)
+    finished_already = (node, when) == ("m1_finish", "after")
+
+    resumed = resume_run(**run_arguments(
+        tmp_path, run_id, checkpointer=store.open(),
+        on_m1_finish=lambda state: effects.open("a", encoding="utf-8").write(state.run_id + "\n")))
+    if finished_already:
+        # the last checkpoint was committed, only run.json was behind: the run is over and says so
+        assert (resumed.ok, resumed.status) == (False, "COMPLETED")
+    else:
+        assert (resumed.ok, resumed.status) == (True, "COMPLETED")
+
+    status = get_run_status(state_dir=tmp_path, run_id=run_id, checkpointer=store.open())
+    assert status.status == "COMPLETED"
+    assert status.state["final_artifact_hash"] == uninterrupted_artifact(tmp_path, run_id)
+    assert status.state["completed_nodes"] == list(NODES)
+    # the side effect ran once, and no audit event was written twice
+    assert effects.read_text(encoding="utf-8").splitlines() == [run_id]
+    assert audit_types(tmp_path, run_id) == ["run_created", "engagement_verified", "run_status_changed"]
+    # the record on disk is the one the last checkpoint hashed
+    assert record_hash(tmp_path, run_id) == store.open().get_latest(run_id).state_sha256
+
+
+def test_a_run_killed_before_its_first_checkpoint_cannot_be_resumed(store, tmp_path):
+    """Nothing durable says how far the run got, and run.json alone is not an authority to start from (N-24: a run
+    starts with its initiator's signature): resume refuses, and nothing after run_init runs."""
+    run_id = store.thread("run-kill-first")
+    effects = killed_run(store, tmp_path, run_id, "run_init", "before")
+    assert store.open().get_latest(run_id) is None
+    assert get_run_status(state_dir=tmp_path, run_id=run_id, checkpointer=store.open()).status == "RUNNING"
+
+    resumed = resume_run(**run_arguments(tmp_path, run_id, checkpointer=store.open()))
+    assert (resumed.ok, resumed.exit_code) == (False, 8)
+    assert not effects.exists()
+    assert audit_types(tmp_path, run_id) == ["run_created"]
+
+
+def test_an_abort_sees_a_run_that_finished_while_its_record_was_behind(store, tmp_path):
+    run_id = store.thread("run-kill-abort")
+    killed_run(store, tmp_path, run_id, "m1_finish", "after")
+    assert json.loads((tmp_path / "runs" / run_id / "run.json").read_text(encoding="utf-8"))["status"] == "RUNNING"
+    refused = abort_run(state_dir=tmp_path, run_id=run_id, reason="operator stop", signer_id="alice",
+                        signer_key_path=ALICE_KEY, key_registry_path=EXAMPLES / "key-registry.yaml",
+                        allow_test_keys=True, at=AT, checkpointer=store.open())
+    assert (refused.ok, refused.exit_code, refused.status) == (False, 7, "COMPLETED")
+    assert record_hash(tmp_path, run_id) == store.open().get_latest(run_id).state_sha256
+    assert "kill_switch" not in audit_types(tmp_path, run_id)
+
+
+def test_without_a_dsn_the_postgres_half_reports_why_it_cannot_run(monkeypatch):
+    """What the CI job relies on: VCH_REQUIRE_POSTGRES=1 without a usable database is reported, not skipped."""
+    monkeypatch.delenv(PG_DSN_ENV, raising=False)
+    assert postgres_unavailable() == f"{PG_DSN_ENV} is not set"

@@ -44,6 +44,7 @@ from .state import (
     TERMINAL_STATUSES,
     RunState,
     run_state_to_run_record,
+    state_content_hash,
 )
 
 
@@ -442,6 +443,22 @@ def _suspend_on_rejected_anchor(ledger: RunLedger, cp: Checkpointer, state: RunS
     return suspended
 
 
+def _record_of_last_checkpoint(ledger: RunLedger, cp: Checkpointer, snap: RunState, *, write: bool = True) -> RunState:
+    """The run record is the state of the last checkpoint. A process killed between a checkpoint's commit and the
+    write of run.json leaves the record one checkpoint behind (and, after the last node, a finished run that still
+    reads RUNNING): bring it up to date before anything is decided from it. Before the first checkpoint the record is
+    the initial one that start_run wrote."""
+    latest = cp.get_latest(snap.run_id)
+    if latest is None:
+        return snap
+    state = RunState.model_validate(latest.state)
+    if latest.state_sha256 == state_content_hash(snap):
+        return snap
+    if write:
+        ledger.write_snapshot(state)
+    return state
+
+
 def _key_file(state_dir: Path) -> Path:
     return Path(state_dir) / ".checkpoint.key"
 
@@ -745,6 +762,7 @@ def start_run(
         updated_at=now,
     )
     ledger = _ledger_of(state_dir, initial, countersigner)
+    ledger.write_snapshot(initial)  # the run exists from here on, whatever happens before its first checkpoint
     try:
         final_state: RunState = graph.invoke(
             initial,
@@ -789,6 +807,15 @@ def get_run_status(
     """Inspect run status without mutating checkpoints (LG-03)."""
     ledger = open_run_ledger(state_dir, run_id)
     snap = ledger.read_snapshot() if ledger is not None else None
+    if ledger is not None and snap is not None:
+        reader = checkpointer
+        if reader is None and (Path(state_dir) / "checkpoints.sqlite").exists():
+            reader = default_sqlite_checkpointer(state_dir, encrypted=(snap.data_class == "C"))
+        if reader is not None:
+            try:
+                snap = _record_of_last_checkpoint(ledger, reader, snap, write=False)  # status changes nothing (LG-03)
+            except IntegrityError as exc:
+                return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
     if snap is None and checkpointer is not None:
         cp = checkpointer.get_latest(run_id)
         if cp is not None:
@@ -824,6 +851,11 @@ def abort_run(
     snap = ledger.read_snapshot() if ledger is not None else None
     if ledger is None or snap is None:
         return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=6, message=f"run {run_id!r} not found")
+    cp = checkpointer or default_sqlite_checkpointer(state_dir, encrypted=(snap.data_class == "C"))
+    try:
+        snap = _record_of_last_checkpoint(ledger, cp, snap)
+    except IntegrityError as exc:
+        return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
     if snap.status in TERMINAL_STATUSES:
         return RunOperationResult(
             ok=False,
@@ -848,7 +880,6 @@ def abort_run(
 
     # Write kill switch BEFORE acquiring checkpoint lock so long-running nodes see it immediately (LG-06).
     ledger.write_kill_switch(reason, signer_id)
-    cp = checkpointer or default_sqlite_checkpointer(state_dir, encrypted=(snap.data_class == "C"))
     with cp.run_lock(run_id):
         updated = snap.model_copy(update={"status": "ABORTED", "abort_reason": reason, "updated_at": _now_iso()})
         latest = cp.get_latest(run_id)
@@ -898,6 +929,11 @@ def resume_run(
     snap = ledger.read_snapshot() if ledger is not None else None
     if ledger is None or snap is None:
         return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=6, message=f"run {run_id!r} not found")
+    cp = checkpointer or default_sqlite_checkpointer(state_dir, encrypted=(snap.data_class == "C"))
+    try:
+        snap = _record_of_last_checkpoint(ledger, cp, snap)
+    except IntegrityError as exc:
+        return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
     if snap.status in TERMINAL_STATUSES:
         return RunOperationResult(
             ok=False,
@@ -944,7 +980,6 @@ def resume_run(
         except SignatureInvalid as exc:
             return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=4, message=str(exc))
 
-    cp = checkpointer or default_sqlite_checkpointer(state_dir, encrypted=(snap.data_class == "C"))
     graph = build_m1_graph(
         state_dir=state_dir,
         engagement_path=engagement_path,

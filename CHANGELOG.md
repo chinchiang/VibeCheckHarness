@@ -4,6 +4,20 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：checkpointer 相容測試在兩種儲存上執行，並以真的 kill 驗證（#214 第 2 項，2026-12-15）
+
+Issue #214 第 2 項，2026-12-14 重驗仍成立：`tests/test_lgapi_1121_compat.py` 只有 3 個測試、只用 `SqliteCheckpointer`，沒有 LG-05；`PostgresCheckpointer` 只對假的連線物件測過；「當機」是 `stop_after_node`。
+
+- **測試**：與 checkpointer 有關的案例對 SQLite 與 PostgreSQL 參數化（新增 29 個測試項目，其中 14 個是 PostgreSQL）。PostgreSQL 那一半在 `VCH_TEST_POSTGRES_DSN` 有設定時執行，否則略過；`VCH_REQUIRE_POSTGRES=1` 時略過會變成失敗。新增 LG-05（資料庫中偽造的 checkpoint、不存在／未簽章／別的 run 的 GateRecord 都不能讓 run 通過關卡）。LG-07／LG-15 改以真的被 kill 的子行程執行。
+- **接上真的 PostgreSQL 後找到並修正的錯誤**：
+  - `PostgresCheckpointer.list_checkpoints` 只回最後一筆（`SqliteCheckpointer` 回全部）。
+  - 兩種 checkpointer 的 checkpoint 中繼資料都把 `encrypted` 寫死為 `true`，未加密的儲存也一樣；改為實際的狀態。
+- **真的 kill 找到並修正的錯誤**（由 #214 第 3 項的修正帶進來，見下一則）：行程在 checkpoint 提交之後、`run.json` 寫入之前被 kill，`run.json` 會落後一個 checkpoint；如果那是最後一個節點，run 已經完成卻永遠顯示 `RUNNING`。現在 `status`／`resume`／`abort` 先對照最後一個 checkpoint（`status` 只讀不寫），`start_run` 在第一個 checkpoint 之前先寫初始的 `run.json`。
+- **第一個 checkpoint 之前被 kill 的 run 不能 resume**（結束碼 8）：沒有持久化的狀態，`run.json` 本身不是啟動 run 的授權依據（N-24）。這是刻意的；要重新 `run start`。
+- **CI**：`validate.yml` 新增 `postgres` job（ubuntu、Python 3.12），使用 runner 預裝的 PostgreSQL，不拉容器映像。PR 的 job 由 12 個變 13 個。
+- **相依**：新增 `requirements-pg.txt`（`psycopg`、`psycopg-binary` 3.3.10，釘雜湊）與 `pyproject.toml` 的 `postgres` extra，只供測試。`src/`、`tools/` 不 import psycopg；`requirements.txt`、`requirements.lock`、`licenses.yaml` 不變。**psycopg 是 LGPL-3.0-only，06 §2.3 的法務閘門（散布形式，M1 前由法務確認）仍未關閉**；這裡只在測試時從套件庫安裝，不隨工具包打包或散布。
+- **沒有做的**：LG-08；LG-06 的並行寫入者；PostgreSQL 唯讀帳號（LG-03）；PostgreSQL 專屬的錯誤沒有進突變清單（清單只在 SQLite 上執行）；`tests/mutations/lgapi_1121_compat.json` 9 項。
+
 ## 執行期：run 紀錄跟著 checkpoint、稽核事件帶真正的 engagement、run 結束可寫錨點（#214 第 3 項的一部分，2026-12-15）
 
 Issue #214 第 3 項，2026-12-14 在 `main` @ `cbd1911` 上重驗仍成立：最後一個 checkpoint 的 `state_sha256` 不等於 `run.json` 的內容雜湊；每一筆稽核事件的 `engagement_id` 都是 `eng-default`；`RunLedger.anchor_audit` 沒有呼叫端。
