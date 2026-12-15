@@ -11,6 +11,7 @@
 - **三個指令新增選用的 `--z3-key`、`--anchor-state`、`--z3-subprocess`**：給了，run 進入終止狀態時以 `run_end` 錨點收尾，並寫進 `run.json` 的 `audit_anchors`。兩個要一起給（只給一個、或只給 `--z3-subprocess` → 結束碼 2，run 不會開始）；公開的 TEST ONLY 金鑰沒有 `--allow-test-keys` 時拒絕；未加密的金鑰檔印出警告。做法與 `run init --audit-log` 相同。
 - **副簽器無法使用不再讓指令以例外結束**：`Z3Unavailable`（狀態檔鎖不到、不是這把金鑰簽的、子行程不回應）以前會從 `start_run` 往外丟，run 留在 `COMPLETED`、沒有錨點、也不能 resume。現在依 08 §6.1：run 進 `SUSPENDED`（checkpoint 與 `run.json` 一起）、結束碼 9，`status_reason` 記下原因（abort 的理由保留在前面）。
 - **測試**：新增 `tests/test_issue_214_run_end_anchor_cli.py`（14 個）與 `tests/mutations/issue_214_run_end_anchor_cli.json`（11 項）。
+- **`SqliteCheckpointer` 每個操作都關閉自己的連線**：以前是 `with self._connect() as conn:`，sqlite3 的連線當 context manager 只會提交或回復、不會關閉，要等垃圾回收。這個 PR 的 CI 上 `coverage` job 因此失敗：整套測試跑到後面檔案描述元超過 1024，`tests/test_mvp0a_web.py` 的 10 個測試在 `select()` 丟 `filedescriptor out of range`（紀錄中有 677 筆 `unclosed database` 警告）。新增 `tests/test_lgapi_sqlite_connections.py`（4 個）與 `tests/mutations/lgapi_sqlite_connections.json`（2 項）。`PostgresCheckpointer` 用的是呼叫端給的連線，沒有改。
 - **沒有做的、以及一處與規格的出入**：
   - **終止狀態之後才寫錨點，與 02 §1.4 的狀態轉換不合**：run 先進 `COMPLETED`（已寫 `run_status_changed`），錨點失敗才改成 `SUSPENDED`；規格的終止狀態沒有任何出路。這是 PR #222 拒簽路徑既有的順序，這次的 `Z3Unavailable` 走同一條路，沒有寫 08 §6.1 表中的 `run_status_changed`（那會是一筆不合法的 `COMPLETED → SUSPENDED`）。要合乎規格得把錨點移到終止狀態的事件之前，另案。
   - **因錨點而 `SUSPENDED` 的 run，`run resume` 不會重試錨點**（回 `SUSPENDED`、結束碼 0，什麼都不做）：原本的終止狀態沒有保存。Z3 恢復之後目前沒有指令可以補上錨點。

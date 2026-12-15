@@ -290,16 +290,24 @@ class SqliteCheckpointer:
     def encrypted(self) -> bool:
         return self._encrypted
 
-    def _connect(self, *, readonly: bool = False) -> sqlite3.Connection:
+    @contextlib.contextmanager
+    def _connect(self, *, readonly: bool = False) -> Iterator[sqlite3.Connection]:
+        """A connection for one operation: committed when the block ends, rolled back when it raises, and closed either
+        way. `with sqlite3.connect(...)` alone only does the first two, and left one open descriptor per operation."""
         if readonly:
             uri = f"file:{self.db_path.as_posix()}?mode=ro"
             conn = sqlite3.connect(uri, uri=True, timeout=30.0)
         else:
             conn = sqlite3.connect(str(self.db_path), timeout=30.0)
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute("PRAGMA synchronous=FULL")
-        conn.row_factory = sqlite3.Row
-        return conn
+        try:
+            if not readonly:
+                conn.execute("PRAGMA journal_mode=WAL")
+                conn.execute("PRAGMA synchronous=FULL")
+            conn.row_factory = sqlite3.Row
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def _init_schema(self) -> None:
         with self._connect() as conn:
