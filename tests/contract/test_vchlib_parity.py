@@ -540,3 +540,27 @@ def test_the_scope_proxy_normalises_with_the_ported_reference_functions():
     assert (proxy.norm_host, proxy.host_excluded, proxy.normalize_for_match, proxy.path_may_match, proxy.path_chars_ok) == \
         (safety.norm_host, safety.host_excluded, safety.normalize_for_match, safety.path_may_match, safety.path_chars_ok)
     assert not any(hasattr(policy, name) for name in ("norm_host", "host_excluded", "norm_path", "path_matches_exclusion"))
+
+
+ROE_URLS = ["https://a.example", "HTTPS://A.example/x", "http://a.example", "HTTP://a.example", "http://localhost", "http://LOCALHOST:8080",
+            "http://127.0.0.1:3000", "http://[::1]", "http://[::1]:8080/x", "http://127.0.0.2", "http://127.1", "http://localhost.example",
+            "https://u:p@a.example", "https://a.example@b.example", "https://a.example\\@b.example", "http://localhost\\x",
+            "ftp://a.example", "a.example", "https://", "https://a b.example", "", None, 5, "https://[::1", "//a.example/x"]
+
+
+@pytest.mark.parametrize("url", ROE_URLS, ids=repr)
+def test_both_copies_judge_a_roe_url_alike(url):
+    """#226: the ROE URL rule (E-ROE-URL) that `vibecheck roe verify` applies is the reference's, message included."""
+    from vchlib import report
+
+    from vibecheck.keys import formats
+
+    assert formats.url_problem(url) == report.url_problem(url)
+    assert formats.LOCAL_HTTP_HOSTS == report.LOCAL_HTTP_HOSTS
+
+
+def test_the_roe_url_cases_include_refusals_and_admissions():
+    from vchlib import report
+
+    verdicts = [report.url_problem(url) is None for url in ROE_URLS]
+    assert verdicts.count(True) >= 5 and verdicts.count(False) >= 10

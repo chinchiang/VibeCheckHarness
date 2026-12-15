@@ -1,0 +1,68 @@
+{
+ "tests": "tests/test_issue_226_roe_url.py",
+ "mutations": [
+  {
+   "name": "roe verify no longer applies the URL rule to base_url",
+   "file": "src/vibecheck/policy.py",
+   "old": "            if (url_issue := url_problem(tgt.get(\"base_url\"))) is not None:",
+   "new": "            if (url_issue := None) is not None:",
+   "k": "refuses_a_base_url_the_reference_refuses"
+  },
+  {
+   "name": "roe verify no longer applies the URL rule to health_url",
+   "file": "src/vibecheck/policy.py",
+   "old": "    if health_url is not None and (url_issue := url_problem(health_url)) is not None:",
+   "new": "    if False and (url_issue := url_problem(health_url)) is not None:",
+   "k": "refuses_a_health_url"
+  },
+  {
+   "name": "roe verify no longer reports an exclusion that matches no host",
+   "file": "src/vibecheck/policy.py",
+   "old": "        if isinstance(pattern, str) and safety.ambiguous_ip_host(pattern.strip().removeprefix(\"*.\")):",
+   "new": "        if False:",
+   "k": "exclusion_that_matches_no_host"
+  },
+  {
+   "name": "roe verify checks a wildcard exclusion with its *. prefix",
+   "file": "src/vibecheck/policy.py",
+   "old": "        if isinstance(pattern, str) and safety.ambiguous_ip_host(pattern.strip().removeprefix(\"*.\")):",
+   "new": "        if isinstance(pattern, str) and safety.ambiguous_ip_host(pattern.strip()):",
+   "k": "exclusion_that_matches_no_host"
+  },
+  {
+   "name": "the URL rule admits http:// for any host",
+   "file": "src/vibecheck/keys/formats.py",
+   "old": "    if u.scheme.lower() == \"http\" and (u.hostname or \"\").lower() in LOCAL_HTTP_HOSTS:",
+   "new": "    if u.scheme.lower() == \"http\":",
+   "k": "refuses_a_base_url_the_reference_refuses"
+  },
+  {
+   "name": "the URL rule compares the local host case-sensitively",
+   "file": "src/vibecheck/keys/formats.py",
+   "old": "(u.hostname or \"\").lower() in LOCAL_HTTP_HOSTS",
+   "new": "(u.netloc.split(\":\")[0]) in LOCAL_HTTP_HOSTS",
+   "k": "admits_a_base_url_the_reference_admits"
+  },
+  {
+   "name": "the URL rule admits userinfo",
+   "file": "src/vibecheck/keys/formats.py",
+   "old": "    if \"@\" in u.netloc:",
+   "new": "    if False:",
+   "k": "refuses_a_base_url_the_reference_refuses"
+  },
+  {
+   "name": "the URL rule admits a backslash",
+   "file": "src/vibecheck/keys/formats.py",
+   "old": "    if \"\\\\\" in url:",
+   "new": "    if False:",
+   "k": "backslash_is_refused"
+  },
+  {
+   "name": "the URL rule treats 127.0.0.2 as local",
+   "file": "src/vibecheck/keys/formats.py",
+   "old": "LOCAL_HTTP_HOSTS = (\"localhost\", \"127.0.0.1\", \"::1\")",
+   "new": "LOCAL_HTTP_HOSTS = (\"localhost\", \"127.0.0.1\", \"127.0.0.2\", \"::1\")",
+   "k": "refuses_a_base_url_the_reference_refuses"
+  }
+ ]
+}
