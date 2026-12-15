@@ -53,29 +53,29 @@
   {
    "name": "#214 run_end anchor from the command: a countersigner that cannot be reached is not handled",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "    except Z3Unavailable as exc:\n        reason =",
-   "new": "    except ZeroDivisionError as exc:\n        reason =",
+   "old": "    except (AnchorRejected, Z3Unavailable) as exc:\n        return _suspend_unclosed(",
+   "new": "    except AnchorRejected as exc:\n        return _suspend_unclosed(",
    "k": "cannot_be_reached or suspended_the_same_way or another_key"
   },
   {
    "name": "#214 run_end anchor from the command: an unreachable countersigner leaves the run in its terminal status",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "            \"status\": \"SUSPENDED\", \"abort_reason\": f\"{state.abort_reason}; {reason}\" if state.abort_reason else reason,",
-   "new": "            \"abort_reason\": f\"{state.abort_reason}; {reason}\" if state.abort_reason else reason,",
+   "old": "        \"status\": \"SUSPENDED\", \"pending_close\": kept,",
+   "new": "        \"pending_close\": kept,",
    "k": "cannot_be_reached"
   },
   {
    "name": "#214 run_end anchor from the command: the reason of the abort is replaced by the countersigner's",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "\"abort_reason\": f\"{state.abort_reason}; {reason}\" if state.abort_reason else reason,",
-   "new": "\"abort_reason\": reason,",
+   "old": "\"abort_reason\": f\"{pending['reason']}; {why}\" if pending.get(\"reason\") else why}))",
+   "new": "\"abort_reason\": why}))",
    "k": "suspended_the_same_way"
   },
   {
    "name": "#214 run_end anchor from the command: the suspension is in the record but not in a checkpoint",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "        reason = f\"run_end anchor: Z3Unavailable: {exc}\"      # next to the reason of an abort, not in place of it\n        return _checkpoint_again(ledger, cp, state.model_copy(update={",
-   "new": "        reason = f\"run_end anchor: Z3Unavailable: {exc}\"      # next to the reason of an abort, not in place of it\n        return (lambda s: (ledger.write_snapshot(s), s)[1])(state.model_copy(update={",
+   "old": "    suspended = _checkpoint_again(ledger, cp, state.model_copy(update={\n        \"status\": \"SUSPENDED\", \"pending_close\": kept,",
+   "new": "    suspended = (lambda s: (ledger.write_snapshot(s), s)[1])(state.model_copy(update={\n        \"status\": \"SUSPENDED\", \"pending_close\": kept,",
    "k": "cannot_be_reached"
   }
  ]

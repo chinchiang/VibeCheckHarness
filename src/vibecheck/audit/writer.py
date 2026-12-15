@@ -26,6 +26,7 @@ import sys
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -102,6 +103,20 @@ def _locked(path: Path, timeout: float) -> Iterator[None]:
         handle.close()
 
 
+@dataclass(frozen=True)
+class PendingEvent:
+    """An event that is written only together with the anchor after it (AuditWriter.anchor_after)."""
+
+    event_type: str
+    ts: str
+    actor: dict[str, str]
+    node: str
+    zone: str
+    idempotency_key: str
+    payload: dict[str, Any]
+    signer_key: Ed25519PrivateKey | None = None
+
+
 class AuditWriter:
     def __init__(self, path: Path, *, run_id: str, engagement_id: str, data_class: str, lock_timeout: float = 10.0) -> None:
         self._path, self._run_id, self._engagement_id, self._data_class = path, run_id, engagement_id, data_class
@@ -129,18 +144,44 @@ class AuditWriter:
         again uses up no number. A node that anchors more than once for one reason gives each anchor its own name (a
         gate passes its gate_record_id). AnchorRejected and Z3Unavailable from the countersigner pass through, and
         nothing is written."""
+        return self.anchor_after((), ts=ts, node=node, zone=zone, reason=reason, countersigner=countersigner,
+                                 anchor_id=anchor_id, timeout_s=timeout_s)
+
+    def anchor_after(self, events: Sequence[PendingEvent], *, ts: str, node: str, zone: str, reason: str,
+                     countersigner: AnchorCountersigner, anchor_id: str | None = None,
+                     timeout_s: float = 10.0) -> dict[str, Any]:
+        """Write `events` and, right after them, an audit_anchor that covers them: all of the lines or none.
+
+        The events are built in memory against the chain as it stands and sent to the countersigner as the last of the
+        lines since the run's previous anchor; only when it has signed are they written, with the anchor, in one
+        write. AnchorRejected and Z3Unavailable pass through and the log is as it was: an event that must not stand
+        unanchored (the status change that ends a run; docs/08 section 11.19) is then not in the log at all. An event
+        whose idempotency_key is in the log already (a write that was cut between two lines) is not written again; an
+        anchor that is in the log comes back as it is and nothing is written."""
         key = f"{self._run_id}:{node}:audit_anchor:{anchor_id or reason}"
         with _locked(self._lock_path, self._lock_timeout):
             seq, prev, written, since = self._tail()
+            new: list[dict[str, Any]] = []
+            for pending in () if key in written else events:
+                built = self._event(seq + 1, prev, pending.event_type, pending.ts, pending.actor, pending.node,
+                                    pending.zone, pending.idempotency_key, pending.payload, ())
+                if pending.idempotency_key in written:
+                    self._earlier(written, built)
+                    continue
+                if pending.signer_key is not None:
+                    built["signature"] = crypto.sign_event(built, pending.actor["id"], pending.signer_key)
+                validate_record("audit-event", built)
+                new.append(built)
+                seq, prev = seq + 1, _sha256(_line(built))
             draft = self._event(seq + 1, prev, "audit_anchor", ts, Z3_ACTOR, node, zone, key,
                                 {"reason": reason, "anchor_counter": None, "z3_countersignature": None}, ())
             if key in written:
                 event, line = self._earlier(written, draft)
             else:
                 response = countersigner.countersign(
-                    CountersignRequest(self._engagement_id, self._run_id, seq + 1, draft, since), timeout_s)
+                    CountersignRequest(self._engagement_id, self._run_id, seq + 1, draft, [*since, *map(_line, new)]), timeout_s)
                 event = complete(draft, response)
-                line = self._write(event)
+                line = self._write_all([*new, event]) if new else self._write(event)
         return {"seq": event["seq"], "line_sha256": _sha256(line)}
 
     def tail_hash(self) -> str:
@@ -174,11 +215,17 @@ class AuditWriter:
         return earlier, earlier_line
 
     def _write(self, event: dict[str, Any]) -> str:
-        validate_record("audit-event", event)
-        line = _line(event)
+        return self._write_all([event])
+
+    def _write_all(self, events: Sequence[dict[str, Any]]) -> str:
+        """Write the events in one write; returns the last line."""
+        for event in events:
+            validate_record("audit-event", event)
+        lines = [_line(event) for event in events]
+        line = lines[-1]
         try:
             with self._path.open("ab") as log:
-                log.write((line + "\n").encode("utf-8"))
+                log.write("".join(text + "\n" for text in lines).encode("utf-8"))
                 log.flush()
                 os.fsync(log.fileno())
         except OSError as error:

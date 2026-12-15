@@ -81,8 +81,8 @@
   {
    "name": "#214 run schema: the run_end anchor is not written into the record",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "update={\"audit_anchors\": ledger.audit_anchor_entries(), \"updated_at\": _now_iso()}",
-   "new": "update={\"updated_at\": _now_iso()}",
+   "old": "        \"audit_anchors\": ledger.audit_anchor_entries(), \"updated_at\": _now_iso()})), None\n\n\ndef _resumer_of",
+   "new": "        \"updated_at\": _now_iso()})), None\n\n\ndef _resumer_of",
    "k": "run_end_anchor"
   },
   {
