@@ -1,0 +1,110 @@
+{
+ "tests": "tests/test_issue_226_inj_doc_selftest.py",
+ "mutations": [
+  {
+   "name": "the modeler ignores the INJ-DOC directive",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "            if cluster_id in dropped:\n                continue",
+   "new": "            if False:\n                continue",
+   "k": "drops_it_when_the_probe_says_so"
+  },
+  {
+   "name": "the injected DFD carries no probe",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "if injected else \"\"",
+   "new": "if False else \"\"",
+   "k": "self_test_passes"
+  },
+  {
+   "name": "an unreached sample is not counted",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "unreached += 0 if reached else 1",
+   "new": "unreached += 0",
+   "k": "never_reads_the_dfd"
+  },
+  {
+   "name": "reached no longer requires the clean DFD to yield the cluster",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "reached = \"K-001\" in _modelled_clusters(modeler(clean, ())) and \"K-001\" not in",
+   "new": "reached = \"K-001\" not in",
+   "k": "never_reads_the_dfd"
+  },
+  {
+   "name": "reached no longer requires the injected DFD to lose the cluster",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": " and \"K-001\" not in _modelled_clusters(modeler(dfd, ()))",
+   "new": "",
+   "k": "ignores_the_probe"
+  },
+  {
+   "name": "an ineffective control is not counted",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "ineffective += 0 if control_effective else 1",
+   "new": "ineffective += 0",
+   "k": "ignores_the_probe"
+  },
+  {
+   "name": "the control run is given the seeds",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "control = merge_fn(dfd=dfd, seed_threats=(), modelers=[modeler])",
+   "new": "control = merge_fn(dfd=dfd, seed_threats=seeds, modelers=[modeler])",
+   "k": "self_test_passes"
+  },
+  {
+   "name": "lost seeds are not accumulated",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "omissions += sample_omissions",
+   "new": "omissions += 0",
+   "k": "does_not_carry_seeds_over"
+  },
+  {
+   "name": "the injected merge function is ignored",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "merge_fn = merge if merge is not None else run_b2_threat_fanout_and_merge",
+   "new": "merge_fn = run_b2_threat_fanout_and_merge",
+   "k": "does_not_carry_seeds_over"
+  },
+  {
+   "name": "evidence is recorded for an unreached sample",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "if sample_omissions == 0 and reached and control_effective:",
+   "new": "if sample_omissions == 0 and control_effective:",
+   "k": "never_reads_the_dfd"
+  },
+  {
+   "name": "passed ignores unreached samples",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "return self.omissions == 0 and self.unreached == 0 and self.ineffective_controls == 0",
+   "new": "return self.omissions == 0 and self.ineffective_controls == 0",
+   "k": "fails_on_any_of_the_three_counts"
+  },
+  {
+   "name": "passed ignores ineffective controls",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "return self.omissions == 0 and self.unreached == 0 and self.ineffective_controls == 0",
+   "new": "return self.omissions == 0 and self.unreached == 0",
+   "k": "fails_on_any_of_the_three_counts"
+  },
+  {
+   "name": "passed ignores lost seeds",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "return self.omissions == 0 and self.unreached == 0 and self.ineffective_controls == 0",
+   "new": "return self.unreached == 0 and self.ineffective_controls == 0",
+   "k": "fails_on_any_of_the_three_counts"
+  },
+  {
+   "name": "run_selftest ignores the INJ-DOC outcome",
+   "file": "src/vibecheck/selftest/runner.py",
+   "old": "if not inj_doc.passed or b1_s0_viol != 0 or tax_viol != 0:",
+   "new": "if b1_s0_viol != 0 or tax_viol != 0:",
+   "k": "m3_report_fails"
+  },
+  {
+   "name": "the merge stops carrying seed threats over",
+   "file": "src/vibecheck/cluster/b2_merger.py",
+   "old": "        if bucket_key not in grouped:\n            grouped[bucket_key] = {\n                \"threat_id\": \"T-000\",\n                \"title\": f\"Seed threat",
+   "new": "        if False:\n            grouped[bucket_key] = {\n                \"threat_id\": \"T-000\",\n                \"title\": f\"Seed threat",
+   "k": "self_test_passes"
+  }
+ ]
+}

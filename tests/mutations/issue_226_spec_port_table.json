@@ -1,0 +1,75 @@
+{
+ "tests": "tests/test_issue_226_spec_port_table.py",
+ "mutations": [
+  {
+   "name": "the safety row points at policy/safety.py again",
+   "file": "docs/08-implementation-spec.md",
+   "old": "（§11.9） | `safety.py` |",
+   "new": "（§11.9） | `policy/safety.py` |",
+   "k": "safety"
+  },
+  {
+   "name": "the adjudication row points at aggregator/rules.py only",
+   "file": "docs/08-implementation-spec.md",
+   "old": "| `aggregator/adjudicate.py`；其中 `RULE_VERSION` 在 `aggregator/rules.py` |",
+   "new": "| `aggregator/rules.py` |",
+   "k": "adjudic"
+  },
+  {
+   "name": "the adjudication row drops where RULE_VERSION is",
+   "file": "docs/08-implementation-spec.md",
+   "old": "| `aggregator/adjudicate.py`；其中 `RULE_VERSION` 在 `aggregator/rules.py` |",
+   "new": "| `aggregator/adjudicate.py` |",
+   "k": "adjudic"
+  },
+  {
+   "name": "the timeutil row claims a port at policy/timeutil.py",
+   "file": "docs/08-implementation-spec.md",
+   "old": "`window_end` | 尚未移植。",
+   "new": "`window_end` | `policy/timeutil.py`。",
+   "k": "timeutil or nine_rows or does_not_exist"
+  },
+  {
+   "name": "the evidence row claims a port at cluster/evidence.py",
+   "file": "docs/08-implementation-spec.md",
+   "old": "| 尚未移植，runtime 沒有對應的函式 |",
+   "new": "| `cluster/evidence.py` |",
+   "k": "evidence or nine_rows or does_not_exist"
+  },
+  {
+   "name": "the llm_schema row claims a port at gateway/schema_degrade.py",
+   "file": "docs/08-implementation-spec.md",
+   "old": "`LLM_OUTPUTS` | 尚未移植。",
+   "new": "`LLM_OUTPUTS` | `gateway/schema_degrade.py`。",
+   "k": "llm_schema or nine_rows or does_not_exist"
+  },
+  {
+   "name": "section 3 names gateway/schema_degrade.py again",
+   "file": "docs/08-implementation-spec.md",
+   "old": "   - 目標是移植 `degrade_for_llm`，",
+   "new": "   - 由 `gateway/schema_degrade.py` 移植 `degrade_for_llm`，",
+   "k": "does_not_exist"
+  },
+  {
+   "name": "section 11.7 names policy/safety.py again",
+   "file": "docs/08-implementation-spec.md",
+   "old": "- Scope Proxy 與 `safety.py`（移植自",
+   "new": "- Scope Proxy 與 `policy/safety.py`（移植自",
+   "k": "scope_proxy_section or does_not_exist"
+  },
+  {
+   "name": "the timeutil row drops the start == end difference",
+   "file": "docs/08-implementation-spec.md",
+   "old": "參考實作算成整天，runtime 一律算不在窗內",
+   "new": "兩邊相同",
+   "k": "window_check_differs"
+  },
+  {
+   "name": "the unported llm_schema row names a stand-in file that does not exist",
+   "file": "docs/08-implementation-spec.md",
+   "old": "`gateway/client.py` 的 `degrade_schema_for_llm` 只刪除一組各廠商",
+   "new": "`gateway/degrade.py` 的 `degrade_schema_for_llm` 只刪除一組各廠商",
+   "k": "file_a_row_names or not_ported"
+  }
+ ]
+}
