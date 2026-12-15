@@ -40,7 +40,7 @@ def start(state_dir, **more):
     return start_run(**{
         "state_dir": state_dir, "run_id": RUN, "engagement_path": ENGAGEMENT,
         "key_registry_path": EXAMPLES / "key-registry.yaml", "toolkit_path": EXAMPLES / "toolkit.yaml",
-        "repo_path": state_dir, "repo_commit": "a" * 40, "signer_id": "alice", "signer_key_path": ALICE_KEY,
+        "root": ROOT, "repo_path": state_dir, "repo_commit": "a" * 40, "signer_id": "alice", "signer_key_path": ALICE_KEY,
         "allow_test_keys": True, "at": AT, **more,
     })
 
@@ -75,6 +75,12 @@ def record_and_last_checkpoint(state_dir):
     return run_record_content_hash(record) if record is not None else None, last.state_sha256 if last else None, len(checkpoints)
 
 
+def last_state(state_dir):
+    """The state of the last checkpoint: what the run has done is there, not in the run record (run.schema.json has no
+    field for it)."""
+    return default_sqlite_checkpointer(state_dir).get_latest(RUN).state
+
+
 def countersigner(tmp_path):
     return LocalCountersigner(tmp_path / "z3-anchors.json", crypto.load_private_pem(Z3_KEY))
 
@@ -100,7 +106,7 @@ def test_a_run_killed_after_any_checkpoint_leaves_the_record_of_that_checkpoint(
     record_hash, checkpoint_hash, _ = record_and_last_checkpoint(tmp_path)
     assert record_hash == checkpoint_hash
     record = json.loads((tmp_path / "runs" / RUN / "run.json").read_text(encoding="utf-8"))
-    assert (record["current_node"], record["completed_nodes"][-1]) == (node, node)
+    assert (record["current_node"], last_state(tmp_path)["completed_nodes"][-1]) == (node, node)
 
 
 def test_the_record_follows_the_checkpoint_through_a_gate_an_abort_and_a_resume(tmp_path):
@@ -152,18 +158,25 @@ def test_a_resumed_run_keeps_writing_under_its_engagement(tmp_path):
 
 
 def test_a_malformed_engagement_id_stops_the_run_before_anything_is_written(tmp_path):
-    bad = tmp_path / "engagement.yaml"
+    # a configuration directory of its own, so that the id is the only thing wrong with the run (the engagement has
+    # to be the one of the directory the run record is made from)
+    config = tmp_path / "config"
+    config.mkdir()
+    for source in EXAMPLES.glob("*.yaml"):
+        (config / source.name).write_bytes(source.read_bytes())
+    bad = config / "engagement.yaml"
     text = ENGAGEMENT.read_text(encoding="utf-8")
     assert text.count("engagement_id: " + ENGAGEMENT_ID) == 1
     bad.write_text(text.replace("engagement_id: " + ENGAGEMENT_ID, "engagement_id: ENG_Acme"), encoding="utf-8")
     state_dir = tmp_path / "state"
     state_dir.mkdir()
     try:
-        result = start(state_dir, engagement_path=bad)
+        result = start(state_dir, root=tmp_path, config_dir="config", engagement_path=bad,
+                       key_registry_path=config / "key-registry.yaml", toolkit_path=config / "toolkit.yaml")
     except Exception as exc:  # an audit event with this id cannot be written: the run must not get that far
         pytest.fail(f"start_run raised {type(exc).__name__}")
     assert (result.ok, result.exit_code) == (False, 3)
-    assert "malformed" in result.message
+    assert "engagement_id 'ENG_Acme' is malformed" in result.message
     assert events(state_dir) == []
 
 
@@ -216,7 +229,7 @@ def test_a_refused_run_end_anchor_suspends_the_run_in_the_checkpoint_and_in_the_
     result = start(tmp_path, countersigner=Refuses())
     assert (result.ok, result.status, result.exit_code) == (False, "SUSPENDED", 9)
     record = json.loads((tmp_path / "runs" / RUN / "run.json").read_text(encoding="utf-8"))
-    assert (record["status"], record["completed_nodes"]) == (
+    assert (record["status"], last_state(tmp_path)["completed_nodes"]) == (
         "SUSPENDED", ["run_init", "G0a_engagement_check", "m1_finish"])
     record_hash, checkpoint_hash, count = record_and_last_checkpoint(tmp_path)
     assert (record_hash == checkpoint_hash, count) == (True, 4)
@@ -230,7 +243,7 @@ def test_an_anchor_refused_inside_a_node_keeps_what_the_run_had_reached(tmp_path
     result = start(tmp_path, on_m1_finish=refuse)
     assert (result.status, result.exit_code) == ("SUSPENDED", 9)
     record = json.loads((tmp_path / "runs" / RUN / "run.json").read_text(encoding="utf-8"))
-    assert (record["status"], record["completed_nodes"], record["engagement_hash"] is not None) == (
+    assert (record["status"], last_state(tmp_path)["completed_nodes"], last_state(tmp_path)["engagement_hash"] is not None) == (
         "SUSPENDED", ["run_init", "G0a_engagement_check"], True)
     record_hash, checkpoint_hash, _ = record_and_last_checkpoint(tmp_path)
     assert record_hash == checkpoint_hash

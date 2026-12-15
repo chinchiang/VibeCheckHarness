@@ -34,29 +34,25 @@ from vibecheck.graph import (
     get_run_status,
     interrupt,
     migrate_state_dict,
+    new_run_state,
     open_run_ledger,
     pg_advisory_lock_key,
     resume_run,
     start_run,
     state_content_hash,
 )
-from vibecheck.graph.state import run_record_content_hash
+from vibecheck.graph.state import checkpoint_payload, run_record_content_hash, run_state_to_run_record
+from vibecheck.runs.manifest import init_run
 from vibecheck.keys import crypto
 from vibecheck.keys.canonical import signing_payload
 
 
 def _sample_state(run_id: str = "run-lgapi-001", status: str = "RUNNING") -> RunState:
-    return RunState(
-        run_id=run_id,
-        thread_id=run_id,
-        engagement_id="eng-lgapi-01",
-        repo_path="/repo",
-        repo_commit="a" * 40,
-        status=status,  # type: ignore[arg-type]
-        current_node="run_init",
-        created_at="2026-12-13T00:00:00Z",
-        updated_at="2026-12-13T00:00:00Z",
-    )
+    """A run of the example engagement at its first node: its run record is the one `run init` writes (#214)."""
+    record = init_run(Path(__file__).resolve().parents[1], run_id=run_id, repo_commit="a" * 40, trigger="manual",
+                      plan="white_box")
+    return new_run_state(record, repo_path="/repo", at="2026-12-13T00:00:00Z").model_copy(
+        update={"status": status, "current_node": "run_init"})
 
 
 def test_lg01_lg02_lg03_lg12_interrupt_resume_once_and_send(tmp_path: Path) -> None:
@@ -178,20 +174,23 @@ def test_lg04_lg06_lg07_lg09_lg10_lg11_checkpointer_security_and_durability(tmp_
 
 
 def test_lg13_lg14_lg15_idempotency_migration_and_adr_present(tmp_path: Path) -> None:
-    """LG-13, LG-14, LG-15 & ADR-0004: audit idempotency, v0->v1 RunState migration, and ADR-0004 exists."""
-    # LG-14: schema_version 0 -> 1 migration
-    migrated = migrate_state_dict({
-        "schema_version": "0",
-        "run_id": "run-old",
-        "thread_id": "run-old",
-        "engagement_id": "eng-1",
-        "repo_path": "/repo",
-        "repo_commit": "0" * 40,
-        "created_at": "2026-12-13T00:00:00Z",
-        "updated_at": "2026-12-13T00:00:00Z",
-    })
-    assert migrated["schema_version"] == "1"
-    assert migrated["completed_nodes"] == []
+    """LG-13, LG-14, LG-15 & ADR-0004: audit idempotency, a state of an older schema_version is refused (the fallback
+    08 section 11.21 gives for LG-14: no resume across versions), and ADR-0004 exists."""
+    # LG-14: a payload written before schema_version 2 has no run record in it; it is refused, not guessed at
+    for version in ("0", "1"):
+        with pytest.raises(IntegrityError, match="cannot be resumed"):
+            migrate_state_dict({
+                "schema_version": version,
+                "run_id": "run-old",
+                "thread_id": "run-old",
+                "engagement_id": "eng-1",
+                "repo_path": "/repo",
+                "repo_commit": "0" * 40,
+                "created_at": "2026-12-13T00:00:00Z",
+                "updated_at": "2026-12-13T00:00:00Z",
+            })
+    current = checkpoint_payload(_sample_state("run-lg14"))
+    assert migrate_state_dict(current) == current
 
     # LG-13: RunLedger idempotency prevents duplicate audit events across retries
     ledger = RunLedger(tmp_path, "run-lg13", engagement_id="eng-1")
@@ -211,6 +210,7 @@ def test_lg13_lg14_lg15_idempotency_migration_and_adr_present(tmp_path: Path) ->
     ledger.write_snapshot(st)
     snap_data: dict[str, Any] = json.loads(ledger.snapshot_path.read_text(encoding="utf-8"))
     assert state_content_hash(st) == state_content_hash(snap_data)
+    assert snap_data == run_state_to_run_record(st)
 
 
 # ====================================================================================================================
@@ -319,7 +319,7 @@ def run_arguments(state_dir: Path, run_id: str, **more: Any) -> dict[str, Any]:
 
 
 def start(state_dir: Path, run_id: str, **more: Any) -> Any:
-    return start_run(**run_arguments(state_dir, run_id, repo_path=state_dir, repo_commit="a" * 40, signer_id="alice",
+    return start_run(**run_arguments(state_dir, run_id, root=ROOT, repo_path=state_dir, repo_commit="a" * 40, signer_id="alice",
                                      signer_key_path=ALICE_KEY, **more))
 
 
@@ -344,7 +344,7 @@ def signed_gate_record(run_id: str, gate_record_id: str) -> dict[str, Any]:
 
 # ---------------------------------------------------------------- LG-04, LG-07, LG-09, LG-10, LG-11 on both stores
 def test_both_stores_keep_every_checkpoint_and_its_metadata_across_connections(store):
-    thread = store.thread("t-history")
+    thread = store.thread("run-t-history")
     state = _sample_state(thread)
     first = store.open()
     saved = [first.put(thread_id=thread, node=f"n{i}", next_node=f"n{i + 1}",
@@ -366,7 +366,7 @@ def test_both_stores_keep_every_checkpoint_and_its_metadata_across_connections(s
 @pytest.mark.parametrize("encrypted", [True, False])
 def test_the_metadata_says_whether_the_checkpoint_is_encrypted(store, encrypted):
     """Both checkpointers wrote `encrypted: true` whatever they did; E-CHECKPOINT reads that field for C-class runs."""
-    thread = store.thread("t-encrypted")
+    thread = store.thread("run-t-encrypted")
     checkpointer = store.open(encrypted=encrypted)
     saved = checkpointer.put(thread_id=thread, node="n1", next_node=None, state=_sample_state(thread))
     assert (checkpointer.encrypted, saved.encrypted) == (encrypted, encrypted)
@@ -379,7 +379,7 @@ def test_the_metadata_says_whether_the_checkpoint_is_encrypted(store, encrypted)
 
 
 def test_a_changed_state_sha256_is_refused_by_both_stores(store):
-    thread = store.thread("t-tamper")
+    thread = store.thread("run-t-tamper")
     saved = store.open().put(thread_id=thread, node="n1", next_node=None, state=_sample_state(thread))
     store.execute("UPDATE vch_checkpoints SET state_sha256 = %s WHERE checkpoint_id = %s",
                   ("sha256:" + "0" * 64, saved.checkpoint_id))
@@ -388,7 +388,7 @@ def test_a_changed_state_sha256_is_refused_by_both_stores(store):
 
 
 def test_an_encrypted_store_refuses_a_payload_written_in_the_clear(store):
-    thread = store.thread("t-clear")
+    thread = store.thread("run-t-clear")
     state = _sample_state(thread)
     saved = store.open().put(thread_id=thread, node="n1", next_node=None, state=state)
     forged = json.dumps(state.model_dump(mode="json")).encode("utf-8")
@@ -413,7 +413,7 @@ def test_lg05_a_checkpoint_forged_in_the_database_does_not_pass_the_gate(store, 
     forged = RunState.model_validate(latest.state).model_copy(update={
         "status": "RUNNING", "pending_interrupt": None, "gate_records": {"G0a": "GR-forged"}})
     store.execute("UPDATE vch_checkpoints SET payload_blob = %s, state_sha256 = %s WHERE checkpoint_id = %s",
-                  (json.dumps(forged.model_dump(mode="json"), sort_keys=True).encode("utf-8"),
+                  (json.dumps(checkpoint_payload(forged), sort_keys=True).encode("utf-8"),
                    state_content_hash(forged), latest.checkpoint_id))
     reopened = store.open(encrypted=False)
     assert reopened.get_latest(run_id).state["gate_records"] == {"G0a": "GR-forged"}  # the forgery does load
@@ -510,7 +510,8 @@ def effect(state):
 
 
 start_run(checkpointer=KilledAt(config["node"], config["when"]), on_m1_finish=effect,
-          state_dir=Path(config["state_dir"]), run_id=config["run_id"], repo_path=Path(config["state_dir"]),
+          root=Path(config["root"]), state_dir=Path(config["state_dir"]), run_id=config["run_id"],
+          repo_path=Path(config["state_dir"]),
           repo_commit="a" * 40, signer_id="alice", signer_key_path=Path(config["alice"]),
           engagement_path=Path(config["examples"]) / "engagement.yaml",
           key_registry_path=Path(config["examples"]) / "key-registry.yaml",
@@ -523,7 +524,8 @@ def killed_run(store: Store, tmp_path: Path, run_id: str, node: str, when: str) 
     """Start the run in a child process that is killed at (node, when); returns the file its side effect appends to."""
     effects = tmp_path / "effects.log"
     config = {**store.child_config(), "node": node, "when": when, "run_id": run_id, "state_dir": str(tmp_path),
-              "effects": str(effects), "alice": str(ALICE_KEY), "examples": str(EXAMPLES), "at": AT}
+              "effects": str(effects), "alice": str(ALICE_KEY), "examples": str(EXAMPLES), "at": AT,
+              "root": str(ROOT)}
     environment = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT / "src"), os.environ.get("PYTHONPATH", "")])}
     child = subprocess.run([sys.executable, "-c", CHILD, json.dumps(config)], env=environment, capture_output=True,
                            text=True, timeout=120)

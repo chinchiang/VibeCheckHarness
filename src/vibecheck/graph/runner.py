@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, Literal
 
-from ..audit.countersign import AnchorCountersigner, AnchorRejected
+from ..audit.countersign import AnchorCountersigner, AnchorRejected, sha256_text
 from ..audit.writer import AuditConflict, AuditWriter
 from ..errors import IntegrityError, PolicyDenied, SignatureInvalid
 from ..keys import crypto, yamlstrict
@@ -27,7 +27,9 @@ from ..keys.registry import (
     signature_ok,
     test_only_private_name,
 )
+from ..models import RecordInvalid, validate_record
 from ..policy import verify_engagement
+from ..runs.manifest import CONFIG_DIR, config_path, init_run
 from ..store.cas import FilesystemContentStore, KekProvider, LocalKekProvider
 from .lgapi import (
     END,
@@ -43,8 +45,9 @@ from .state import (
     STATUS_EXIT_CODES,
     TERMINAL_STATUSES,
     RunState,
+    new_run_state,
+    run_record_content_hash,
     run_state_to_run_record,
-    state_content_hash,
 )
 
 
@@ -356,17 +359,31 @@ class RunLedger:
         return True
 
     def write_snapshot(self, state: RunState) -> None:
+        """Write run.json: the run record of `state` (run.schema.json), never its runtime fields (#214). A record that
+        is not valid is not written."""
+        record = run_state_to_run_record(state)
+        validate_record("run", record)
         tmp = self.snapshot_path.with_suffix(".json.tmp")
-        tmp.write_text(
-            json.dumps(run_state_to_run_record(state), ensure_ascii=False, sort_keys=True, indent=2),
-            encoding="utf-8",
-        )
+        tmp.write_text(json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2), encoding="utf-8")
         tmp.replace(self.snapshot_path)
 
-    def read_snapshot(self) -> RunState | None:
+    def read_record(self) -> dict[str, Any] | None:
+        """The run record in run.json. It says what the run is; the state a run continues from is its last checkpoint."""
         if not self.snapshot_path.exists():
             return None
-        return RunState.model_validate(json.loads(self.snapshot_path.read_text(encoding="utf-8")))
+        return dict(json.loads(self.snapshot_path.read_text(encoding="utf-8")))
+
+    def audit_anchor_entries(self) -> list[dict[str, Any]]:
+        """The run record's audit_anchors: one {seq, line_sha256} for each audit_anchor event of the log, in order."""
+        if not self.audit_path.exists():
+            return []
+        entries: list[dict[str, Any]] = []
+        for line in self.audit_path.read_bytes().decode("utf-8").splitlines():
+            if line.strip():
+                event = json.loads(line)
+                if event.get("event_type") == "audit_anchor":
+                    entries.append({"seq": event["seq"], "line_sha256": sha256_text(line)})
+        return entries
 
     def write_kill_switch(self, reason: str, signer: str) -> None:
         tmp = self.kill_switch_path.with_suffix(".json.tmp")
@@ -406,8 +423,9 @@ def open_run_ledger(state_dir: Path, run_id: str, *, countersigner: AnchorCounte
     path = Path(state_dir) / "runs" / run_id / "run.json"
     if not path.exists():
         return None
-    state = RunState.model_validate(json.loads(path.read_text(encoding="utf-8")))
-    return _ledger_of(state_dir, state, countersigner)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    return RunLedger(state_dir, run_id, engagement_id=str(record["engagement_id"]), data_class=str(record["data_class"]),
+                     countersigner=countersigner)
 
 
 def _anchor_run_end(
@@ -421,40 +439,47 @@ def _anchor_run_end(
         ledger.anchor_audit(node="END", reason="run_end", countersigner=countersigner)
     except AnchorRejected as exc:
         return _suspend_on_rejected_anchor(ledger, cp, state, exc), exc
-    return state, None
+    # the run record names every anchor of its log (run.schema.json audit_anchors), so it changes once more: one more
+    # checkpoint, so that run.json is still what the last state_sha256 was computed from
+    return _checkpoint_again(ledger, cp, state.model_copy(
+        update={"audit_anchors": ledger.audit_anchor_entries(), "updated_at": _now_iso()})), None
 
 
-def _suspend_on_rejected_anchor(ledger: RunLedger, cp: Checkpointer, state: RunState, exc: AnchorRejected) -> RunState:
-    """Z3 refused an anchor: the run is SUSPENDED (03 section 13), in a checkpoint and in the run record alike."""
-    suspended = state.model_copy(update={"status": "SUSPENDED", "updated_at": _now_iso()})
+def _checkpoint_again(ledger: RunLedger, cp: Checkpointer, state: RunState) -> RunState:
+    """One more checkpoint of the node the run is at, with `state`, and the run record of it."""
     with cp.run_lock(state.run_id):
         latest = cp.get_latest(state.run_id)
         cp.put(
             thread_id=state.run_id,
             node=state.current_node,
             next_node=latest.next_node if latest else END,
-            state=suspended,
+            state=state,
             parent_checkpoint_id=latest.checkpoint_id if latest else None,
         )
-        ledger.write_snapshot(suspended)
+        ledger.write_snapshot(state)
+    return state
+
+
+def _suspend_on_rejected_anchor(ledger: RunLedger, cp: Checkpointer, state: RunState, exc: AnchorRejected) -> RunState:
+    """Z3 refused an anchor: the run is SUSPENDED (03 section 13), in a checkpoint and in the run record alike."""
+    suspended = _checkpoint_again(ledger, cp, state.model_copy(update={"status": "SUSPENDED", "updated_at": _now_iso()}))
     ledger.append_audit(
         "anchor_rejected", f"{state.run_id}:anchor_rejected:{exc.reason}", {"reason": exc.reason, "detail": exc.detail}
     )
     return suspended
 
 
-def _record_of_last_checkpoint(ledger: RunLedger, cp: Checkpointer, snap: RunState, *, write: bool = True) -> RunState:
-    """The run record is the state of the last checkpoint. A process killed between a checkpoint's commit and the
-    write of run.json leaves the record one checkpoint behind (and, after the last node, a finished run that still
-    reads RUNNING): bring it up to date before anything is decided from it. Before the first checkpoint the record is
-    the initial one that start_run wrote."""
-    latest = cp.get_latest(snap.run_id)
+def _state_of_run(ledger: RunLedger, cp: Checkpointer | None, *, write: bool = True) -> RunState | None:
+    """The state of a run: that of its last checkpoint, which is the only place its runtime fields are (#214). A
+    process killed between a checkpoint's commit and the write of run.json leaves the record one checkpoint behind
+    (and, after the last node, a finished run that still reads RUNNING): `write` brings run.json up to date. Before the
+    first checkpoint a run is its run record, as start_run wrote it, with no runtime state; None: there is no run."""
+    record = ledger.read_record()
+    latest = cp.get_latest(ledger.run_id) if cp is not None else None
     if latest is None:
-        return snap
+        return new_run_state(record, repo_path="", at=_now_iso()) if record is not None else None
     state = RunState.model_validate(latest.state)
-    if latest.state_sha256 == state_content_hash(snap):
-        return snap
-    if write:
+    if write and (record is None or run_record_content_hash(record) != latest.state_sha256):
         ledger.write_snapshot(state)
     return state
 
@@ -551,6 +576,7 @@ def build_m1_graph(
                 }
             )
 
+        rec: dict[str, Any] | None = None
         if gate_record_id is not None:
             rec = ledger.load_gate_record(gate_record_id)
             try:
@@ -574,13 +600,25 @@ def build_m1_graph(
         if ev_key not in audit_ids:
             audit_ids.append(ev_key)
         gates = dict(state.gate_records)
-        if gate_record_id is not None:
+        refs = list(state.gate_refs)
+        if gate_record_id is not None and rec is not None:
             gates["G0a"] = gate_record_id
+            # the run record's reference to the signed record that was just verified (run.schema.json gate_ref). The
+            # gate was opened when the run stopped at it, if it did; a record decided before that was opened then
+            decided = rec.get("decided_at") if isinstance(rec.get("decided_at"), str) else _now_iso()
+            opened = state.updated_at if state.pending_interrupt is not None else decided
+            if (parse_dt(opened) or parse_dt(decided)) > parse_dt(decided):  # type: ignore[operator]
+                opened = decided
+            refs = [r for r in refs if r["gate"] != "G0a"] + [{
+                "gate": "G0a", "gate_record_id": gate_record_id, "outcome": "VERIFIED", "round": 1,
+                "subject_hash": eng_hash, "job_id": None, "opened_at": opened, "decided_at": decided,
+            }]
         updated = state.model_copy(
             update={
                 "status": "RUNNING",
                 "engagement_hash": eng_hash,
                 "gate_records": gates,
+                "gate_refs": refs,
                 "pending_interrupt": None,
                 "audit_event_ids": audit_ids,
                 "updated_at": _now_iso(),
@@ -677,6 +715,10 @@ def start_run(
     toolkit_path: Path,
     repo_path: Path,
     repo_commit: str,
+    root: Path,
+    config_dir: str = CONFIG_DIR,
+    trigger: Literal["manual", "schedule", "merge", "pull_request"] = "manual",
+    pr_origin: Literal["same_repo", "fork"] | None = None,
     run_kind: Literal["initial", "followup", "regression", "lane_a"] = "initial",
     signer_id: str | None = None,
     signer_key_path: Path | None = None,
@@ -690,7 +732,11 @@ def start_run(
     kek_provider: KekProvider | None = None,
     countersigner: AnchorCountersigner | None = None,
 ) -> RunOperationResult:
-    """Create and run an M1 orchestrated run (enforcing N-24 / D7 and G0a)."""
+    """Create and run an M1 orchestrated run (enforcing N-24 / D7 and G0a).
+
+    The run record is the one `run init` writes (runs.manifest.init_run, #214): the configuration is the directory
+    `config_dir` under `root`, and `engagement_path`, `toolkit_path` and `key_registry_path` are the files of that
+    directory, so that what G0a verifies is what the record pins by hash."""
     # N-24 / D7: non-lane_a runs MUST be signed by a registered human.
     initiator_claim: dict[str, Any] | None = None
     if run_kind != "lane_a":
@@ -721,16 +767,30 @@ def start_run(
         except SignatureInvalid as exc:
             return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=4, message=str(exc))
 
+    def refused(message: str) -> RunOperationResult:
+        return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=3, message=message)
+
     eng_doc = _load_yaml_file(engagement_path)
     if not isinstance(eng_doc, dict):
-        return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=3, message="engagement must be a YAML mapping")
+        return refused("engagement must be a YAML mapping")
     engagement_id = str(eng_doc.get("engagement_id", "eng-unknown"))
     if ENGAGEMENT_ID_RE.fullmatch(engagement_id) is None:
         # the run's audit events carry this id (#214), and an event with a malformed one cannot be written
-        return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=3,
-                                  message=f"engagement_id {engagement_id!r} is malformed")
-    data_class_raw = str(eng_doc.get("data_class", "C"))
-    data_class: Literal["P", "C"] = "P" if data_class_raw == "P" else "C"
+        return refused(f"engagement_id {engagement_id!r} is malformed")
+    try:
+        directory = config_path(Path(root), config_dir)
+        for given, name in ((engagement_path, "engagement.yaml"), (toolkit_path, "toolkit.yaml"),
+                            (key_registry_path, "key-registry.yaml")):
+            if Path(given).resolve() != (directory / name).resolve():
+                return refused(f"{given} is not {name} of the configuration directory {config_dir!r} under {root}")
+        record = init_run(Path(root), run_id=run_id, repo_commit=repo_commit, trigger=trigger, plan="white_box",
+                          config_dir=config_dir, run_kind=run_kind, pr_origin=pr_origin)
+        if initiator_claim is not None:
+            record["initiators"] = [str(signer_id)]      # the person whose signed initiator_claim was just verified
+            validate_record("run", record)
+    except (ValueError, KeyError, OSError, RecordInvalid) as exc:
+        return refused(f"the run record cannot be made: {exc}")
+    data_class: Literal["P", "C"] = "P" if record["data_class"] == "P" else "C"
 
     cp = checkpointer or default_sqlite_checkpointer(state_dir, encrypted=(data_class == "C"))
     graph = build_m1_graph(
@@ -746,21 +806,7 @@ def start_run(
         cas_root=cas_root,
         kek_provider=kek_provider,
     )
-    now = _now_iso()
-    initial = RunState(
-        run_id=run_id,
-        thread_id=run_id,
-        engagement_id=engagement_id,
-        run_kind=run_kind,
-        data_class=data_class,
-        repo_path=str(repo_path),
-        repo_commit=repo_commit,
-        status="RUNNING",
-        current_node="run_init",
-        initiator_claim=initiator_claim,
-        created_at=now,
-        updated_at=now,
-    )
+    initial = new_run_state(record, repo_path=str(repo_path), at=_now_iso(), initiator_claim=initiator_claim)
     ledger = _ledger_of(state_dir, initial, countersigner)
     ledger.write_snapshot(initial)  # the run exists from here on, whatever happens before its first checkpoint
     try:
@@ -774,7 +820,7 @@ def start_run(
         )
     except AnchorRejected as exc:
         # from the last checkpoint, not from the initial state: the record keeps what the run had reached (#214)
-        suspended = _suspend_on_rejected_anchor(ledger, cp, ledger.read_snapshot() or initial, exc)
+        suspended = _suspend_on_rejected_anchor(ledger, cp, _state_of_run(ledger, cp) or initial, exc)
         return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(exc), state=suspended.model_dump(mode="json"))
     except SignatureInvalid as exc:
         return RunOperationResult(ok=False, run_id=run_id, status="ABORTED", exit_code=4, message=str(exc))
@@ -806,17 +852,16 @@ def get_run_status(
 ) -> RunOperationResult:
     """Inspect run status without mutating checkpoints (LG-03)."""
     ledger = open_run_ledger(state_dir, run_id)
-    snap = ledger.read_snapshot() if ledger is not None else None
-    if ledger is not None and snap is not None:
+    snap: RunState | None = None
+    if ledger is not None:
         reader = checkpointer
         if reader is None and (Path(state_dir) / "checkpoints.sqlite").exists():
-            reader = default_sqlite_checkpointer(state_dir, encrypted=(snap.data_class == "C"))
-        if reader is not None:
-            try:
-                snap = _record_of_last_checkpoint(ledger, reader, snap, write=False)  # status changes nothing (LG-03)
-            except IntegrityError as exc:
-                return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
-    if snap is None and checkpointer is not None:
+            reader = default_sqlite_checkpointer(state_dir, encrypted=(ledger.data_class == "C"))
+        try:
+            snap = _state_of_run(ledger, reader, write=False)  # status changes nothing (LG-03)
+        except IntegrityError as exc:
+            return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
+    elif checkpointer is not None:
         cp = checkpointer.get_latest(run_id)
         if cp is not None:
             snap = RunState.model_validate(cp.state)
@@ -848,14 +893,15 @@ def abort_run(
 ) -> RunOperationResult:
     """Set external kill switch and transition run to ABORTED (docs/08 §4.2)."""
     ledger = open_run_ledger(state_dir, run_id, countersigner=countersigner)
-    snap = ledger.read_snapshot() if ledger is not None else None
-    if ledger is None or snap is None:
+    if ledger is None:
         return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=6, message=f"run {run_id!r} not found")
-    cp = checkpointer or default_sqlite_checkpointer(state_dir, encrypted=(snap.data_class == "C"))
+    cp = checkpointer or default_sqlite_checkpointer(state_dir, encrypted=(ledger.data_class == "C"))
     try:
-        snap = _record_of_last_checkpoint(ledger, cp, snap)
+        snap = _state_of_run(ledger, cp)
     except IntegrityError as exc:
         return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
+    if snap is None:
+        return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=6, message=f"run {run_id!r} not found")
     if snap.status in TERMINAL_STATUSES:
         return RunOperationResult(
             ok=False,
@@ -926,14 +972,15 @@ def resume_run(
 ) -> RunOperationResult:
     """Resume an interrupted/crashed/suspended/stopped run from its last synced checkpoint."""
     ledger = open_run_ledger(state_dir, run_id, countersigner=countersigner)
-    snap = ledger.read_snapshot() if ledger is not None else None
-    if ledger is None or snap is None:
+    if ledger is None:
         return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=6, message=f"run {run_id!r} not found")
-    cp = checkpointer or default_sqlite_checkpointer(state_dir, encrypted=(snap.data_class == "C"))
+    cp = checkpointer or default_sqlite_checkpointer(state_dir, encrypted=(ledger.data_class == "C"))
     try:
-        snap = _record_of_last_checkpoint(ledger, cp, snap)
+        snap = _state_of_run(ledger, cp)
     except IntegrityError as exc:
         return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
+    if snap is None:
+        return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=6, message=f"run {run_id!r} not found")
     if snap.status in TERMINAL_STATUSES:
         return RunOperationResult(
             ok=False,

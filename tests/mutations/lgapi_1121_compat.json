@@ -18,14 +18,14 @@
   {
    "name": "#214 C: a record that is behind its checkpoint is left as it is",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "    if latest.state_sha256 == state_content_hash(snap):\n        return snap\n    if write:",
-   "new": "    if latest.state_sha256 is not None:\n        return snap\n    if write:",
+   "old": "    if write and (record is None or run_record_content_hash(record) != latest.state_sha256):\n",
+   "new": "    if write and record is None:\n",
    "k": "killed_at_any_checkpoint and sqlite"
   },
   {
    "name": "#214 C: the newer state is used but not written to run.json",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "    if write:\n        ledger.write_snapshot(state)\n    return state",
+   "old": "    if write and (record is None or run_record_content_hash(record) != latest.state_sha256):\n        ledger.write_snapshot(state)\n    return state",
    "new": "    return state",
    "k": "abort_sees and sqlite"
   },

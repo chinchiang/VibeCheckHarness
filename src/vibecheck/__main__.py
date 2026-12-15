@@ -109,6 +109,13 @@ def main(argv: list[str] | None = None) -> int:
     r_start = run.add_parser("start", help="start an M1 orchestrated run (T-09; #151)")
     r_start.add_argument("--state-dir", type=Path, default=Path(".vibecheck-state"), help="checkpoint and run ledger directory")
     r_start.add_argument("--run-id", required=True)
+    r_start.add_argument("--root", type=Path, required=True,
+                         help="directory the run's configuration paths are relative to (the repository root), as in `run init`")
+    r_start.add_argument("--config-dir", default=CONFIG_DIR,
+                         help=f"configuration directory, relative to --root and inside it (default: {CONFIG_DIR}); "
+                              "--engagement, --toolkit and --key-registry are its files")
+    r_start.add_argument("--trigger", choices=["manual", "schedule", "merge", "pull_request"], default="manual")
+    r_start.add_argument("--pr-origin", choices=["same_repo", "fork"], default=None, help="required with --kind lane_a")
     r_start.add_argument("--engagement", dest="engagement_path", type=Path, required=True)
     r_start.add_argument("--key-registry", type=Path, required=True)
     r_start.add_argument("--toolkit", type=Path, required=True)
@@ -695,6 +702,10 @@ def main(argv: list[str] | None = None) -> int:
             toolkit_path=args.toolkit,
             repo_path=args.repo_path,
             repo_commit=args.repo_commit,
+            root=args.root,
+            config_dir=args.config_dir,
+            trigger=args.trigger,
+            pr_origin=args.pr_origin,
             run_kind=args.run_kind,
             signer_id=args.signer_id if args.sign else None,
             signer_key_path=args.signer_key_path if args.sign else None,

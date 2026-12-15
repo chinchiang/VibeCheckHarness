@@ -23,6 +23,7 @@ from vibecheck.graph import (
     abort_run,
     generate_checkpoint_key,
     get_run_status,
+    new_run_state,
     pg_advisory_lock_key,
     resume_run,
     start_run,
@@ -30,6 +31,7 @@ from vibecheck.graph import (
 from vibecheck.keys import crypto
 from vibecheck.keys.canonical import signing_payload
 from vibecheck.models import validate_record
+from vibecheck.runs.manifest import init_run
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "docs" / "examples"
@@ -40,6 +42,12 @@ TOOLKIT = EXAMPLES / "toolkit.yaml"
 ALICE_KEY = KEYS / "alice.TEST_ONLY.pem"
 Z3_KEY = KEYS / "z3_executor.TEST_ONLY.pem"
 VALID_AT = "2026-10-15T12:00:00Z"
+
+
+def _state(run_id: str, *, repo_path: str, repo_commit: str) -> RunState:
+    """A run of the example engagement that has run no node: its run record is the one `run init` writes (#214)."""
+    record = init_run(ROOT, run_id=run_id, repo_commit=repo_commit, trigger="manual", plan="white_box")
+    return new_run_state(record, repo_path=repo_path, at=VALID_AT)
 
 
 def _make_signed_gate_record(run_id: str, gate_record_id: str, key_path: Path, signer: str) -> dict[str, Any]:
@@ -98,16 +106,8 @@ def test_strict_json_serializer_rejects_pickle_and_encrypted_hides_plaintext(tmp
     db_path = tmp_path / "enc.sqlite"
     cp = SqliteCheckpointer(db_path, serializer=enc, durability="sync")
     secret_marker = "TOP-SECRET-CLIENT-REPO-MARKER-998877"
-    st = RunState(
-        run_id="run-enc-001",
-        thread_id="run-enc-001",
-        engagement_id="eng-acme-invoices-2026q4",
-        data_class="C",
-        repo_path=f"/private/{secret_marker}",
-        repo_commit="a" * 40,
-        created_at=VALID_AT,
-        updated_at=VALID_AT,
-    )
+    st = _state("run-enc-001", repo_path=f"/private/{secret_marker}", repo_commit="a" * 40)
+    assert st.engagement_id == "eng-acme-invoices-2026q4" and st.data_class == "C"
     saved = cp.put(thread_id=st.run_id, node="run_init", next_node="G0a_engagement_check", state=st)
 
     # Raw SQLite file must not contain plaintext secret marker (LG-10)
@@ -130,15 +130,7 @@ def test_strict_json_serializer_rejects_pickle_and_encrypted_hides_plaintext(tmp
 def test_checkpoint_metadata_repair_and_tamper_detection(tmp_path: Path) -> None:
     db_path = tmp_path / "repair.sqlite"
     cp = SqliteCheckpointer(db_path, encryption_key=generate_checkpoint_key(), durability="sync")
-    st = RunState(
-        run_id="run-rep-001",
-        thread_id="run-rep-001",
-        engagement_id="eng-acme-invoices-2026q4",
-        repo_path="/tmp/repo",
-        repo_commit="b" * 40,
-        created_at=VALID_AT,
-        updated_at=VALID_AT,
-    )
+    st = _state("run-rep-001", repo_path="/tmp/repo", repo_commit="b" * 40)
     # Simulate kill between checkpoint commit and metadata write (write_metadata=False)
     saved = cp.put(thread_id=st.run_id, node="run_init", next_node="G0a_engagement_check", state=st, write_metadata=False)
     assert cp.get_metadata(saved.checkpoint_id) is None
@@ -179,6 +171,7 @@ def test_n24_rejects_unsigned_and_automation_run_start(tmp_path: Path) -> None:
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
         toolkit_path=TOOLKIT,
+        root=ROOT,
         repo_path=tmp_path,
         repo_commit="c" * 40,
         run_kind="initial",
@@ -194,6 +187,7 @@ def test_n24_rejects_unsigned_and_automation_run_start(tmp_path: Path) -> None:
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
         toolkit_path=TOOLKIT,
+        root=ROOT,
         repo_path=tmp_path,
         repo_commit="c" * 40,
         run_kind="initial",
@@ -211,9 +205,12 @@ def test_n24_rejects_unsigned_and_automation_run_start(tmp_path: Path) -> None:
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
         toolkit_path=TOOLKIT,
+        root=ROOT,
         repo_path=tmp_path,
         repo_commit="c" * 40,
         run_kind="lane_a",
+        trigger="pull_request",
+        pr_origin="same_repo",
         allow_test_keys=True,
         at=VALID_AT,
     )
@@ -231,6 +228,7 @@ def test_n15_rejects_forged_or_unsigned_gate_record_on_resume(tmp_path: Path) ->
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
         toolkit_path=TOOLKIT,
+        root=ROOT,
         repo_path=tmp_path,
         repo_commit="d" * 40,
         run_kind="initial",
@@ -311,6 +309,7 @@ def test_m1_x4_kill_at_every_node_boundary_matches_baseline_with_zero_duplicates
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
         toolkit_path=TOOLKIT,
+        root=ROOT,
         repo_path=tmp_path,
         repo_commit=commit,
         run_kind="initial",
@@ -333,6 +332,7 @@ def test_m1_x4_kill_at_every_node_boundary_matches_baseline_with_zero_duplicates
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
         toolkit_path=TOOLKIT,
+        root=ROOT,
         repo_path=tmp_path,
         repo_commit=commit,
         run_kind="initial",
@@ -443,6 +443,7 @@ def test_postgres_checkpointer_uses_pg_advisory_lock_and_roundtrips(tmp_path: Pa
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
         toolkit_path=TOOLKIT,
+        root=ROOT,
         repo_path=tmp_path,
         repo_commit="f" * 40,
         run_kind="initial",
@@ -468,6 +469,7 @@ def test_cli_run_start_status_abort_and_resume(tmp_path: Path, capsys: pytest.Ca
         "run", "start",
         "--state-dir", str(state_dir),
         "--run-id", "run-cli-001",
+        "--root", str(ROOT),
         "--engagement", str(ENGAGEMENT),
         "--key-registry", str(KEY_REGISTRY),
         "--toolkit", str(TOOLKIT),
@@ -497,6 +499,7 @@ def test_cli_run_start_status_abort_and_resume(tmp_path: Path, capsys: pytest.Ca
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
         toolkit_path=TOOLKIT,
+        root=ROOT,
         repo_path=tmp_path,
         repo_commit="2" * 40,
         run_kind="initial",

@@ -1,0 +1,173 @@
+{
+ "tests": "tests/test_issue_214_run_schema.py",
+ "mutations": [
+  {
+   "name": "#214 run schema: run.json is written without checking it against the schema",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        validate_record(\"run\", record)\n        tmp =",
+   "new": "        tmp =",
+   "k": "schema_refuses"
+  },
+  {
+   "name": "#214 run schema: the reason of an abort is not in the record",
+   "file": "src/vibecheck/graph/state.py",
+   "old": "    record[\"status_reason\"] = dumped[\"abort_reason\"]\n",
+   "new": "    record[\"status_reason\"] = None\n",
+   "k": "a_gate_an_abort"
+  },
+  {
+   "name": "#214 run schema: the gate refs are not in the record",
+   "file": "src/vibecheck/graph/state.py",
+   "old": "    record[\"gate_records\"] = dumped[\"gate_refs\"]\n",
+   "new": "    record[\"gate_records\"] = []\n",
+   "k": "gate_ref"
+  },
+  {
+   "name": "#214 run schema: the record keeps the status run_init gave it",
+   "file": "src/vibecheck/graph/state.py",
+   "old": "\"status\", \"current_node\", \"errors\", \"audit_anchors\")})",
+   "new": "\"current_node\", \"errors\", \"audit_anchors\")})",
+   "k": "finished_run"
+  },
+  {
+   "name": "#214 run schema: the runtime half of a payload is not hashed on load",
+   "file": "src/vibecheck/graph/state.py",
+   "old": "    if content_hash(runtime) != raw.get(\"runtime_sha256\"):\n",
+   "new": "    if False:\n",
+   "k": "changed_runtime_state"
+  },
+  {
+   "name": "#214 run schema: a payload may hold the runtime state of another run",
+   "file": "src/vibecheck/graph/state.py",
+   "old": "    if runtime.get(\"thread_id\") != record.get(\"run_id\"):\n",
+   "new": "    if False:\n",
+   "k": "a_payload_is_one_run"
+  },
+  {
+   "name": "#214 run schema: a payload of another schema_version is loaded",
+   "file": "src/vibecheck/graph/state.py",
+   "old": "    if runtime.get(\"schema_version\") != RUN_STATE_SCHEMA_VERSION:\n",
+   "new": "    if False:\n",
+   "k": "a_payload_is_one_run"
+  },
+  {
+   "name": "#214 run schema: the runtime state is stored without its own hash",
+   "file": "src/vibecheck/graph/state.py",
+   "old": "\"runtime_sha256\": content_hash(runtime)}",
+   "new": "\"runtime_sha256\": None}",
+   "k": "holds_the_record_and_the_runtime"
+  },
+  {
+   "name": "#214 run schema: an invalid run record is checkpointed",
+   "file": "src/vibecheck/graph/lgapi.py",
+   "old": "        validate_record(\"run\", payload[\"record\"])\n",
+   "new": "        pass\n",
+   "k": "schema_refuses"
+  },
+  {
+   "name": "#214 run schema: the record of a payload is not checked against state_sha256",
+   "file": "src/vibecheck/graph/lgapi.py",
+   "old": "    if actual_sha != expected_sha:\n        raise IntegrityError(f\"checkpoint state_sha256",
+   "new": "    if False:\n        raise IntegrityError(f\"checkpoint state_sha256",
+   "k": "changed_record"
+  },
+  {
+   "name": "#214 run schema: run.json is the dump of the state again",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        record = run_state_to_run_record(state)\n        validate_record(\"run\", record)\n        tmp =",
+   "new": "        record = state.model_dump(mode=\"json\")\n        tmp =",
+   "k": "finished_run"
+  },
+  {
+   "name": "#214 run schema: the run_end anchor is not written into the record",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "update={\"audit_anchors\": ledger.audit_anchor_entries(), \"updated_at\": _now_iso()}",
+   "new": "update={\"updated_at\": _now_iso()}",
+   "k": "run_end_anchor"
+  },
+  {
+   "name": "#214 run schema: the status in run.json is believed over the checkpoint",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    state = RunState.model_validate(latest.state)\n    if write and (record",
+   "new": "    state = RunState.model_validate(latest.state)\n    if record is not None:\n        state = state.model_copy(update={\"status\": record[\"status\"]})\n    if write and (record",
+   "k": "not_from_run_json"
+  },
+  {
+   "name": "#214 run schema: a file outside the configuration directory is accepted",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            if Path(given).resolve() != (directory / name).resolve():\n",
+   "new": "            if False:\n",
+   "k": "outside_the_configuration"
+  },
+  {
+   "name": "#214 run schema: the configuration directory given is not the one used",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        directory = config_path(Path(root), config_dir)\n",
+   "new": "        directory = config_path(Path(root), CONFIG_DIR)\n",
+   "k": "another_configuration"
+  },
+  {
+   "name": "#214 run schema: the verified initiator is not in the record",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            record[\"initiators\"] = [str(signer_id)]",
+   "new": "            record[\"initiators\"] = []",
+   "k": "finished_run"
+  },
+  {
+   "name": "#214 run schema: the verified gate record is not referenced",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "                \"gate_refs\": refs,\n",
+   "new": "                \"gate_refs\": list(state.gate_refs),\n",
+   "k": "gate_ref"
+  },
+  {
+   "name": "#214 run schema: the gate ref names another subject than the engagement",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "                \"subject_hash\": eng_hash, \"job_id\": None,",
+   "new": "                \"subject_hash\": \"sha256:\" + \"0\" * 64, \"job_id\": None,",
+   "k": "gate_ref"
+  },
+  {
+   "name": "#214 run schema: start_run ignores the run kind when it makes the record",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "config_dir=config_dir, run_kind=run_kind, pr_origin=pr_origin)\n        if initiator_claim",
+   "new": "config_dir=config_dir, run_kind=\"initial\", pr_origin=None)\n        if initiator_claim",
+   "k": "lane_a_run"
+  },
+  {
+   "name": "#214 run schema: a lane_a run needs no pr_origin",
+   "file": "src/vibecheck/runs/manifest.py",
+   "old": "    if lane_a and (pr_origin not in PR_ORIGINS or plan != \"white_box\"):\n",
+   "new": "    if lane_a and plan != \"white_box\":\n",
+   "k": "pr_origin_goes_with or run_init_makes"
+  },
+  {
+   "name": "#214 run schema: any run may have a pr_origin",
+   "file": "src/vibecheck/runs/manifest.py",
+   "old": "    if not lane_a and pr_origin is not None:\n",
+   "new": "    if False:\n",
+   "k": "pr_origin_goes_with or run_init_makes"
+  },
+  {
+   "name": "#214 run schema: a lane_a run waits for invariants",
+   "file": "src/vibecheck/runs/manifest.py",
+   "old": "{\"state\": \"not_applicable\", \"reason\": \"Lane A run: no G1, so no invariants are produced\"} if lane_a\n",
+   "new": "{\"state\": \"not_applicable\", \"reason\": \"Lane A run: no G1, so no invariants are produced\"} if False\n",
+   "k": "lane_a_run"
+  },
+  {
+   "name": "#214 run schema: the pr_origin is not written into the record",
+   "file": "src/vibecheck/runs/manifest.py",
+   "old": "    record[\"pr_origin\"] = pr_origin\n",
+   "new": "    record[\"pr_origin\"] = None\n",
+   "k": "lane_a_run"
+  },
+  {
+   "name": "#214 run schema: the command does not pass --pr-origin",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            pr_origin=args.pr_origin,\n",
+   "new": "            pr_origin=None,\n",
+   "k": "the_command"
+  }
+ ]
+}

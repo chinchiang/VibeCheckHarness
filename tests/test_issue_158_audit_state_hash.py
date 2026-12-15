@@ -13,9 +13,9 @@ from vibecheck.audit import LocalCountersigner, verify_audit_log
 from vibecheck.errors import PolicyDenied
 from vibecheck.graph import (
     RunLedger,
-    RunState,
     SqliteCheckpointer,
     generate_checkpoint_key,
+    new_run_state,
     run_record_content_hash,
     run_state_to_run_record,
     state_content_hash,
@@ -23,6 +23,9 @@ from vibecheck.graph import (
 from vibecheck.keys import crypto
 from vibecheck.keys.canonical import content_hash
 from vibecheck.models import validate_record
+from vibecheck.runs.manifest import init_run
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_issue_158_item2_run_ledger_produces_verifiable_audit_hash_chain_and_anchor(tmp_path: Path) -> None:
@@ -81,18 +84,14 @@ def test_issue_158_item2_run_ledger_produces_verifiable_audit_hash_chain_and_anc
 
 def test_issue_158_item3_checkpoint_state_sha256_matches_persisted_run_record_content_hash(tmp_path: Path) -> None:
     """#158 #3: checkpoint_metadata.state_sha256 equals content_hash(run.json) via unified run_state_to_run_record."""
-    state = RunState(
-        run_id="run-158-hash-01",
-        thread_id="run-158-hash-01",
-        engagement_id="eng-158-01",
-        repo_path="/repo",
-        repo_commit="1" * 40,
-        status="COMPLETED",
-        current_node="m1_finish",
-        completed_nodes=["run_init", "G0a_engagement_check", "m1_finish"],
-        created_at="2026-12-13T00:00:00Z",
-        updated_at="2026-12-13T00:01:00Z",
-    )
+    # The run record is the one `run init` writes for the example engagement (#214): a RunState has one.
+    record = init_run(ROOT, run_id="run-158-hash-01", repo_commit="1" * 40, trigger="manual", plan="white_box")
+    state = new_run_state(record, repo_path="/repo", at="2026-12-13T00:00:00Z").model_copy(update={
+        "status": "COMPLETED",
+        "current_node": "m1_finish",
+        "completed_nodes": ["run_init", "G0a_engagement_check", "m1_finish"],
+        "updated_at": "2026-12-13T00:01:00Z",
+    })
 
     ledger = RunLedger(tmp_path, state.run_id, engagement_id=state.engagement_id)
     ledger.write_snapshot(state)
