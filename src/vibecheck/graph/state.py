@@ -61,6 +61,7 @@ class PendingInterrupt(BaseModel):
 RUNTIME_FIELDS: tuple[str, ...] = (
     "schema_version", "thread_id", "repo_path", "completed_nodes", "initiator_claim", "engagement_hash", "gate_records",
     "pending_interrupt", "audit_event_ids", "executed_side_effects", "final_artifact_hash", "created_at", "updated_at",
+    "pending_close",
 )
 
 
@@ -94,6 +95,10 @@ class RunState(BaseModel):
     audit_event_ids: list[str] = Field(default_factory=list)
     executed_side_effects: list[str] = Field(default_factory=list)
     final_artifact_hash: str | None = None
+    # The terminal status a run is to get once its run_end anchor is countersigned (runner._close_run): {status, reason,
+    # artifact_sha256, ts}, and {resume: {signer, ts}} while a resume of it is being written. Until then the status
+    # change that ends the run is not in the audit log (docs/08 section 11.19), and the record's status is not terminal.
+    pending_close: dict[str, Any] | None = None
     abort_reason: str | None = None
     errors: list[dict[str, Any]] = Field(default_factory=list)
     created_at: str

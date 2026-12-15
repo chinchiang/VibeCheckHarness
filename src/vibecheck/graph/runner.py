@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 
 from ..audit.countersign import AnchorCountersigner, AnchorRejected, sha256_text
-from ..audit.writer import AuditConflict, AuditWriter
+from ..audit.writer import AuditConflict, AuditWriter, PendingEvent
 from ..errors import IntegrityError, PolicyDenied, SignatureInvalid, Z3Unavailable
 from ..keys import crypto, yamlstrict
 from ..keys.canonical import content_hash, signing_payload
@@ -342,6 +342,36 @@ class RunLedger:
             anchor_id=anchor_id,
         )
 
+    def audit_status(self) -> str:
+        """The run's status as its audit log has it: the `to` of the last run_status_changed that names one, RUNNING
+        before the first (the validator's E-RUN-STATUS reads the log the same way)."""
+        status = "RUNNING"
+        for event in self.read_audit_events():
+            to = (event.get("payload") or {}).get("to")
+            if event.get("event_type") == "run_status_changed" and isinstance(to, str):
+                status = to
+        return status
+
+    def status_change(self, to: str, *, ts: str, name: str, source: str | None = None,
+                      artifact_sha256: str | None = None) -> PendingEvent:
+        """A run_status_changed to `to`, from `source` (default: where the log stands), not yet written."""
+        payload: dict[str, Any] = {"from": source or self.audit_status(), "to": to}
+        if artifact_sha256:
+            payload["artifact_sha256"] = artifact_sha256
+        return PendingEvent("run_status_changed", ts, {"kind": "system", "id": "run-controller"}, "END", "Z1",
+                            f"{self.run_id}:END:{name}", payload)
+
+    def close_audit(self, events: list[PendingEvent], *, ts: str, countersigner: AnchorCountersigner) -> dict[str, Any]:
+        """The run's last lines: `events`, then the run_end anchor over them, written together or not at all."""
+        return self._audit_writer.anchor_after(
+            events, ts=ts, node="END", zone="Z1", reason="run_end", countersigner=countersigner)
+
+    def write_events(self, events: list[PendingEvent]) -> None:
+        for event in events:
+            self._audit_writer.append(event.event_type, ts=event.ts, actor=event.actor, node=event.node, zone=event.zone,
+                                      idempotency_key=event.idempotency_key, payload=event.payload,
+                                      signer_key=event.signer_key)
+
     def read_side_effects(self) -> dict[str, Any]:
         if not self.side_effects_path.exists():
             return {}
@@ -428,28 +458,99 @@ def open_run_ledger(state_dir: Path, run_id: str, *, countersigner: AnchorCounte
                      countersigner=countersigner)
 
 
-def _anchor_run_end(
+@dataclass(frozen=True)
+class _Resumer:
+    """The person whose signature lets a SUSPENDED run go on (03 section 5.6), and the key that signs the run_resume."""
+
+    signer_id: str
+    key: Any
+
+
+def _pending_close(status: str, reason: str | None, artifact_sha256: str | None = None) -> dict[str, Any]:
+    """RunState.pending_close: the terminal status a run gets with its run_end anchor. `ts` is fixed here, before the
+    countersigner is asked, so that a request that is sent again is the same request (08 section 11.19: Z3 answers a
+    repeated request with the number it gave; another request at that seq is a counter_regression)."""
+    return {"status": status, "reason": reason, "artifact_sha256": artifact_sha256, "ts": _now_iso()}
+
+
+def _close_run(
     ledger: RunLedger, cp: Checkpointer, state: RunState, countersigner: AnchorCountersigner | None,
+    resumer: _Resumer | None = None,
 ) -> tuple[RunState, AnchorRejected | Z3Unavailable | None]:
-    """Close a terminal run with the `run_end` anchor (03 section 13). Without a countersigner nothing is written: the
-    caller decides whether one is configured. A rejected anchor suspends the run, in the checkpoint and in the record;
-    so does a countersigner that cannot be reached or whose state cannot be used (08 section 6.1: Z3Unavailable ->
-    SUSPENDED, exit 9), with no audit event: nothing was refused, and the log has no anchor to close it."""
-    if countersigner is None or state.status not in TERMINAL_STATUSES:
+    """End a run: the status change to its terminal status and the `run_end` anchor over it, written together once the
+    countersigner has signed (03 section 13: the anchor is the last line; 08 section 11.19: what must be anchored is
+    not written before its anchor). Without a countersigner nothing is written: the caller decides whether one is
+    configured, and a run that ends without one has ended as its nodes left it.
+
+    The countersigner refuses, or cannot be reached (08 section 6.1): the terminal status is not in the log and the
+    run is SUSPENDED, by a status change the log does hold, with `pending_close` kept in its checkpoint; `run resume`
+    comes back here. Leaving SUSPENDED takes a person's signed run_resume (03 section 5.6): `resumer`. The lines of a
+    resume are written with the anchor too, so a resume that fails again leaves the log as it was."""
+    pending = state.pending_close
+    if pending is None and state.status in TERMINAL_STATUSES:
+        # a terminal status a node or the kill switch gave the run inside the graph: its status change is not written yet
+        pending = _pending_close(state.status, state.abort_reason)
+    if countersigner is None or pending is None:
         return state, None
+    events: list[PendingEvent] = []
+    logged = ledger.audit_status()
+    if logged in ("SUSPENDED", "STOPPED"):
+        if resumer is None:
+            raise PolicyDenied(f"run {state.run_id} is {logged}: ending it takes a signed run_resume")
+        turn = sum(1 for e in ledger.read_audit_events() if e.get("event_type") == "run_resume") + 1
+        resume = pending.get("resume") if isinstance(pending.get("resume"), dict) else None
+        if resume is None or resume.get("signer") != resumer.signer_id or resume.get("turn") != turn:
+            resume = {"signer": resumer.signer_id, "ts": _now_iso(), "turn": turn}
+            pending = {**pending, "resume": resume}
+            state = _checkpoint_again(ledger, cp, state.model_copy(update={"pending_close": pending}))
+        events.append(PendingEvent("run_resume", resume["ts"], {"kind": "human", "id": resumer.signer_id}, "END", "Z1",
+                                   f"{state.run_id}:END:run_resume:{turn}", {"from_status": logged}, resumer.key))
+        events.append(ledger.status_change("RUNNING", ts=resume["ts"], name=f"resumed:{turn}", source=logged))
+        logged = "RUNNING"
+    events.append(ledger.status_change(pending["status"], ts=pending["ts"], name=f"close:{pending['status']}",
+                                       source=logged, artifact_sha256=pending.get("artifact_sha256")))
     try:
-        ledger.anchor_audit(node="END", reason="run_end", countersigner=countersigner)
-    except AnchorRejected as exc:
-        return _suspend_on_rejected_anchor(ledger, cp, state, exc), exc
-    except Z3Unavailable as exc:
-        reason = f"run_end anchor: Z3Unavailable: {exc}"      # next to the reason of an abort, not in place of it
-        return _checkpoint_again(ledger, cp, state.model_copy(update={
-            "status": "SUSPENDED", "abort_reason": f"{state.abort_reason}; {reason}" if state.abort_reason else reason,
-            "updated_at": _now_iso()})), exc
-    # the run record names every anchor of its log (run.schema.json audit_anchors), so it changes once more: one more
-    # checkpoint, so that run.json is still what the last state_sha256 was computed from
-    return _checkpoint_again(ledger, cp, state.model_copy(
-        update={"audit_anchors": ledger.audit_anchor_entries(), "updated_at": _now_iso()})), None
+        ledger.close_audit(events, ts=pending["ts"], countersigner=countersigner)
+    except (AnchorRejected, Z3Unavailable) as exc:
+        return _suspend_unclosed(ledger, cp, state, pending, exc), exc
+    # the run record names every anchor of its log (run.schema.json audit_anchors) and now has its terminal status:
+    # one more checkpoint, so that run.json is still what the last state_sha256 was computed from
+    return _checkpoint_again(ledger, cp, state.model_copy(update={
+        "status": pending["status"], "abort_reason": pending.get("reason"), "pending_close": None,
+        "audit_anchors": ledger.audit_anchor_entries(), "updated_at": _now_iso()})), None
+
+
+def _resumer_of(state: RunState, signer_id: str | None, key_path: Path | None) -> _Resumer | None:
+    """The signer as the one who may resume this run when it is SUSPENDED: its run_owner or one of its initiators (03
+    section 5.6; the validator's E-AUDIT-ACTOR), with a key that can be read. None: not such a person, or no key. The
+    caller has verified the signer's signature against the key registry."""
+    record = state.base_record
+    if not signer_id or key_path is None or signer_id not in {record.get("run_owner"), *(record.get("initiators") or [])}:
+        return None
+    try:
+        return _Resumer(signer_id, crypto.load_private_pem(key_path))
+    except Exception:  # noqa: BLE001 - a key that cannot be read signs nothing
+        return None
+
+
+def _suspend_unclosed(ledger: RunLedger, cp: Checkpointer, state: RunState, pending: dict[str, Any],
+                      exc: AnchorRejected | Z3Unavailable) -> RunState:
+    """The run could not be ended: SUSPENDED (08 section 6.1), in the log, the checkpoint and the record. A run that is
+    SUSPENDED in the log already (a resume that failed again) gets no second line."""
+    why = f"run_end anchor: {type(exc).__name__}: {exc}"
+    kept = {key: value for key, value in pending.items() if key != "resume"}      # the next resume is another request
+    suspended = _checkpoint_again(ledger, cp, state.model_copy(update={
+        "status": "SUSPENDED", "pending_close": kept, "updated_at": _now_iso(),
+        "abort_reason": f"{pending['reason']}; {why}" if pending.get("reason") else why}))
+    if isinstance(exc, AnchorRejected):
+        refusals = sum(1 for e in ledger.read_audit_events() if e.get("event_type") == "anchor_rejected")
+        ledger.append_audit("anchor_rejected", f"{state.run_id}:anchor_rejected:{exc.reason}:{refusals + 1}",
+                            {"reason": exc.reason, "detail": exc.detail})      # every refusal is one line
+    if ledger.audit_status() != "SUSPENDED":
+        turn = sum(1 for e in ledger.read_audit_events()
+                   if e.get("event_type") == "run_status_changed" and (e.get("payload") or {}).get("to") == "SUSPENDED") + 1
+        ledger.write_events([ledger.status_change("SUSPENDED", ts=_now_iso(), name=f"suspended:{turn}")])
+    return suspended
 
 
 def _checkpoint_again(ledger: RunLedger, cp: Checkpointer, state: RunState) -> RunState:
@@ -529,8 +630,12 @@ def build_m1_graph(
     on_m1_finish: Callable[[RunState], None] | None = None,
     cas_root: Path | None = None,
     kek_provider: KekProvider | None = None,
+    defer_close: bool = False,
 ) -> Any:
-    """Assemble the M1 skeleton StateGraph: START -> run_init -> G0a_engagement_check -> m1_finish -> END."""
+    """Assemble the M1 skeleton StateGraph: START -> run_init -> G0a_engagement_check -> m1_finish -> END.
+
+    `defer_close`: the run's log is anchored, so m1_finish does not write the status change that ends the run and
+    leaves the run RUNNING with `pending_close`; `_close_run` writes that line with the run_end anchor."""
 
     def node_run_init(state: RunState, _resume: Any) -> RunState:
         ledger = _ledger_of(state_dir, state)
@@ -672,9 +777,13 @@ def build_m1_graph(
         if effect_key not in effects:
             effects.append(effect_key)
 
+        audit_ids = list(state.audit_event_ids)
+        if defer_close:
+            return state.model_copy(update={
+                "pending_close": state.pending_close or _pending_close("COMPLETED", None, artifact_hash),
+                "executed_side_effects": effects, "final_artifact_hash": artifact_hash, "updated_at": _now_iso()})
         ev_key = f"{state.run_id}:m1_finish"
         ledger.append_audit("run_completed", ev_key, {"final_artifact_hash": artifact_hash})
-        audit_ids = list(state.audit_event_ids)
         if ev_key not in audit_ids:
             audit_ids.append(ev_key)
 
@@ -812,6 +921,7 @@ def start_run(
         on_m1_finish=on_m1_finish,
         cas_root=cas_root,
         kek_provider=kek_provider,
+        defer_close=countersigner is not None,
     )
     initial = new_run_state(record, repo_path=str(repo_path), at=_now_iso(), initiator_claim=initiator_claim)
     ledger = _ledger_of(state_dir, initial, countersigner)
@@ -836,7 +946,7 @@ def start_run(
     except IntegrityError as exc:
         return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
 
-    final_state, rejected = _anchor_run_end(ledger, cp, final_state, countersigner)
+    final_state, rejected = _close_run(ledger, cp, final_state, countersigner)
     if rejected is not None:
         return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(rejected),
                                   state=final_state.model_dump(mode="json"))
@@ -933,8 +1043,26 @@ def abort_run(
 
     # Write kill switch BEFORE acquiring checkpoint lock so long-running nodes see it immediately (LG-06).
     ledger.write_kill_switch(reason, signer_id)
+    if countersigner is not None:
+        # the kill switch and its event are written at once, whatever Z3 does; the status change to ABORTED is written
+        # with the run_end anchor (_close_run). Until then the run keeps its status, with ABORTED pending
+        with cp.run_lock(run_id):
+            ledger.append_audit("run_aborted", f"{run_id}:aborted", {"reason": reason, "signer": signer_id})
+        waiting = _checkpoint_again(ledger, cp, snap.model_copy(
+            update={"pending_close": _pending_close("ABORTED", reason), "updated_at": _now_iso()}))
+        try:
+            updated, rejected = _close_run(ledger, cp, waiting, countersigner, _resumer_of(waiting, signer_id, signer_key_path))
+        except PolicyDenied as exc:
+            return RunOperationResult(ok=False, run_id=run_id, status=waiting.status, exit_code=5, message=str(exc),
+                                      state=waiting.model_dump(mode="json"))
+        if rejected is not None:
+            return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(rejected),
+                                      state=updated.model_dump(mode="json"))
+        return RunOperationResult(ok=True, run_id=run_id, status="ABORTED", exit_code=0,
+                                  message=f"run {run_id} aborted: {reason}", state=updated.model_dump(mode="json"))
     with cp.run_lock(run_id):
-        updated = snap.model_copy(update={"status": "ABORTED", "abort_reason": reason, "updated_at": _now_iso()})
+        updated = snap.model_copy(update={"status": "ABORTED", "abort_reason": reason, "pending_close": None,
+                                          "updated_at": _now_iso()})
         latest = cp.get_latest(run_id)
         cp.put(
             thread_id=run_id,
@@ -945,10 +1073,6 @@ def abort_run(
         )
         ledger.write_snapshot(updated)
         ledger.append_audit("run_aborted", f"{run_id}:aborted", {"reason": reason, "signer": signer_id})
-    updated, rejected = _anchor_run_end(ledger, cp, updated, countersigner)
-    if rejected is not None:
-        return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(rejected),
-                                  state=updated.model_dump(mode="json"))
     return RunOperationResult(
         ok=True,
         run_id=run_id,
@@ -1034,6 +1158,26 @@ def resume_run(
         except SignatureInvalid as exc:
             return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=4, message=str(exc))
 
+    if snap.pending_close is not None:
+        # every node has run; what is left is the status change that ends the run and its run_end anchor (_close_run)
+        if countersigner is None:
+            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=5, message=(
+                f"run {run_id} waits for its run_end anchor ({snap.pending_close.get('status')} pending): "
+                "resume it with the countersigner (--z3-key, --anchor-state)"))
+        resumer = _resumer_of(snap, signer_id, signer_key_path)
+        if snap.status == "SUSPENDED" and resumer is None:
+            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=5, message=(
+                f"resuming SUSPENDED run {run_id} requires the signature of its run_owner or an initiator (03 section 5.6)"))
+        try:
+            closed, rejected = _close_run(ledger, cp, snap, countersigner, resumer)
+        except PolicyDenied as exc:
+            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=5, message=str(exc))
+        if rejected is not None:
+            return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(rejected),
+                                      state=closed.model_dump(mode="json"))
+        return RunOperationResult(ok=True, run_id=run_id, status=closed.status, exit_code=0,
+                                  message=f"run {run_id} resumed -> {closed.status}", state=closed.model_dump(mode="json"))
+
     graph = build_m1_graph(
         state_dir=state_dir,
         engagement_path=engagement_path,
@@ -1044,6 +1188,7 @@ def resume_run(
         at=at,
         require_gate_interrupt=require_gate_interrupt,
         on_m1_finish=on_m1_finish,
+        defer_close=countersigner is not None,
     )
     try:
         final_state: RunState = graph.invoke(
@@ -1061,7 +1206,7 @@ def resume_run(
     except IntegrityError as exc:
         return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
 
-    final_state, rejected = _anchor_run_end(ledger, cp, final_state, countersigner)
+    final_state, rejected = _close_run(ledger, cp, final_state, countersigner)
     if rejected is not None:
         return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(rejected),
                                   state=final_state.model_dump(mode="json"))

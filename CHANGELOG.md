@@ -4,6 +4,25 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：結束 run 的狀態事件與 `run_end` 錨點一起寫入（#214 第 3 項，2026-12-15）
+
+上一則記下的兩處出入，2026-12-15 在 `main` @ `38732da` 上確認仍成立：run 先寫 `run_status_changed` 進 `COMPLETED`、錨點失敗才改成 `SUSPENDED`（終止狀態沒有出路，02 §1.4）；因錨點而 `SUSPENDED` 的 run 無法補上錨點。規格有兩種讀法，使用者選了「先備妥、簽成功才一起寫入」（08 §11.19：需要錨定的事件在錨點寫入前不寫入）。規格與 schema 都沒有改。
+
+- **終止狀態那一行不再單獨寫入**：有副簽器時，`m1_finish` 不寫 `run_status_changed`、run 維持 `RUNNING`，要進入的終止狀態記在 checkpoint 的 `pending_close`（不進 `run.json`）。收尾（`runner._close_run`）把狀態事件組好、連同錨點草稿送副簽，簽成功才以一次寫入把兩行寫進稽核檔（`AuditWriter.anchor_after`；`anchor` 改為它的特例）。`run abort` 相同：`kill_switch` 檔與 `kill_switch` 事件照舊立即寫入，`ABORTED` 的狀態事件與錨點一起寫。
+- **錨點寫不成時**（`AnchorRejected`、`Z3Unavailable`）：稽核檔沒有終止狀態，改寫 `run_status_changed`（`RUNNING → SUSPENDED`；拒簽另有 `anchor_rejected`），run 紀錄與 checkpoint 為 `SUSPENDED`，結束碼 9。
+- **`run resume` 可以補上錨點**：`pending_close` 還在的 run 不重跑任何節點。`SUSPENDED` 的 run 必須由 run_owner 或發起者簽署（03 §5.6；沒有簽署或簽署人不符 → 結束碼 5），也必須給副簽器（沒給 → 5）。簽署的 `run_resume`、`SUSPENDED → RUNNING`、終止狀態與 `run_end` 錨點一起寫入；副簽器仍無法使用時一行都不寫，再次拒簽只多一筆 `anchor_rejected`。收尾前行程被終止的 run 仍是 `RUNNING`，resume 直接收尾、不需要簽署。
+- **重送是同一個請求**：收尾各行的時間在送副簽之前就存進 checkpoint。Z3 簽了而 Z1 在寫入前當掉時，重送得到同一個錨點編號（08 §11.19 的冪等鍵含 `prev_hash`；時間不同就會被當成另一個請求而以 `counter_regression` 拒簽）。
+- **本變更寫入的狀態事件帶 `from` 與 `to`**，`from` 取自稽核檔最後一筆狀態事件（沒有則 `RUNNING`），轉換都在 02 §1.4 的表內。
+- **沒有副簽器時行為不變**：不寫錨點，`m1_finish` 寫的仍是原本那一行（只有 `to`）。
+- **測試**：新增 `tests/test_issue_214_run_end_order.py`（16 個；在 `main` @ `38732da` 上 15 個失敗）與 `tests/mutations/issue_214_run_end_order.json`（16 項）；`tests/test_issue_214_run_record.py` 兩處斷言改為新的順序；三份既有清單的錨點跟著更新。
+- **沒有做的、已知限制**：
+  - **整份稽核檔仍不保證通過 validator 的 `E-RUN-STATUS`**：runtime 不為 `WAITING_GATE` 等轉換寫狀態事件（所以在關卡等待中 abort 的 run，稽核檔寫的是 `RUNNING → ABORTED`），沒有副簽器時的結束事件也沒有 `from`。
+  - **M2 圖（`run_m2_graph`）沒有動**：它本來就不寫 `run_end` 錨點，也不收副簽器。
+  - **Z3 已簽、但 Z1 收到的是「無法使用」（例如子行程回應逾時）**：Z1 會寫 `RUNNING → SUSPENDED`，之後的收尾請求與 Z3 記下的不同而被拒簽（`anchor_rejected`），需要人檢查稽核檔與副簽服務的狀態檔。行程在寫入前被終止的情形不受影響（見上）。
+  - 節點在圖內把 run 設為終止狀態（執行中看到 kill switch）到收尾之間行程被終止時，checkpoint 已是終止狀態而沒有錨點，`run resume` 會以結束碼 7 拒絕；這是既有行為。
+  - 沒有 08 §6.2 的重試（5、15、45 秒）；寫錨點時的 `AuditUnavailable` 仍往外丟；每 500 個事件與每階段結束的錨點；`run resume` 之後不重新驗證委任（收尾不執行任何工作事件，validator 也只在有工作事件時要求）。
+  - 簽署 `run_resume` 的金鑰只檢查「簽署人是 run_owner 或發起者、簽章對得上登錄」；`STOPPED` 的 run 沒有這條收尾路徑（目前沒有程式會把 run 設為 `STOPPED` 並寫進稽核檔）。
+
 ## 執行期：`run start`／`resume`／`abort` 可以從指令寫 `run_end` 錨點（#214 第 3 項，2026-12-15）
 
 `start_run`、`resume_run`、`abort_run` 已能收副簽器（PR #222），但三個指令沒有對應的參數，所以從指令啟動的 run 沒有錨點。2026-12-15 在 `main` @ `466de35` 上重驗仍成立。使用者決定：沒給金鑰時**維持不寫錨點**，不拒絕啟動。

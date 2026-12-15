@@ -208,7 +208,10 @@ def test_an_aborted_and_a_resumed_run_are_closed_too(tmp_path):
     aborted = abort(tmp_path, countersigner=countersigner(tmp_path))
     assert aborted.status == "ABORTED"
     types = [event["event_type"] for event in events(tmp_path)]
-    assert (types[-2:], events(tmp_path)[-1]["payload"].get("reason")) == (["kill_switch", "audit_anchor"], "run_end")
+    # the status change to ABORTED is written with the anchor that closes the run (tests/test_issue_214_run_end_order.py)
+    assert (types[-3:], events(tmp_path)[-1]["payload"].get("reason")) == (
+        ["kill_switch", "run_status_changed", "audit_anchor"], "run_end")
+    assert events(tmp_path)[-2]["payload"].get("to") == "ABORTED"
 
     other = tmp_path / "resumed"
     other.mkdir()
@@ -233,7 +236,9 @@ def test_a_refused_run_end_anchor_suspends_the_run_in_the_checkpoint_and_in_the_
         "SUSPENDED", ["run_init", "G0a_engagement_check", "m1_finish"])
     record_hash, checkpoint_hash, count = record_and_last_checkpoint(tmp_path)
     assert (record_hash == checkpoint_hash, count) == (True, 4)
-    assert events(tmp_path)[-1]["event_type"] == "anchor_rejected"
+    # the refusal, then the status change the run did get; the one to COMPLETED is not in the log
+    assert [event["event_type"] for event in events(tmp_path)][-2:] == ["anchor_rejected", "run_status_changed"]
+    assert [event["payload"].get("to") for event in events(tmp_path) if event["event_type"] == "run_status_changed"] == ["SUSPENDED"]
 
 
 def test_an_anchor_refused_inside_a_node_keeps_what_the_run_had_reached(tmp_path):

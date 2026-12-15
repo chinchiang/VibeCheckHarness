@@ -53,8 +53,8 @@
   {
    "name": "#214 B1: a run that has not ended is anchored as ended",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "    if countersigner is None or state.status not in TERMINAL_STATUSES:",
-   "new": "    if countersigner is None:",
+   "old": "    if pending is None and state.status in TERMINAL_STATUSES:\n",
+   "new": "    if pending is None:\n",
    "k": "has_not_ended"
   },
   {
@@ -67,22 +67,22 @@
   {
    "name": "#214 B1: start_run does not close the run",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "final_state, rejected = _anchor_run_end(ledger, cp, final_state, countersigner)\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    return RunOperationResult(\n        ok=True,\n        run_id=run_id,\n        status=final_state.status,\n        exit_code=0,\n        message=f\"run {run_id} is",
-   "new": "final_state, rejected = _anchor_run_end(ledger, cp, final_state, None)\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    return RunOperationResult(\n        ok=True,\n        run_id=run_id,\n        status=final_state.status,\n        exit_code=0,\n        message=f\"run {run_id} is",
+   "old": "final_state, rejected = _close_run(ledger, cp, final_state, countersigner)\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    return RunOperationResult(\n        ok=True,\n        run_id=run_id,\n        status=final_state.status,\n        exit_code=0,\n        message=f\"run {run_id} is",
+   "new": "final_state, rejected = _close_run(ledger, cp, final_state, None)\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    return RunOperationResult(\n        ok=True,\n        run_id=run_id,\n        status=final_state.status,\n        exit_code=0,\n        message=f\"run {run_id} is",
    "k": "that_ends_is_closed"
   },
   {
    "name": "#214 B1: resume_run does not close the run",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "final_state, rejected = _anchor_run_end(ledger, cp, final_state, countersigner)\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    return RunOperationResult(\n        ok=True,\n        run_id=run_id,\n        status=final_state.status,\n        exit_code=0,\n        message=f\"run {run_id} resumed",
-   "new": "final_state, rejected = _anchor_run_end(ledger, cp, final_state, None)\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    return RunOperationResult(\n        ok=True,\n        run_id=run_id,\n        status=final_state.status,\n        exit_code=0,\n        message=f\"run {run_id} resumed",
+   "old": "final_state, rejected = _close_run(ledger, cp, final_state, countersigner)\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    return RunOperationResult(\n        ok=True,\n        run_id=run_id,\n        status=final_state.status,\n        exit_code=0,\n        message=f\"run {run_id} resumed",
+   "new": "final_state, rejected = _close_run(ledger, cp, final_state, None)\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    return RunOperationResult(\n        ok=True,\n        run_id=run_id,\n        status=final_state.status,\n        exit_code=0,\n        message=f\"run {run_id} resumed",
    "k": "aborted_and_a_resumed"
   },
   {
    "name": "#214 B1: abort_run does not close the run",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "    updated, rejected = _anchor_run_end(ledger, cp, updated, countersigner)",
-   "new": "    updated, rejected = _anchor_run_end(ledger, cp, updated, None)",
+   "old": "updated, rejected = _close_run(ledger, cp, waiting, countersigner, _resumer_of(waiting, signer_id, signer_key_path))",
+   "new": "updated, rejected = _close_run(ledger, cp, waiting, None, _resumer_of(waiting, signer_id, signer_key_path))",
    "k": "aborted_and_a_resumed"
   },
   {
@@ -90,14 +90,14 @@
    "file": "src/vibecheck/graph/runner.py",
    "old": "    suspended = _checkpoint_again(ledger, cp, state.model_copy(update={\"status\": \"SUSPENDED\", \"updated_at\": _now_iso()}))\n",
    "new": "    suspended = state.model_copy(update={\"status\": \"SUSPENDED\", \"updated_at\": _now_iso()})\n    ledger.write_snapshot(suspended)\n",
-   "k": "refused_run_end"
+   "k": "refused_inside_a_node"
   },
   {
    "name": "#214 B1: a refused anchor does not suspend the run",
    "file": "src/vibecheck/graph/runner.py",
    "old": "    suspended = _checkpoint_again(ledger, cp, state.model_copy(update={\"status\": \"SUSPENDED\", \"updated_at\": _now_iso()}))\n",
    "new": "    suspended = _checkpoint_again(ledger, cp, state.model_copy(update={\"updated_at\": _now_iso()}))\n",
-   "k": "refused_run_end"
+   "k": "refused_inside_a_node"
   },
   {
    "name": "#214 B1: an anchor refused in a node throws away what the run had reached",

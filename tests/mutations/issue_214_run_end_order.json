@@ -1,0 +1,117 @@
+{
+ "tests": "tests/test_issue_214_run_end_order.py",
+ "mutations": [
+  {
+   "name": "#214 run_end order: start_run does not defer the status change that ends the run",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        defer_close=countersigner is not None,\n    )\n    initial = new_run_state(",
+   "new": "        defer_close=False,\n    )\n    initial = new_run_state(",
+   "k": "test_"
+  },
+  {
+   "name": "#214 run_end order: m1_finish makes the run COMPLETED before its anchor",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "\"pending_close\": state.pending_close or _pending_close(\"COMPLETED\", None, artifact_hash),",
+   "new": "\"status\": \"COMPLETED\", \"pending_close\": state.pending_close or _pending_close(\"COMPLETED\", None, artifact_hash),",
+   "k": "test_"
+  },
+  {
+   "name": "#214 run_end order: the lines that end the run are written before the countersigner is asked",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        ledger.close_audit(events, ts=pending[\"ts\"], countersigner=countersigner)\n",
+   "new": "        ledger.write_events(events)\n        ledger.close_audit(events, ts=pending[\"ts\"], countersigner=countersigner)\n",
+   "k": "test_"
+  },
+  {
+   "name": "#214 run_end order: a run that cannot be ended gets no status change to SUSPENDED",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if ledger.audit_status() != \"SUSPENDED\":\n        turn =",
+   "new": "    if False:\n        turn =",
+   "k": "test_"
+  },
+  {
+   "name": "#214 run_end order: a suspended run forgets the status it was to get",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "\"status\": \"SUSPENDED\", \"pending_close\": kept, \"updated_at\": _now_iso(),",
+   "new": "\"status\": \"SUSPENDED\", \"pending_close\": None, \"updated_at\": _now_iso(),",
+   "k": "test_"
+  },
+  {
+   "name": "#214 run_end order: anybody in the key registry may resume a SUSPENDED run",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": " or signer_id not in {record.get(\"run_owner\"), *(record.get(\"initiators\") or [])}:",
+   "new": ":",
+   "k": "test_"
+  },
+  {
+   "name": "#214 run_end order: the run_resume is not signed",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "{\"from_status\": logged}, resumer.key))",
+   "new": "{\"from_status\": logged}, None))",
+   "k": "test_"
+  },
+  {
+   "name": "#214 run_end order: the line that ends the run gets a new time on every attempt",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "events.append(ledger.status_change(pending[\"status\"], ts=pending[\"ts\"], name=",
+   "new": "events.append(ledger.status_change(pending[\"status\"], ts=_now_iso(), name=",
+   "k": "test_"
+  },
+  {
+   "name": "#214 run_end order: a run that was ended keeps pending_close",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "\"status\": pending[\"status\"], \"abort_reason\": pending.get(\"reason\"), \"pending_close\": None,",
+   "new": "\"status\": pending[\"status\"], \"abort_reason\": pending.get(\"reason\"),",
+   "k": "test_"
+  },
+  {
+   "name": "#214 run_end order: a run that waits for its anchor is resumed without a countersigner",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if countersigner is None:\n            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=5, message=(\n                f\"run {run_id} waits",
+   "new": "        if False:\n            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=5, message=(\n                f\"run {run_id} waits",
+   "k": "test_"
+  },
+  {
+   "name": "#214 run_end order: a status change says it comes from RUNNING whatever the log says",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "payload: dict[str, Any] = {\"from\": source or self.audit_status(), \"to\": to}",
+   "new": "payload: dict[str, Any] = {\"from\": \"RUNNING\", \"to\": to}",
+   "k": "test_"
+  },
+  {
+   "name": "#214 run_end order: the abort's status change is not held back for the anchor",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            update={\"pending_close\": _pending_close(\"ABORTED\", reason), \"updated_at\": _now_iso()}))\n",
+   "new": "            update={\"pending_close\": _pending_close(\"ABORTED\", reason), \"updated_at\": _now_iso()}))\n        ledger.write_events([ledger.status_change(\"ABORTED\", ts=_now_iso(), name=\"early\")])\n",
+   "k": "test_"
+  },
+  {
+   "name": "#214 run_end order: anchor_after does not send the new lines to the countersigner",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "[*since, *map(_line, new)]",
+   "new": "[*since]",
+   "k": "test_"
+  },
+  {
+   "name": "#214 run_end order: anchor_after writes the anchor without the events",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "self._write_all([*new, event])",
+   "new": "self._write_all([event])",
+   "k": "test_"
+  },
+  {
+   "name": "#214 run_end order: anchor_after asks again for an anchor the log holds",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "            if key in written:\n                event, line = self._earlier(written, draft)\n",
+   "new": "            if False:\n                event, line = self._earlier(written, draft)\n",
+   "k": "test_"
+  },
+  {
+   "name": "#214 run_end order: a second refusal is written under the key of the first",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "{exc.reason}:{refusals + 1}\"",
+   "new": "{exc.reason}:1\"",
+   "k": "refused_again"
+  }
+ ]
+}
