@@ -1,0 +1,82 @@
+{
+ "tests": "tests/test_issue_214_run_end_anchor_cli.py",
+ "mutations": [
+  {
+   "name": "#214 run_end anchor from the command: run start does not pass the countersigner",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            at=args.at,\n            countersigner=run_end_countersigner(args, parser),\n        )\n        if args.as_json:\n            print(json.dumps(rs_res.to_dict()",
+   "new": "            at=args.at,\n            countersigner=None,\n        )\n        if args.as_json:\n            print(json.dumps(rs_res.to_dict()",
+   "k": "run_start_closes"
+  },
+  {
+   "name": "#214 run_end anchor from the command: run resume does not pass the countersigner",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            at=args.at,\n            countersigner=run_end_countersigner(args, parser),\n        )\n        if args.as_json:\n            print(json.dumps(rr_res.to_dict()",
+   "new": "            at=args.at,\n            countersigner=None,\n        )\n        if args.as_json:\n            print(json.dumps(rr_res.to_dict()",
+   "k": "run_resume_closes"
+  },
+  {
+   "name": "#214 run_end anchor from the command: run abort does not pass the countersigner",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            countersigner=run_end_countersigner(args, parser),\n        )\n        if args.as_json:\n            print(json.dumps(ra_res.to_dict()",
+   "new": "            countersigner=None,\n        )\n        if args.as_json:\n            print(json.dumps(ra_res.to_dict()",
+   "k": "run_abort_closes"
+  },
+  {
+   "name": "#214 run_end anchor from the command: --z3-subprocess is ignored without the other two",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        if args.z3_subprocess:\n            parser.error(\"--z3-subprocess needs --z3-key and --anchor-state\")\n        return None",
+   "new": "        return None",
+   "k": "half_of_the_options"
+  },
+  {
+   "name": "#214 run_end anchor from the command: one of --z3-key and --anchor-state is enough to be silently ignored",
+   "file": "src/vibecheck/__main__.py",
+   "old": "    if args.z3_key is None or args.anchor_state is None:\n        parser.error(\"--z3-key and --anchor-state go together\")",
+   "new": "    if args.z3_key is None or args.anchor_state is None:\n        return None",
+   "k": "half_of_the_options"
+  },
+  {
+   "name": "#214 run_end anchor from the command: a TEST ONLY Z3 key is taken without --allow-test-keys",
+   "file": "src/vibecheck/__main__.py",
+   "old": "    if test_name is not None and not args.allow_test_keys:\n        parser.error(f\"--z3-key is the published",
+   "new": "    if False:\n        parser.error(f\"--z3-key is the published",
+   "k": "test_only_key"
+  },
+  {
+   "name": "#214 run_end anchor from the command: the child process is not used when asked for",
+   "file": "src/vibecheck/__main__.py",
+   "old": "    if args.z3_subprocess:\n        return SubprocessCountersigner(args.anchor_state, args.z3_key, allow_test_keys=args.allow_test_keys)\n",
+   "new": "    if args.z3_subprocess:\n        return None\n",
+   "k": "child_process"
+  },
+  {
+   "name": "#214 run_end anchor from the command: a countersigner that cannot be reached is not handled",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    except Z3Unavailable as exc:\n        reason =",
+   "new": "    except ZeroDivisionError as exc:\n        reason =",
+   "k": "cannot_be_reached or suspended_the_same_way or another_key"
+  },
+  {
+   "name": "#214 run_end anchor from the command: an unreachable countersigner leaves the run in its terminal status",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            \"status\": \"SUSPENDED\", \"abort_reason\": f\"{state.abort_reason}; {reason}\" if state.abort_reason else reason,",
+   "new": "            \"abort_reason\": f\"{state.abort_reason}; {reason}\" if state.abort_reason else reason,",
+   "k": "cannot_be_reached"
+  },
+  {
+   "name": "#214 run_end anchor from the command: the reason of the abort is replaced by the countersigner's",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "\"abort_reason\": f\"{state.abort_reason}; {reason}\" if state.abort_reason else reason,",
+   "new": "\"abort_reason\": reason,",
+   "k": "suspended_the_same_way"
+  },
+  {
+   "name": "#214 run_end anchor from the command: the suspension is in the record but not in a checkpoint",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        reason = f\"run_end anchor: Z3Unavailable: {exc}\"      # next to the reason of an abort, not in place of it\n        return _checkpoint_again(ledger, cp, state.model_copy(update={",
+   "new": "        reason = f\"run_end anchor: Z3Unavailable: {exc}\"      # next to the reason of an abort, not in place of it\n        return (lambda s: (ledger.write_snapshot(s), s)[1])(state.model_copy(update={",
+   "k": "cannot_be_reached"
+  }
+ ]
+}

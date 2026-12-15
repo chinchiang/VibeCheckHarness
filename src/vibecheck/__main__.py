@@ -35,6 +35,44 @@ def load_key(path: Path, parser: argparse.ArgumentParser) -> tuple[Any, bool]:
     return key, False
 
 
+def add_run_end_anchor_arguments(command: argparse.ArgumentParser) -> None:
+    """--z3-key, --anchor-state and --z3-subprocess of `run start`, `run resume` and `run abort`: with them a run that
+    ends is closed with a `run_end` anchor (03 section 13); without them it is not (#214)."""
+    command.add_argument("--z3-key", type=Path,
+                         help="PEM of the Z3 executor key that countersigns the run_end anchor; without it a run that ends "
+                              f"gets no anchor. The passphrase of an encrypted key is asked for at the terminal, or read from {PASSPHRASE_ENV}")
+    command.add_argument("--anchor-state", type=Path,
+                         help="the countersigner's state file: it numbers the engagement's anchors and is kept between runs "
+                              "(with --z3-key)")
+    command.add_argument("--z3-subprocess", action="store_true",
+                         help="keep the Z3 private key in a child process (SubprocessCountersigner, single_host; with --z3-key)")
+
+
+def run_end_countersigner(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Any:
+    """The countersigner --z3-key and --anchor-state ask for, or None when neither is given. One without the other is
+    an error, and so is a published TEST ONLY key without --allow-test-keys: an anchor anyone can sign proves nothing."""
+    if args.z3_key is None and args.anchor_state is None:
+        if args.z3_subprocess:
+            parser.error("--z3-subprocess needs --z3-key and --anchor-state")
+        return None
+    if args.z3_key is None or args.anchor_state is None:
+        parser.error("--z3-key and --anchor-state go together")
+    from .audit import LocalCountersigner, SubprocessCountersigner
+    from .keys.registry import test_only_private_name
+
+    if args.z3_subprocess:
+        return SubprocessCountersigner(args.anchor_state, args.z3_key, allow_test_keys=args.allow_test_keys)
+    z3_key, encrypted = load_key(args.z3_key, parser)
+    test_name = test_only_private_name(z3_key)
+    if test_name is not None and not args.allow_test_keys:
+        parser.error(f"--z3-key is the published TEST ONLY key {test_name!r}: anyone can sign with it "
+                     "(--allow-test-keys for tests and demos)")
+    if not encrypted and test_name is None:
+        print(f"warning: {args.z3_key} is not encrypted; docs/08 section 11.20 expects a passphrase-encrypted key file",
+              file=sys.stderr)
+    return LocalCountersigner(args.anchor_state, z3_key)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="vibecheck", description=__doc__)
     parser.add_argument("--version", action="version", version=f"vibecheck {__version__}")
@@ -128,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     r_start.add_argument("--at", default=None)
     r_start.add_argument("--allow-test-keys", action="store_true")
     r_start.add_argument("--json", dest="as_json", action="store_true")
+    add_run_end_anchor_arguments(r_start)
 
     r_status = run.add_parser("status", help="show status of an M1 orchestrated run (T-09; #151)")
     r_status.add_argument("run_id")
@@ -145,6 +184,7 @@ def main(argv: list[str] | None = None) -> int:
     r_abort.add_argument("--key-registry", type=Path, required=True)
     r_abort.add_argument("--allow-test-keys", action="store_true")
     r_abort.add_argument("--json", dest="as_json", action="store_true")
+    add_run_end_anchor_arguments(r_abort)
 
     r_resume = run.add_parser("resume", help="resume an M1 orchestrated run from its last checkpoint (T-09; #151)")
     r_resume.add_argument("run_id")
@@ -159,6 +199,7 @@ def main(argv: list[str] | None = None) -> int:
     r_resume.add_argument("--at", default=None)
     r_resume.add_argument("--allow-test-keys", action="store_true")
     r_resume.add_argument("--json", dest="as_json", action="store_true")
+    add_run_end_anchor_arguments(r_resume)
 
     r_est = run.add_parser("estimate", help="estimate calls, tokens, and USD cost before running (docs/08 §11.12; #159)")
     r_est.add_argument("--engagement", dest="engagement_path", type=Path, required=True)
@@ -711,6 +752,7 @@ def main(argv: list[str] | None = None) -> int:
             signer_key_path=args.signer_key_path if args.sign else None,
             allow_test_keys=args.allow_test_keys,
             at=args.at,
+            countersigner=run_end_countersigner(args, parser),
         )
         if args.as_json:
             print(json.dumps(rs_res.to_dict(), ensure_ascii=False))
@@ -747,6 +789,7 @@ def main(argv: list[str] | None = None) -> int:
             signer_key_path=args.signer_key_path,
             key_registry_path=args.key_registry,
             allow_test_keys=args.allow_test_keys,
+            countersigner=run_end_countersigner(args, parser),
         )
         if args.as_json:
             print(json.dumps(ra_res.to_dict(), ensure_ascii=False))
@@ -770,6 +813,7 @@ def main(argv: list[str] | None = None) -> int:
             gate_record_id=args.gate_record_id,
             allow_test_keys=args.allow_test_keys,
             at=args.at,
+            countersigner=run_end_countersigner(args, parser),
         )
         if args.as_json:
             print(json.dumps(rr_res.to_dict(), ensure_ascii=False))
