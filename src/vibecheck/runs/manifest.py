@@ -25,6 +25,8 @@ from .atomic import write_text_atomic
 CONFIG_DIR = "docs/examples"
 CONFIG_FILES = {"models": "models.yaml", "agents": "agents.yaml", "tools": "tools.yaml", "calibration": "calibration.yaml"}
 PLANS = ("white_box", "black_box")
+RUN_KINDS = ("initial", "followup", "regression", "lane_a")
+PR_ORIGINS = ("same_repo", "fork")
 
 _EMPTY_REFS = (
     "inventory_ref", "sbom_ref", "tool_results_ref", "redaction_map_ref", "invariants_ref", "w1_sarif_ref", "deps_check_ref",
@@ -68,10 +70,20 @@ def _phase_budget(caps: dict[str, Any]) -> dict[str, Any]:
     return {**caps, "spent_input_tokens": 0, "spent_output_tokens": 0, "spent_cost_usd": 0, "compute_minutes": 0}
 
 
-def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, plan: str, config_dir: str = CONFIG_DIR) -> dict[str, Any]:
-    """The run record of a new initial Lane B run of the engagement whose configuration is in `config_dir` under `root`."""
+def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, plan: str, config_dir: str = CONFIG_DIR,
+             run_kind: str = "initial", pr_origin: str | None = None) -> dict[str, Any]:
+    """The run record of a new run of the engagement whose configuration is in `config_dir` under `root`: an initial
+    Lane B run unless `run_kind` says otherwise. A Lane A run declares where its pull request comes from (`pr_origin`,
+    E-RUN-LANE-A), has no G1 and no B stage; no other run kind has a `pr_origin`."""
     if plan not in PLANS:
         raise ValueError(f"plan must be one of {PLANS}")
+    if run_kind not in RUN_KINDS:
+        raise ValueError(f"run_kind must be one of {RUN_KINDS}")
+    lane_a = run_kind == "lane_a"
+    if lane_a and (pr_origin not in PR_ORIGINS or plan != "white_box"):
+        raise ValueError(f"a lane_a run needs pr_origin, one of {PR_ORIGINS}, and has no B stage")
+    if not lane_a and pr_origin is not None:
+        raise ValueError("pr_origin is for a lane_a run only")
     engagement = _load(root, "engagement.yaml", config_dir)
     toolkit = _load(root, "toolkit.yaml", config_dir)
     calibration = _load(root, "calibration.yaml", config_dir)
@@ -80,7 +92,10 @@ def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, plan: s
         key: {"path": f"{recorded}/{name}", "sha256": content_hash(_load(root, name, config_dir))}
         for key, name in CONFIG_FILES.items()
     }
-    config_refs["invariants"] = {"state": "pending", "expected_node": "G1"}
+    config_refs["invariants"] = (
+        {"state": "not_applicable", "reason": "Lane A run: no G1, so no invariants are produced"} if lane_a
+        else {"state": "pending", "expected_node": "G1"}
+    )
     config_refs["seed_manifest"] = (
         {"state": "pending", "expected_node": "G0b"} if plan == "black_box"
         else {"state": "not_applicable", "reason": "white-box only run: no G0b, job or G3-G5 is planned"}
@@ -89,7 +104,7 @@ def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, plan: s
     record: dict[str, Any] = {
         "run_id": run_id,
         "engagement_id": engagement["engagement_id"],
-        "run_kind": "initial",
+        "run_kind": run_kind,
         "parent_run_id": None,
         "baseline_run_id": None,
         "trigger": trigger,
@@ -120,6 +135,7 @@ def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, plan: s
         },
     }
     record.update({key: None for key in _EMPTY_REFS})
+    record["pr_origin"] = pr_origin
     record.update({key: [] for key in _EMPTY_LISTS})
     record.update({key: 0 for key in _ZERO_COUNTERS})
     validate_record("run", record)

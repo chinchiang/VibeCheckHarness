@@ -16,7 +16,8 @@ from ..nodes.whitebox_llm import AgentBinding, WhiteboxLlmResult, run_m2_whitebo
 from ..toolresult import ToolResult
 from .lgapi import END, START, Checkpointer, StateGraph
 from .runner import _ledger_of, default_sqlite_checkpointer
-from .state import RunState
+from ..runs.manifest import CONFIG_DIR, init_run
+from .state import RunState, new_run_state
 
 
 def _utc_now() -> str:
@@ -155,6 +156,10 @@ def run_m2_graph(
     run_id: str,
     engagement_id: str,
     repo_commit: str,
+    root: Path,
+    config_dir: str = CONFIG_DIR,
+    trigger: str = "manual",
+    pr_origin: str | None = None,
     repo_path: str = ".",
     gateway: ModelGateway,
     max_cost_usd: float,
@@ -171,7 +176,10 @@ def run_m2_graph(
     at: str | None = None,
     checkpointer: Checkpointer | None = None,
 ) -> M2GraphRunResult:
-    """Execute the compiled M2 white-box graph and persist report-compatible artifacts under `state_dir/runs/<run_id>`."""
+    """Execute the compiled M2 white-box graph and persist report-compatible artifacts under `state_dir/runs/<run_id>`.
+
+    The run record is the one `run init` writes for the configuration in `config_dir` under `root` (#214);
+    `engagement_id` and `data_class` are those of that configuration's engagement, or ValueError."""
     cp = checkpointer if checkpointer is not None else default_sqlite_checkpointer(state_dir, encrypted=False)
     graph, captured = build_m2_graph(
         state_dir=state_dir,
@@ -189,19 +197,12 @@ def run_m2_graph(
         calibration=calibration,
         lane_a=lane_a,
     )
-    now = at or _utc_now()
-    initial_state = RunState(
-        run_id=run_id,
-        thread_id=run_id,
-        engagement_id=engagement_id,
-        repo_path=repo_path,
-        repo_commit=repo_commit,
-        run_kind="lane_a" if lane_a else "initial",
-        data_class=data_class,
-        status="RUNNING",
-        created_at=now,
-        updated_at=now,
-    )
+    record = init_run(Path(root), run_id=run_id, repo_commit=repo_commit, trigger=trigger, plan="white_box",
+                      config_dir=config_dir, run_kind="lane_a" if lane_a else "initial", pr_origin=pr_origin)
+    if record["engagement_id"] != engagement_id or record["data_class"] != data_class:
+        raise ValueError(f"engagement_id {engagement_id!r} and data_class {data_class!r} are not those of the engagement in "
+                         f"{config_dir!r}: {record['engagement_id']!r}, {record['data_class']!r}")
+    initial_state = new_run_state(record, repo_path=repo_path, at=at or _utc_now())
     ledger = _ledger_of(state_dir, initial_state)
     final_state: RunState = graph.invoke(initial_state, thread_id=run_id, on_checkpoint=ledger.write_snapshot)
     run_dir = ledger.run_dir

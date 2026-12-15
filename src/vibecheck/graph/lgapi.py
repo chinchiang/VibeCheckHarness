@@ -30,7 +30,9 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pydantic import BaseModel
 
 from ..errors import IntegrityError
-from .state import PendingInterrupt, RunState, migrate_state_dict, state_content_hash
+from ..keys.canonical import content_hash
+from ..models import RecordInvalid, validate_record
+from .state import PendingInterrupt, RunState, checkpoint_payload, state_of_checkpoint_payload
 
 # Sole langgraph import seam in the entire product codebase.
 try:  # pragma: no cover - exercised when optional langgraph extras are installed
@@ -212,6 +214,29 @@ def build_checkpoint_metadata(
     }
 
 
+def _payload_of(state: RunState) -> tuple[dict[str, Any], str]:
+    """What a checkpoint of `state` stores, and its state_sha256: the content hash of the run record in it (08 section
+    7.1). A state whose run record is not a valid one (run.schema.json) is never checkpointed (#214)."""
+    payload = checkpoint_payload(state)
+    try:
+        validate_record("run", payload["record"])
+    except RecordInvalid as exc:
+        raise IntegrityError(f"the run record of {state.run_id} at {state.current_node} is not valid: {exc}") from exc
+    return payload, content_hash(payload["record"])
+
+
+def _state_of(raw: Any, expected_sha: str, checkpoint_id: str) -> dict[str, Any]:
+    """The state a stored payload holds, as RunState dumps it. IntegrityError unless the run record in it hashes to the
+    checkpoint's state_sha256 and its runtime part to runtime_sha256."""
+    if not isinstance(raw, dict):
+        raise IntegrityError("checkpoint state payload must be a JSON object")
+    state = state_of_checkpoint_payload(raw)
+    actual_sha = content_hash(raw["record"])
+    if actual_sha != expected_sha:
+        raise IntegrityError(f"checkpoint state_sha256 mismatch for {checkpoint_id}: expected {expected_sha}, got {actual_sha}")
+    return state.model_dump(mode="json")
+
+
 class Checkpointer(Protocol):
     @property
     def encrypted(self) -> bool: ...
@@ -323,8 +348,8 @@ class SqliteCheckpointer:
     ) -> CheckpointTuple:
         checkpoint_id = f"cp-{uuid.uuid4().hex[:16]}"
         created_at = _now_iso()
-        state_sha = state_content_hash(state)
-        ptype, blob = self._serializer.dumps_typed(state)
+        payload, state_sha = _payload_of(state)
+        ptype, blob = self._serializer.dumps_typed(payload)
         with self._connect() as conn:
             conn.execute(
                 """
@@ -365,15 +390,8 @@ class SqliteCheckpointer:
 
     def _row_to_tuple(self, row: sqlite3.Row) -> CheckpointTuple:
         raw_state = self._serializer.loads_typed((str(row["payload_type"]), bytes(row["payload_blob"])))
-        if not isinstance(raw_state, dict):
-            raise IntegrityError("checkpoint state payload must be a JSON object")
-        migrated = migrate_state_dict(raw_state)
-        actual_sha = state_content_hash(migrated)
         expected_sha = str(row["state_sha256"])
-        if actual_sha != expected_sha:
-            raise IntegrityError(
-                f"checkpoint state_sha256 mismatch for {row['checkpoint_id']}: expected {expected_sha}, got {actual_sha}"
-            )
+        migrated = _state_of(raw_state, expected_sha, str(row["checkpoint_id"]))
         return CheckpointTuple(
             checkpoint_id=str(row["checkpoint_id"]),
             parent_checkpoint_id=str(row["parent_checkpoint_id"]) if row["parent_checkpoint_id"] is not None else None,
@@ -546,8 +564,8 @@ class PostgresCheckpointer:
     ) -> CheckpointTuple:
         checkpoint_id = f"cp-{uuid.uuid4().hex[:16]}"
         created_at = _now_iso()
-        state_sha = state_content_hash(state)
-        ptype, blob = self._serializer.dumps_typed(state)
+        payload, state_sha = _payload_of(state)
+        ptype, blob = self._serializer.dumps_typed(payload)
         cur = self._conn.cursor()
         try:
             cur.execute(
@@ -612,12 +630,7 @@ class PostgresCheckpointer:
 
     def _row_to_tuple(self, row: Any) -> CheckpointTuple:
         raw_state = self._serializer.loads_typed((str(row[5]), bytes(row[6])))
-        if not isinstance(raw_state, dict):
-            raise IntegrityError("checkpoint state payload must be a JSON object")
-        migrated = migrate_state_dict(raw_state)
-        actual_sha = state_content_hash(migrated)
-        if actual_sha != str(row[7]):
-            raise IntegrityError(f"checkpoint state_sha256 mismatch for {row[0]}")
+        migrated = _state_of(raw_state, str(row[7]), str(row[0]))
         return CheckpointTuple(
             checkpoint_id=str(row[0]),
             parent_checkpoint_id=str(row[1]) if row[1] is not None else None,

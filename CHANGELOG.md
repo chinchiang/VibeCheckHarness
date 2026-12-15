@@ -4,6 +4,26 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：`run start` 寫出的 `run.json` 符合 `run.schema.json`（#214 第 3 項的其餘部分，2026-12-15）
+
+Issue #214 第 3 項剩下的一點，2026-12-15 在 `main` @ `1a43556` 上重驗仍成立：`run start` 寫的 `run.json` 是 `RunState` 的傾印，22 個欄位中 13 個不在 schema，schema 的 82 個必填欄位缺 73 個；`run init` 已能產生合格的紀錄，但兩個指令沒有共用程式。使用者決定的兩件事：設定檔來源比照 `run init`；執行期狀態只存在 checkpoint。
+
+- **一份 run 紀錄產生器**：`start_run`、`run_m2_graph` 改用 `runs.manifest.init_run` 建立紀錄。`init_run` 新增 `run_kind`（預設 `initial`）與 `pr_origin`：`lane_a` 必須有 `pr_origin`、`config_refs.invariants` 為 `not_applicable`；其他 run kind 不得有 `pr_origin`。預設參數下 `run init` 的輸出與修改前逐位元組相同（已比對）。
+- **狀態分成兩部分保存**：checkpoint 的內容是 `{"record", "runtime", "runtime_sha256"}`。`record` 是符合 schema 的 run 紀錄，`run.json` 只寫它，`state_sha256` 是它的內容雜湊（08 §7.1，定義沒有改）。`runtime`（`completed_nodes`、`pending_interrupt`、`executed_side_effects`、`repo_path` 等 13 欄）只存在 checkpoint，另以 `runtime_sha256` 偵測竄改——`state_sha256` 不涵蓋它，少了這個雜湊，能寫資料表的人可以把關卡節點標成已完成。`checkpoint-metadata.schema.json` 沒有改。寫 checkpoint 與寫 `run.json` 之前都先過 `validate_record("run", …)`，不合格的紀錄不會被寫入。
+- **`resume`／`abort`／`status` 只從最後一個 checkpoint 還原**：`run.json` 不再是狀態來源，改它的 `status` 不會讓 run 前進或結束。
+- **紀錄內容**：`run_owner` 是委任設定的 `run_owner`（03 §5.1，`lane_a` 相同）；`initiators` 是 `start_run` 驗過 `initiator_claim` 簽章的人；G0a 驗過的外部 GateRecord 以 `gate_ref` 寫進 `gate_records`（`subject_hash` 是委任設定的雜湊）；`run_end` 錨點寫進 `audit_anchors`（為此多一個 checkpoint，讓 `run.json` 仍等於最後一個 `state_sha256` 的來源）；`abort` 的理由在 `status_reason`。
+- **介面變更（不相容）**：
+  - `vibecheck run start` 新增必填 `--root`，以及 `--config-dir`、`--trigger`（預設 `manual`）、`--pr-origin`。`--engagement`／`--toolkit`／`--key-registry` 必須是設定目錄內的同名檔案，否則結束碼 3。`start_run`、`run_m2_graph` 對應新增 `root`（必填）、`config_dir`、`trigger`、`pr_origin`；`run_m2_graph` 的 `engagement_id`／`data_class` 與設定目錄的委任設定不符時為 `ValueError`。
+  - `RunState` 新增必填的 `base_record`（以 `new_run_state(record, repo_path=…, at=…)` 建立）；`RunLedger.read_snapshot` 移除，改為 `read_record`。
+  - `run_id` 必須符合 schema 的 `^run-[0-9a-z-]+$`（以前不檢查）。
+  - **`RUN_STATE_SCHEMA_VERSION` 由 1 升為 2，舊版 checkpoint 不能 resume**（結束碼 8）：舊的內容沒有 run 紀錄，無從補出 82 個欄位。這是 08 §11.21 為 LG-14 寫明的後備做法（升級前讓 run 到終止狀態）；`migrate_state_dict` 對舊版一律丟 `IntegrityError`。
+- **測試**：新增 `tests/test_issue_214_run_schema.py`（22 個）與 `tests/mutations/issue_214_run_schema.json`（24 項）。更新 `tests/test_m1_graph.py`、`test_lgapi_1121_compat.py`、`test_issue_214_run_record.py`、`test_issue_158_audit_state_hash.py`、`test_z3_subprocess_and_cas.py`、`test_phase3a_runtime_wiring.py`：建立狀態改用 `new_run_state`、`start_run` 加 `root`、執行期欄位改從 checkpoint 讀、測試用的 thread id 改成合法的 run id；LG-14 的測試由「v0 遷移成 v1」改為「舊版被拒」。
+- **沒有做的**：
+  - 整個 bundle 通過 `validate` 的跨檔檢查（`E-RUN-CLAIM`、`E-CHECKPOINT` 等）：`initiators` 有簽署者，但對應的 `initiator_claim` 稽核事件與 bundle 匯出還沒有。
+  - 開啟而未決的關卡沒有寫進 `gate_records`（只有驗過的 GateRecord）。
+  - 第一個 checkpoint 之前被 kill 的 run，`status` 由紀錄還原時沒有 `repo_path`（這種 run 本來就不能 resume）。
+  - CLI 仍沒有 `--z3-key`／`--anchor-state`；`run init` 與 `run start` 沒有合併成一個指令；`--engagement-sig`、`--roe`、`--wait` 仍未實作。
+
 ## 執行期：checkpointer 相容測試在兩種儲存上執行，並以真的 kill 驗證（#214 第 2 項，2026-12-15）
 
 Issue #214 第 2 項，2026-12-14 重驗仍成立：`tests/test_lgapi_1121_compat.py` 只有 3 個測試、只用 `SqliteCheckpointer`，沒有 LG-05；`PostgresCheckpointer` 只對假的連線物件測過；「當機」是 `stop_after_node`。
@@ -29,7 +49,7 @@ Issue #214 第 3 項，2026-12-14 在 `main` @ `cbd1911` 上重驗仍成立：�
 - **測試**：新增 `tests/test_issue_214_run_record.py`（15 個）與 `tests/mutations/issue_214_run_record.json`（15 項）。更新 `tests/test_m1_graph.py`、`tests/test_z3_subprocess_and_cas.py`（改用 `open_run_ledger`）與 `tests/test_phase3a_runtime_wiring.py`（原本傳 `ENG-M2`，不是合法的 engagement_id）。
 - **沒有做的**：
   - **CLI 沒有接上**：`run start`／`resume`／`abort` 還沒有 `--z3-key`、`--anchor-state`，所以從指令啟動的 run 仍然沒有 `run_end` 錨點。
-  - **`run.json` 仍不符合 `run.schema.json`**：它是 `RunState` 的傾印；schema 要求的 `run_owner`、`trigger`、`toolkit_config_ref`、`engagement_ref`、`config_refs`、`budgets` 等在 `start_run` 目前拿不到，需要介面決定，另案。
+  - **`run.json` 仍不符合 `run.schema.json`**（已由上面「`run start` 寫出的 `run.json` 符合 `run.schema.json`」一則處理）：它是 `RunState` 的傾印；schema 要求的 `run_owner`、`trigger`、`toolkit_config_ref`、`engagement_ref`、`config_refs`、`budgets` 等在 `start_run` 目前拿不到，需要介面決定，另案。
   - `run.json` 的 `audit_anchors` 沒有記錄錨點；每 500 個事件與每階段結束的錨點沒有做；#214 第 2 項。
 
 ## 執行期：`report publish` 不再假回報，並先驗 engagement 的簽章（#214 第 1 項，2026-12-14）

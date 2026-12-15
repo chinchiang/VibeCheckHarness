@@ -30,6 +30,7 @@ from vibecheck.scope_proxy import B1CrawlRule, ScopeProxy, ScopeProxyHttpServer
 REDACTION_REF = "sha256:" + "1" * 64
 TEMPLATE_REF = "sha256:" + "2" * 64
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
+EXAMPLES = Path(__file__).resolve().parents[1] / "docs" / "examples"
 
 
 class _DenyLedger:
@@ -232,10 +233,23 @@ def test_m2_graph_persists_report_bundle_and_reaches_confirmed(tmp_path: Path):
         budget=BudgetTracker(max_cost_usd=5.0),
     )
 
+    # The run record is built from a configuration directory (#214): the example one, for the engagement of this run.
+    config = tmp_path / "config"
+    config.mkdir()
+    for source in EXAMPLES.glob("*.yaml"):
+        (config / source.name).write_bytes(source.read_bytes())
+    engagement = (config / "engagement.yaml").read_text(encoding="utf-8")
+    assert engagement.count("engagement_id: eng-acme-invoices-2026q4\n") == 1 and engagement.count("\ndata_class: C\n") == 1
+    (config / "engagement.yaml").write_text(
+        engagement.replace("engagement_id: eng-acme-invoices-2026q4\n", "engagement_id: eng-m2\n").replace("\ndata_class: C\n", "\ndata_class: P\n"),
+        encoding="utf-8")
+
     state_dir = tmp_path / "state"
     res = run_m2_graph(
         state_dir=state_dir,
         run_id="run-m2-graph-001",
+        root=tmp_path,
+        config_dir="config",
         engagement_id="eng-m2",
         repo_commit=COMMIT,
         gateway=gw,

@@ -11,8 +11,8 @@
   {
    "name": "LG-09: SqliteCheckpointer skips state_sha256 integrity check",
    "file": "src/vibecheck/graph/lgapi.py",
-   "old": "        if actual_sha != expected_sha:\n            raise IntegrityError(",
-   "new": "        if False:\n            raise IntegrityError(",
+   "old": "    if actual_sha != expected_sha:\n        raise IntegrityError(f\"checkpoint state_sha256",
+   "new": "    if False:\n        raise IntegrityError(f\"checkpoint state_sha256",
    "k": "checkpoint_metadata_repair_and_tamper_detection"
   },
   {
