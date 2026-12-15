@@ -4,6 +4,16 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：`roe verify` 套用 ROE 網址規則，並拒絕比對不到任何主機的排除項（#226 的後續，2026-12-15）
+
+上一則記下的兩個已知限制，2026-12-15 在 `main` @ `96b362a` 上實測確認：把範例 ROE 的 `base_url` 改成 `http://staging.example.com`、`http://10.0.0.5:8080` 或 `https://user:pw@staging.example.com`，或把 `stop_conditions.health_url` 改成 `http://` 的非本機位址，重新簽署後 `roe verify` 都通過；參考驗證器以 `E-ROE-URL` 拒絕這些寫法（08 §2.5）。`exclusions.hosts` 加入 `0x7f.0.0.1` 或 `0177.0.0.1` 也通過，而這種項目比對不到任何主機。
+
+- **`roe verify` 套用 `E-ROE-URL`**：`targets[].base_url`（`kind: http`）與 `stop_conditions.health_url` 必須是 `https://`；`http://` 只限 `localhost`、`127.0.0.1`、`[::1]`；不得含反斜線或 userinfo。違反 → 結束碼 5，問題文字帶 `E-ROE-URL`。規則是 `tools/vchlib/report.py::url_problem` 的移植（`vibecheck/keys/formats.py::url_problem`），parity 測試比對兩份的結果與訊息。
+- **`roe verify` 拒絕十六進位或前導零寫法的排除項**（含 `*.` 前綴的）：`safety.host_matches` 對這種樣式一律不比對，所以寫了等於沒排除。違反 → 結束碼 5。`127.1`、`2130706433` 這類無歧義的寫法仍接受。
+- **與參考驗證器的差異**：排除項這一條只有 runtime 檢查。同一份 ROE，`tools/validate_schemas.py` 通過而 `roe verify` 拒絕；規格與參考驗證器沒有為它定錯誤碼，這次沒有改規格。
+- **測試**：新增 `tests/test_issue_226_roe_url.py`（36 個；在 `main` @ `96b362a` 上 19 個失敗，其餘是對照組）與 `tests/mutations/issue_226_roe_url.json`（9 項）；`tests/contract/test_vchlib_parity.py` 新增 25 個網址的比對。
+- **沒有做的**：`resolve_target` 與 Scope Proxy 沒有套用 `E-ROE-URL`（它們判斷的是請求是否在已簽核的範圍內）；參考驗證器其餘的 ROE 檢查（例如 `E-ROE-PLATFORM`、`E-ROE-WHOAMI`、`E-ROE-STOP`）沒有逐條盤點是否都已移植到 `roe verify`。
+
 ## 執行期：範圍判斷的主機與路徑正規化只剩 `vibecheck/safety.py` 一份（#226 第 1 項，2026-12-15）
 
 08 §2.4 與 §11.7 規定 Scope Proxy 與安全等級計算使用同一個正規化函式。`policy.py` 另有自己的 `norm_host`、`host_excluded`、`norm_path`、`path_matches_exclusion`，把 IP 位址當字串比對。2026-12-15 在 `main` @ `7191f25` 上實測：ROE 排除 `127.0.0.1` 時，目標寫成 `127.1`、`2130706433` 仍被 `resolve_target` 放行；排除 `10.0.0.5` 時 `[::ffff:10.0.0.5]` 放行；排除項寫 `[::1]` 比對不到任何目標；`0x7f.0.0.1`、`0177.0.0.1` 這類十六進位／前導零寫法也放行（參考實作一律拒絕）。這些模組目前沒有接進 `run` 或 CLI 的執行路徑，`roe verify` 例外。

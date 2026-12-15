@@ -16,6 +16,7 @@ from . import safety
 from .config import TOOLKIT_DENYLIST
 from .errors import PolicyDenied, ScopeViolation
 from .keys import crypto, jsonstrict, yamlstrict
+from .keys.formats import url_problem
 from .keys.canonical import signing_payload
 from .keys.registry import (
     MAX_CLOCK_SKEW,
@@ -319,11 +320,21 @@ def verify_roe(
 
     # Target hosts & DB scope vs exclusions
     excl_hosts = list((roe.get("exclusions") or {}).get("hosts") or [])
+    for pattern in excl_hosts:
+        # safety.host_matches never matches such a pattern, so the entry would exclude nothing (#226).
+        if isinstance(pattern, str) and safety.ambiguous_ip_host(pattern.strip().removeprefix("*.")):
+            policy_problems.append(f"exclusions.hosts entry {pattern!r} is an IPv4 address in hexadecimal or leading-zero form: "
+                                   "it matches no host; write the dotted decimal address")
+    health_url = (roe.get("stop_conditions") or {}).get("health_url")
+    if health_url is not None and (url_issue := url_problem(health_url)) is not None:
+        policy_problems.append(f"stop_conditions.health_url {url_issue} (E-ROE-URL)")
     db_hosts: set[str] = set()
     for tgt in roe.get("targets") or []:
         if not isinstance(tgt, dict):
             continue
         if tgt.get("kind") == "http":
+            if (url_issue := url_problem(tgt.get("base_url"))) is not None:
+                policy_problems.append(f"target {tgt.get('id')!r}: base_url {url_issue} (E-ROE-URL)")
             # safety.host_of: None for a non-http(s) URL, no host, or an IPv4 host in hexadecimal / leading-zero form.
             http_host = safety.host_of(str(tgt.get("base_url") or ""))
             if http_host is None:
