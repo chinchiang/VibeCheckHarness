@@ -11,7 +11,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ..errors import PolicyDenied
-from ..policy import SafetyClassifier, host_excluded, norm_host
+from ..policy import SafetyClassifier
+from ..safety import ambiguous_ip_host, host_excluded, norm_host
 
 # Disallowed CLI flags that could bypass TLS, proxy, or ROE scope boundaries (ST-6 / M4-X4).
 FORBIDDEN_TOOL_FLAGS: frozenset[str] = frozenset({
@@ -146,7 +147,7 @@ def _roe_allowed_hosts(roe: dict[str, Any]) -> set[str]:
         if not isinstance(tgt, dict):
             continue
         u = urlsplit(str(tgt.get("base_url") or ""))
-        if u.hostname:
+        if u.hostname and not ambiguous_ip_host(u.hostname):
             out.add(norm_host(u.hostname))
     return out
 
@@ -206,7 +207,7 @@ def validate_b3_artifact(
             violations.append(f"unparseable URL in tool_args: {piece!r}")
         for host in hosts:
             nh = norm_host(host)
-            if host_excluded(nh, excl_hosts) or nh not in allowed_hosts:
+            if ambiguous_ip_host(host) or host_excluded(nh, excl_hosts) or nh not in allowed_hosts:
                 violations.append(f"out-of-ROE host in tool_args: {nh!r} ({arg!r})")
     if method_follows:
         violations.append("HTTP method flag without a method")

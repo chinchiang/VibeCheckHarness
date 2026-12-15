@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from ..models import validate_record
-from ..policy import norm_path
+from ..safety import normalize_for_match as norm_path
 from ..scope_proxy import ProxyDecision, ProxyStats, ScopeProxy
 
 HIGH_RISK_BOUNDARY_KINDS: frozenset[str] = frozenset({"auth", "tenant"})

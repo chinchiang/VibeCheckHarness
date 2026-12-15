@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from ..errors import ScopeViolation
-from ..policy import host_excluded, norm_host, norm_path, path_matches_exclusion
+from ..safety import ambiguous_ip_host, host_excluded, norm_host, normalize_for_match, path_chars_ok, path_may_match
 
 B1_ALLOWED_METHODS: frozenset[str] = frozenset({"GET", "HEAD", "OPTIONS"})
 
@@ -127,7 +127,7 @@ class ScopeProxy:
     def __init__(self, rule: B1CrawlRule) -> None:
         self.rule = rule
         self._origin = _origin_tuple(rule.base_url)
-        self._norm_state_reads = frozenset(norm_path(p) for p in rule.state_changing_reads)
+        self._norm_state_reads = frozenset(normalize_for_match(p) for p in rule.state_changing_reads)
         # Merge mandatory default skip keywords with any caller extensions (never weaken defaults).
         self._skip_keywords = tuple(
             dict.fromkeys(k.lower() for k in (*B1_DEFAULT_SKIP_KEYWORDS, *rule.skip_keywords) if k)
@@ -185,7 +185,7 @@ class ScopeProxy:
         meth = method.strip().upper()
         parts = urlsplit(url)
         raw_path = parts.path or "/"
-        npath = norm_path(raw_path)
+        npath = normalize_for_match(raw_path)
 
         # 1. S0-only HTTP method check (GET/HEAD/OPTIONS) and no form submissions (§11.7)
         if meth not in B1_ALLOWED_METHODS:
@@ -215,6 +215,15 @@ class ScopeProxy:
                 reason=f"cross-origin URL blocked: {req_origin} != {self._origin}",
                 category="out_of_scope",
             )
+        # An IPv4 host in hexadecimal or leading-zero form is read differently by different resolvers: never compared.
+        if ambiguous_ip_host(parts.hostname) or ambiguous_ip_host(urlsplit(self.rule.base_url).hostname):
+            return self._record_block(
+                method=meth,
+                url=url,
+                normalized_path=npath,
+                reason=f"host {parts.hostname!r} is an IPv4 address in hexadecimal or leading-zero form",
+                category="out_of_scope",
+            )
         if host_excluded(req_origin[1], list(self.rule.excluded_hosts)):
             return self._record_block(
                 method=meth,
@@ -226,6 +235,14 @@ class ScopeProxy:
 
         # 3. Double-encoded / unnormalized percent-encoding check (N-32) + ROE path exclusions
         decoded_once = unquote(raw_path)
+        if not path_chars_ok(decoded_once):
+            return self._record_block(
+                method=meth,
+                url=url,
+                normalized_path=npath,
+                reason=f"path with a control character or outside NFKC form rejected: {raw_path!r}",
+                category="out_of_scope",
+            )
         if "%" in decoded_once:
             return self._record_block(
                 method=meth,
@@ -235,7 +252,7 @@ class ScopeProxy:
                 category="out_of_scope",
             )
         for pat in self.rule.excluded_paths:
-            if path_matches_exclusion(raw_path, pat):
+            if path_may_match(raw_path, pat):
                 return self._record_block(
                     method=meth,
                     url=url,

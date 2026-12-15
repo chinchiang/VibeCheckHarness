@@ -4,7 +4,8 @@
 The same inputs go through both copies and must give the same result, so the two cannot drift apart silently.
 Ported so far: canonical (JCS and the content hashes), yamlstrict and jsonstrict (#100), crypto (#109), and the
 registry signature check with its time parsing (#111), the cluster fingerprint and rubric tables (#103), the G1 approval view of the invariants (#119), the validator's format checks (#117), and the safety-class
-computation with the oracle and probabilistic-tool tables B5 reads (#211).
+computation with the oracle and probabilistic-tool tables B5 reads (#211), and the host and path normalisation the Scope
+Proxy and `resolve_target` judge scope with (#226).
 """
 
 import json
@@ -492,3 +493,50 @@ def test_b5_reads_the_reference_oracle_and_probabilistic_tool_tables():
     assert b5.ORACLE_TYPES == derive.ORACLE_TYPES and b5.DETERMINISTIC_ORACLES == derive.DETERMINISTIC_ORACLES
     assert b5.PROBABILISTIC_TOOLS == derive.PROBABILISTIC_TOOLS
     assert {"E_proof", "E_fail_u", "E_pass", "E_pass_weak", "E_inc"} == set(EVIDENCE_ORDER)
+
+
+SCOPE_HOSTS = ["127.0.0.1", "127.1", "2130706433", "[::1]", "[0:0:0:0:0:0:0:1]", "[::ffff:10.0.0.5]", "10.0.0.5",
+               "0x7f.0.0.1", "0177.0.0.1", "api.example.com", "API.Example.com.", "sub.api.example.com", "example.org"]
+SCOPE_EXCLUSIONS = ["127.0.0.1", "::1", "[::1]", "10.0.0.5", "::ffff:10.0.0.5", "*.example.com", "api.example.com.",
+                    "0x7f.0.0.1", "example.net"]
+SCOPE_CASES = [(host, excluded) for host in SCOPE_HOSTS for excluded in SCOPE_EXCLUSIONS]
+
+
+def test_the_scope_cases_include_refusals_and_admissions():
+    from vchlib import safety as ref_safety
+
+    verdicts = {ref_safety.host_of(f"http://{h}:8080") is None or ref_safety.host_excluded(h, [x]) for h, x in SCOPE_CASES}
+    assert verdicts == {True, False} and len(SCOPE_CASES) >= 100
+
+
+@pytest.mark.parametrize("host, excluded", SCOPE_CASES)
+def test_the_scope_proxy_and_the_reference_judge_a_host_alike(host, excluded):
+    """#226: docs/08 section 11.7, the Scope Proxy uses the reference's normalisation. A target the reference cannot
+    read (`host_of` is None) or finds in `exclusions.hosts` is out of scope for `resolve_target` and for the crawl
+    proxy; every other target, requested under its own spelling, is in scope."""
+    from vchlib import safety as ref_safety
+
+    from vibecheck.errors import ScopeViolation
+    from vibecheck.policy import resolve_target
+    from vibecheck.scope_proxy import B1CrawlRule, ScopeProxy
+
+    base = f"http://{host}:8080"
+    refused = ref_safety.host_of(base) is None or ref_safety.host_excluded(ref_safety.host_of(base), [excluded])
+    roe = {"targets": [{"id": "tgt", "kind": "http", "base_url": base}], "exclusions": {"hosts": [excluded]}}
+    try:
+        resolve_target(roe, base + "/x")
+        resolved = True
+    except ScopeViolation:
+        resolved = False
+    assert resolved is not refused
+    rule = B1CrawlRule(target_id="tgt", base_url=base, excluded_hosts=(excluded,))
+    assert ScopeProxy(rule).check_b1_request("GET", base + "/x").allowed is not refused
+
+
+def test_the_scope_proxy_normalises_with_the_ported_reference_functions():
+    from vibecheck import policy, safety
+    from vibecheck.scope_proxy import proxy
+
+    assert (proxy.norm_host, proxy.host_excluded, proxy.normalize_for_match, proxy.path_may_match, proxy.path_chars_ok) == \
+        (safety.norm_host, safety.host_excluded, safety.normalize_for_match, safety.path_may_match, safety.path_chars_ok)
+    assert not any(hasattr(policy, name) for name in ("norm_host", "host_excluded", "norm_path", "path_matches_exclusion"))

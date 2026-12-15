@@ -26,7 +26,7 @@ from ..errors import (
 )
 from ..keys import jsonstrict
 from ..keys.canonical import jcs
-from ..policy import norm_host
+from ..safety import norm_host
 
 DataClass = Literal["P", "C"]
 
