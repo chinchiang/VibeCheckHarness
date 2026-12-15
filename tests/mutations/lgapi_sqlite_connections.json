@@ -1,0 +1,19 @@
+{
+ "tests": "tests/test_lgapi_sqlite_connections.py",
+ "mutations": [
+  {
+   "name": "SqliteCheckpointer: the connection of an operation is left open",
+   "file": "src/vibecheck/graph/lgapi.py",
+   "old": "            with conn:\n                yield conn\n        finally:\n            conn.close()\n",
+   "new": "            with conn:\n                yield conn\n        finally:\n            pass\n",
+   "k": "closes"
+  },
+  {
+   "name": "SqliteCheckpointer: the connection is closed only when the operation succeeds",
+   "file": "src/vibecheck/graph/lgapi.py",
+   "old": "            with conn:\n                yield conn\n        finally:\n            conn.close()\n",
+   "new": "            with conn:\n                yield conn\n            conn.close()\n        finally:\n            pass\n",
+   "k": "fails_closes"
+  }
+ ]
+}

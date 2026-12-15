@@ -17,7 +17,7 @@ from typing import Any, Callable, Literal
 
 from ..audit.countersign import AnchorCountersigner, AnchorRejected, sha256_text
 from ..audit.writer import AuditConflict, AuditWriter
-from ..errors import IntegrityError, PolicyDenied, SignatureInvalid
+from ..errors import IntegrityError, PolicyDenied, SignatureInvalid, Z3Unavailable
 from ..keys import crypto, yamlstrict
 from ..keys.canonical import content_hash, signing_payload
 from ..keys.registry import (
@@ -430,15 +430,22 @@ def open_run_ledger(state_dir: Path, run_id: str, *, countersigner: AnchorCounte
 
 def _anchor_run_end(
     ledger: RunLedger, cp: Checkpointer, state: RunState, countersigner: AnchorCountersigner | None,
-) -> tuple[RunState, AnchorRejected | None]:
+) -> tuple[RunState, AnchorRejected | Z3Unavailable | None]:
     """Close a terminal run with the `run_end` anchor (03 section 13). Without a countersigner nothing is written: the
-    caller decides whether one is configured. A rejected anchor suspends the run, in the checkpoint and in the record."""
+    caller decides whether one is configured. A rejected anchor suspends the run, in the checkpoint and in the record;
+    so does a countersigner that cannot be reached or whose state cannot be used (08 section 6.1: Z3Unavailable ->
+    SUSPENDED, exit 9), with no audit event: nothing was refused, and the log has no anchor to close it."""
     if countersigner is None or state.status not in TERMINAL_STATUSES:
         return state, None
     try:
         ledger.anchor_audit(node="END", reason="run_end", countersigner=countersigner)
     except AnchorRejected as exc:
         return _suspend_on_rejected_anchor(ledger, cp, state, exc), exc
+    except Z3Unavailable as exc:
+        reason = f"run_end anchor: Z3Unavailable: {exc}"      # next to the reason of an abort, not in place of it
+        return _checkpoint_again(ledger, cp, state.model_copy(update={
+            "status": "SUSPENDED", "abort_reason": f"{state.abort_reason}; {reason}" if state.abort_reason else reason,
+            "updated_at": _now_iso()})), exc
     # the run record names every anchor of its log (run.schema.json audit_anchors), so it changes once more: one more
     # checkpoint, so that run.json is still what the last state_sha256 was computed from
     return _checkpoint_again(ledger, cp, state.model_copy(

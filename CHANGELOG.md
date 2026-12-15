@@ -4,6 +4,19 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：`run start`／`resume`／`abort` 可以從指令寫 `run_end` 錨點（#214 第 3 項，2026-12-15）
+
+`start_run`、`resume_run`、`abort_run` 已能收副簽器（PR #222），但三個指令沒有對應的參數，所以從指令啟動的 run 沒有錨點。2026-12-15 在 `main` @ `466de35` 上重驗仍成立。使用者決定：沒給金鑰時**維持不寫錨點**，不拒絕啟動。
+
+- **三個指令新增選用的 `--z3-key`、`--anchor-state`、`--z3-subprocess`**：給了，run 進入終止狀態時以 `run_end` 錨點收尾，並寫進 `run.json` 的 `audit_anchors`。兩個要一起給（只給一個、或只給 `--z3-subprocess` → 結束碼 2，run 不會開始）；公開的 TEST ONLY 金鑰沒有 `--allow-test-keys` 時拒絕；未加密的金鑰檔印出警告。做法與 `run init --audit-log` 相同。
+- **副簽器無法使用不再讓指令以例外結束**：`Z3Unavailable`（狀態檔鎖不到、不是這把金鑰簽的、子行程不回應）以前會從 `start_run` 往外丟，run 留在 `COMPLETED`、沒有錨點、也不能 resume。現在依 08 §6.1：run 進 `SUSPENDED`（checkpoint 與 `run.json` 一起）、結束碼 9，`status_reason` 記下原因（abort 的理由保留在前面）。
+- **測試**：新增 `tests/test_issue_214_run_end_anchor_cli.py`（14 個）與 `tests/mutations/issue_214_run_end_anchor_cli.json`（11 項）。
+- **`SqliteCheckpointer` 每個操作都關閉自己的連線**：以前是 `with self._connect() as conn:`，sqlite3 的連線當 context manager 只會提交或回復、不會關閉，要等垃圾回收。這個 PR 的 CI 上 `coverage` job 因此失敗：整套測試跑到後面檔案描述元超過 1024，`tests/test_mvp0a_web.py` 的 10 個測試在 `select()` 丟 `filedescriptor out of range`（紀錄中有 677 筆 `unclosed database` 警告）。新增 `tests/test_lgapi_sqlite_connections.py`（4 個）與 `tests/mutations/lgapi_sqlite_connections.json`（2 項）。`PostgresCheckpointer` 用的是呼叫端給的連線，沒有改。
+- **沒有做的、以及一處與規格的出入**：
+  - **終止狀態之後才寫錨點，與 02 §1.4 的狀態轉換不合**：run 先進 `COMPLETED`（已寫 `run_status_changed`），錨點失敗才改成 `SUSPENDED`；規格的終止狀態沒有任何出路。這是 PR #222 拒簽路徑既有的順序，這次的 `Z3Unavailable` 走同一條路，沒有寫 08 §6.1 表中的 `run_status_changed`（那會是一筆不合法的 `COMPLETED → SUSPENDED`）。要合乎規格得把錨點移到終止狀態的事件之前，另案。
+  - **因錨點而 `SUSPENDED` 的 run，`run resume` 不會重試錨點**（回 `SUSPENDED`、結束碼 0，什麼都不做）：原本的終止狀態沒有保存。Z3 恢復之後目前沒有指令可以補上錨點。
+  - 沒有 §6.2 的重試（`SubprocessCountersigner` 自己重試 2 次，`LocalCountersigner` 只等鎖）；`AuditUnavailable` 在寫錨點時仍往外丟；每 500 個事件與每階段結束的錨點；`run init` 等既有指令沒有改用新的共用函式。
+
 ## 執行期：`run start` 寫出的 `run.json` 符合 `run.schema.json`（#214 第 3 項的其餘部分，2026-12-15）
 
 Issue #214 第 3 項剩下的一點，2026-12-15 在 `main` @ `1a43556` 上重驗仍成立：`run start` 寫的 `run.json` 是 `RunState` 的傾印，22 個欄位中 13 個不在 schema，schema 的 82 個必填欄位缺 73 個；`run init` 已能產生合格的紀錄，但兩個指令沒有共用程式。使用者決定的兩件事：設定檔來源比照 `run init`；執行期狀態只存在 checkpoint。
@@ -22,7 +35,7 @@ Issue #214 第 3 項剩下的一點，2026-12-15 在 `main` @ `1a43556` 上重�
   - 整個 bundle 通過 `validate` 的跨檔檢查（`E-RUN-CLAIM`、`E-CHECKPOINT` 等）：`initiators` 有簽署者，但對應的 `initiator_claim` 稽核事件與 bundle 匯出還沒有。
   - 開啟而未決的關卡沒有寫進 `gate_records`（只有驗過的 GateRecord）。
   - 第一個 checkpoint 之前被 kill 的 run，`status` 由紀錄還原時沒有 `repo_path`（這種 run 本來就不能 resume）。
-  - CLI 仍沒有 `--z3-key`／`--anchor-state`；`run init` 與 `run start` 沒有合併成一個指令；`--engagement-sig`、`--roe`、`--wait` 仍未實作。
+  - CLI 仍沒有 `--z3-key`／`--anchor-state`（已由上面一則補上）；`run init` 與 `run start` 沒有合併成一個指令；`--engagement-sig`、`--roe`、`--wait` 仍未實作。
 
 ## 執行期：checkpointer 相容測試在兩種儲存上執行，並以真的 kill 驗證（#214 第 2 項，2026-12-15）
 
