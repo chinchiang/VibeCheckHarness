@@ -52,16 +52,16 @@
   },
   {
    "name": "#171 #7: norm_path forgets to normalize backslash to slash",
-   "file": "src/vibecheck/policy.py",
-   "old": "    decoded = unicodedata.normalize(\"NFKC\", unquote(path)).replace(\"\\\\\", \"/\")",
-   "new": "    decoded = unicodedata.normalize(\"NFKC\", unquote(path))",
+   "file": "src/vibecheck/safety.py",
+   "old": "    p = unquote(path or \"\").replace(\"\\\\\", \"/\")",
+   "new": "    p = unquote(path or \"\")",
    "k": "issue_171_7_scope_proxy_blocks_backslash_bypass"
   },
   {
    "name": "#171 #7: path_matches_exclusion allows non-final * to match different segment count",
-   "file": "src/vibecheck/policy.py",
-   "old": "    elif len(t_segs) != len(p_segs):\n        return False",
-   "new": "    elif False:\n        return False",
+   "file": "src/vibecheck/safety.py",
+   "old": "        if len(t) < len(p):\n            return False\n    elif len(t) != len(p):\n        return False\n    for ts, ps in zip(t, p):",
+   "new": "        if len(t) < len(p):\n            return False\n    elif False:\n        return False\n    for ts, ps in zip(t, p):",
    "k": "issue_171_7_scope_proxy_blocks_backslash_bypass"
   }
  ]

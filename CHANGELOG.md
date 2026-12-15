@@ -4,6 +4,25 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：範圍判斷的主機與路徑正規化只剩 `vibecheck/safety.py` 一份（#226 第 1 項，2026-12-15）
+
+08 §2.4 與 §11.7 規定 Scope Proxy 與安全等級計算使用同一個正規化函式。`policy.py` 另有自己的 `norm_host`、`host_excluded`、`norm_path`、`path_matches_exclusion`，把 IP 位址當字串比對。2026-12-15 在 `main` @ `7191f25` 上實測：ROE 排除 `127.0.0.1` 時，目標寫成 `127.1`、`2130706433` 仍被 `resolve_target` 放行；排除 `10.0.0.5` 時 `[::ffff:10.0.0.5]` 放行；排除項寫 `[::1]` 比對不到任何目標；`0x7f.0.0.1`、`0177.0.0.1` 這類十六進位／前導零寫法也放行（參考實作一律拒絕）。這些模組目前沒有接進 `run` 或 CLI 的執行路徑，`roe verify` 例外。
+
+- **`policy.py` 的四個函式已刪除**。`resolve_target`、`verify_roe`、Scope Proxy（`scope_proxy/proxy.py`）、B3 的工具參數檢查（`nodes/b3_artifacts.py`）、Gateway 的自架主機判斷（`gateway/client.py`）、B1 的端點比對（`nodes/b1_modeling.py`）改為直接使用 `vibecheck/safety.py`（`tools/vchlib/safety.py` 的逐行移植）的 `norm_host`、`host_excluded`、`host_of`、`endpoint_host`、`normalize_for_match`、`path_may_match`、`path_chars_ok`。
+- **行為變更（變嚴）**：
+  - IP 位址以位址比對：十進位短寫與整數寫法、展開的 IPv6、IPv4-mapped IPv6、加方括號的排除項，都與標準寫法視為同一台主機。
+  - 十六進位或前導零的 IPv4 主機（`safety.ambiguous_ip_host`）一律拒絕：`resolve_target` 與 Scope Proxy 擋下請求，`roe verify` 回報 `invalid HTTP base_url`，B3 回報 out-of-ROE host。
+  - 路徑在 percent-decode 一次之後含控制字元或不是 NFKC 形式（`safety.path_chars_ok`，08 §11.7）→ `resolve_target` 與 Scope Proxy 直接擋下。先前是把全形字折成半形後再比對排除清單。
+  - 請求路徑中字面的 `{名稱}` 路徑段被當成佔位符（可對上任何一段），所以可能多擋。
+  - `roe verify` 的資料庫端點改用 `safety.endpoint_host` 解析：只接受 `host:port` 與 `[IPv6]:port`（與 `roe.schema.json` 相同）。
+- **行為變更（變寬）**：`resolve_target` 與 Scope Proxy 把同一位址的不同寫法視為同一個目標（目標 `127.0.0.1`、請求 `127.1` 先前因字串不同而擋下）；Gateway 的 `z4_model_hosts` 比對同理，與參考驗證器 `checks_engagement` 一致。
+- **測試**：新增 `tests/test_issue_226_scope_normalisation.py`（52 個；在 `main` @ `7191f25` 上 41 個失敗）與 `tests/mutations/issue_226_scope_normalisation.json`（17 項）；`tests/contract/test_vchlib_parity.py` 新增 117 組主機×排除項，比對 `resolve_target`、Scope Proxy 與 `vchlib.safety` 的結論；`tests/test_issue_180_exclusion_glob.py` 的對照改為經過 `resolve_target`；三份既有清單的錨點改指 `safety.py`。
+- **沒有做的、已知限制**：
+  - 排除清單裡的項目若本身是十六進位／前導零寫法，比對不到任何主機（參考實作相同）；`roe verify` 沒有為此回報問題。
+  - `roe verify` 沒有移植參考驗證器的 `E-ROE-URL`（`http://` 只限本機位址）。
+  - 08 §2.4 表格寫的檔案位置（`policy/safety.py`）與實際不符，屬 #226 第 4 項，這次沒有改。
+  - #226 第 2、3 項（結果分析員路徑、INJ-DOC 自測）沒有動。
+
 ## 執行期：結束 run 的狀態事件與 `run_end` 錨點一起寫入（#214 第 3 項，2026-12-15）
 
 上一則記下的兩處出入，2026-12-15 在 `main` @ `38732da` 上確認仍成立：run 先寫 `run_status_changed` 進 `COMPLETED`、錨點失敗才改成 `SUSPENDED`（終止狀態沒有出路，02 §1.4）；因錨點而 `SUSPENDED` 的 run 無法補上錨點。規格有兩種讀法，使用者選了「先備妥、簽成功才一起寫入」（08 §11.19：需要錨定的事件在錨點寫入前不寫入）。規格與 schema 都沒有改。

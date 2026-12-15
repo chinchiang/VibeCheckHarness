@@ -3,15 +3,30 @@
 docs/04 section 5 `path_may_match`). The runtime copy compared segments literally, so `/users/*.csv` excluded nothing.
 
 `tools/vchlib/safety.py` is the reference (docs/08 section 2.4); the runtime must answer every case the same way.
+Since #226 the runtime has no copy of its own: `resolve_target` calls the port in `vibecheck.safety`, and the parity
+cases below go through `resolve_target` itself.
 """
 
 import pytest
 from vchlib import safety
 
-from vibecheck.policy import path_matches_exclusion
+from vibecheck.errors import PolicyDenied
+from vibecheck.policy import resolve_target
 from vibecheck.scope_proxy import B1CrawlRule, ScopeProxy
 
 BASE = "https://app.example.com"
+
+
+def path_matches_exclusion(path: str, pattern: str) -> bool:
+    """Whether the runtime's scope decision refuses `path` because of the ROE path exclusion `pattern`."""
+    roe = {"targets": [{"id": "tgt-app", "kind": "http", "base_url": BASE}], "exclusions": {"paths": [pattern]}}
+    try:
+        resolve_target(roe, BASE + path)
+    except PolicyDenied:
+        return True
+    except Exception as error:  # a crash must not read as "the mutation was caught by an assertion"
+        pytest.fail(f"resolve_target raised {error!r} for {path!r} / {pattern!r}")
+    return False
 
 
 def allowed(exclusion: str, path: str) -> bool:

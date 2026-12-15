@@ -4,9 +4,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import fnmatch
-import posixpath
-import unicodedata
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -43,57 +40,6 @@ class PolicyResult:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
-
-
-def norm_host(host: str) -> str:
-    """Normalize a hostname (strip trailing dot, lowercase, IDNA ASCII)."""
-    h = host.strip().rstrip(".").lower()
-    try:
-        return h.encode("idna").decode("ascii")
-    except UnicodeError:
-        return h
-
-
-def host_excluded(host: str, exclusions: list[str]) -> bool:
-    nh = norm_host(host)
-    for pat in exclusions:
-        if not isinstance(pat, str) or not pat.strip():
-            continue
-        p = pat.strip().lower().rstrip(".")
-        if p.startswith("*."):
-            suffix = norm_host(p[2:])
-            if nh.endswith("." + suffix):
-                return True
-        elif nh == norm_host(p):
-            return True
-    return False
-
-
-def norm_path(path: str) -> str:
-    """Normalize a URL path for scope matching (docs/08 §11.7): percent-decode once, treat `\\` as `/`, strip `;params`, collapse."""
-    decoded = unicodedata.normalize("NFKC", unquote(path)).replace("\\", "/")
-    parts = [seg.split(";", 1)[0] for seg in decoded.split("/")]
-    # One leading slash before normpath: POSIX keeps a leading `//`, and an empty path would become `/.`.
-    return posixpath.normpath("/" + "/".join(parts).lstrip("/")).lower()
-
-
-def path_matches_exclusion(path: str, pattern: str) -> bool:
-    """Whether a request path falls under an ROE path exclusion: the port of vchlib.safety.path_may_match for a
-    concrete path (roe.schema.json `exclusions.paths`, docs/04 §5; #171, #180).
-
-    Both sides are normalised, then compared segment by segment with fnmatch, so `*`, `?` and `[...]` are wildcards
-    inside one segment and never reach across `/`. Only a final segment that is exactly `*` covers any depth below.
-    """
-    t_segs = [s for s in norm_path(path).split("/") if s]
-    p_segs = [s for s in norm_path(pattern).split("/") if s]
-    open_tail = bool(p_segs) and p_segs[-1] == "*"
-    if open_tail:
-        p_segs = p_segs[:-1]
-        if len(t_segs) < len(p_segs):
-            return False
-    elif len(t_segs) != len(p_segs):
-        return False
-    return all(fnmatch.fnmatchcase(ts, ps) for ts, ps in zip(t_segs, p_segs))
 
 
 def _in_roe_windows(at_dt: dt.datetime, windows: list[dict[str, Any]]) -> bool:
@@ -378,26 +324,27 @@ def verify_roe(
         if not isinstance(tgt, dict):
             continue
         if tgt.get("kind") == "http":
-            u = urlsplit(str(tgt.get("base_url") or ""))
-            if u.scheme not in ("http", "https") or not u.hostname:
+            # safety.host_of: None for a non-http(s) URL, no host, or an IPv4 host in hexadecimal / leading-zero form.
+            http_host = safety.host_of(str(tgt.get("base_url") or ""))
+            if http_host is None:
                 policy_problems.append(f"target {tgt.get('id')!r}: invalid HTTP base_url {tgt.get('base_url')!r}")
-            elif host_excluded(u.hostname, excl_hosts):
-                policy_problems.append(f"target {tgt.get('id')!r} host {u.hostname!r} is in exclusions.hosts")
+            elif safety.host_excluded(http_host, excl_hosts):
+                policy_problems.append(f"target {tgt.get('id')!r} host {http_host!r} is in exclusions.hosts")
         elif tgt.get("kind") == "database":
             ep = str(tgt.get("endpoint") or "")
-            host = ep.rsplit(":", 1)[0].strip("[]") if ":" in ep else ""
-            if not host:
+            db_host = safety.endpoint_host(ep)
+            if db_host is None:
                 policy_problems.append(f"target {tgt.get('id')!r}: invalid database endpoint {ep!r}")
-            elif host_excluded(host, excl_hosts):
-                policy_problems.append(f"database target {tgt.get('id')!r} host {host!r} is in exclusions.hosts")
+            elif safety.host_excluded(db_host, excl_hosts):
+                policy_problems.append(f"database target {tgt.get('id')!r} host {db_host!r} is in exclusions.hosts")
             else:
-                db_hosts.add(norm_host(host))
+                db_hosts.add(db_host)
 
     db_acc = roe.get("db_access")
     if isinstance(db_acc, dict):
         ep = str(db_acc.get("endpoint") or "")
-        host = ep.rsplit(":", 1)[0].strip("[]") if ":" in ep else ""
-        if not host or norm_host(host) not in db_hosts or host_excluded(host, excl_hosts):
+        access_host = safety.endpoint_host(ep)
+        if access_host is None or access_host not in db_hosts or safety.host_excluded(access_host, excl_hosts):
             policy_problems.append(f"db_access.endpoint {ep!r} host is not an allowed database target")
 
     # Tightening-only retention & relay caps
@@ -410,30 +357,46 @@ def verify_roe(
 
 
 def resolve_target(roe: dict[str, Any], url: str) -> dict[str, Any]:
-    """Resolve an HTTP URL against ROE targets and exclusions; raises ScopeViolation/PolicyDenied if out of scope."""
-    parsed = urlsplit(url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+    """Resolve an HTTP URL against ROE targets and exclusions; raises ScopeViolation/PolicyDenied if out of scope.
+
+    Hosts and paths are compared with vibecheck.safety, the port of tools/vchlib/safety.py (docs/08 §11.7: one
+    normalisation; #226): IP literals compare as addresses, an IPv4 host in hexadecimal or leading-zero form is
+    refused, and a path with a control character or outside NFKC form is refused before any comparison.
+    """
+    try:
+        parsed = urlsplit(url)
+        hostname, request_port = parsed.hostname, parsed.port
+    except ValueError as exc:
+        raise ScopeViolation(f"invalid target URL: {url!r}") from exc
+    if parsed.scheme not in ("http", "https") or not hostname:
         raise ScopeViolation(f"invalid target URL: {url!r}")
+    if safety.ambiguous_ip_host(hostname):
+        raise ScopeViolation(f"host {hostname!r} is an IPv4 address in hexadecimal or leading-zero form")
 
     exclusions = roe.get("exclusions") or {}
     excl_hosts = list(exclusions.get("hosts") or [])
-    if host_excluded(parsed.hostname, excl_hosts):
-        raise ScopeViolation(f"host {parsed.hostname!r} is in ROE exclusions.hosts")
+    if safety.host_excluded(hostname, excl_hosts):
+        raise ScopeViolation(f"host {hostname!r} is in ROE exclusions.hosts")
+    if not safety.path_chars_ok(unquote(parsed.path)):
+        raise ScopeViolation(f"path {parsed.path!r} has a control character or is not in NFKC form")
 
-    target_host = norm_host(parsed.hostname)
-    target_port = parsed.port or (443 if parsed.scheme == "https" else 80)
-    np = norm_path(parsed.path or "/")
+    target_host = safety.norm_host(hostname)
+    target_port = request_port or (443 if parsed.scheme == "https" else 80)
+    np = safety.normalize_for_match(parsed.path or "/")
     matched: dict[str, Any] | None = None
     for tgt in roe.get("targets") or []:
         if not isinstance(tgt, dict) or tgt.get("kind") != "http":
             continue
-        tu = urlsplit(str(tgt.get("base_url") or ""))
-        if not tu.hostname or tu.scheme != parsed.scheme or norm_host(tu.hostname) != target_host:
+        base_url = str(tgt.get("base_url") or "")
+        if safety.host_of(base_url) != target_host:
+            continue
+        tu = urlsplit(base_url)
+        if tu.scheme != parsed.scheme:
             continue
         tgt_port = tu.port or (443 if tu.scheme == "https" else 80)
         if tgt_port != target_port:
             continue
-        base_prefix = norm_path(tu.path or "/")
+        base_prefix = safety.normalize_for_match(tu.path or "/")
         if base_prefix != "/" and np != base_prefix and not np.startswith(base_prefix.rstrip("/") + "/"):
             continue
         matched = tgt
@@ -442,7 +405,7 @@ def resolve_target(roe: dict[str, Any], url: str) -> dict[str, Any]:
         raise ScopeViolation(f"URL {url!r} does not match any HTTP target in ROE")
 
     for pat in exclusions.get("paths") or []:
-        if isinstance(pat, str) and path_matches_exclusion(parsed.path or "/", pat):
+        if isinstance(pat, str) and safety.path_may_match(parsed.path or "/", pat):
             raise PolicyDenied(f"path {parsed.path!r} (normalized {np!r}) matches ROE exclusion {pat!r}")
     return matched
 

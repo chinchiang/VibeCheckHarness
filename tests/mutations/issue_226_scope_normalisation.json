@@ -1,0 +1,124 @@
+{
+ "tests": "tests/test_issue_226_scope_normalisation.py",
+ "mutations": [
+  {
+   "name": "resolve_target compares the request host with the exclusions as written",
+   "file": "src/vibecheck/policy.py",
+   "old": "    if safety.host_excluded(hostname, excl_hosts):\n        raise ScopeViolation(f\"host {hostname!r} is in ROE exclusions.hosts\")",
+   "new": "    if hostname in excl_hosts:\n        raise ScopeViolation(f\"host {hostname!r} is in ROE exclusions.hosts\")",
+   "k": "excluded_address_is_refused_however_the_target"
+  },
+  {
+   "name": "resolve_target matches a target by the lower-cased host string",
+   "file": "src/vibecheck/policy.py",
+   "old": "    target_host = safety.norm_host(hostname)",
+   "new": "    target_host = hostname.lower()",
+   "k": "two_spellings_of_one_address"
+  },
+  {
+   "name": "resolve_target checks the path characters before percent-decoding",
+   "file": "src/vibecheck/policy.py",
+   "old": "    if not safety.path_chars_ok(unquote(parsed.path)):",
+   "new": "    if not safety.path_chars_ok(parsed.path):",
+   "k": "control_character_or_outside_nfkc"
+  },
+  {
+   "name": "resolve_target no longer checks the path characters",
+   "file": "src/vibecheck/policy.py",
+   "old": "    if not safety.path_chars_ok(unquote(parsed.path)):",
+   "new": "    if False:",
+   "k": "control_character_or_outside_nfkc"
+  },
+  {
+   "name": "resolve_target compares a path exclusion as a whole string",
+   "file": "src/vibecheck/policy.py",
+   "old": "        if isinstance(pat, str) and safety.path_may_match(parsed.path or \"/\", pat):",
+   "new": "        if isinstance(pat, str) and safety.normalize_for_match(parsed.path or \"/\") == safety.normalize_for_match(pat):",
+   "k": "placeholder_segment"
+  },
+  {
+   "name": "roe verify compares a target host with the exclusions as written",
+   "file": "src/vibecheck/policy.py",
+   "old": "            elif safety.host_excluded(http_host, excl_hosts):",
+   "new": "            elif urlsplit(str(tgt.get(\"base_url\") or \"\")).hostname in excl_hosts:",
+   "k": "roe_verify_refuses_a_target"
+  },
+  {
+   "name": "roe verify accepts any host the URL parser returns",
+   "file": "src/vibecheck/policy.py",
+   "old": "            http_host = safety.host_of(str(tgt.get(\"base_url\") or \"\"))",
+   "new": "            http_host = urlsplit(str(tgt.get(\"base_url\") or \"\")).hostname",
+   "k": "roe_verify_refuses_an_ambiguous"
+  },
+  {
+   "name": "the crawl proxy no longer refuses an ambiguous host",
+   "file": "src/vibecheck/scope_proxy/proxy.py",
+   "old": "        if ambiguous_ip_host(parts.hostname) or ambiguous_ip_host(urlsplit(self.rule.base_url).hostname):",
+   "new": "        if False:",
+   "k": "hexadecimal_or_leading_zero"
+  },
+  {
+   "name": "the crawl proxy checks only its own base_url for an ambiguous host",
+   "file": "src/vibecheck/scope_proxy/proxy.py",
+   "old": "        if ambiguous_ip_host(parts.hostname) or ambiguous_ip_host(urlsplit(self.rule.base_url).hostname):",
+   "new": "        if ambiguous_ip_host(urlsplit(self.rule.base_url).hostname):",
+   "k": "ambiguous_request_host_does_not_reach"
+  },
+  {
+   "name": "the crawl proxy compares origins by the lower-cased host string",
+   "file": "src/vibecheck/scope_proxy/proxy.py",
+   "old": "    host = norm_host(parts.hostname or \"\")",
+   "new": "    host = (parts.hostname or \"\").lower()",
+   "k": "two_spellings_of_one_address"
+  },
+  {
+   "name": "the crawl proxy compares the request host with the exclusions as written",
+   "file": "src/vibecheck/scope_proxy/proxy.py",
+   "old": "        if host_excluded(req_origin[1], list(self.rule.excluded_hosts)):",
+   "new": "        if parts.hostname in self.rule.excluded_hosts:",
+   "k": "crawl_proxy_refuses_an_excluded_address"
+  },
+  {
+   "name": "the crawl proxy checks the path characters before percent-decoding",
+   "file": "src/vibecheck/scope_proxy/proxy.py",
+   "old": "        if not path_chars_ok(decoded_once):",
+   "new": "        if not path_chars_ok(raw_path):",
+   "k": "control_character_or_outside_nfkc"
+  },
+  {
+   "name": "the crawl proxy no longer checks the path characters",
+   "file": "src/vibecheck/scope_proxy/proxy.py",
+   "old": "        if not path_chars_ok(decoded_once):",
+   "new": "        if False:",
+   "k": "control_character_or_outside_nfkc"
+  },
+  {
+   "name": "B3 no longer checks tool-argument hosts against the exclusions",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "            if ambiguous_ip_host(host) or host_excluded(nh, excl_hosts) or nh not in allowed_hosts:",
+   "new": "            if ambiguous_ip_host(host) or nh not in allowed_hosts:",
+   "k": "b3_refuses_a_tool_argument"
+  },
+  {
+   "name": "norm_host keeps an IPv4-mapped IPv6 address as IPv6",
+   "file": "src/vibecheck/safety.py",
+   "old": "        if ip.version == 6 and ip.ipv4_mapped:\n            ip = ip.ipv4_mapped",
+   "new": "        if False:\n            ip = ip.ipv4_mapped",
+   "k": "excluded_address_is_refused_however_the_target"
+  },
+  {
+   "name": "norm_host keeps a short or integer IPv4 form as written",
+   "file": "src/vibecheck/safety.py",
+   "old": "        if legacy:\n            return legacy",
+   "new": "        if False:\n            return legacy",
+   "k": "excluded_address_is_refused_however_the_target"
+  },
+  {
+   "name": "norm_host keeps the brackets of an IPv6 literal",
+   "file": "src/vibecheck/safety.py",
+   "old": "    return h[1:-1] if h.startswith(\"[\") and h.endswith(\"]\") else h",
+   "new": "    return h",
+   "k": "excluded_address_is_refused_however_the_target"
+  }
+ ]
+}

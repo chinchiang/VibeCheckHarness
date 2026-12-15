@@ -11,7 +11,8 @@ from vibecheck.cluster import FindingInput, cluster_findings_and_tools, compute_
 from vibecheck.gateway import BudgetTracker, ModelGateway, RecordedTransport
 from vibecheck.models import validate_record
 from vibecheck.nodes.whitebox_llm import AgentBinding, BudgetGuard, run_w3_verify_and_adjudicate
-from vibecheck.policy import norm_path, path_matches_exclusion
+from vibecheck.safety import normalize_for_match as norm_path
+from vibecheck.safety import path_may_match as path_matches_exclusion
 from vibecheck.scope_proxy import B1CrawlRule, ScopeProxy
 from vibecheck.toolresult import ToolLocation, ToolResult
 
