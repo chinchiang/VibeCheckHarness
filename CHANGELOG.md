@@ -4,6 +4,17 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：`roe verify` 的 `--tools`／`--licenses` 給了卻不存在時回結束碼 6（#232 的安全性審查，2026-12-16）
+
+PR 233 合併後對 `roe_rules.py` 做安全性審查（逐條對照參考驗證器，加上兩輪共 15,000 份隨機修改的 ROE 與參考實作比對）。規則本身沒有找到繞過；找到的是 `verify_roe` 的接線：
+
+- **問題**：`tools.yaml` 與 `licenses.yaml` 以 `path.is_file() else None` 載入。給了 `--tools` 或 `--licenses`、路徑卻不存在（例如打錯字）時被當成沒給，`E-ROE-TOOLS` 與 L-6 都略過，`roe verify` 仍回結束碼 0，沒有提示。L-6 的部分是既有行為，`E-ROE-TOOLS` 是上一則新增的受影響面。
+- **修正**：有給的選用路徑不是存在的檔案（含路徑是目錄）→ `file not found: <路徑>`、結束碼 6，與其他四個檔案一致。
+- **不變**：沒給時仍然略過對應的檢查，輸出格式不變；檔案存在但無法解析仍是結束碼 3。
+- **文件**：08 §4.2 `roe verify` 列補上 `--tools`、`--licenses` 與結束碼 6。
+- **測試**：新增 `tests/test_issue_232_optional_paths.py` 與 `tests/mutations/issue_232_optional_paths.json`。
+- **審查的其他發現（低，沒有修）**：`roe_rules.roe_problems` 遇到 schema 不合法的形狀會拋例外，目前走不到（`verify_roe` 先做 schema 驗證，且是唯一的呼叫者）；`toolkit.yaml` 的 `stop_condition_defaults` 在 schema 中沒有規定欄位，工具包少寫某個預設值時 ROE 的那個停止條件不受限（參考驗證器相同，範例工具包 11 個鍵都有）。
+
 ## 執行期：`roe verify` 補上參考驗證器的 ROE 規則（#232 階段 A，2026-12-16）
 
 2026-12-16 在 `main` @ `b873a12` 上，把範例 ROE 改成各違反一條規則的版本、重新簽章後逐一探測：有 26 個版本是參考驗證器（`tools/validate_schemas.py`）拒絕、`vibecheck roe verify` 卻回結束碼 0。例如停止條件比工具包預設寬鬆、有效期超出 engagement、relay 上限超過工具包、`data_class` 與 engagement 不同、目標 id 重複、`db_access.endpoint` 與目標不一致、`incident_response.covers` 不完整。

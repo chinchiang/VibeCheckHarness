@@ -1,0 +1,40 @@
+{
+ "tests": "tests/test_issue_232_optional_paths.py",
+ "mutations": [
+  {
+   "name": "a given optional path that does not exist is ignored again",
+   "file": "src/vibecheck/policy.py",
+   "old": "if optional is not None and not optional.is_file():",
+   "new": "if False:",
+   "k": "missing or directory or mistyped or cli"
+  },
+  {
+   "name": "licenses path not checked",
+   "file": "src/vibecheck/policy.py",
+   "old": "for optional in (tools_path, licenses_path):",
+   "new": "for optional in (tools_path,):",
+   "k": "missing or directory or mistyped or cli"
+  },
+  {
+   "name": "tools path not checked",
+   "file": "src/vibecheck/policy.py",
+   "old": "for optional in (tools_path, licenses_path):",
+   "new": "for optional in (licenses_path,):",
+   "k": "missing or directory or mistyped or cli"
+  },
+  {
+   "name": "missing optional path reported as a config error",
+   "file": "src/vibecheck/policy.py",
+   "old": "return PolicyResult(False, (f\"file not found: {optional}\",), 6)",
+   "new": "return PolicyResult(False, (f\"file not found: {optional}\",), 3)",
+   "k": "missing or directory or mistyped or cli"
+  },
+  {
+   "name": "a directory counts as present",
+   "file": "src/vibecheck/policy.py",
+   "old": "if optional is not None and not optional.is_file():",
+   "new": "if optional is not None and not optional.exists():",
+   "k": "missing or directory or mistyped or cli"
+  }
+ ]
+}
