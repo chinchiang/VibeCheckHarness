@@ -4,6 +4,23 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：時間窗改用 `timeutil` 的移植，`roe verify` 以 `E-ROE-WINDOW` 拒絕無效的時間窗（#226 的後續，2026-12-16）
+
+上一則記下 `policy.py` 的 `_in_roe_windows` 不是參考實作的移植。2026-12-16 在 `main` @ `29f1015` 上查證：
+
+- **格式錯的時間沒有實際影響**：`start`／`end` 寫成 `9:00`、`24:00`，或 `days` 含不合法的星期，會先被 `roe.schema.json` 擋下（`roe verify` 結束碼 4），到不了時間窗的計算。上一則寫的「runtime 照算」只對函式本身成立。
+- **實際的差異**：`start` 等於 `end`，或時區不存在（schema 接受）。參考驗證器以 `E-ROE-WINDOW` 拒絕整份 ROE；runtime 不報錯，只把那個窗當成不存在，簽核人只會看到「不在時間窗內」。沒有多放行。
+
+變更：
+
+- **新增 `src/vibecheck/timeutil.py`**：`tools/vchlib/timeutil.py` 的逐句複本（做法同 `safety.py`），parity 測試以 AST 比對。
+- **`roe verify` 回報 `E-ROE-WINDOW`**：`policy.window_problems` 檢查每個時間窗的時區、`HH:MM`、`start` 不等於 `end`、`days` 非空且合法；有問題 → 結束碼 5，訊息指出是第幾個窗，不論當下是否在其他窗內。
+- **`_in_roe_windows`** 改為濾掉無效的窗後呼叫 `timeutil.in_any_window`，手寫的跨午夜計算刪除。對有效的窗，結果與先前相同（測試以 560 個時間點 × 4 個窗對照參考實作）。
+- **行為變更**：含無效時間窗的 ROE，先前只要當下落在另一個有效的窗內就通過 `roe verify`，現在一律拒絕。
+- **文件**：08 §2.4 的 `timeutil.py` 列改為已移植；§4.2 `roe verify` 列補 `E-ROE-WINDOW`。
+- **測試**：新增 `tests/test_issue_226_roe_window.py` 與 `tests/mutations/issue_226_roe_window.json`；`tests/contract/test_vchlib_parity.py` 新增 AST 比對；`tests/test_issue_226_spec_port_table.py` 改為「尚未移植」剩 `evidence.py`、`llm_schema.py` 兩列。
+- **沒有做的**：`B4_preflight` 與 G5 逾時還沒有使用 `window_end`（只提供函式）；簽章時間仍用 `keys/registry.py` 的 `parse_dt`。
+
 ## INJ-DOC 自測真的把注入送到 modeler；08 §2.4 的移植表與程式一致（#226 第 3、4 項，2026-12-15）
 
 - **INJ-DOC 自測（M3-X3）**：`run_m3_inj_doc_check` 原本用的 modeler 是 `lambda _d, _t: []`，不讀 DFD，注入文字沒有任何程式讀到；它量到的只是 `merge_b2_threats` 會補上種子，也沒有對照組。現在：

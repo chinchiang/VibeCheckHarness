@@ -19,6 +19,7 @@ REFERENCE = ROOT / "tools" / "vchlib"
 NOT_PORTED = "尚未移植"
 TICKED = re.compile(r"`([^`]+)`")
 GONE = ("policy/safety.py", "policy/timeutil.py", "cluster/evidence.py", "gateway/schema_degrade.py")
+RENAMED = {"registry.py"}        # rows whose runtime names differ from the reference names and are listed in the cell
 
 
 def spec() -> str:
@@ -58,9 +59,9 @@ PORTED = [r for r in ROWS if not r[1].startswith(NOT_PORTED)]
 UNPORTED = [r for r in ROWS if r[1].startswith(NOT_PORTED)]
 
 
-def test_the_table_has_the_nine_rows_and_three_of_them_are_not_ported():
+def test_the_table_has_the_nine_rows_and_two_of_them_are_not_ported():
     assert len(ROWS) == 9
-    assert [split(r[0])[0][0] for r in UNPORTED] == ["timeutil.py", "evidence.py", "llm_schema.py"]
+    assert [split(r[0])[0][0] for r in UNPORTED] == ["evidence.py", "llm_schema.py"]
 
 
 @pytest.mark.parametrize("reference,location", ROWS, ids=[split(r[0])[0][0] for r in ROWS])
@@ -76,7 +77,8 @@ def test_a_ported_row_names_runtime_files_that_define_what_it_lists(reference, l
     files, own_names = split(location)
     assert files, location
     available = set().union(*(defined(RUNTIME / f) for f in files))
-    listed = own_names or split(reference)[1]        # a row that renames the port lists the runtime names itself
+    renamed = files[0].rsplit("/", 1)[-1] in RENAMED
+    listed = own_names if renamed else split(reference)[1]
     assert listed
     assert [n for n in listed if n not in available] == []
 
@@ -101,7 +103,7 @@ def test_a_row_marked_not_ported_lists_names_the_runtime_really_lacks(reference,
 
 
 def test_the_stand_ins_the_unported_rows_mention_exist():
-    assert "_in_roe_windows" in defined(RUNTIME / "policy.py")
+    assert {"_in_roe_windows", "window_problems"} <= defined(RUNTIME / "policy.py")
     assert "degrade_schema_for_llm" in defined(RUNTIME / "gateway" / "client.py")
     assert "parse_dt" in defined(RUNTIME / "keys" / "registry.py")
     assert "is_datetime" in defined(RUNTIME / "keys" / "formats.py")
@@ -119,8 +121,8 @@ def test_the_scope_proxy_section_names_the_safety_module_where_it_is():
     assert (RUNTIME / "safety.py").is_file()
 
 
-def test_the_runtime_window_check_differs_from_the_reference_the_way_the_row_says():
-    """The row says `_in_roe_windows` is not a port; these are the two differences it states."""
+def test_the_timeutil_row_says_how_the_runtime_treats_invalid_windows():
+    """`in_window` counts start == end as a whole day; the row says the runtime refuses such a window first."""
     import datetime as dt
 
     from vchlib import timeutil
@@ -131,9 +133,7 @@ def test_the_runtime_window_check_differs_from_the_reference_the_way_the_row_say
     whole_day = [{"days": ["mon"], "start": "09:00", "end": "09:00", "tz": "UTC"}]
     assert timeutil.in_any_window(at, whole_day) is True
     assert policy._in_roe_windows(at, whole_day) is False
-    malformed = [{"days": ["mon"], "start": "9:00", "end": "17:00", "tz": "UTC"}]
-    assert timeutil.in_any_window(at, malformed) is False
-    assert policy._in_roe_windows(at, malformed) is True
+    assert policy.window_problems(whole_day) == ["windows[0]: start == end (E-ROE-WINDOW)"]
     row = next(r for r in ROWS if r[0].startswith("`timeutil.py`"))[1]
-    assert "參考實作算成整天，runtime 一律算不在窗內" in row
-    assert "參考實作略過，runtime 照算" in row
+    assert "`window_problems` 先以 `E-ROE-WINDOW` 拒絕無效的時間窗" in row
+    assert "在 runtime 走不到" in row
