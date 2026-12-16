@@ -194,12 +194,17 @@ def verify_roe(
     for p in (roe_path, engagement_path, registry_path, toolkit_path):
         if not p.is_file():
             return PolicyResult(False, (f"file not found: {p}",), 6)
+    # tools.yaml and licenses.yaml are optional, but a path that was given and is not there is not "not given":
+    # the checks that read them (E-ROE-TOOLS, L-6) would be skipped without a word
+    for optional in (tools_path, licenses_path):
+        if optional is not None and not optional.is_file():
+            return PolicyResult(False, (f"file not found: {optional}",), 6)
 
     try:
         toolkit = yamlstrict.load(toolkit_path.read_text(encoding="utf-8"))
         validate_record("toolkit-config", toolkit)
-        tools_doc = yamlstrict.load(tools_path.read_text(encoding="utf-8")) if tools_path and tools_path.is_file() else None
-        lic_doc = yamlstrict.load(licenses_path.read_text(encoding="utf-8")) if licenses_path and licenses_path.is_file() else None
+        tools_doc = yamlstrict.load(tools_path.read_text(encoding="utf-8")) if tools_path is not None else None
+        lic_doc = yamlstrict.load(licenses_path.read_text(encoding="utf-8")) if licenses_path is not None else None
     except (OSError, yamlstrict.StrictYAMLError, RecordInvalid, ValueError) as exc:
         return PolicyResult(False, (f"config invalid: {exc}",), 3)
 
