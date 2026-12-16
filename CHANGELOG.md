@@ -4,6 +4,19 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：`roe verify` 補上參考驗證器的 ROE 規則（#232 階段 A，2026-12-16）
+
+2026-12-16 在 `main` @ `b873a12` 上，把範例 ROE 改成各違反一條規則的版本、重新簽章後逐一探測：有 26 個版本是參考驗證器（`tools/validate_schemas.py`）拒絕、`vibecheck roe verify` 卻回結束碼 0。例如停止條件比工具包預設寬鬆、有效期超出 engagement、relay 上限超過工具包、`data_class` 與 engagement 不同、目標 id 重複、`db_access.endpoint` 與目標不一致、`incident_response.covers` 不完整。
+
+變更：
+
+- **新增 `src/vibecheck/roe_rules.py`**：逐條改寫 `tools/vchlib/checks_roe.py` 之中只靠 ROE、engagement、`toolkit.yaml`、金鑰登錄與 `tools.yaml` 就能判斷的規則，回報 `E-ROE-ENGAGEMENT`（版本）、`E-ROE-VALIDITY`、`E-ROE-TARGETS`、`E-ROE-EDGE-RANGE`、`E-ROE-PLATFORM`、`E-ROE-DB`、`E-ROE-TOOLS`、`E-ROE-STOP`、`E-ROE-RELAY`（上限）、`E-ROE-RELAY-MODE`、`E-ROE-DATA-CLASS`、`E-RETENTION`、`E-PERSON-UNKNOWN`、`E-ROE-INCIDENT`、`E-L4`。
+- **`policy.verify_roe`** 把這些問題併入政策問題（結束碼 5），訊息以錯誤碼結尾。沒有給 `tools.yaml` 時略過 `E-ROE-TOOLS`。
+- **行為變更**：上述 26 個版本之中的 24 個現在被 `roe verify` 拒絕。未修改的範例 ROE 與 `edge`、`lite`、`suspend` 三個 variant 的 ROE 仍然通過。
+- **文件**：08 §2.4 移植表新增 `checks_roe.py` 一列；§4.2 `roe verify` 列補上這些錯誤碼。
+- **測試**：新增 `tests/test_issue_232_roe_rules.py`（每條規則的違反與邊界上合法的值，並在行程內以同一批修改過的 ROE 呼叫參考實作的 `checks_roe.g_roe` 比對錯誤碼）與 `tests/mutations/issue_232_roe_rules.json`。
+- **沒有做的（階段 B）**：需要 seed manifest、模型登錄或測試案例的規則——`E-ROE-DB` 的 seed manifest 部分、`E-ROE-RELAY` 的模型、`E-ROE-WHOAMI`、`E-SEED-MANIFEST`、`E-ROE-PLATFORM` 的測試案例規則——`roe verify` 仍不檢查。
+
 ## 執行期：時間窗改用 `timeutil` 的移植，`roe verify` 以 `E-ROE-WINDOW` 拒絕無效的時間窗（#226 的後續，2026-12-16）
 
 上一則記下 `policy.py` 的 `_in_roe_windows` 不是參考實作的移植。2026-12-16 在 `main` @ `29f1015` 上查證：

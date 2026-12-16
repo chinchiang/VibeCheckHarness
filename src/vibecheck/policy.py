@@ -11,7 +11,7 @@ from urllib.parse import unquote, urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from . import safety, timeutil
+from . import roe_rules, safety, timeutil
 from .config import TOOLKIT_DENYLIST
 from .errors import PolicyDenied, ScopeViolation
 from .keys import crypto, jsonstrict, yamlstrict
@@ -361,6 +361,9 @@ def verify_roe(
     eng_ret = engagement.get("retention_days")
     if isinstance(dh_ret, int) and isinstance(eng_ret, int) and dh_ret > eng_ret:
         policy_problems.append(f"roe data_handling.retention_days ({dh_ret}) exceeds engagement ({eng_ret})")
+
+    # The reference validator's ROE rules that these documents decide (#232)
+    policy_problems.extend(roe_rules.roe_problems(roe, engagement, toolkit, registry, tools_doc))
 
     return PolicyResult(not policy_problems, tuple(policy_problems), 0 if not policy_problems else 5)
 
