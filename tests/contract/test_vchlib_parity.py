@@ -461,6 +461,19 @@ def test_the_safety_class_port_is_the_reference_code():
     assert code("src/vibecheck/safety.py") == code("tools/vchlib/safety.py")
 
 
+def test_the_time_window_port_is_the_reference_code():
+    """#226: src/vibecheck/timeutil.py is tools/vchlib/timeutil.py below the module docstring, statement for statement.
+    The runtime had its own window arithmetic in policy.py, with no comparison against the reference."""
+    import ast
+
+    def code(path):
+        tree = ast.parse((ROOT / path).read_text(encoding="utf-8"))
+        assert isinstance(tree.body[0], ast.Expr) and isinstance(tree.body[0].value, ast.Constant)   # the docstring
+        return ast.dump(ast.Module(body=tree.body[1:], type_ignores=[]))
+
+    assert code("src/vibecheck/timeutil.py") == code("tools/vchlib/timeutil.py")
+
+
 def test_the_runtime_has_one_toolkit_denylist():
     from vchlib import safety as ref_safety
 

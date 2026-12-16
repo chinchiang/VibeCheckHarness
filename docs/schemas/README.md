@@ -251,7 +251,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-ROE-URL` | （同一條規則也涵蓋 `E-ROE-PLATFORM`、`E-ROE-WHOAMI`、`E-ROE-RELAY-MODE`、`E-ROE-SOD`）https（http 只限 localhost），網址不得含反斜線或 userinfo（`user@host`），因為解析器對主機的讀法不一致；共用平台網域需 platform_project＋platform_policies；用到的角色需 whoami；adaptive relay 只在 full；ROE 簽署角色由不同人擔任；沒有 `technical_proof`（部署提供的 token 或回應標頭；資料庫用 `COMMENT ON DATABASE`）的共享平台目標只允許 S0 測試案例 | `test_issue_226_roe_url`、`test_v03_scope`、`test_validator_url_and_real_run_regressions` |
 | `E-ROE-VALIDITY` | ROE 的 `not_before` 必須早於 `not_after`，且有效期間落在委任有效期間內 | `test_bl66_run_gates` |
 | `E-ROE-WHOAMI` | （同一條規則也涵蓋 `E-ROE-URL`、`E-ROE-PLATFORM`、`E-ROE-RELAY-MODE`、`E-ROE-SOD`）https（http 只限 localhost），網址不得含反斜線或 userinfo（`user@host`），因為解析器對主機的讀法不一致；共用平台網域需 platform_project＋platform_policies；用到的角色需 whoami；adaptive relay 只在 full；ROE 簽署角色由不同人擔任；沒有 `technical_proof`（部署提供的 token 或回應標頭；資料庫用 `COMMENT ON DATABASE`）的共享平台目標只允許 S0 測試案例 | `test_v03_gates` |
-| `E-ROE-WINDOW` | 每個 `windows[]` 的時區與 HH:MM 時間必須可解析，start 不等於 end，`days` 非空且都是合法的星期 | `test_v03_robustness`、`test_content_guards` |
+| `E-ROE-WINDOW` | 每個 `windows[]` 的時區與 HH:MM 時間必須可解析，start 不等於 end，`days` 非空且都是合法的星期 | `test_issue_226_roe_window`、`test_v03_robustness`、`test_content_guards` |
 | `W-L2-MANAGEMENT` | `legal_review.attested_by` 沒有 legal_reviewer 角色而以 management 身分證明：報告中必須標示 | `test_validator_rule_gaps`、`test_bl66_run_gates` |
 | `W-L5-LITE` | Lite 委任中法務審查聲明由兼任測試負責人的同一人簽署（警告）；報告首頁必須寫明聲明為自行簽署 | `test_v03_gates`、`test_bl60_variants` |
 

@@ -8,11 +8,10 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
-from zoneinfo import ZoneInfo
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from . import safety
+from . import safety, timeutil
 from .config import TOOLKIT_DENYLIST
 from .errors import PolicyDenied, ScopeViolation
 from .keys import crypto, jsonstrict, yamlstrict
@@ -30,7 +29,6 @@ from .keys.registry import (
 from .models import RecordInvalid, validate_record
 
 ROE_REQUIRED_ROLES: frozenset[str] = frozenset({"test_lead", "management", "infrastructure_owner"})
-_DAY_NAMES: tuple[str, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 
 @dataclass(frozen=True)
@@ -43,37 +41,36 @@ class PolicyResult:
         return asdict(self)
 
 
+def window_problems(windows: Any) -> list[str]:
+    """What is wrong with `validity.windows` (E-ROE-WINDOW; the rule of vchlib checks_roe): each window needs a known
+    time zone, HH:MM start and end that differ, and a non-empty list of valid days."""
+    problems: list[str] = []
+    for i, win in enumerate(windows or []):
+        if not isinstance(win, dict):
+            problems.append(f"windows[{i}]: not a mapping (E-ROE-WINDOW)")
+            continue
+        tz: Any = win.get("tz")
+        raw_start: Any = win.get("start")
+        raw_end: Any = win.get("end")
+        try:
+            timeutil.zone(tz)
+            start, end = timeutil.hhmm(raw_start), timeutil.hhmm(raw_end)
+        except (timeutil.TimeError, TypeError) as exc:
+            problems.append(f"windows[{i}]: {exc} (E-ROE-WINDOW)")
+            continue
+        if start == end:
+            problems.append(f"windows[{i}]: start == end (E-ROE-WINDOW)")
+        days = win.get("days")
+        if not isinstance(days, list) or not days or not all(isinstance(d, str) and d in timeutil.DAYS for d in days):
+            problems.append(f"windows[{i}]: bad days (E-ROE-WINDOW)")
+    return problems
+
+
 def _in_roe_windows(at_dt: dt.datetime, windows: list[dict[str, Any]]) -> bool:
     if not windows:
         return False
-    for win in windows:
-        tz_name = win.get("tz")
-        raw_start = win.get("start")
-        raw_end = win.get("end")
-        if not isinstance(tz_name, str) or not isinstance(raw_start, str) or not isinstance(raw_end, str):
-            continue
-        try:
-            local = at_dt.astimezone(ZoneInfo(tz_name))
-            sh, sm = (int(x) for x in raw_start.split(":", 1))
-            eh, em = (int(x) for x in raw_end.split(":", 1))
-        except Exception:  # noqa: BLE001
-            continue
-        start_m = sh * 60 + sm
-        end_m = eh * 60 + em
-        if start_m == end_m:
-            continue
-        cur_m = local.hour * 60 + local.minute
-        days = set(win.get("days") or [])
-        today = _DAY_NAMES[local.weekday()]
-        yesterday = _DAY_NAMES[(local.weekday() - 1) % 7]
-        if start_m < end_m:
-            if today in days and start_m <= cur_m < end_m:
-                return True
-        else:
-            # Overnight window (e.g. sat 22:00 -> sun 02:00)
-            if (today in days and cur_m >= start_m) or (yesterday in days and cur_m < end_m):
-                return True
-    return False
+    usable = [win for win in windows if not window_problems([win])]
+    return timeutil.in_any_window(at_dt, usable)
 
 
 def sign_document_file(
@@ -269,6 +266,7 @@ def verify_roe(
 
     # Validity + time windows (OutsideWindow -> 5)
     validity = roe.get("validity") or {}
+    policy_problems.extend(f"validity.{problem}" for problem in window_problems(validity.get("windows")))
     nb, na = parse_dt(validity.get("not_before")), parse_dt(validity.get("not_after"))
     if nb is None or na is None or not (nb <= at_dt <= na):
         policy_problems.append("ROE outside validity window (OutsideWindow)")

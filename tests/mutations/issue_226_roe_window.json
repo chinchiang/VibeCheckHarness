@@ -1,0 +1,110 @@
+{
+ "tests": "tests/test_issue_226_roe_window.py",
+ "mutations": [
+  {
+   "name": "roe verify no longer reports window problems",
+   "file": "src/vibecheck/policy.py",
+   "old": "    policy_problems.extend(f\"validity.{problem}\" for problem in window_problems(validity.get(\"windows\")))\n",
+   "new": "",
+   "k": "refuses_an_invalid_window"
+  },
+  {
+   "name": "start == end is accepted",
+   "file": "src/vibecheck/policy.py",
+   "old": "        if start == end:\n            problems.append",
+   "new": "        if False:\n            problems.append",
+   "k": "refuses_an_invalid_window or lists_exactly or never_open"
+  },
+  {
+   "name": "the days are not checked",
+   "file": "src/vibecheck/policy.py",
+   "old": "        if not isinstance(days, list) or not days or not all(isinstance(d, str) and d in timeutil.DAYS for d in days):",
+   "new": "        if False:",
+   "k": "lists_exactly or never_open"
+  },
+  {
+   "name": "an empty day list is accepted",
+   "file": "src/vibecheck/policy.py",
+   "old": "not isinstance(days, list) or not days or not all(",
+   "new": "not isinstance(days, list) or not all(",
+   "k": "lists_exactly"
+  },
+  {
+   "name": "an unknown day is accepted",
+   "file": "src/vibecheck/policy.py",
+   "old": " or not all(isinstance(d, str) and d in timeutil.DAYS for d in days):",
+   "new": ":",
+   "k": "lists_exactly or never_open"
+  },
+  {
+   "name": "an unknown time zone is not looked up",
+   "file": "src/vibecheck/policy.py",
+   "old": "            timeutil.zone(tz)\n",
+   "new": "            timeutil.zone(\"UTC\")\n",
+   "k": "refuses_an_invalid_window or unreadable or never_open"
+  },
+  {
+   "name": "an unreadable window is reported and then checked again",
+   "file": "src/vibecheck/policy.py",
+   "old": "            problems.append(f\"windows[{i}]: not a mapping (E-ROE-WINDOW)\")\n            continue",
+   "new": "            problems.append(f\"windows[{i}]: not a mapping (E-ROE-WINDOW)\")\n            win = {}",
+   "k": "unreadable"
+  },
+  {
+   "name": "the window check keeps invalid windows",
+   "file": "src/vibecheck/policy.py",
+   "old": "    usable = [win for win in windows if not window_problems([win])]",
+   "new": "    usable = list(windows)",
+   "k": "never_open"
+  },
+  {
+   "name": "the window check drops valid windows",
+   "file": "src/vibecheck/policy.py",
+   "old": "    usable = [win for win in windows if not window_problems([win])]",
+   "new": "    usable = [win for win in windows if window_problems([win])]",
+   "k": "place_every_instant or across_midnight"
+  },
+  {
+   "name": "the port ignores the seconds",
+   "file": "src/vibecheck/timeutil.py",
+   "old": "    minute = local.hour * 60 + local.minute + local.second / 60\n    today",
+   "new": "    minute = local.hour * 60 + local.minute + local.second\n    today",
+   "k": "across_midnight or place_every_instant"
+  },
+  {
+   "name": "the port's window includes its end",
+   "file": "src/vibecheck/timeutil.py",
+   "old": "        return today in window[\"days\"] and start <= minute < end",
+   "new": "        return today in window[\"days\"] and start <= minute <= end",
+   "k": "place_every_instant"
+  },
+  {
+   "name": "a window across midnight no longer continues into the next day",
+   "file": "src/vibecheck/timeutil.py",
+   "old": " or (yesterday in window[\"days\"] and minute < end)",
+   "new": "",
+   "k": "across_midnight or place_every_instant or crosses_midnight"
+  },
+  {
+   "name": "a window across midnight opens on the wrong day",
+   "file": "src/vibecheck/timeutil.py",
+   "old": "    yesterday = DAYS[(local.weekday() - 1) % 7]",
+   "new": "    yesterday = DAYS[(local.weekday() + 1) % 7]",
+   "k": "across_midnight or place_every_instant"
+  },
+  {
+   "name": "the port compares in UTC instead of the window's zone",
+   "file": "src/vibecheck/timeutil.py",
+   "old": "    local = ts.astimezone(zone(window[\"tz\"]))\n    start, end = hhmm(window[\"start\"]), hhmm(window[\"end\"])\n    minute",
+   "new": "    local = ts.astimezone(dt.timezone.utc)\n    start, end = hhmm(window[\"start\"]), hhmm(window[\"end\"])\n    minute",
+   "k": "place_every_instant or across_midnight"
+  },
+  {
+   "name": "window_end stays on the opening day",
+   "file": "src/vibecheck/timeutil.py",
+   "old": "        if start >= end and minute >= start:\n            day = day + dt.timedelta(days=1)",
+   "new": "        if False:\n            day = day + dt.timedelta(days=1)",
+   "k": "window_end"
+  }
+ ]
+}

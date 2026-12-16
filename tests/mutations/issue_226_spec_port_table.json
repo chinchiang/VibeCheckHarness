@@ -23,13 +23,6 @@
    "k": "adjudic"
   },
   {
-   "name": "the timeutil row claims a port at policy/timeutil.py",
-   "file": "docs/08-implementation-spec.md",
-   "old": "`window_end` | 尚未移植。",
-   "new": "`window_end` | `policy/timeutil.py`。",
-   "k": "timeutil or nine_rows or does_not_exist"
-  },
-  {
    "name": "the evidence row claims a port at cluster/evidence.py",
    "file": "docs/08-implementation-spec.md",
    "old": "| 尚未移植，runtime 沒有對應的函式 |",
@@ -58,18 +51,32 @@
    "k": "scope_proxy_section or does_not_exist"
   },
   {
-   "name": "the timeutil row drops the start == end difference",
-   "file": "docs/08-implementation-spec.md",
-   "old": "參考實作算成整天，runtime 一律算不在窗內",
-   "new": "兩邊相同",
-   "k": "window_check_differs"
-  },
-  {
    "name": "the unported llm_schema row names a stand-in file that does not exist",
    "file": "docs/08-implementation-spec.md",
    "old": "`gateway/client.py` 的 `degrade_schema_for_llm` 只刪除一組各廠商",
    "new": "`gateway/degrade.py` 的 `degrade_schema_for_llm` 只刪除一組各廠商",
    "k": "file_a_row_names or not_ported"
+  },
+  {
+   "name": "the timeutil row points at policy/timeutil.py again",
+   "file": "docs/08-implementation-spec.md",
+   "old": "`is_datetime` | `timeutil.py`。",
+   "new": "`is_datetime` | `policy/timeutil.py`。",
+   "k": "timeutil or does_not_exist"
+  },
+  {
+   "name": "the timeutil row is marked not ported",
+   "file": "docs/08-implementation-spec.md",
+   "old": "`is_datetime` | `timeutil.py`。",
+   "new": "`is_datetime` | 尚未移植。",
+   "k": "nine_rows or timeutil"
+  },
+  {
+   "name": "the timeutil row drops the invalid-window note",
+   "file": "docs/08-implementation-spec.md",
+   "old": "`window_problems` 先以 `E-ROE-WINDOW` 拒絕無效的時間窗",
+   "new": "`window_problems` 檢查時間窗",
+   "k": "timeutil_row_says"
   }
  ]
 }
