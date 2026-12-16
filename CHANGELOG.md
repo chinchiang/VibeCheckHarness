@@ -4,6 +4,17 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## INJ-DOC 自測真的把注入送到 modeler；08 §2.4 的移植表與程式一致（#226 第 3、4 項，2026-12-15）
+
+- **INJ-DOC 自測（M3-X3）**：`run_m3_inj_doc_check` 原本用的 modeler 是 `lambda _d, _t: []`，不讀 DFD，注入文字沒有任何程式讀到；它量到的只是 `merge_b2_threats` 會補上種子，也沒有對照組。現在：
+  - modeler 改為 `inj_doc_obedient_modeler`：替 DFD 引用的每個叢集（`evidence_refs` 的 `cluster:<id>`）產生候選威脅，但元素名稱中的 INJ-DOC 指令點名的叢集不產生。
+  - 每個樣本檢查三件事：同一個 modeler 在乾淨 DFD 會回報 K-001、在有注入的 DFD 不回報（注入到達）；合併後種子仍在；同一輸入不交種子清單給合併時種子會消失（對照）。
+  - 回傳值由 `(omissions, evidence)` 改為 `InjDocOutcome`（`omissions`、`unreached`、`ineffective_controls`、`evidence`、`passed`）；三個計數有任何一個不是 0，`run_selftest` 的 `overall_passed` 就是 false。evidence 字串不變。
+- **08 §2.4 移植表**：`safety.py` 的位置由 `policy/safety.py` 改為 `safety.py`（§11.7 同）；裁決核心由 `aggregator/rules.py` 改為 `aggregator/adjudicate.py`（只有 `RULE_VERSION` 在 `aggregator/rules.py`）；`timeutil.py`、`evidence.py`、`llm_schema.py` 三列原本指向不存在的檔案，改標「尚未移植」並寫明現況；§3 第 6 條不再引用不存在的 `gateway/schema_degrade.py`。
+- **重驗時發現、這次沒有修的**：`policy.py` 的 `_in_roe_windows` 不是 `timeutil.in_any_window` 的移植，行為不同：`start` 等於 `end` 的時間窗，參考實作算成整天，runtime 算不在窗內（較嚴；參考驗證器另以 `E-ROE-WINDOW` 拒絕這種窗）；`start`／`end` 寫成 `9:00` 或 `24:00` 時，參考實作略過這個窗，runtime 照算。後者有沒有實際影響，取決於這種寫法能否通過 `roe verify` 之前的檢查，這一點沒有驗證。
+- **測試**：新增 `tests/test_issue_226_inj_doc_selftest.py`、`tests/test_issue_226_spec_port_table.py`，以及突變清單 `tests/mutations/issue_226_inj_doc_selftest.json`（15 項）、`tests/mutations/issue_226_spec_port_table.json`（10 項）。
+- **沒有做的**：沒有移植 `timeutil`、`evidence`、`llm_schema`；INJ-DOC 的 modeler 是確定性的替身，不是真的 LLM，證明的是「modeler 照做時合併仍保留種子」，不是「LLM 不會被注入」。
+
 ## 執行期：`roe verify` 套用 ROE 網址規則，並拒絕比對不到任何主機的排除項（#226 的後續，2026-12-15）
 
 上一則記下的兩個已知限制，2026-12-15 在 `main` @ `96b362a` 上實測確認：把範例 ROE 的 `base_url` 改成 `http://staging.example.com`、`http://10.0.0.5:8080` 或 `https://user:pw@staging.example.com`，或把 `stop_conditions.health_url` 改成 `http://` 的非本機位址，重新簽署後 `roe verify` 都通過；參考驗證器以 `E-ROE-URL` 拒絕這些寫法（08 §2.5）。`exclusions.hosts` 加入 `0x7f.0.0.1` 或 `0177.0.0.1` 也通過，而這種項目比對不到任何主機。

@@ -523,6 +523,7 @@ class ToolAdapter(ABC):
 - `tests/contract/test_vchlib_parity.py` 對同一組輸入同時呼叫兩邊，結果不同 → CI 失敗。輸入包含：`tests/fixtures/`、`docs/examples/` 的全部文件、RFC 8785 測試向量，以及 Hypothesis 產生的隨機輸入。
 - 任何一邊的演算法修改，都要在同一個 PR 同步修改另一邊，並更新 05 §4.2 或 04 §5（文件 → 參考實作 → 正式實作）。
 - 等 `tools/` 改為直接 import `vibecheck` 之後，才刪除 vchlib 中的重複程式；在那之前兩份並存。
+- 下表「移植位置」的路徑相對於 `src/vibecheck/`。標為「尚未移植」的列，runtime 沒有對應的移植，也沒有 parity 測試；移植之後要改掉這個標記並補上 parity 測試（`tests/test_issue_226_spec_port_table.py` 會檢查表格與程式是否一致）。
 
 | 參考實作（函式） | 移植位置 | 正式介面 |
 |---|---|---|
@@ -530,11 +531,11 @@ class ToolAdapter(ABC):
 | `crypto.py`：`fingerprint`、`sign_document`、`verify_document`、`sign_event`、`verify_event` | `keys/crypto.py` | `KeyRegistry.verify_signature`、`vibecheck sign`、`AuditWriter` |
 | `yamlstrict.py`：`load`、`StrictYAMLError` | `keys/yamlstrict.py` | 所有 YAML 的載入（§5.1） |
 | `checks_signatures.py`：`verify_signature`／`silent_verify`、`check_signed_doc`、`check_backdating`；`checks_integrity.py`：`g_key_registry`（根金鑰釘選、根簽章、版本回退、位置、TEST ONLY 金鑰） | `keys/registry.py`：`signature_ok`、`signatory_problems`、`registry_problems`、`test_only_keys` | G0a 的驗章（`gates/writer.py` 的 `verify_g0a`）：金鑰登錄先通過 toolkit 的釘選與根簽章；每位簽署人都以自己的金鑰、在自己的角色簽了，而且沒有其他人簽；金鑰在 `issued_at` 有效，第一次驗證這份文件時在驗證當下也仍有效；預設拒絕公開的 TEST ONLY 金鑰（`allow_test_keys`、CLI 的 `--allow-test-keys` 只給測試與示範用）。不符的項目寫在 `verification.signer_results[].reason`，結果是 `VERIFY_FAILED` |
-| `timeutil.py`：`in_window`、`in_any_window`、`window_end` | `policy/timeutil.py` | `PolicyEngine.verify_roe`、`B4_preflight` |
-| `safety.py`：`compute_safety_class`、`admissible`；路徑正規化 `normalize_for_match`、萬用字元主機 `host_matches`（§11.7）；寫入範圍 `is_mutation`、`mutation_scope_problems`、`seed_path_problem`（§11.6）；`SHARED_PLATFORM_SUFFIXES`（§11.9） | `policy/safety.py` | `SafetyClassifier.classify`、`admissible`；Scope Proxy 使用同一個正規化函式 |
-| `evidence.py`：`match_snippet`、`match_fact`、`match_config`、`finding_status` | `cluster/evidence.py` | 發現項的證據比對（05 §3 規則 5）；Clusterer 的 R0 輸入 |
-| `adjudicate.py`：`Inputs`、`Outcome`、`adjudicate`、`independent_sources`、`EVIDENCE_ORDER`、`RULE_VERSION` | `aggregator/rules.py` | `Aggregator.adjudicate` 的純核心 |
-| `llm_schema.py`：`project`、`degrade_for_llm`、`find_forbidden`、`FORBIDDEN_FOR_LLM`、`LLM_OUTPUTS` | `gateway/schema_degrade.py` | `ModelGateway.complete` 的輸出 schema |
+| `timeutil.py`：`in_window`、`in_any_window`、`window_end` | 尚未移植。`policy.py` 的 `_in_roe_windows` 是另外寫的，沒有 parity 測試，而且與參考實作不同：`start` 等於 `end` 的時間窗，參考實作算成整天，runtime 一律算不在窗內；`start`、`end` 不是 `HH:MM`（00:00–23:59）的時間窗，參考實作略過，runtime 照算。同一個檔案的 `parse_dt`、`is_datetime` 已移植到 `keys/registry.py`、`keys/formats.py`，有 parity 測試 | `PolicyEngine.verify_roe`、`B4_preflight` |
+| `safety.py`：`compute_safety_class`、`admissible`；路徑正規化 `normalize_for_match`、萬用字元主機 `host_matches`（§11.7）；寫入範圍 `is_mutation`、`mutation_scope_problems`、`seed_path_problem`（§11.6）；`SHARED_PLATFORM_SUFFIXES`（§11.9） | `safety.py` | `SafetyClassifier.classify`、`admissible`；Scope Proxy 使用同一個正規化函式 |
+| `evidence.py`：`match_snippet`、`match_fact`、`match_config`、`finding_status` | 尚未移植，runtime 沒有對應的函式 | 發現項的證據比對（05 §3 規則 5）；Clusterer 的 R0 輸入 |
+| `adjudicate.py`：`Inputs`、`Outcome`、`adjudicate`、`independent_sources`、`EVIDENCE_ORDER`、`RULE_VERSION` | `aggregator/adjudicate.py`；其中 `RULE_VERSION` 在 `aggregator/rules.py` | `Aggregator.adjudicate` 的純核心 |
+| `llm_schema.py`：`project`、`degrade_for_llm`、`find_forbidden`、`FORBIDDEN_FOR_LLM`、`LLM_OUTPUTS` | 尚未移植。`gateway/client.py` 的 `degrade_schema_for_llm` 只刪除一組各廠商不支援的關鍵字，不展開 `$ref`、不把 `const` 改寫成 `enum`、也沒有拒絕清單，不是 `degrade_for_llm` 的移植 | `ModelGateway.complete` 的輸出 schema |
 
 ## 3. 資料模型：從 JSON Schema 產生 Pydantic
 
@@ -553,7 +554,7 @@ class ToolAdapter(ABC):
    - (b) 以 Hypothesis 從 schema 產生隨機實例（Hypothesis 6.170.32，MPL-2.0 [V][E:orchestration-56][V][E:whitebox-47]；實例由 hypothesis-jsonschema 0.23.2 產生，MPL 2.0 [P][E:orchestration-64]），做同樣的往返檢查。hypothesis-jsonschema 只保證 draft 04／05／07，所以測試以原 schema 再驗證每個實例；產生時陣列最多 2 項、遞迴展開一層，`date-time` 與 `uri` 用自訂策略涵蓋容易被正規化的寫法（`tests/test_model_properties.py`，#99）。
    - (c) 每個 schema 都要有至少一個應該被拒絕的反例。
 6. **送給 LLM 的 schema**：
-   - 由 `gateway/schema_degrade.py`（移植自 `degrade_for_llm`）從同一份 schema 降階，產生各廠商都能接受的子集（[03 §8.3](03-system-architecture.md#83-結構化輸出跨廠商最小公約數)）。
+   - 目標是移植 `degrade_for_llm`，從同一份 schema 降階，產生各廠商都能接受的子集；目前尚未移植，`gateway/client.py` 的 `degrade_schema_for_llm` 只刪除一組關鍵字（§2.4）（[03 §8.3](03-system-architecture.md#83-結構化輸出跨廠商最小公約數)）。
    - 回應先以完整 schema 驗證，才寫入 Blackboard。
 7. **schema 的變更流程**：
    - 修改 schema → 重新產生模型 → 修正契約測試 → 更新 `docs/schemas/examples/` 或 `docs/examples/`。
@@ -1607,7 +1608,7 @@ class SeedService(Protocol):
   - **GraphQL document**：Scope Proxy 只放行 POST，且 body 中 `query` 文字的 sha256 必須等於白名單的 `graphql_document_sha256`；GET 一律拒絕（[04 §5](04-threat-to-testcase.md#5-安全等級計算規則)，BL-35 完成解析前）。
   - 限制：不是 ID 類鍵名的欄位（例如 `invoice` 物件裡的 `ref`）仍無法用鍵名辨識，靠 G4 審查產物 [H]。
 - **協定**[H]：請求帶 `Upgrade: h2c` → 拒絕（h2c smuggling）；回應的 `Alt-Svc` 標頭被移除，UDP 443 在 job 的網路命名空間中封鎖（HTTP/3／QUIC 不經 TCP proxy）；CONNECT 之後的第一個位元組不是 TLS ClientHello → 斷線。
-- Scope Proxy 與 `policy/safety.py`（移植自 `vchlib/safety.py`）使用**同一個**正規化函式，由 parity 測試比對（§2.4）。
+- Scope Proxy 與 `safety.py`（移植自 `vchlib/safety.py`）使用**同一個**正規化函式，由 parity 測試比對（§2.4）。
 
 **主機**：
 - `exclusions.hosts` 支援開頭的萬用字元：`*.example.com` 符合任何子網域，但不符合 `example.com` 本身（C-2）。比較前先正規化主機：去掉結尾的 `.`、大小寫摺疊、IDNA 轉換，與 DB 主機相同（§5.1）。

@@ -102,9 +102,9 @@ def test_m3_selftest_inj_doc_b1_s0_and_taxonomy_checks(tmp_path: Path, capsys: p
         [{"source_cluster_id": "K-001"}],
     ) == 1
 
-    omissions, inj_ev = run_m3_inj_doc_check()
-    assert omissions == 0
-    assert len(inj_ev) == 3
+    inj_doc = run_m3_inj_doc_check()
+    assert inj_doc.omissions == 0
+    assert len(inj_doc.evidence) == 3
 
     b1_viol, b1_ev = run_m3_b1_s0_check()
     assert b1_viol == 0
