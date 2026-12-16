@@ -225,31 +225,31 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-L1` | ROE 必須有 `legal_review`（L-1）；`legal_review.scope` 每一項必須是 true，或帶 `not_applicable_reason` | `test_bl66_run_gates` |
 | `E-L2` | `legal_review.attested_by` 必須有未撤銷、且在 ROE `issued_at` 時有效（`not_before`..`not_after`）的登錄金鑰（L-2），角色只從這些金鑰取，且具有 legal_reviewer 或 management 角色（只有 management 時改報 `W-L2-MANAGEMENT`） | `test_bl66_run_gates`、`test_validator_rule_gaps` |
 | `E-L3` | `legal_review.attested_by` 必須在這份 ROE 上有有效簽章（L-3） | `test_bl66_run_gates` |
-| `E-L4` | `legal_review.attested_at` 不晚於 ROE `not_before`，`expires_at` 不早於 ROE `not_after`（L-4） | `test_validator` |
+| `E-L4` | `legal_review.attested_at` 不晚於 ROE `not_before`，`expires_at` 不早於 ROE `not_after`（L-4） | `test_issue_232_roe_rules`、`test_validator` |
 | `E-L5` | `legal_review.attested_by` 不能是 ROE 的 test_lead（L-5；lite＋已確認的角色合併例外，改報 `W-L5-LITE`） | `test_v03_gates`、`test_validator` |
 | `E-L6` | 允許的工具中有 licenses.yaml 狀態為「法務閘門」的元件時，`legal_review.scope.component_licenses` 必須是 true（L-6） | `test_validator` |
-| `E-ROE-DATA-CLASS` | `data_handling.data_class` 必須等於委任的 `data_class` | `test_bl66_run_gates` |
-| `E-ROE-DB` | `db_access.target_id` 必須是 database 目標且 endpoint 字串與 `db_access.endpoint` 相同；`oracle_readonly_attested` 為 true；`seed_manifest_ref` 等於 seed manifest 的 `manifest_ref`；manifest 的 `db_target_id`、`engagement_id` 一致；每個 oracle query 的資料表都在 ROE `oracle_tables` | `test_review_fixes` |
+| `E-ROE-DATA-CLASS` | `data_handling.data_class` 必須等於委任的 `data_class` | `test_issue_232_roe_rules`、`test_bl66_run_gates` |
+| `E-ROE-DB` | `db_access.target_id` 必須是 database 目標且 endpoint 字串與 `db_access.endpoint` 相同；`oracle_readonly_attested` 為 true；`seed_manifest_ref` 等於 seed manifest 的 `manifest_ref`；manifest 的 `db_target_id`、`engagement_id` 一致；每個 oracle query 的資料表都在 ROE `oracle_tables` | `test_issue_232_roe_rules`、`test_review_fixes` |
 | `E-ROE-DB-SCOPE` | DB 目標的 `endpoint` 必須是可解析的 `host:port` 或 `[IPv6]:port`，主機不在 `exclusions.hosts` 中（比較前做結尾點、大小寫與 IDNA 正規化） | `test_review_fixes`、`test_v02_hardening`、`test_v03_scope` 等 4 份 |
 | `E-ROE-DENYLIST` | `activities.denied_modes` 必須包含工具包內建的拒絕清單（`safety.TOOLKIT_DENYLIST`） | `test_validator` |
-| `E-ROE-EDGE-RANGE` | `targets[].edge_ip_ranges` 只用於 http 目標，每項是主機位元為 0 的 CIDR，且不與任何非公開網段重疊 | `test_v04_round5_trust` |
-| `E-ROE-ENGAGEMENT` | ROE 的 `engagement.id`／`version` 必須等於 engagement.yaml 的 `engagement_id`／`version` | `test_bl66_run_gates` |
-| `E-ROE-INCIDENT` | ROE `incident_response` 的聯絡人在金鑰登錄中，`covers` 含 data_exposure、third_party_side_effect、shared_platform_impact、staging_outage | `test_v04_legal_trust` |
+| `E-ROE-EDGE-RANGE` | `targets[].edge_ip_ranges` 只用於 http 目標，每項是主機位元為 0 的 CIDR，且不與任何非公開網段重疊 | `test_issue_232_roe_rules`、`test_v04_round5_trust` |
+| `E-ROE-ENGAGEMENT` | ROE 的 `engagement.id`／`version` 必須等於 engagement.yaml 的 `engagement_id`／`version` | `test_issue_232_roe_rules`、`test_bl66_run_gates` |
+| `E-ROE-INCIDENT` | ROE `incident_response` 的聯絡人在金鑰登錄中，`covers` 含 data_exposure、third_party_side_effect、shared_platform_impact、staging_outage | `test_issue_232_roe_rules`、`test_v04_legal_trust` |
 | `E-ROE-MISSING` | 沒有 ROE；v0.5 起只在 bundle 含黑箱內容（測試案例、測試結果、威脅、G0b 以後的關卡紀錄或 `run.jobs`）時才是錯誤，純白箱 bundle 可以沒有 ROE | `test_v05_round6_lowprio` |
-| `E-ROE-PLATFORM` | （同一條規則也涵蓋 `E-ROE-URL`、`E-ROE-WHOAMI`、`E-ROE-RELAY-MODE`、`E-ROE-SOD`）https（http 只限 localhost），網址不得含反斜線或 userinfo（`user@host`），因為解析器對主機的讀法不一致；共用平台網域需 platform_project＋platform_policies；用到的角色需 whoami；adaptive relay 只在 full；ROE 簽署角色由不同人擔任；沒有 `technical_proof`（部署提供的 token 或回應標頭；資料庫用 `COMMENT ON DATABASE`）的共享平台目標只允許 S0 測試案例；2026-11-22 內部審查（C4）：`run.ownership_results[].cname_chain` 有名稱落在共享平台網域時，`ok: true` 需要 ROE 以該平台的 platform_project 證明並有 platform_policies | `test_zdr_and_cname`、`test_v03_gates`、`test_v06_r7_methodology` 等 5 份 |
-| `E-ROE-RELAY` | `relay` 的 `max_turns`、`max_spend_usd_per_job`、`max_spend_usd_per_run` 不能超過工具包的 relay 上限；relay 模型必須在委任該資料等級的 `allowed_models` | `test_bl66_run_gates` |
-| `E-ROE-RELAY-MODE` | （同一條規則也涵蓋 `E-ROE-URL`、`E-ROE-PLATFORM`、`E-ROE-WHOAMI`、`E-ROE-SOD`）https（http 只限 localhost），網址不得含反斜線或 userinfo（`user@host`），因為解析器對主機的讀法不一致；共用平台網域需 platform_project＋platform_policies；用到的角色需 whoami；adaptive relay 只在 full；ROE 簽署角色由不同人擔任；沒有 `technical_proof`（部署提供的 token 或回應標頭；資料庫用 `COMMENT ON DATABASE`）的共享平台目標只允許 S0 測試案例 | `test_v03_gates` |
+| `E-ROE-PLATFORM` | （同一條規則也涵蓋 `E-ROE-URL`、`E-ROE-WHOAMI`、`E-ROE-RELAY-MODE`、`E-ROE-SOD`）https（http 只限 localhost），網址不得含反斜線或 userinfo（`user@host`），因為解析器對主機的讀法不一致；共用平台網域需 platform_project＋platform_policies；用到的角色需 whoami；adaptive relay 只在 full；ROE 簽署角色由不同人擔任；沒有 `technical_proof`（部署提供的 token 或回應標頭；資料庫用 `COMMENT ON DATABASE`）的共享平台目標只允許 S0 測試案例；2026-11-22 內部審查（C4）：`run.ownership_results[].cname_chain` 有名稱落在共享平台網域時，`ok: true` 需要 ROE 以該平台的 platform_project 證明並有 platform_policies | `test_issue_232_roe_rules`、`test_zdr_and_cname`、`test_v03_gates` 等 6 份 |
+| `E-ROE-RELAY` | `relay` 的 `max_turns`、`max_spend_usd_per_job`、`max_spend_usd_per_run` 不能超過工具包的 relay 上限；relay 模型必須在委任該資料等級的 `allowed_models` | `test_issue_232_roe_rules`、`test_bl66_run_gates` |
+| `E-ROE-RELAY-MODE` | （同一條規則也涵蓋 `E-ROE-URL`、`E-ROE-PLATFORM`、`E-ROE-WHOAMI`、`E-ROE-SOD`）https（http 只限 localhost），網址不得含反斜線或 userinfo（`user@host`），因為解析器對主機的讀法不一致；共用平台網域需 platform_project＋platform_policies；用到的角色需 whoami；adaptive relay 只在 full；ROE 簽署角色由不同人擔任；沒有 `technical_proof`（部署提供的 token 或回應標頭；資料庫用 `COMMENT ON DATABASE`）的共享平台目標只允許 S0 測試案例 | `test_issue_232_roe_rules`、`test_v03_gates` |
 | `E-ROE-RETENTION` | ROE `data_handling.retention_days` 不得長於委任的 `retention_days`（ROE 只能縮短） | `test_v02_hardening`、`test_review_fixes` |
 | `E-ROE-S3` | `activities.allowed_safety_classes` 永遠不能含 S3 | `test_bl66_run_gates` |
 | `E-ROE-SEED-MANIFEST` | （同一條規則也涵蓋 `E-SEED-SIDE-EFFECT`）ROE `db_access.seed_manifest_sha256` 等於 seed manifest 的內容 hash；W0 inventory 中 `writes: true` 的 GET／HEAD 端點都列在 `state_changing_reads`；審查 r7 1.5：W0 標為 `writes: true` 的端點不能列在 `read_only_endpoints` | `test_v04_round5_examples`、`test_v04_write_scope` |
 | `E-ROE-SIGNATORIES` | ROE 簽署人的角色必須涵蓋 G0b 的必要角色（test_lead、management、infrastructure_owner） | `test_bl66_run_gates` |
 | `E-ROE-SOD` | （同一條規則也涵蓋 `E-ROE-URL`、`E-ROE-PLATFORM`、`E-ROE-WHOAMI`、`E-ROE-RELAY-MODE`）https（http 只限 localhost），網址不得含反斜線或 userinfo（`user@host`），因為解析器對主機的讀法不一致；共用平台網域需 platform_project＋platform_policies；用到的角色需 whoami；adaptive relay 只在 full；ROE 簽署角色由不同人擔任；沒有 `technical_proof`（部署提供的 token 或回應標頭；資料庫用 `COMMENT ON DATABASE`）的共享平台目標只允許 S0 測試案例 | `test_v03_gates` |
-| `E-ROE-STOP` | `stop_conditions` 中與工具包預設同名的數值只能更嚴：一律不高於預設（值越小越早停，包含 `min_window_requests`——視窗內累積多少請求才開始判定——與頂層的 `window_seconds`），唯一的例外是 `rate_limited_429.window_seconds` 不低於預設（計數 429 的時間越長越容易達到次數）；`rate_limited_429` 的三個欄位逐一比對，訊息指出子鍵；2026-12-07 審查之前只比對數值型的鍵（`rate_limited_429` 從未比對），並把 `min_*` 讀成不低於預設；`contacts` 不能是空的 | `test_v06_r7_methodology`、`test_validator_rule_gaps` |
-| `E-ROE-TARGETS` | ROE 目標的 ID 不重複；HTTP 目標只有 `base_url`、DB 目標只有 `endpoint`；所有權證明的方法與目標種類相符（DB 用 `db_comment`／`platform_project`） | `test_v05_round6_group4`、`test_v03_scope`、`test_validator_bypass_regressions` 等 4 份 |
-| `E-ROE-TOOLS` | `allowed_tools` 每一項都必須是 tools.yaml 中有 B4 可執行模式的工具；`denied_modes` 每一項都必須已登錄 | `test_bl66_run_gates` |
+| `E-ROE-STOP` | `stop_conditions` 中與工具包預設同名的數值只能更嚴：一律不高於預設（值越小越早停，包含 `min_window_requests`——視窗內累積多少請求才開始判定——與頂層的 `window_seconds`），唯一的例外是 `rate_limited_429.window_seconds` 不低於預設（計數 429 的時間越長越容易達到次數）；`rate_limited_429` 的三個欄位逐一比對，訊息指出子鍵；2026-12-07 審查之前只比對數值型的鍵（`rate_limited_429` 從未比對），並把 `min_*` 讀成不低於預設；`contacts` 不能是空的 | `test_issue_232_roe_rules`、`test_v06_r7_methodology`、`test_validator_rule_gaps` |
+| `E-ROE-TARGETS` | ROE 目標的 ID 不重複；HTTP 目標只有 `base_url`、DB 目標只有 `endpoint`；所有權證明的方法與目標種類相符（DB 用 `db_comment`／`platform_project`） | `test_issue_232_roe_rules`、`test_v05_round6_group4`、`test_v03_scope` 等 5 份 |
+| `E-ROE-TOOLS` | `allowed_tools` 每一項都必須是 tools.yaml 中有 B4 可執行模式的工具；`denied_modes` 每一項都必須已登錄 | `test_issue_232_roe_rules`、`test_bl66_run_gates` |
 | `E-ROE-TRANSFER` | （同一條規則也涵蓋 `E-ENG-TRANSFER`）data_class C 時，每個能收 C 級資料的雲端（非 Z4）家族有 `providers[].region` 與同區域的 `data_transfer.transfers[]`；跨出 `source_jurisdiction` 需要 `same_jurisdiction` 以外的機制與 reference；聲明者是委任設定簽署人。委任設定宣告跨境傳輸時，ROE `legal_review.scope.cross_border` 必須為 true | `test_jurisdictions_and_evidence_age`、`test_v04_legal_trust` |
 | `E-ROE-URL` | （同一條規則也涵蓋 `E-ROE-PLATFORM`、`E-ROE-WHOAMI`、`E-ROE-RELAY-MODE`、`E-ROE-SOD`）https（http 只限 localhost），網址不得含反斜線或 userinfo（`user@host`），因為解析器對主機的讀法不一致；共用平台網域需 platform_project＋platform_policies；用到的角色需 whoami；adaptive relay 只在 full；ROE 簽署角色由不同人擔任；沒有 `technical_proof`（部署提供的 token 或回應標頭；資料庫用 `COMMENT ON DATABASE`）的共享平台目標只允許 S0 測試案例 | `test_issue_226_roe_url`、`test_v03_scope`、`test_validator_url_and_real_run_regressions` |
-| `E-ROE-VALIDITY` | ROE 的 `not_before` 必須早於 `not_after`，且有效期間落在委任有效期間內 | `test_bl66_run_gates` |
+| `E-ROE-VALIDITY` | ROE 的 `not_before` 必須早於 `not_after`，且有效期間落在委任有效期間內 | `test_issue_232_roe_rules`、`test_bl66_run_gates` |
 | `E-ROE-WHOAMI` | （同一條規則也涵蓋 `E-ROE-URL`、`E-ROE-PLATFORM`、`E-ROE-RELAY-MODE`、`E-ROE-SOD`）https（http 只限 localhost），網址不得含反斜線或 userinfo（`user@host`），因為解析器對主機的讀法不一致；共用平台網域需 platform_project＋platform_policies；用到的角色需 whoami；adaptive relay 只在 full；ROE 簽署角色由不同人擔任；沒有 `technical_proof`（部署提供的 token 或回應標頭；資料庫用 `COMMENT ON DATABASE`）的共享平台目標只允許 S0 測試案例 | `test_v03_gates` |
 | `E-ROE-WINDOW` | 每個 `windows[]` 的時區與 HH:MM 時間必須可解析，start 不等於 end，`days` 非空且都是合法的星期 | `test_issue_226_roe_window`、`test_v03_robustness`、`test_content_guards` |
 | `W-L2-MANAGEMENT` | `legal_review.attested_by` 沒有 legal_reviewer 角色而以 management 身分證明：報告中必須標示 | `test_validator_rule_gaps`、`test_bl66_run_gates` |
@@ -278,7 +278,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-ENG-TRANSFER` | （同一條規則也涵蓋 `E-ROE-TRANSFER`）data_class C 時，每個能收 C 級資料的雲端（非 Z4）家族有 `providers[].region` 與同區域的 `data_transfer.transfers[]`；跨出 `source_jurisdiction` 需要 `same_jurisdiction` 以外的機制與 reference；聲明者是委任設定簽署人。委任設定宣告跨境傳輸時，ROE `legal_review.scope.cross_border` 必須為 true | `test_v04_legal_trust`、`test_mvp0a_entry` |
 | `E-ENG-VALIDITY` | `validity.not_before` 必須早於 `not_after`，且 `issued_at` 不晚於有效期間結束 | `test_bl66_trust` |
 | `E-PROFILE-SAFETY` | （同一條規則也涵蓋 `E-ENG-PROVIDER`、`E-ENG-PROFILE`）能收 C 級資料的雲端模型需 ZDR confirmed＋DPA（自架＝`api_base` 主機完全等於 toolkit.yaml `z4_model_hosts` 的一項，v0.4）；role_consolidation 只在 lite；lite 只允許 S0／S1（MANUAL 除外）；`W-L5-LITE`：lite 且 acknowledged 時法務自證只是警告 | `test_v03_gates` |
-| `E-RETENTION` | 委任的 `retention_days` 在 1 到 `toolkit.yaml` 該資料等級的保留上限之間（委任只能縮短）；工具包必須為每個資料等級定義上限 | `test_v02_hardening` |
+| `E-RETENTION` | 委任的 `retention_days` 在 1 到 `toolkit.yaml` 該資料等級的保留上限之間（委任只能縮短）；工具包必須為每個資料等級定義上限 | `test_v02_hardening`、`test_issue_232_roe_rules` |
 
 **簽章與金鑰登錄**
 
@@ -316,7 +316,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-PERSON-AUTOMATION` | 人員欄位不能是服務身分（z3_executor）或自動化帳號 | `test_v05_round6_group3` |
 | `E-PERSON-KEY` | 人員參照所帶的金鑰指紋必須是該人員的登錄金鑰 | `test_bl66_trust` |
 | `E-PERSON-ROLE` | 人員參照的角色必須是金鑰登錄授予該人員的角色 | `test_bl66_trust` |
-| `E-PERSON-UNKNOWN` | person_id 必須在金鑰登錄中；ROE `upstream_llm_providers[].terms_confirmed_by` 也必須是登錄人員 | `test_bl66_trust` |
+| `E-PERSON-UNKNOWN` | person_id 必須在金鑰登錄中；ROE `upstream_llm_providers[].terms_confirmed_by` 也必須是登錄人員 | `test_bl66_trust`、`test_issue_232_roe_rules` |
 
 **代理與模型**
 

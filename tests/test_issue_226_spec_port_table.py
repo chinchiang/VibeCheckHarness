@@ -19,7 +19,7 @@ REFERENCE = ROOT / "tools" / "vchlib"
 NOT_PORTED = "尚未移植"
 TICKED = re.compile(r"`([^`]+)`")
 GONE = ("policy/safety.py", "policy/timeutil.py", "cluster/evidence.py", "gateway/schema_degrade.py")
-RENAMED = {"registry.py"}        # rows whose runtime names differ from the reference names and are listed in the cell
+RENAMED = {"registry.py", "roe_rules.py"}        # rows whose runtime names differ from the reference names and are listed in the cell
 
 
 def spec() -> str:
@@ -59,8 +59,8 @@ PORTED = [r for r in ROWS if not r[1].startswith(NOT_PORTED)]
 UNPORTED = [r for r in ROWS if r[1].startswith(NOT_PORTED)]
 
 
-def test_the_table_has_the_nine_rows_and_two_of_them_are_not_ported():
-    assert len(ROWS) == 9
+def test_the_table_has_the_ten_rows_and_two_of_them_are_not_ported():
+    assert len(ROWS) == 10
     assert [split(r[0])[0][0] for r in UNPORTED] == ["evidence.py", "llm_schema.py"]
 
 

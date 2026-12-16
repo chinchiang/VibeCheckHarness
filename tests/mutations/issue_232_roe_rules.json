@@ -1,0 +1,369 @@
+{
+ "tests": "tests/test_issue_232_roe_rules.py",
+ "mutations": [
+  {
+   "name": "roe verify no longer applies the ported rules",
+   "file": "src/vibecheck/policy.py",
+   "old": "policy_problems.extend(roe_rules.roe_problems(roe, engagement, toolkit, registry, tools_doc))",
+   "new": "policy_problems.extend([])",
+   "k": "roe_verify"
+  },
+  {
+   "name": "engagement version not compared",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "and eng.get(\"version\") != engagement.get(\"version\"):",
+   "new": "and False:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "engagement version reported even when the id differs",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "eng.get(\"id\") == engagement.get(\"engagement_id\") and ",
+   "new": "",
+   "k": "reported_once"
+  },
+  {
+   "name": "equal validity bounds accepted",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "or not nb < na:",
+   "new": "or not nb <= na:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "validity end not bounded by the engagement",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "not (enb <= nb and na <= ena)",
+   "new": "not (enb <= nb)",
+   "k": "refuses_what"
+  },
+  {
+   "name": "validity start not bounded by the engagement",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "not (enb <= nb and na <= ena)",
+   "new": "not (na <= ena)",
+   "k": "refuses_what"
+  },
+  {
+   "name": "duplicate target ids accepted",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if len(ids) != len(listed):",
+   "new": "if False:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "http target may carry an endpoint",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "not (target.get(\"base_url\") and target.get(\"endpoint\") is None)",
+   "new": "not (target.get(\"base_url\"))",
+   "k": "refuses_what"
+  },
+  {
+   "name": "database target may carry a base_url",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "not (target.get(\"endpoint\") and target.get(\"base_url\") is None)",
+   "new": "not (target.get(\"endpoint\"))",
+   "k": "refuses_what"
+  },
+  {
+   "name": "edge range allowed on a database target",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "safety.edge_range_problem(cidr) if kind == \"http\" else \"only http targets have edge ranges\"",
+   "new": "safety.edge_range_problem(cidr)",
+   "k": "refuses_what"
+  },
+  {
+   "name": "edge range not checked for public space",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "safety.edge_range_problem(cidr) if kind == \"http\" else",
+   "new": "None if kind == \"http\" else",
+   "k": "refuses_what"
+  },
+  {
+   "name": "build identity missing field accepted",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if extra or missing:",
+   "new": "if extra:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "build identity extra field accepted",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if extra or missing:",
+   "new": "if missing:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "login target not checked",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": ".get(\"target_id\") not in ids:",
+   "new": ".get(\"target_id\") not in ids and False:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "platform policy accepted_by not checked",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if policy.get(\"accepted_by\") not in persons:",
+   "new": "if False:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "platform project evidence not required",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "for k in (\"platform\", \"project_ref\", \"evidence_ref\")",
+   "new": "for k in (\"platform\", \"project_ref\")",
+   "k": "refuses_what"
+  },
+  {
+   "name": "ownership proof token not required",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "elif not proof.get(\"token_ref\"):",
+   "new": "elif False:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "database target may use dns_txt",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if method not in (\"db_comment\", \"platform_project\"):",
+   "new": "if method not in (\"db_comment\", \"platform_project\", \"dns_txt\"):",
+   "k": "refuses_what"
+  },
+  {
+   "name": "http target may use db_comment",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "elif method == \"db_comment\":",
+   "new": "elif False:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "shared platform proof method not required",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if not (method == \"platform_project\" and proof.get(\"platform\") == platform):",
+   "new": "if not (proof.get(\"platform\") == platform):",
+   "k": "refuses_what"
+  },
+  {
+   "name": "shared platform proof platform not compared",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if not (method == \"platform_project\" and proof.get(\"platform\") == platform):",
+   "new": "if not (method == \"platform_project\"):",
+   "k": "refuses_what"
+  },
+  {
+   "name": "shared platform policy not required",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if platform not in policies:",
+   "new": "if False:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "technical proof not checked",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if isinstance(technical, dict) and not (",
+   "new": "if False and not (",
+   "k": "refuses_what"
+  },
+  {
+   "name": "db_access endpoint not compared",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "target.get(\"kind\") == \"database\" and target.get(\"endpoint\") == access.get(\"endpoint\")",
+   "new": "target.get(\"kind\") == \"database\"",
+   "k": "refuses_what"
+  },
+  {
+   "name": "db_access attestation not required",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if access.get(\"oracle_readonly_attested\") is not True:",
+   "new": "if False:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "allowed tools not checked",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if not (isinstance(modes, dict) and any(",
+   "new": "if False and not (isinstance(modes, dict) and any(",
+   "k": "refuses_what"
+  },
+  {
+   "name": "denied modes not checked",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if safety.registry_entry(tools_doc, mode) is None:",
+   "new": "if False:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "tool rule not skipped without tools.yaml",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "    if tools_doc is None:\n        return []\n",
+   "new": "",
+   "k": "without_tools_yaml"
+  },
+  {
+   "name": "stop conditions not compared",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if not stricter:",
+   "new": "if False:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "stop window treated as lower is stricter",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "stricter = value >= default if key in STOP_HIGHER_IS_STRICTER else value <= default",
+   "new": "stricter = value <= default",
+   "k": "refuses_what"
+  },
+  {
+   "name": "stop value equal to the default refused",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "else value <= default",
+   "new": "else value < default",
+   "k": "admits"
+  },
+  {
+   "name": "nested stop conditions not compared",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if isinstance(value, dict) and isinstance(default, dict):",
+   "new": "if False:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "stop contacts may be empty",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if not stop.get(\"contacts\"):",
+   "new": "if False:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "adaptive relay allowed outside full",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "and profile(engagement) != \"full\":",
+   "new": "and False:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "adaptive relay refused in full",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if relay.get(\"mode\") == \"adaptive\" and profile(engagement) != \"full\":",
+   "new": "if relay.get(\"mode\") == \"adaptive\":",
+   "k": "adaptive_relay"
+  },
+  {
+   "name": "relay cap off by one",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "and relay[key] <= cap[key])",
+   "new": "and relay[key] <= cap[key] + 1)",
+   "k": "refuses_what"
+  },
+  {
+   "name": "relay cap at the toolkit value refused",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "and relay[key] <= cap[key])",
+   "new": "and relay[key] < cap[key])",
+   "k": "admits"
+  },
+  {
+   "name": "relay spend per run not capped",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "RELAY_CAPS = (\"max_turns\", \"max_spend_usd_per_job\", \"max_spend_usd_per_run\")",
+   "new": "RELAY_CAPS = (\"max_turns\", \"max_spend_usd_per_job\")",
+   "k": "refuses_what"
+  },
+  {
+   "name": "relay spend per job not capped",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "RELAY_CAPS = (\"max_turns\", \"max_spend_usd_per_job\", \"max_spend_usd_per_run\")",
+   "new": "RELAY_CAPS = (\"max_turns\", \"max_spend_usd_per_run\")",
+   "k": "refuses_what"
+  },
+  {
+   "name": "data class not compared",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if handling.get(\"data_class\") != engagement.get(\"data_class\"):",
+   "new": "if False:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "retention maximum off by one",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "and days <= limit):",
+   "new": "and days <= limit + 1):",
+   "k": "refuses_what"
+  },
+  {
+   "name": "retention at the maximum refused",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "and days <= limit):",
+   "new": "and days < limit):",
+   "k": "admits"
+  },
+  {
+   "name": "upstream terms confirmer not checked",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if provider.get(\"terms_confirmed_by\") not in persons:",
+   "new": "if False:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "missing incident response accepted",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "return [\"incident_response is required (E-ROE-INCIDENT)\"]",
+   "new": "return []",
+   "k": "refuses_what"
+  },
+  {
+   "name": "incident contacts not checked against the registry",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if not (isinstance(p, str) and p in persons)]",
+   "new": "if False]",
+   "k": "refuses_what"
+  },
+  {
+   "name": "incident contacts may be empty",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if not incident.get(\"contacts\"):",
+   "new": "if False:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "incident covers not checked",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "    if missing:\n        problems.append(f\"incident_response.covers",
+   "new": "    if False:\n        problems.append(f\"incident_response.covers",
+   "k": "refuses_what"
+  },
+  {
+   "name": "service identities count as persons",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "return {e[\"person_id\"] for e in entries} - services",
+   "new": "return {e[\"person_id\"] for e in entries}",
+   "k": "service_identity"
+  },
+  {
+   "name": "legal attestation date not checked",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "or not attested <= nb:",
+   "new": "or False:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "legal attestation at the start refused",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "or not attested <= nb:",
+   "new": "or not attested < nb:",
+   "k": "admits"
+  },
+  {
+   "name": "legal expiry not checked",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "or not expires >= na:",
+   "new": "or False:",
+   "k": "refuses_what"
+  },
+  {
+   "name": "legal expiry at the end refused",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "or not expires >= na:",
+   "new": "or not expires > na:",
+   "k": "admits"
+  }
+ ]
+}
