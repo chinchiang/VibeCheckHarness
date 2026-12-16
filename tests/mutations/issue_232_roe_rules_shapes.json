@@ -1,0 +1,54 @@
+{
+ "tests": "tests/test_issue_232_roe_rules_shapes.py",
+ "mutations": [
+  {
+   "name": "a section that cannot be checked is passed over in silence",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "            problems.append(f\"roe.yaml ({name}): could not be checked ({type(error).__name__}) (E-INTERNAL)\")",
+   "new": "            pass",
+   "k": "cannot_be_checked or registry"
+  },
+  {
+   "name": "only type errors are guarded",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "        except Exception as error:  # noqa: BLE001",
+   "new": "        except ValueError as error:  # noqa: BLE001",
+   "k": "cannot_be_checked or other_sections or registry"
+  },
+  {
+   "name": "a failing section ends the checks",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "            problems.append(f\"roe.yaml ({name}): could not be checked ({type(error).__name__}) (E-INTERNAL)\")",
+   "new": "            problems.append(f\"roe.yaml ({name}): could not be checked ({type(error).__name__}) (E-INTERNAL)\")\n            break",
+   "k": "other_sections"
+  },
+  {
+   "name": "the problem does not name the section",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "problems.append(f\"roe.yaml ({name}): could not be checked",
+   "new": "problems.append(f\"roe.yaml: could not be checked",
+   "k": "cannot_be_checked or registry"
+  },
+  {
+   "name": "the problem carries no error code",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "({type(error).__name__}) (E-INTERNAL)\")",
+   "new": "({type(error).__name__})\")",
+   "k": "cannot_be_checked or registry"
+  },
+  {
+   "name": "the toolkit schema no longer requires min_window_requests",
+   "file": "docs/schemas/toolkit-config.schema.json",
+   "old": "        \"min_window_requests\",\n",
+   "new": "",
+   "k": "published_schema"
+  },
+  {
+   "name": "the toolkit schema no longer requires health_fail_count",
+   "file": "docs/schemas/toolkit-config.schema.json",
+   "old": "        \"health_fail_count\",\n",
+   "new": "",
+   "k": "published_schema"
+  }
+ ]
+}
