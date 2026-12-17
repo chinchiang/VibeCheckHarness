@@ -36,6 +36,7 @@ class PolicyResult:
     ok: bool
     problems: tuple[str, ...]
     exit_code: int
+    skipped: tuple[str, ...] = ()      # checks not applied because an optional document was not given (roe verify)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -176,6 +177,27 @@ def verify_engagement(
         policy_problems.append(f"retention_days {rd} exceeds toolkit maximum {max_ret}")
 
     return PolicyResult(not policy_problems, tuple(policy_problems), 0 if not policy_problems else 5)
+
+
+def skipped_roe_checks(roe: dict[str, Any], *, tools: Any, licenses: Any, manifest: Any, models: Any) -> tuple[str, ...]:
+    """The checks `roe verify` did not apply because an optional document was not given, one line each. A check is
+    listed only when the ROE has something for it to look at: the result still reads OK, so the list is what tells
+    the operator that, say, the signed seed manifest hash was never compared."""
+    activities, relay = roe.get("activities"), roe.get("relay")
+    allowed_tools = activities.get("allowed_tools") if isinstance(activities, dict) else None
+    relay_models = relay.get("models") if isinstance(relay, dict) else None
+    skipped: list[str] = []
+    if tools is None:
+        skipped.append("E-ROE-TOOLS (allowed_tools and denied_modes are registered in tools.yaml): not checked (no --tools)")
+    if (tools is None or licenses is None) and allowed_tools:
+        missing = " or ".join(flag for flag, given in (("--tools", tools), ("--licenses", licenses)) if given is None)
+        skipped.append(f"L-6 (legal-gate component licenses of the allowed tools): not checked (no {missing})")
+    if manifest is None and roe.get("db_access"):
+        skipped.append("E-ROE-SEED-MANIFEST, E-ROE-DB, E-SEED-MANIFEST, E-SEED-SENSITIVE (the signed db_access.seed_manifest_sha256 "
+                       "and the seed manifest's rules): not checked (no --seed-manifest)")
+    if models is None and relay_models:
+        skipped.append("E-MODEL-UNKNOWN, E-ROE-RELAY (relay.models are registered and allowed for the data class): not checked (no --models)")
+    return tuple(skipped)
 
 
 def verify_roe(
@@ -380,7 +402,8 @@ def verify_roe(
     # The reference validator's ROE rules that these documents decide (#232)
     policy_problems.extend(roe_rules.roe_problems(roe, engagement, toolkit, registry, tools_doc, manifest=manifest, models=models_doc))
 
-    return PolicyResult(not policy_problems, tuple(policy_problems), 0 if not policy_problems else 5)
+    skipped = skipped_roe_checks(roe, tools=tools_doc, licenses=lic_doc, manifest=manifest, models=models_doc)
+    return PolicyResult(not policy_problems, tuple(policy_problems), 0 if not policy_problems else 5, skipped)
 
 
 def resolve_target(roe: dict[str, Any], url: str) -> dict[str, Any]:

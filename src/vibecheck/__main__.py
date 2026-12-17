@@ -1389,6 +1389,8 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 for p in rv_res.problems:
                     print(f"FAIL: {p}", file=sys.stderr)
+            for note in rv_res.skipped:
+                print(f"NOTE: {note}", file=sys.stderr)
         return rv_res.exit_code
     elif args.command == "audit" and args.action == "verify":
         import json
