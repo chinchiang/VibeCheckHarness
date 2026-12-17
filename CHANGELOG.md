@@ -4,6 +4,17 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：`policy.check_roe` 與 `RoeCheck`（G0b 接線的第 1 步，2026-12-17）
+
+- **問題**：`verify_roe` 只回傳問題字串與結束碼，而且選用文件沒給就略過。G0b 節點需要的是關卡結果與 run 的去向（02 §1.4），以及一個不略過任何檢查的呼叫方式（08 §11.13）。
+- **新增**：`policy.check_roe(..., strict=False)` 回傳 `RoeCheck`：`result`（原本的 `PolicyResult`）、`outcome`（`VERIFIED`／`VERIFY_FAILED`／`EXPIRED`／`None`）、`disposition`（`proceed`／`suspend`／`abort`）、`in_window`、`roe_sha256`、`legal_review`、`allowed_tools_effective`。
+- **分類**：驗章失敗與規則違反 → `abort`；只有 L-5 → `VERIFY_FAILED`／`suspend`；只有過期 → `EXPIRED`／`suspend`；只有未生效或時間窗外 → `VERIFIED`／`suspend`。並存時 abort ＞ L-5 ＞ 過期 ＞ 等待。
+- **`strict=True`**：`tools.yaml`、`licenses.yaml`、seed manifest、`models.yaml` 缺任何一份 → `VERIFY_FAILED`／`abort`。
+- **L-6 採拒絕**（使用者決定）：與參考驗證器的 `E-L6` 一致；`allowed_tools_effective` 只在 `proceed` 時有內容。06 §2.1.1 與 03 §5.2 的「移除並記為缺口」待另一個文件變更更正。
+- **不變的部分**：`verify_roe` 改為回傳 `check_roe(...).result`，`roe verify` 的輸出與結束碼不變。run 圖沒有變更：還沒有任何節點呼叫 `check_roe`。
+- **文件**：08 §3。
+- **測試**：新增 `tests/test_g0b_roe_check.py` 與 `tests/mutations/g0b_roe_check.json`；`issue_232_optional_paths.json`、`issue_232_roe_rules.json` 各更新一個因重構而失效的錨點。
+
 ## 規格：08 的 G0b 相關條文與 02、03、06 對齊（2026-12-17）
 
 純文件變更，沒有改程式；來源是 B 階段接線的盤點。

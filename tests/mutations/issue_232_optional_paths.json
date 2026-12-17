@@ -25,8 +25,8 @@
   {
    "name": "missing optional path reported as a config error",
    "file": "src/vibecheck/policy.py",
-   "old": "return PolicyResult(False, (f\"file not found: {optional}\",), 6)",
-   "new": "return PolicyResult(False, (f\"file not found: {optional}\",), 3)",
+   "old": "return _unverified(PolicyResult(False, (f\"file not found: {optional}\",), 6))",
+   "new": "return _unverified(PolicyResult(False, (f\"file not found: {optional}\",), 3))",
    "k": "missing or directory or mistyped or cli"
   },
   {

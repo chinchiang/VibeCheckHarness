@@ -4,7 +4,7 @@
   {
    "name": "roe verify no longer applies the ported rules",
    "file": "src/vibecheck/policy.py",
-   "old": "policy_problems.extend(roe_rules.roe_problems(roe, engagement, toolkit, registry, tools_doc, manifest=manifest, models=models_doc))",
+   "old": "policy_problems.extend(rule_problems)",
    "new": "policy_problems.extend([])",
    "k": "roe_verify"
   },

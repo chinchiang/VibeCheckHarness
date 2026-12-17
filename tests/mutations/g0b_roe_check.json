@@ -1,0 +1,236 @@
+{
+ "tests": "tests/test_g0b_roe_check.py",
+ "mutations": [
+  {
+   "name": "strict no longer requires the documents",
+   "file": "src/vibecheck/policy.py",
+   "old": "    if strict:\n        absent",
+   "new": "    if False:\n        absent",
+   "k": "strict"
+  },
+  {
+   "name": "strict does not require tools.yaml",
+   "file": "src/vibecheck/policy.py",
+   "old": "zip(G0B_REQUIRED, (tools_path, licenses_path, seed_manifest_path, models_path))",
+   "new": "zip(G0B_REQUIRED[1:], (licenses_path, seed_manifest_path, models_path))",
+   "k": "strict"
+  },
+  {
+   "name": "strict does not require the seed manifest",
+   "file": "src/vibecheck/policy.py",
+   "old": "zip(G0B_REQUIRED, (tools_path, licenses_path, seed_manifest_path, models_path))",
+   "new": "zip(G0B_REQUIRED, (tools_path, licenses_path, models_path, models_path))",
+   "k": "strict"
+  },
+  {
+   "name": "strict does not require models.yaml",
+   "file": "src/vibecheck/policy.py",
+   "old": "zip(G0B_REQUIRED, (tools_path, licenses_path, seed_manifest_path, models_path))",
+   "new": "zip(G0B_REQUIRED, (tools_path, licenses_path, seed_manifest_path))",
+   "k": "strict"
+  },
+  {
+   "name": "strict does not require licenses.yaml",
+   "file": "src/vibecheck/policy.py",
+   "old": "zip(G0B_REQUIRED, (tools_path, licenses_path, seed_manifest_path, models_path))",
+   "new": "zip(G0B_REQUIRED, (tools_path, tools_path, seed_manifest_path, models_path))",
+   "k": "strict"
+  },
+  {
+   "name": "a missing required document suspends",
+   "file": "src/vibecheck/policy.py",
+   "old": "not given\" for name in absent), 5), \"VERIFY_FAILED\", \"abort\")",
+   "new": "not given\" for name in absent), 5), \"VERIFY_FAILED\", \"suspend\")",
+   "k": "strict"
+  },
+  {
+   "name": "a check that could not start claims a failed verification",
+   "file": "src/vibecheck/policy.py",
+   "old": "    return RoeCheck(result, None, \"abort\")",
+   "new": "    return RoeCheck(result, \"VERIFY_FAILED\", \"abort\")",
+   "k": "could_not_start"
+  },
+  {
+   "name": "a check that could not start lets the run wait",
+   "file": "src/vibecheck/policy.py",
+   "old": "    return RoeCheck(result, None, \"abort\")",
+   "new": "    return RoeCheck(result, None, \"suspend\")",
+   "k": "could_not_start"
+  },
+  {
+   "name": "a broken signature suspends",
+   "file": "src/vibecheck/policy.py",
+   "old": "tuple(sig_problems), 4), \"VERIFY_FAILED\", \"abort\", roe_sha256=roe_sha256)",
+   "new": "tuple(sig_problems), 4), \"VERIFY_FAILED\", \"suspend\", roe_sha256=roe_sha256)",
+   "k": "broken_signature"
+  },
+  {
+   "name": "a broken signature loses the ROE hash",
+   "file": "src/vibecheck/policy.py",
+   "old": "tuple(sig_problems), 4), \"VERIFY_FAILED\", \"abort\", roe_sha256=roe_sha256)",
+   "new": "tuple(sig_problems), 4), \"VERIFY_FAILED\", \"abort\")",
+   "k": "broken_signature"
+  },
+  {
+   "name": "an expired ROE is only waiting",
+   "file": "src/vibecheck/policy.py",
+   "old": "(expired if at_dt > na else waiting).append(policy_problems[-1])",
+   "new": "waiting.append(policy_problems[-1])",
+   "k": "past_not_after or expired_legal or expiry_outweighs"
+  },
+  {
+   "name": "an ROE not yet valid is expired",
+   "file": "src/vibecheck/policy.py",
+   "old": "(expired if at_dt > na else waiting).append(policy_problems[-1])",
+   "new": "expired.append(policy_problems[-1])",
+   "k": "before_not_before"
+  },
+  {
+   "name": "an ROE outside its validity aborts",
+   "file": "src/vibecheck/policy.py",
+   "old": "        if nb is not None and na is not None:\n            (expired",
+   "new": "        if False:\n            (expired",
+   "k": "before_not_before or past_not_after"
+  },
+  {
+   "name": "outside the windows aborts",
+   "file": "src/vibecheck/policy.py",
+   "old": "        waiting.append(policy_problems[-1])\n    in_window",
+   "new": "        pass\n    in_window",
+   "k": "outside_the_testing_windows"
+  },
+  {
+   "name": "in_window ignores a wait",
+   "file": "src/vibecheck/policy.py",
+   "old": "in_window = not waiting and not expired and",
+   "new": "in_window = not expired and",
+   "k": "outside_the_testing or before_not_before"
+  },
+  {
+   "name": "in_window ignores an expiry",
+   "file": "src/vibecheck/policy.py",
+   "old": "in_window = not waiting and not expired and",
+   "new": "in_window = not waiting and",
+   "k": "past_not_after"
+  },
+  {
+   "name": "L-5 aborts",
+   "file": "src/vibecheck/policy.py",
+   "old": "        self_attested.append(policy_problems[-1])\n",
+   "new": "        pass\n",
+   "k": "l5"
+  },
+  {
+   "name": "an expired legal review aborts",
+   "file": "src/vibecheck/policy.py",
+   "old": "        if lr_exp is not None:\n            expired.append(policy_problems[-1])",
+   "new": "        if False:\n            expired.append(policy_problems[-1])",
+   "k": "expired_legal_review_with"
+  },
+  {
+   "name": "L-6 is not recorded",
+   "file": "src/vibecheck/policy.py",
+   "old": "                    unlicensed.append(tname)\n",
+   "new": "                    pass\n",
+   "k": "unlicensed"
+  },
+  {
+   "name": "a rule violation no longer outweighs the rest",
+   "file": "src/vibecheck/policy.py",
+   "old": "    if len(policy_problems) > len(waiting) + len(expired) + len(self_attested):",
+   "new": "    if False:",
+   "k": "rule_violation or seed_manifest or unlicensed"
+  },
+  {
+   "name": "a suspending problem is counted as a violation",
+   "file": "src/vibecheck/policy.py",
+   "old": "    if len(policy_problems) > len(waiting) + len(expired) + len(self_attested):",
+   "new": "    if policy_problems:",
+   "k": "outside_the_testing or before_not_before or past_not_after or only_l5"
+  },
+  {
+   "name": "L-5 is ranked below an expiry",
+   "file": "src/vibecheck/policy.py",
+   "old": "    elif self_attested:\n        outcome, disposition = \"VERIFY_FAILED\", \"suspend\"\n    elif expired:\n        outcome, disposition = \"EXPIRED\", \"suspend\"",
+   "new": "    elif expired:\n        outcome, disposition = \"EXPIRED\", \"suspend\"\n    elif self_attested:\n        outcome, disposition = \"VERIFY_FAILED\", \"suspend\"",
+   "k": "l5_outweighs"
+  },
+  {
+   "name": "L-5 reads as verified",
+   "file": "src/vibecheck/policy.py",
+   "old": "    elif self_attested:\n        outcome, disposition = \"VERIFY_FAILED\", \"suspend\"",
+   "new": "    elif self_attested:\n        outcome, disposition = \"VERIFIED\", \"suspend\"",
+   "k": "l5"
+  },
+  {
+   "name": "an expiry reads as verified",
+   "file": "src/vibecheck/policy.py",
+   "old": "    elif expired:\n        outcome, disposition = \"EXPIRED\", \"suspend\"",
+   "new": "    elif expired:\n        outcome, disposition = \"VERIFIED\", \"suspend\"",
+   "k": "past_not_after or expired_legal or expiry_outweighs"
+  },
+  {
+   "name": "a wait lets the run proceed",
+   "file": "src/vibecheck/policy.py",
+   "old": "    elif waiting:\n        outcome, disposition = \"VERIFIED\", \"suspend\"",
+   "new": "    elif waiting:\n        outcome, disposition = \"VERIFIED\", \"proceed\"",
+   "k": "outside_the_testing or before_not_before"
+  },
+  {
+   "name": "a wait reads as a failed verification",
+   "file": "src/vibecheck/policy.py",
+   "old": "    elif waiting:\n        outcome, disposition = \"VERIFIED\", \"suspend\"",
+   "new": "    elif waiting:\n        outcome, disposition = \"VERIFY_FAILED\", \"suspend\"",
+   "k": "outside_the_testing or before_not_before"
+  },
+  {
+   "name": "a suspended run keeps its tools",
+   "file": "src/vibecheck/policy.py",
+   "old": "if disposition == \"proceed\" else ()",
+   "new": "if disposition != \"abort\" else ()",
+   "k": "outside_the_testing or past_not_after or only_l5"
+  },
+  {
+   "name": "an aborted run keeps its tools",
+   "file": "src/vibecheck/policy.py",
+   "old": "if disposition == \"proceed\" else ()",
+   "new": "if disposition != \"suspend\" else ()",
+   "k": "rule_violation_aborts or seed_manifest or unlicensed"
+  },
+  {
+   "name": "legal_review does not report L-2",
+   "file": "src/vibecheck/policy.py",
+   "old": "        \"L-2\": scope_confirmed,",
+   "new": "        \"L-2\": False,",
+   "k": "valid_roe_inside or only_l5"
+  },
+  {
+   "name": "legal_review does not report L-4",
+   "file": "src/vibecheck/policy.py",
+   "old": "not any(problem.endswith(\"(E-L4)\") for problem in rule_problems)",
+   "new": "True",
+   "k": "expired_legal_review_inside"
+  },
+  {
+   "name": "legal_review does not report L-5",
+   "file": "src/vibecheck/policy.py",
+   "old": "        \"L-5\": not self_attested,",
+   "new": "        \"L-5\": True,",
+   "k": "only_l5"
+  },
+  {
+   "name": "legal_review does not report L-6",
+   "file": "src/vibecheck/policy.py",
+   "old": "        \"L-6\": not unlicensed,",
+   "new": "        \"L-6\": True,",
+   "k": "unlicensed"
+  },
+  {
+   "name": "verify_roe checks strictly",
+   "file": "src/vibecheck/policy.py",
+   "old": "at=at, check_window=check_window, allow_test_keys=allow_test_keys,\n    ).result",
+   "new": "at=at, check_window=check_window, allow_test_keys=allow_test_keys, strict=True,\n    ).result",
+   "k": "lenient_check"
+  }
+ ]
+}
