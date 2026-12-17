@@ -439,13 +439,18 @@ PRODUCING_NODE = {"invariants": "G1", "seed_manifest": "G0b"}   # invariants are
 
 def _run_reached(c: Ctx, run: dict) -> dict:
     """What the run's own records show it reached: G1 approved, G0b passed, any B-phase content, W2 started.
-    An aborted or failed run is judged by the nodes it reached, like a running one."""
+    An aborted or failed run is judged by the nodes it reached, like a running one.
+
+    G0b passed means a VERIFIED record, as G1 means an APPROVED one: G0b pins the seed manifest only when it verifies
+    (docs/08 section 11.13), so a run whose G0b failed or expired still has it pending. Any G0b record at all is
+    black-box content (`black`): a white-box only run has none."""
     rid = run.get("run_id")
     g1 = any(g.data.get("outcome") == "APPROVED" for g in c.ix.gate_records(rid, "G1"))
-    g0b = bool(c.ix.gate_records(rid, "G0b"))
-    black = g0b or bool(run.get("jobs")) or any(c.ix.gate_records(rid, g) for g in ("G3", "G4", "G5"))
+    g0b = any(g.data.get("outcome") == "VERIFIED" for g in c.ix.gate_records(rid, "G0b"))
+    later = bool(run.get("jobs")) or any(c.ix.gate_records(rid, g) for g in ("G3", "G4", "G5"))
+    black = later or bool(c.ix.gate_records(rid, "G0b"))
     w2 = any(f.data.get("run_id") == rid for f in c.docs("finding")) or any(s.data.get("run_id") == rid for s in c.docs("slice"))
-    return {"g1": g1, "g0b": g0b, "black": black, "w2": w2}
+    return {"g1": g1, "g0b": g0b, "black": black, "later": later, "w2": w2}
 
 
 def artefact_state(R: Report, c: Ctx, run: dict, w: str, key: str, ref: dict):
@@ -460,7 +465,7 @@ def artefact_state(R: Report, c: Ctx, run: dict, w: str, key: str, ref: dict):
     if ref.get("state") == "pending":
         R.check(ref.get("expected_node") == PRODUCING_NODE[key], "E-RUN-CONFIG", where,
                 f"pending {key} names expected_node {ref.get('expected_node')!r}; it is produced by {PRODUCING_NODE[key]}")
-        done = (reached["g1"] or reached["w2"]) if key == "invariants" else (reached["g0b"] or reached["black"])
+        done = (reached["g1"] or reached["w2"]) if key == "invariants" else (reached["g0b"] or reached["later"])
         # a run that stopped early (ABORTED, FAILED) before the producing node never had the artefact, so it stays
         # pending (docs/08 §11.13: missing = the producing node finished); a completed run has nothing left pending:
         # it produced the artefact or its plan did not need it (not_applicable)

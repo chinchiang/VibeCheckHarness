@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""G0a and G1 gate writers (see the package docstring)."""
+"""G0a, G0b and G1 gate writers (see the package docstring)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,9 @@ from ..keys import crypto, yamlstrict
 from ..keys.canonical import approval_hash, content_hash, invariants_approval_hash, signing_payload
 from ..keys.registry import (MAX_CLOCK_SKEW, parse_dt, registry_problems, signatory_problems, signature_ok, test_only_keys,
                              test_only_private_name)
+from .. import policy
 from ..models import validate_record
+from ..runs.artifacts import ArtifactBlocked, require
 from ..runs.atomic import write_text_atomic
 from ..runs.manifest import config_dir_of, config_path
 from .decisions import validate_decisions
@@ -24,9 +26,13 @@ RUN_CONTROLLER = {"kind": "system", "id": "run-controller"}
 GATE_SERVICE = {"kind": "system", "id": "gate-service"}
 
 
-def _load(root: Path, record: dict[str, Any], name: str) -> Any:
+def _config(root: Path, record: dict[str, Any]) -> Path:
     # the directory the run was started with (config_refs), not a second, separately given one
-    return yamlstrict.load((config_path(root, config_dir_of(record)) / name).read_text(encoding="utf-8"))
+    return config_path(root, config_dir_of(record))
+
+
+def _load(root: Path, record: dict[str, Any], name: str) -> Any:
+    return yamlstrict.load((_config(root, record) / name).read_text(encoding="utf-8"))
 
 
 def _initiator(record: dict[str, Any]) -> str:
@@ -134,6 +140,131 @@ def verify_g0a(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
     }
     validate_record("gate-record", gate_record)
     _decide(writer, record, gate_record, node="G0a", at=at, countersigner=countersigner)
+    return gate_record
+
+
+SEED_MANIFEST = "seed-manifest.yaml"
+G0B_DECISION = {"VERIFIED": "accept", "VERIFY_FAILED": "reject", "EXPIRED": "needs_info"}   # EXPIRED: nobody decided
+G0B_STATUS = {"suspend": "SUSPENDED", "abort": "ABORTED"}
+
+
+def _readable(path: Path, kind: str | None) -> tuple[Path | None, str | None]:
+    """`path` when G0b can read it (and, with `kind`, it fits its schema), else no path and why: a document G0b cannot
+    read is a document G0b was not given (docs/08 section 11.13), which fails the verification, not the command."""
+    if not path.is_file():
+        return None, None
+    try:
+        doc = yamlstrict.load(path.read_text(encoding="utf-8"))
+        if kind is not None:
+            validate_record(kind, doc)
+    except (OSError, ValueError) as exc:                      # StrictYAMLError and RecordInvalid are ValueErrors
+        return None, f"{path.name} cannot be read: {exc}"
+    return path, None
+
+
+def verify_g0b(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_record_id: str, opened_at: str, at: str,
+               countersigner: AnchorCountersigner, allow_test_keys: bool = False) -> dict[str, Any]:
+    """Verify the ROE at the entry of the B stage, log the G0b decision and return the gate record.
+
+    The verdict is policy.check_roe's, called the strict way (tools.yaml, licenses.yaml, the seed manifest and
+    models.yaml are all required; docs/08 sections 3 and 11.13), on the documents of the run's own configuration
+    directory; tools.yaml and models.yaml are the ones run_init pinned. What follows the verdict (docs/02 section 1.4):
+
+    - VERIFIED and nothing to wait for: the run goes on; the seed manifest G0b read is pinned in config_refs.
+    - VERIFIED outside the validity or the testing windows: the seed manifest is pinned, the run is SUSPENDED.
+    - EXPIRED (the ROE or its legal review ran out), and VERIFY_FAILED for L-5 alone: SUSPENDED, nothing pinned.
+    - any other VERIFY_FAILED: ABORTED, with the run_end anchor; nothing pinned.
+
+    A run that verifies again (a resume) must meet the seed manifest it pinned: another one fails the verification.
+    signer_results are the ROE's signatures at issued_at, as the validator recomputes them (E-GATE-G0-VERIFY); what
+    check_roe found is the `reason` of the first entry. Nothing is written when G0b cannot be held at all (ValueError):
+    the run has no B stage, is not RUNNING, has no VERIFIED G0a, or its signed documents cannot be read."""
+    _refuse_test_keys(allow_test_keys, **_local_key(countersigner))
+    rid = record["run_id"]
+    seed_ref = record["config_refs"]["seed_manifest"]
+    if seed_ref.get("state") == "not_applicable":
+        raise ValueError(f"run {rid} has no B stage (its seed manifest is not_applicable): there is no G0b to verify")
+    if record["status"] != "RUNNING":
+        raise ValueError(f"run {rid} is {record['status']}: G0b is verified while the run is RUNNING")
+    g0a = [g for g in record["gate_records"] if g["gate"] == "G0a"]
+    if not g0a or g0a[-1]["outcome"] != "VERIFIED":
+        raise ValueError(f"run {rid} has no VERIFIED G0a: the engagement is verified before the ROE")
+    base = _config(root, record)
+    if not (base / "roe.yaml").is_file():
+        raise ValueError(f"{base / 'roe.yaml'} does not exist: there is nothing for G0b to verify")
+    roe, registry, engagement = (_load(root, record, name) for name in ("roe.yaml", "key-registry.yaml", "engagement.yaml"))
+    for kind, doc in (("roe", roe), ("key-registry", registry), ("engagement", engagement)):
+        validate_record(kind, doc)
+    signatures = roe["signatures"]                           # at least one: the schema asks for it
+    try:
+        pinned = {key: root / (require(root, record, key, consumer="G0b") or {})["path"] for key in ("tools", "models")}
+    except ArtifactBlocked as exc:
+        raise ValueError(str(exc)) from exc
+    seed_path, seed_why = _readable(base / SEED_MANIFEST, "seed-manifest")
+    licenses_path, licenses_why = _readable(base / "licenses.yaml", None)
+    check = policy.check_roe(
+        base / "roe.yaml", engagement_path=base / "engagement.yaml", registry_path=base / "key-registry.yaml",
+        toolkit_path=base / "toolkit.yaml", tools_path=pinned["tools"], licenses_path=licenses_path,
+        seed_manifest_path=seed_path, models_path=pinned["models"], at=at, allow_test_keys=allow_test_keys, strict=True)
+    if check.outcome is None:
+        raise ValueError("G0b could not be verified: " + "; ".join(check.result.problems))
+    outcome, disposition = check.outcome, check.disposition
+    problems = [why for why in (seed_why, licenses_why) if why] + list(check.result.problems)
+    signed, issued_at = signing_payload(roe), parse_dt(roe.get("issued_at"))
+    oks = [signature_ok(registry, signed, sig, issued_at) for sig in signatures]
+    if outcome == "VERIFIED" and not all(oks):
+        outcome, disposition = "VERIFY_FAILED", "abort"
+        problems.append("a ROE signature does not verify at issued_at")
+    seed_sha = content_hash(yamlstrict.load(seed_path.read_text(encoding="utf-8"))) if seed_path is not None else None
+    if outcome == "VERIFIED" and "sha256" in seed_ref and seed_ref["sha256"] != seed_sha:
+        outcome, disposition = "VERIFY_FAILED", "abort"
+        problems.append(f"{SEED_MANIFEST} hashes to {seed_sha}, the run pinned {seed_ref['sha256']} at an earlier G0b")
+    subject = content_hash(roe)
+    roe_id = f"{roe['engagement']['id']}@{roe['engagement']['version']}"
+    results = [{"person_id": sig.get("signer"), "key_fingerprint": sig.get("key_fingerprint"), "ok": ok, "reason": None}
+               for sig, ok in zip(signatures, oks)]
+    results[0]["reason"] = "; ".join(problems) or None
+    # G0b is verified again at every resume (docs/02 section 1.6): see verify_g0a for the numbering
+    nth = 1 + sum(1 for g in record["gate_records"] if g["gate"] == "G0b")
+    writer.append("key_registry_loaded", ts=opened_at, actor=RUN_CONTROLLER, node="G0b", zone="Z1",
+                  idempotency_key=f"{rid}:G0b:key_registry_loaded:{nth}", payload={"version": registry["version"]})
+    if outcome == "VERIFIED":
+        writer.append("roe_verified", ts=at, actor=GATE_SERVICE, node="G0b", zone="Z1",
+                      idempotency_key=f"{rid}:G0b:roe_verified:{nth}",
+                      payload={"roe": roe_id, "signers": [sig.get("signer") for sig in signatures]})
+    else:
+        writer.append("roe_verify_failed", ts=at, actor=GATE_SERVICE, node="G0b", zone="Z1",
+                      idempotency_key=f"{rid}:G0b:roe_verify_failed:{nth}", payload={"roe": roe_id, "reason": "; ".join(problems)})
+    gate_record = {
+        "gate_record_id": gate_record_id, "gate": "G0b", "engagement_id": record["engagement_id"], "run_id": rid,
+        "round": 1, "artifact": {"kind": "roe", "sha256": subject}, "job_id": None, "g4_gate_record_id": None,
+        "initiator": _initiator(record),
+        "approvers": [{"person_id": s["person_id"], "role": s["role"], "key_fingerprint": s["key_fingerprint"]}
+                      for s in roe["signatories"]],
+        "outcome": outcome,
+        "decisions": [{"item_id": f"roe:{roe_id}", "item_sha256": subject, "decision": G0B_DECISION[outcome],
+                       "risk_override": None, "note": None, "carried_from": None}],
+        "gb": None,
+        "verification": {"document_ref": subject, "key_registry_version": registry["version"], "signer_results": results},
+        "opened_at": opened_at, "timestamp": at, "signatures": [],
+    }
+    validate_record("gate-record", gate_record)
+    _decide(writer, record, gate_record, node="G0b", at=at, countersigner=countersigner)
+    record["roe_ref"] = subject
+    if outcome == "VERIFIED" and seed_sha is not None:
+        record["config_refs"]["seed_manifest"] = {"path": f"{config_dir_of(record)}/{SEED_MANIFEST}", "sha256": seed_sha}
+    if disposition == "proceed":
+        return gate_record
+    # the line after a failed verification is the status change (E-GATE-ORDER); an aborted run ends with its run_end anchor
+    status = G0B_STATUS[disposition]
+    writer.append("run_status_changed", ts=at, actor=RUN_CONTROLLER, node="END", zone="Z1",
+                  idempotency_key=f"{rid}:END:run_status_changed:G0b:{nth}", payload={"from": record["status"], "to": status})
+    record["audit_anchors"].append(writer.anchor(
+        ts=at, node="END", zone="Z1", countersigner=countersigner, anchor_id=f"G0b:{nth}",
+        reason="run_end" if status == "ABORTED" else "run_suspended"))
+    record["status"], record["status_reason"] = status, "; ".join(problems)
+    if status == "ABORTED":
+        record["current_node"] = None
     return gate_record
 
 

@@ -69,11 +69,13 @@ def _gates(record: dict[str, Any], *names: str) -> list[dict[str, Any]]:
 
 def producer_finished(record: dict[str, Any], key: str) -> bool:
     """What the run's own record shows it reached (the validator's _run_reached, read from the record): for the
-    invariants an approved G1 or W2 content (slices, findings); for the seed manifest G0b, a job or a G3-G5 record."""
+    invariants an approved G1 or W2 content (slices, findings); for the seed manifest a VERIFIED G0b (the one that pins
+    it: a G0b that failed or expired produced nothing, docs/08 section 11.13), a job or a G3-G5 record."""
     if key == "invariants":
         return (any(g.get("outcome") == "APPROVED" for g in _gates(record, "G1"))
                 or bool(record.get("slice_refs")) or bool(record.get("findings")))
-    return bool(_gates(record, "G0b", "G3", "G4", "G5")) or bool(record.get("jobs"))
+    return (any(g.get("outcome") == "VERIFIED" for g in _gates(record, "G0b"))
+            or bool(_gates(record, "G3", "G4", "G5")) or bool(record.get("jobs")))
 
 
 def artifact_state(root: Path, record: dict[str, Any], key: str) -> ArtifactState:
@@ -84,7 +86,7 @@ def artifact_state(root: Path, record: dict[str, Any], key: str) -> ArtifactStat
         # only a Lane A run has no G1; only a run without any B-phase content has no seed manifest
         if key == "invariants" and record.get("run_kind") != "lane_a":
             return Missing("invariants are not_applicable only in a Lane A run (every other run has G1)")
-        if key == "seed_manifest" and producer_finished(record, key):
+        if key == "seed_manifest" and (producer_finished(record, key) or _gates(record, "G0b")):
             return Missing("seed_manifest is not_applicable but the run has black-box content (G0b, G3-G5, jobs)")
         return NotApplicable(ref.get("reason", ""))
     if producer_finished(record, key) or record.get("status") in COMPLETED_RUN_STATES:

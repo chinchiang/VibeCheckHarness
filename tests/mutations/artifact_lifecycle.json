@@ -60,7 +60,7 @@
     {
       "name": "black-box content does not void a not applicable seed manifest",
       "file": "src/vibecheck/runs/artifacts.py",
-      "old": "        if key == \"seed_manifest\" and producer_finished(record, key):",
+      "old": "        if key == \"seed_manifest\" and (producer_finished(record, key) or _gates(record, \"G0b\")):",
       "new": "        if False:",
       "k": "black_box_content"
     },
