@@ -14,7 +14,7 @@ exclusions, time windows, the engagement's retention) stay there.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from . import safety
@@ -263,17 +263,31 @@ def legal_period_problems(roe: dict[str, Any]) -> list[str]:
 
 def roe_problems(roe: dict[str, Any], engagement: dict[str, Any], toolkit: dict[str, Any], registry: dict[str, Any],
                  tools_doc: dict[str, Any] | None = None) -> list[str]:
-    """Every problem of the rules above, in the order the reference validator checks them."""
-    persons = registry_persons(registry)
-    return [
-        *engagement_problems(roe, engagement),
-        *platform_problems(roe, persons),
-        *target_problems(roe),
-        *db_access_problems(roe),
-        *tool_problems(roe, tools_doc),
-        *stop_problems(roe, toolkit),
-        *relay_problems(roe, engagement, toolkit),
-        *data_handling_problems(roe, engagement, toolkit, persons),
-        *incident_problems(roe, persons),
-        *legal_period_problems(roe),
-    ]
+    """Every problem of the rules above, in the order the reference validator checks them.
+
+    Each section is guarded on its own, as the reference validator's doc_guard does: a value of a shape the schema
+    does not allow (a mapping where an id belongs, a number where a list belongs) yields one E-INTERNAL problem for
+    that section and the other sections still run. `roe verify` validates the schema first, so this is for callers
+    that do not."""
+    def persons() -> set[str]:
+        return registry_persons(registry)
+
+    sections: tuple[tuple[str, Callable[[], list[str]]], ...] = (
+        ("engagement and validity", lambda: engagement_problems(roe, engagement)),
+        ("platform", lambda: platform_problems(roe, persons())),
+        ("targets", lambda: target_problems(roe)),
+        ("db_access", lambda: db_access_problems(roe)),
+        ("activities", lambda: tool_problems(roe, tools_doc)),
+        ("stop_conditions", lambda: stop_problems(roe, toolkit)),
+        ("relay", lambda: relay_problems(roe, engagement, toolkit)),
+        ("data handling", lambda: data_handling_problems(roe, engagement, toolkit, persons())),
+        ("incident response", lambda: incident_problems(roe, persons())),
+        ("legal review", lambda: legal_period_problems(roe)),
+    )
+    problems: list[str] = []
+    for name, check in sections:
+        try:
+            problems.extend(check())
+        except Exception as error:  # noqa: BLE001 -- any failure of a section is a problem of the ROE, never a pass
+            problems.append(f"roe.yaml ({name}): could not be checked ({type(error).__name__}) (E-INTERNAL)")
+    return problems

@@ -4,6 +4,14 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：`roe_rules.roe_problems` 逐段防護；更正一項錯誤的審查發現（#232，2026-12-17）
+
+- **逐段防護**：`roe_problems` 的十段規則各自防護（做法同參考驗證器的 `doc_guard`）。某一段遇到 schema 不允許的形狀（例如目標 `id` 是物件、`allowed_tools` 是數字）而拋例外時，回報一筆 `roe.yaml (<段名>): could not be checked (<例外類型>) (E-INTERNAL)`，其餘各段照常執行。先前整個函式會拋 `TypeError`。對 schema 合法的輸入，輸出不變。
+- **實際影響**：`roe verify` 先做 schema 驗證（結束碼 4），這些形狀本來就到不了這裡；這是給日後其他呼叫者的防護，結果是失效關閉（有例外就有問題）。
+- **更正**：下一則原本記了「`stop_condition_defaults` 在 schema 中沒有規定欄位」，是誤讀，已在該則更正。新增的測試固定了實際情況：`docs/schemas/toolkit-config.schema.json` 要求 11 個鍵與 `rate_limited_429` 的三個欄位，少任何一個、或多一個未知的鍵，`validate_record("toolkit-config")` 都拒絕。
+- **文件**：08 §2.4 的 `roe_rules.py` 列補上 `E-INTERNAL` 的說明。
+- **測試**：新增 `tests/test_issue_232_roe_rules_shapes.py` 與 `tests/mutations/issue_232_roe_rules_shapes.json`。runtime 同時以產生的模型與 JSON Schema 驗證，兩層互相遮蔽，所以清單只對 JSON Schema 做突變（由直接讀 schema 的測試抓到），沒有對產生的模型做。
+
 ## 執行期：`roe verify` 的 `--tools`／`--licenses` 給了卻不存在時回結束碼 6（#232 的安全性審查，2026-12-16）
 
 PR 233 合併後對 `roe_rules.py` 做安全性審查（逐條對照參考驗證器，加上兩輪共 15,000 份隨機修改的 ROE 與參考實作比對）。規則本身沒有找到繞過；找到的是 `verify_roe` 的接線：
@@ -13,7 +21,7 @@ PR 233 合併後對 `roe_rules.py` 做安全性審查（逐條對照參考驗證
 - **不變**：沒給時仍然略過對應的檢查，輸出格式不變；檔案存在但無法解析仍是結束碼 3。
 - **文件**：08 §4.2 `roe verify` 列補上 `--tools`、`--licenses` 與結束碼 6。
 - **測試**：新增 `tests/test_issue_232_optional_paths.py` 與 `tests/mutations/issue_232_optional_paths.json`。
-- **審查的其他發現（低，沒有修）**：`roe_rules.roe_problems` 遇到 schema 不合法的形狀會拋例外，目前走不到（`verify_roe` 先做 schema 驗證，且是唯一的呼叫者）；`toolkit.yaml` 的 `stop_condition_defaults` 在 schema 中沒有規定欄位，工具包少寫某個預設值時 ROE 的那個停止條件不受限（參考驗證器相同，範例工具包 11 個鍵都有）。
+- **審查的其他發現（低，當時沒有修）**：`roe_rules.roe_problems` 遇到 schema 不合法的形狀會拋例外，目前走不到（`verify_roe` 先做 schema 驗證，且是唯一的呼叫者）；已在上方那一則處理。**更正（2026-12-17）**：這裡原本還記了一項「`toolkit.yaml` 的 `stop_condition_defaults` 在 schema 中沒有規定欄位」，那是誤讀：該欄位以 `$ref` 指向 `$defs/stop_conditions`，11 個鍵全部必填、不允許額外欄位，工具包少寫任何一個預設值都會被 schema 拒絕。這個缺口不存在。
 
 ## 執行期：`roe verify` 補上參考驗證器的 ROE 規則（#232 階段 A，2026-12-16）
 
