@@ -4,6 +4,16 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：`roe verify` 列出因缺少選用文件而略過的檢查（#232 的後續，2026-12-17）
+
+- **問題**：`--tools`、`--licenses`、`--seed-manifest`、`--models` 沒給時，讀它們的規則被略過，輸出仍是 `OK` 與結束碼 0，沒有任何提示。操作者無從得知已簽章的 seed manifest 雜湊沒有被比對、relay 模型沒有被檢查。
+- **修正**：`PolicyResult` 新增 `skipped`（預設空）。`verify_roe` 走到政策檢查階段（結束碼 0 或 5）時，以 `policy.skipped_roe_checks` 列出被略過的檢查，每筆一行、以 `(no --<參數>)` 結尾。文字模式在 stderr 印 `NOTE:` 行（stdout 的 `OK:` 行不變）；`--json` 多一個 `skipped` 陣列。
+- **只列有東西可檢查的**：沒有 `--tools` 一律列 `E-ROE-TOOLS`；`--tools` 或 `--licenses` 少一個且有 `allowed_tools` 才列 L-6；有 `db_access` 才列 seed manifest 的規則；`relay.models` 非空才列模型規則。
+- **不變的部分**：結束碼、`ok`、`problems` 都不變（提示，不是拒絕；沒有嚴格模式）。驗證更早停下（結束碼 2／3／4／6）時 `skipped` 為空。
+- **相容性**：共用 `PolicyResult` 的 `engagement verify --json` 也多一個恆為 `[]` 的 `skipped` 鍵。
+- **文件**：08 §4.2 的 `roe verify` 列。
+- **測試**：新增 `tests/test_issue_232_skipped_checks.py` 與 `tests/mutations/issue_232_skipped_checks.json`。
+
 ## 執行期：`roe verify` 補上 seed manifest 與 relay 模型的規則（#232 階段 B，2026-12-17）
 
 - **問題**：`vibecheck roe verify` 不讀 seed manifest 與 `models.yaml`，所以參考驗證器的這些規則在 runtime 沒有檢查：ROE 已簽章的 `db_access.seed_manifest_sha256` 與實際的 manifest 不符、manifest 屬於別的 engagement 或資料庫、relay 用了沒有登錄或資料等級不允許的模型，`roe verify` 都回結束碼 0。

@@ -1,0 +1,117 @@
+{
+ "tests": "tests/test_issue_232_skipped_checks.py",
+ "mutations": [
+  {
+   "name": "verify_roe drops the skipped list",
+   "file": "src/vibecheck/policy.py",
+   "old": "0 if not policy_problems else 5, skipped)",
+   "new": "0 if not policy_problems else 5)",
+   "k": "every_missing or refused_roe_still or json_carries or prints_the_notes"
+  },
+  {
+   "name": "a refused ROE lists nothing",
+   "file": "src/vibecheck/policy.py",
+   "old": "0 if not policy_problems else 5, skipped)",
+   "new": "0 if not policy_problems else 5, skipped if not policy_problems else ())",
+   "k": "refused_roe_still or notes_after_the_failures"
+  },
+  {
+   "name": "missing tools not listed",
+   "file": "src/vibecheck/policy.py",
+   "old": "    if tools is None:\n        skipped.append(",
+   "new": "    if False:\n        skipped.append(",
+   "k": "every_missing or one_missing"
+  },
+  {
+   "name": "L-6 listed only when both are missing",
+   "file": "src/vibecheck/policy.py",
+   "old": "if (tools is None or licenses is None) and allowed_tools:",
+   "new": "if (tools is None and licenses is None) and allowed_tools:",
+   "k": "one_missing"
+  },
+  {
+   "name": "L-6 listed without allowed tools",
+   "file": "src/vibecheck/policy.py",
+   "old": "if (tools is None or licenses is None) and allowed_tools:",
+   "new": "if (tools is None or licenses is None):",
+   "k": "nothing_to_look_at"
+  },
+  {
+   "name": "L-6 note names both flags always",
+   "file": "src/vibecheck/policy.py",
+   "old": "if given is None)",
+   "new": "if True)",
+   "k": "one_missing"
+  },
+  {
+   "name": "missing seed manifest not listed",
+   "file": "src/vibecheck/policy.py",
+   "old": "if manifest is None and roe.get(\"db_access\"):",
+   "new": "if False:",
+   "k": "every_missing or one_missing"
+  },
+  {
+   "name": "seed manifest listed without db_access",
+   "file": "src/vibecheck/policy.py",
+   "old": "if manifest is None and roe.get(\"db_access\"):",
+   "new": "if manifest is None:",
+   "k": "without_db_access"
+  },
+  {
+   "name": "seed manifest listed although given",
+   "file": "src/vibecheck/policy.py",
+   "old": "if manifest is None and roe.get(\"db_access\"):",
+   "new": "if roe.get(\"db_access\"):",
+   "k": "nothing_is_skipped_when"
+  },
+  {
+   "name": "missing models not listed",
+   "file": "src/vibecheck/policy.py",
+   "old": "if models is None and relay_models:",
+   "new": "if False:",
+   "k": "every_missing or one_missing"
+  },
+  {
+   "name": "models listed without relay models",
+   "file": "src/vibecheck/policy.py",
+   "old": "if models is None and relay_models:",
+   "new": "if models is None:",
+   "k": "nothing_to_look_at"
+  },
+  {
+   "name": "verify_roe reports the manifest as given",
+   "file": "src/vibecheck/policy.py",
+   "old": "skipped_roe_checks(roe, tools=tools_doc, licenses=lic_doc, manifest=manifest, models=models_doc)",
+   "new": "skipped_roe_checks(roe, tools=tools_doc, licenses=lic_doc, manifest={}, models=models_doc)",
+   "k": "every_missing or one_missing"
+  },
+  {
+   "name": "verify_roe reports models as given",
+   "file": "src/vibecheck/policy.py",
+   "old": "skipped_roe_checks(roe, tools=tools_doc, licenses=lic_doc, manifest=manifest, models=models_doc)",
+   "new": "skipped_roe_checks(roe, tools=tools_doc, licenses=lic_doc, manifest=manifest, models={})",
+   "k": "every_missing or one_missing"
+  },
+  {
+   "name": "command line prints no note",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            for note in rv_res.skipped:\n",
+   "new": "            for note in ():\n",
+   "k": "prints_the_notes"
+  },
+  {
+   "name": "notes go to stdout",
+   "file": "src/vibecheck/__main__.py",
+   "old": "                print(f\"NOTE: {note}\", file=sys.stderr)",
+   "new": "                print(f\"NOTE: {note}\")",
+   "k": "prints_the_notes"
+  },
+  {
+   "name": "notes printed with --json too",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            for note in rv_res.skipped:\n                print",
+   "new": "        for note in rv_res.skipped:\n            if True:\n                print",
+   "k": "json_carries"
+  }
+ ]
+}
