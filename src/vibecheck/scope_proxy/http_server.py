@@ -24,6 +24,10 @@ _HOP_BY_HOP_HEADERS: frozenset[str] = frozenset({
     "host",
 })
 
+# The largest request body the proxy reads and discards so that the connection stays usable. A longer one is left
+# unread and the connection is closed after the answer.
+MAX_DRAINED_BODY: int = 1024 * 1024
+
 
 class ScopeProxyHttpServer:
     """Real stdlib ThreadingHTTPServer enforcing `ScopeProxy.check_b1_request` on every outbound HTTP request."""
@@ -89,7 +93,36 @@ class ScopeProxyHttpServer:
                 suffix = self.path if self.path.startswith("/") else "/" + self.path
                 return base + suffix
 
+            def _discard_body(self) -> None:
+                """Read the request body and drop it: the proxy forwards none (only S0 reads pass). Left unread, the
+                body is parsed as the next request on a connection that stays open, and closing a socket that still
+                holds it resets the connection on Windows before the client has read the answer. A body whose length
+                is unknown or over the limit is not read; the connection is closed after the answer instead."""
+                lengths = self.headers.get_all("Content-Length") or []
+                if self.headers.get("Transfer-Encoding") is not None or len(lengths) > 1:
+                    self.close_connection = True
+                    return
+                if not lengths:
+                    return
+                declared = lengths[0].strip()
+                if not (declared.isascii() and declared.isdigit()) or int(declared) > MAX_DRAINED_BODY:
+                    self.close_connection = True
+                    return
+                remaining = int(declared)
+                while remaining > 0:
+                    chunk = self.rfile.read(min(remaining, 65536))
+                    if not chunk:               # the client stopped sending: nothing more can follow on this connection
+                        self.close_connection = True
+                        return
+                    remaining -= len(chunk)
+
+            def end_headers(self) -> None:
+                if self.close_connection:
+                    self.send_header("Connection", "close")
+                super().end_headers()
+
             def _handle_any(self) -> None:
+                self._discard_body()
                 target_url = self._resolve_target_url()
                 decision = proxy_engine.check_b1_request(self.command, target_url)
                 if not decision.allowed:

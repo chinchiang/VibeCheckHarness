@@ -453,6 +453,22 @@ class AnchorCountersigner(Protocol):
     # 連不上或逾時 → Z3Unavailable（§6.2 重試）。兩者不可混用：拒簽重試也不會成功
 ```
 
+**`RoeCheck` 的落地**（2026-12-17，`policy.check_roe`；G0b 節點尚未接線）：runtime 的 `RoeCheck` 是 `policy.py` 的 dataclass，欄位為 `result`（與 `roe verify` 相同的 `PolicyResult`）、`outcome`（`VERIFIED`／`VERIFY_FAILED`／`EXPIRED`；結束碼 2、3、6 這類根本沒驗到的情況為 `None`）、`disposition`（`proceed`／`suspend`／`abort`）、`in_window`、`roe_sha256`、`legal_review`（L-2、L-4、L-5、L-6 是否成立）、`allowed_tools_effective`。對應 [02 §1.4](02-methodology.md#14-關卡結果與-run-狀態)：
+
+| 情況 | `outcome` | `disposition` |
+|---|---|---|
+| 驗章失敗，或任何其他規則違反（含 L-2、L-4、L-6、seed manifest；沒驗到也算） | `VERIFY_FAILED`（沒驗到為 `None`） | `abort` |
+| 只有 L-5 | `VERIFY_FAILED` | `suspend` |
+| 只有 ROE 或 `legal_review` 已過期 | `EXPIRED` | `suspend` |
+| 只有尚未生效或不在時間窗內 | `VERIFIED` | `suspend` |
+| 沒有問題 | `VERIFIED` | `proceed` |
+
+- **並存時的優先順序**：abort ＞ L-5 ＞ 已過期 ＞ 等待時間窗。只要有一個會中止的問題，其他會暫停的問題不改變結果。
+- **`legal_review` 在 ROE 效期內到期**不是「已過期」而是規則違反（L-4 要求聲明的效期涵蓋 ROE），所以 `abort`。
+- **L-6 採拒絕**（使用者決定，2026-12-17；與參考驗證器的 `E-L6` 一致）：法務閘門元件未經核可 → `VERIFY_FAILED`／`abort`，不做「從清單移除後繼續」。因此 `allowed_tools_effective` 在 `proceed` 時等於 ROE 的 `allowed_tools`，其餘情況一律為空。[06 §2.1.1](06-security-legal-limitations.md#211-roe-的法務審查聲明legal_reviewg0b-檢查h) 與 [03 §5.2](03-system-architecture.md#52-主狀態圖) 仍寫「移除並記為缺口」，待更正。
+- **`strict=True`**（G0b 的呼叫方式）：`tools.yaml`、`licenses.yaml`、seed manifest、`models.yaml` 四份都必須給，缺任何一份 → `VERIFY_FAILED`／`abort`（§11.13）。`roe verify` 不用 `strict`，行為不變（沒給就略過並列在 `skipped`）。
+
+
 **v0.3 的擴充介面**寫在 §11，與規格放在一起：
 - `ToolResult`、`ToolLocation`、`PackageRef`（`toolresult`；Clusterer 的輸入）：§11.2。
 - `InventoryExtractor`、`FrameworkHit`、`InventoryPart`（adapters；W0 抽取器）：§11.1。

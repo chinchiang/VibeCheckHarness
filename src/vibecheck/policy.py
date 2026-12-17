@@ -6,7 +6,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import unquote, urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -16,7 +16,7 @@ from .config import TOOLKIT_DENYLIST
 from .errors import PolicyDenied, ScopeViolation
 from .keys import crypto, jsonstrict, yamlstrict
 from .keys.formats import url_problem
-from .keys.canonical import signing_payload
+from .keys.canonical import content_hash, signing_payload
 from .keys.registry import (
     MAX_CLOCK_SKEW,
     parse_dt,
@@ -40,6 +40,28 @@ class PolicyResult:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+@dataclass(frozen=True)
+class RoeCheck:
+    """What G0b needs from an ROE verification beyond the CLI's PolicyResult (docs/08 section 3; docs/02 section 1.4):
+    the gate outcome and where the run goes. Signature and rule failures abort; an ROE that is only not yet valid,
+    outside its testing windows, expired, or attested by its own test lead (L-5) suspends the run until it is fixed."""
+    result: PolicyResult
+    outcome: Literal["VERIFIED", "VERIFY_FAILED", "EXPIRED"] | None    # None: nothing was verified (exit code 2, 3 or 6)
+    disposition: Literal["proceed", "suspend", "abort"]
+    in_window: bool = False
+    roe_sha256: str | None = None
+    legal_review: dict[str, bool] | None = None      # L-2, L-4, L-5, L-6: True when the rule holds (None: not reached)
+    allowed_tools_effective: tuple[str, ...] = ()    # the ROE's allowed_tools when the run may proceed, else nothing
+
+
+def _unverified(result: PolicyResult) -> RoeCheck:
+    """A check that stopped before the ROE was verified (bad arguments, a missing file, invalid configuration)."""
+    return RoeCheck(result, None, "abort")
+
+
+G0B_REQUIRED: tuple[str, ...] = ("tools.yaml", "licenses.yaml", "seed manifest", "models.yaml")
 
 
 def window_problems(windows: Any) -> list[str]:
@@ -215,15 +237,44 @@ def verify_roe(
     allow_test_keys: bool = False,
 ) -> PolicyResult:
     """Offline G0b verification of roe.yaml (`vibecheck roe verify`; docs/08 §4.2, T-08)."""
+    return check_roe(
+        roe_path, engagement_path=engagement_path, registry_path=registry_path, toolkit_path=toolkit_path,
+        tools_path=tools_path, licenses_path=licenses_path, seed_manifest_path=seed_manifest_path, models_path=models_path,
+        at=at, check_window=check_window, allow_test_keys=allow_test_keys,
+    ).result
+
+
+def check_roe(
+    roe_path: Path,
+    *,
+    engagement_path: Path,
+    registry_path: Path,
+    toolkit_path: Path,
+    tools_path: Path | None = None,
+    licenses_path: Path | None = None,
+    seed_manifest_path: Path | None = None,
+    models_path: Path | None = None,
+    at: str | None = None,
+    check_window: bool = True,
+    allow_test_keys: bool = False,
+    strict: bool = False,
+) -> RoeCheck:
+    """G0b verification of roe.yaml with the gate outcome (docs/08 section 3). `strict` is how the run's G0b calls it:
+    tools.yaml, licenses.yaml, the seed manifest and models.yaml are then required, because a check skipped for want
+    of its document is a check the run never made (docs/08 section 11.13)."""
     for p in (roe_path, engagement_path, registry_path, toolkit_path):
         if not p.is_file():
-            return PolicyResult(False, (f"file not found: {p}",), 6)
+            return _unverified(PolicyResult(False, (f"file not found: {p}",), 6))
+    if strict:
+        absent = [name for name, given in zip(G0B_REQUIRED, (tools_path, licenses_path, seed_manifest_path, models_path)) if given is None]
+        if absent:
+            return RoeCheck(PolicyResult(False, tuple(f"required for G0b: {name} not given" for name in absent), 5), "VERIFY_FAILED", "abort")
     # tools.yaml, licenses.yaml, the seed manifest and models.yaml are optional, but a path that was given and is not
     # there is not "not given": the checks that read them (E-ROE-TOOLS, L-6, E-ROE-SEED-MANIFEST, E-MODEL-UNKNOWN, ...)
     # would be skipped without a word
     for optional in (tools_path, licenses_path, seed_manifest_path, models_path):
         if optional is not None and not optional.is_file():
-            return PolicyResult(False, (f"file not found: {optional}",), 6)
+            return _unverified(PolicyResult(False, (f"file not found: {optional}",), 6))
 
     try:
         toolkit = yamlstrict.load(toolkit_path.read_text(encoding="utf-8"))
@@ -238,7 +289,7 @@ def verify_roe(
             models_doc = yamlstrict.load(models_path.read_text(encoding="utf-8"))
             validate_record("model-registry", models_doc)
     except (OSError, yamlstrict.StrictYAMLError, RecordInvalid, ValueError) as exc:
-        return PolicyResult(False, (f"config invalid: {exc}",), 3)
+        return _unverified(PolicyResult(False, (f"config invalid: {exc}",), 3))
 
     try:
         registry = yamlstrict.load(registry_path.read_text(encoding="utf-8"))
@@ -248,11 +299,11 @@ def verify_roe(
         roe = yamlstrict.load(roe_path.read_text(encoding="utf-8"))
         validate_record("roe", roe)
     except (OSError, yamlstrict.StrictYAMLError, RecordInvalid, ValueError) as exc:
-        return PolicyResult(False, (f"signed document invalid: {exc}",), 4)
+        return RoeCheck(PolicyResult(False, (f"signed document invalid: {exc}",), 4), "VERIFY_FAILED", "abort")
 
     at_dt = parse_dt(at) if at is not None else dt.datetime.now(dt.timezone.utc)
     if at_dt is None:
-        return PolicyResult(False, (f"invalid --at timestamp: {at!r}",), 2)
+        return _unverified(PolicyResult(False, (f"invalid --at timestamp: {at!r}",), 2))
 
     sig_problems: list[str] = list(registry_problems(registry, toolkit))
     if not allow_test_keys:
@@ -290,10 +341,15 @@ def verify_roe(
         if not signature_ok(registry, payload, sig, at_dt):
             sig_problems.append(f"ROE signature by {sig.get('signer')!r} not valid at {at_dt.isoformat()}")
 
+    roe_sha256 = content_hash(roe)
     if sig_problems:
-        return PolicyResult(False, tuple(sig_problems), 4)
+        return RoeCheck(PolicyResult(False, tuple(sig_problems), 4), "VERIFY_FAILED", "abort", roe_sha256=roe_sha256)
 
     policy_problems: list[str] = []
+    # Problems that suspend the run instead of aborting it (docs/02 section 1.4), by kind; every other one aborts.
+    waiting: list[str] = []       # not yet valid, or outside the testing windows: the ROE is fine, the time is not
+    expired: list[str] = []       # the ROE or its legal review has run out: a new ROE is needed
+    self_attested: list[str] = []  # L-5: the ROE has to be corrected and signed again
     if (roe.get("engagement") or {}).get("id") != engagement.get("engagement_id"):
         policy_problems.append("roe.engagement.id does not match engagement.engagement_id")
 
@@ -307,8 +363,12 @@ def verify_roe(
     nb, na = parse_dt(validity.get("not_before")), parse_dt(validity.get("not_after"))
     if nb is None or na is None or not (nb <= at_dt <= na):
         policy_problems.append("ROE outside validity window (OutsideWindow)")
+        if nb is not None and na is not None:
+            (expired if at_dt > na else waiting).append(policy_problems[-1])
     elif check_window and not _in_roe_windows(at_dt, list(validity.get("windows") or [])):
         policy_problems.append(f"time {at_dt.isoformat()} is outside ROE allowed testing windows (OutsideWindow)")
+        waiting.append(policy_problems[-1])
+    in_window = not waiting and not expired and nb is not None and na is not None
 
     # Legal review (L-1..L-6)
     test_leads = {s.get("person_id") for s in signatories if s.get("role") == "test_lead"}
@@ -316,11 +376,15 @@ def verify_roe(
     consolidated = rc.get("person_id") if engagement.get("assurance_profile") == "lite" and rc.get("acknowledged") is True else None
     if lr_person in test_leads and lr_person != consolidated:
         policy_problems.append(f"legal_review.attested_by ({lr_person!r}) cannot also be test_lead (L-5)")
+        self_attested.append(policy_problems[-1])
     lr_exp = parse_dt(lr.get("expires_at"))
     if lr_exp is None or at_dt > lr_exp:
         policy_problems.append("legal_review has expired (OutsideWindow)")
+        if lr_exp is not None:
+            expired.append(policy_problems[-1])
     scope = lr.get("scope") or {}
-    if scope.get("computer_misuse") is not True or scope.get("privacy") is not True:
+    scope_confirmed = scope.get("computer_misuse") is True and scope.get("privacy") is True
+    if not scope_confirmed:
         policy_problems.append("legal_review.scope must confirm computer_misuse and privacy (L-2)")
 
     dt_decl = engagement.get("data_transfer") or {}
@@ -344,6 +408,7 @@ def verify_roe(
         policy_problems.append(f"ROE denied_modes must include TOOLKIT_DENYLIST {sorted(TOOLKIT_DENYLIST - denied)}")
 
     # L-6: legal-gate component licenses
+    unlicensed: list[str] = []
     if tools_doc is not None and lic_doc is not None:
         lic_by_comp = {c.get("component"): c for c in (lic_doc.get("components") or []) if isinstance(c, dict)}
         for tname in activities.get("allowed_tools") or []:
@@ -352,6 +417,7 @@ def verify_roe(
                 lentry = lic_by_comp.get(tspec.get("license_ref"))
                 if isinstance(lentry, dict) and lentry.get("status") == "法務閘門" and scope.get("component_licenses") is not True:
                     policy_problems.append(f"tool {tname!r} uses legal-gate component {tspec.get('license_ref')!r} but legal_review.scope.component_licenses is not true (L-6)")
+                    unlicensed.append(tname)
 
     # Target hosts & DB scope vs exclusions
     excl_hosts = list((roe.get("exclusions") or {}).get("hosts") or [])
@@ -400,10 +466,35 @@ def verify_roe(
         policy_problems.append(f"roe data_handling.retention_days ({dh_ret}) exceeds engagement ({eng_ret})")
 
     # The reference validator's ROE rules that these documents decide (#232)
-    policy_problems.extend(roe_rules.roe_problems(roe, engagement, toolkit, registry, tools_doc, manifest=manifest, models=models_doc))
+    rule_problems = roe_rules.roe_problems(roe, engagement, toolkit, registry, tools_doc, manifest=manifest, models=models_doc)
+    policy_problems.extend(rule_problems)
 
     skipped = skipped_roe_checks(roe, tools=tools_doc, licenses=lic_doc, manifest=manifest, models=models_doc)
-    return PolicyResult(not policy_problems, tuple(policy_problems), 0 if not policy_problems else 5, skipped)
+    result = PolicyResult(not policy_problems, tuple(policy_problems), 0 if not policy_problems else 5, skipped)
+
+    # Where the run goes. One problem that aborts outweighs any number that suspend; among those, the order is the
+    # outcome the gate record carries: L-5 is a failed verification, an expiry is EXPIRED, a wait is still VERIFIED.
+    outcome: Literal["VERIFIED", "VERIFY_FAILED", "EXPIRED"]
+    disposition: Literal["proceed", "suspend", "abort"]
+    if len(policy_problems) > len(waiting) + len(expired) + len(self_attested):
+        outcome, disposition = "VERIFY_FAILED", "abort"
+    elif self_attested:
+        outcome, disposition = "VERIFY_FAILED", "suspend"
+    elif expired:
+        outcome, disposition = "EXPIRED", "suspend"
+    elif waiting:
+        outcome, disposition = "VERIFIED", "suspend"
+    else:
+        outcome, disposition = "VERIFIED", "proceed"
+    legal_review = {
+        "L-2": scope_confirmed,
+        "L-4": not any(problem.endswith("(E-L4)") for problem in rule_problems),
+        "L-5": not self_attested,
+        "L-6": not unlicensed,
+    }
+    allowed = activities.get("allowed_tools") or []
+    effective = tuple(str(tool) for tool in allowed) if disposition == "proceed" else ()
+    return RoeCheck(result, outcome, disposition, in_window, roe_sha256, legal_review, effective)
 
 
 def resolve_target(roe: dict[str, Any], url: str) -> dict[str, Any]:
