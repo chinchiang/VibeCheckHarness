@@ -408,6 +408,8 @@ def main(argv: list[str] | None = None) -> int:
     roe_ver.add_argument("--toolkit", type=Path, required=True)
     roe_ver.add_argument("--tools", dest="tools_path", type=Path, default=None)
     roe_ver.add_argument("--licenses", dest="licenses_path", type=Path, default=None)
+    roe_ver.add_argument("--seed-manifest", dest="seed_manifest_path", type=Path, default=None)
+    roe_ver.add_argument("--models", dest="models_path", type=Path, default=None)
     roe_ver.add_argument("--at", default=None)
     roe_ver.add_argument("--allow-test-keys", action="store_true")
     roe_ver.add_argument("--json", dest="as_json", action="store_true")
@@ -1373,6 +1375,8 @@ def main(argv: list[str] | None = None) -> int:
             toolkit_path=args.toolkit,
             tools_path=args.tools_path,
             licenses_path=args.licenses_path,
+            seed_manifest_path=args.seed_manifest_path,
+            models_path=args.models_path,
             at=args.at,
             check_window=True,
             allow_test_keys=args.allow_test_keys,

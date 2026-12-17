@@ -186,6 +186,8 @@ def verify_roe(
     toolkit_path: Path,
     tools_path: Path | None = None,
     licenses_path: Path | None = None,
+    seed_manifest_path: Path | None = None,
+    models_path: Path | None = None,
     at: str | None = None,
     check_window: bool = True,
     allow_test_keys: bool = False,
@@ -194,9 +196,10 @@ def verify_roe(
     for p in (roe_path, engagement_path, registry_path, toolkit_path):
         if not p.is_file():
             return PolicyResult(False, (f"file not found: {p}",), 6)
-    # tools.yaml and licenses.yaml are optional, but a path that was given and is not there is not "not given":
-    # the checks that read them (E-ROE-TOOLS, L-6) would be skipped without a word
-    for optional in (tools_path, licenses_path):
+    # tools.yaml, licenses.yaml, the seed manifest and models.yaml are optional, but a path that was given and is not
+    # there is not "not given": the checks that read them (E-ROE-TOOLS, L-6, E-ROE-SEED-MANIFEST, E-MODEL-UNKNOWN, ...)
+    # would be skipped without a word
+    for optional in (tools_path, licenses_path, seed_manifest_path, models_path):
         if optional is not None and not optional.is_file():
             return PolicyResult(False, (f"file not found: {optional}",), 6)
 
@@ -205,6 +208,13 @@ def verify_roe(
         validate_record("toolkit-config", toolkit)
         tools_doc = yamlstrict.load(tools_path.read_text(encoding="utf-8")) if tools_path is not None else None
         lic_doc = yamlstrict.load(licenses_path.read_text(encoding="utf-8")) if licenses_path is not None else None
+        manifest = models_doc = None
+        if seed_manifest_path is not None:
+            manifest = yamlstrict.load(seed_manifest_path.read_text(encoding="utf-8"))
+            validate_record("seed-manifest", manifest)
+        if models_path is not None:
+            models_doc = yamlstrict.load(models_path.read_text(encoding="utf-8"))
+            validate_record("model-registry", models_doc)
     except (OSError, yamlstrict.StrictYAMLError, RecordInvalid, ValueError) as exc:
         return PolicyResult(False, (f"config invalid: {exc}",), 3)
 
@@ -368,7 +378,7 @@ def verify_roe(
         policy_problems.append(f"roe data_handling.retention_days ({dh_ret}) exceeds engagement ({eng_ret})")
 
     # The reference validator's ROE rules that these documents decide (#232)
-    policy_problems.extend(roe_rules.roe_problems(roe, engagement, toolkit, registry, tools_doc))
+    policy_problems.extend(roe_rules.roe_problems(roe, engagement, toolkit, registry, tools_doc, manifest=manifest, models=models_doc))
 
     return PolicyResult(not policy_problems, tuple(policy_problems), 0 if not policy_problems else 5)
 
