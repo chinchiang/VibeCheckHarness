@@ -1,0 +1,61 @@
+{
+ "tests": "tests/test_scope_proxy_request_body.py",
+ "mutations": [
+  {
+   "name": "the body is not read",
+   "file": "src/vibecheck/scope_proxy/http_server.py",
+   "old": "                self._discard_body()\n                target_url",
+   "new": "                target_url",
+   "k": "refused_request_with or several_refused or allowed_request_with or at_the_limit"
+  },
+  {
+   "name": "a chunked body keeps the connection open",
+   "file": "src/vibecheck/scope_proxy/http_server.py",
+   "old": "if self.headers.get(\"Transfer-Encoding\") is not None or len(lengths) > 1:",
+   "new": "if len(lengths) > 1:",
+   "k": "length_is_unknown"
+  },
+  {
+   "name": "a malformed length keeps the connection open",
+   "file": "src/vibecheck/scope_proxy/http_server.py",
+   "old": "if not (declared.isascii() and declared.isdigit()) or int(declared) > MAX_DRAINED_BODY:",
+   "new": "if declared.isdigit() and int(declared) > MAX_DRAINED_BODY:",
+   "k": "length_is_unknown"
+  },
+  {
+   "name": "a body over the limit is read",
+   "file": "src/vibecheck/scope_proxy/http_server.py",
+   "old": "or int(declared) > MAX_DRAINED_BODY:",
+   "new": "or int(declared) > MAX_DRAINED_BODY * 2:",
+   "k": "at_the_limit"
+  },
+  {
+   "name": "a body at the limit is refused",
+   "file": "src/vibecheck/scope_proxy/http_server.py",
+   "old": "or int(declared) > MAX_DRAINED_BODY:",
+   "new": "or int(declared) >= MAX_DRAINED_BODY:",
+   "k": "at_the_limit"
+  },
+  {
+   "name": "only the first chunk of the body is read",
+   "file": "src/vibecheck/scope_proxy/http_server.py",
+   "old": "                    remaining -= len(chunk)",
+   "new": "                    remaining = 0",
+   "k": "several_refused or at_the_limit"
+  },
+  {
+   "name": "a closing connection is not announced",
+   "file": "src/vibecheck/scope_proxy/http_server.py",
+   "old": "                if self.close_connection:\n                    self.send_header(\"Connection\", \"close\")",
+   "new": "                if False:\n                    self.send_header(\"Connection\", \"close\")",
+   "k": "length_is_unknown"
+  },
+  {
+   "name": "every answer closes the connection",
+   "file": "src/vibecheck/scope_proxy/http_server.py",
+   "old": "                if self.close_connection:\n                    self.send_header(\"Connection\", \"close\")",
+   "new": "                self.close_connection = True\n                if self.close_connection:\n                    self.send_header(\"Connection\", \"close\")",
+   "k": "without_a_body or refused_request_with"
+  }
+ ]
+}

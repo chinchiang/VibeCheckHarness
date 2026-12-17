@@ -4,6 +4,14 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：scope proxy 回應前先讀完請求本文（2026-12-17）
+
+- **問題**：`ScopeProxyHttpServer` 拒絕請求時直接回 403，沒有讀取請求本文。連線保持開啟時，未讀的本文會被當成下一個請求的開頭，下一個請求每次都解析失敗；用戶端要求關閉連線時，伺服器關閉仍有未讀資料的 socket，在 Windows 上會重設連線，用戶端可能讀不到 403（CI 上 `test_scope_proxy_http_server_forwards_s0_and_blocks_out_of_scope_and_non_s0` 偶發 `WinError 10053`）。
+- **修正**：處理請求前先讀完並丟棄本文（proxy 本來就不轉送本文，只放行 S0 讀取）。上限 `MAX_DRAINED_BODY`（1 MiB）；超過上限、`Content-Length` 不是單一的非負整數，或有 `Transfer-Encoding` 時不讀，回應帶 `Connection: close` 並在回應後關閉連線，殘留的位元組不會被當成請求。
+- **不變的部分**：放行與拒絕的判斷、回應內容都不變。
+- **限制**：Windows 的重設與時序有關，本機無法重現；確定性的回歸測試是「同一條連線上的下一個請求仍正常」。
+- **測試**：新增 `tests/test_scope_proxy_request_body.py` 與 `tests/mutations/scope_proxy_request_body.json`。
+
 ## 執行期：`policy.check_roe` 與 `RoeCheck`（G0b 接線的第 1 步，2026-12-17）
 
 - **問題**：`verify_roe` 只回傳問題字串與結束碼，而且選用文件沒給就略過。G0b 節點需要的是關卡結果與 run 的去向（02 §1.4），以及一個不略過任何檢查的呼叫方式（08 §11.13）。
