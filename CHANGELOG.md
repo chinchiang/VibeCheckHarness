@@ -4,6 +4,18 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：G0b 的關卡紀錄與 `gate verify --gate G0b`（G0b 接線的第 2 步，2026-12-17）
+
+- **問題**：`policy.check_roe` 沒有任何呼叫者；計畫含 B 階段的 run 沒有辦法留下 G0b 的關卡紀錄，`config_refs.seed_manifest` 永遠是「尚未產生」（#238）。
+- **新增**：`gates.verify_g0b` 與 `vibecheck gate verify --gate G0b`（不帶 `--gate` 仍是 G0a）。以 `check_roe(strict=True)` 的結果寫 G0b GateRecord、`roe_verified`／`roe_verify_failed`、`gate_decision` 與錨點，並寫 run 的 `roe_ref`。
+- **run 的去向**：`VERIFIED` 且在時間窗內 → 繼續；`VERIFIED` 但未生效或在時間窗外、`EXPIRED`、只有 L-5 → `SUSPENDED`；其他 `VERIFY_FAILED` → `ABORTED`（含 `run_end` 錨點）。CLI 結束碼：繼續為 0；`VERIFIED` 但暫停為 5；`VERIFY_FAILED`／`EXPIRED` 為 4；無法進行為 3。
+- **seed manifest**：結果是 `VERIFIED` 才釘住（`{path, sha256}`）；缺少、不符 schema、與 ROE 簽的雜湊不同 → `VERIFY_FAILED`／`ABORTED`，不釘住。已釘住的 run 再次驗證時，雜湊不同 → `ABORTED`。
+- **參考驗證器的行為變更**（`E-RUN-CONFIG`）：seed manifest 的「產生節點已完成」由「有任何 G0b 紀錄」改為「有 `VERIFIED` 的 G0b 紀錄」（比照 G1 只算 `APPROVED`）。之前 G0b 失敗而沒有釘住 seed manifest 的 run 會被判為不合法，與 08 §11.13 的「失敗時不釘住」衝突。標為「不適用」的 run 有任何 G0b 紀錄仍是錯誤。`runs.artifacts.producer_finished` 同步修改。不改 `rule_version`（不是裁決語意）。
+- **不變的部分**：`run start` 的圖沒有變更（還沒有 G0b 節點）；gate-record schema 與範例 bundle 沒有變更。
+- **尚未做**：`SUSPENDED` 之後帶簽章的 resume 與重驗、`B0_ownership_verify`、`E-SEED-SIDE-EFFECT`（#236）、GateRecord 的允許工具清單欄位。
+- **文件**：08 §3「G0b 的落地」、§11.13。
+- **測試**：新增 `tests/test_g0b_gate_writer.py` 與 `tests/mutations/g0b_gate_writer.json`。
+
 ## 執行期：scope proxy 回應前先讀完請求本文（2026-12-17）
 
 - **問題**：`ScopeProxyHttpServer` 拒絕請求時直接回 403，沒有讀取請求本文。連線保持開啟時，未讀的本文會被當成下一個請求的開頭，下一個請求每次都解析失敗；用戶端要求關閉連線時，伺服器關閉仍有未讀資料的 socket，在 Windows 上會重設連線，用戶端可能讀不到 403（CI 上 `test_scope_proxy_http_server_forwards_s0_and_blocks_out_of_scope_and_non_s0` 偶發 `WinError 10053`）。

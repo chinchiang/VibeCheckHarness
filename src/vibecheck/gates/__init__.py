@@ -2,8 +2,8 @@
 """Gate records and their gate_decision events (docs/02 section 1.4, docs/03 section 5; issue #111).
 
 G0a is a system verification: the Gate Service checks every signature of engagement.yaml against the key registry and
-records the result (signatures [], signer_results, E-GATE-G0-VERIFY). G1 is decided by people: its approvers sign the
-record. Each decision is a gate_decision event that pins the record's content hash (E-AUDIT-GATE), and an anchor
+records the result (signatures [], signer_results, E-GATE-G0-VERIFY). G0b is the same kind of verification of roe.yaml at the entry of the B stage (policy.check_roe gives the verdict; a
+run that cannot go on is suspended or aborted there). G1 is decided by people: its approvers sign the record. Each decision is a gate_decision event that pins the record's content hash (E-AUDIT-GATE), and an anchor
 follows it right away. The keys and the anchor counter are injected by the caller.
 """
 
@@ -37,7 +37,7 @@ from .service import (
     sort_presentation_items,
 )
 from .decide import decide_gate
-from .writer import Approver, decide_g1, verify_g0a
+from .writer import Approver, decide_g1, verify_g0a, verify_g0b
 
 __all__ = [
     "Approver",
@@ -68,5 +68,6 @@ __all__ = [
     "sort_presentation_items",
     "validate_decisions",
     "verify_g0a",
+    "verify_g0b",
     "verify_g5_gate_record",
 ]

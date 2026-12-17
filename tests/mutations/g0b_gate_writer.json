@@ -1,0 +1,320 @@
+{
+ "tests": "tests/test_g0b_gate_writer.py",
+ "mutations": [
+  {
+   "name": "EXPIRED decision accept",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "\"EXPIRED\": \"needs_info\"}",
+   "new": "\"EXPIRED\": \"accept\"}",
+   "k": "expired"
+  },
+  {
+   "name": "VERIFY_FAILED decision accept",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "\"VERIFY_FAILED\": \"reject\", \"EXPIRED\"",
+   "new": "\"VERIFY_FAILED\": \"accept\", \"EXPIRED\"",
+   "k": "rule_violation"
+  },
+  {
+   "name": "suspend aborts",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "G0B_STATUS = {\"suspend\": \"SUSPENDED\", \"abort\": \"ABORTED\"}",
+   "new": "G0B_STATUS = {\"suspend\": \"ABORTED\", \"abort\": \"ABORTED\"}",
+   "k": "outside_the_testing_window or expired or l5"
+  },
+  {
+   "name": "abort suspends",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "G0B_STATUS = {\"suspend\": \"SUSPENDED\", \"abort\": \"ABORTED\"}",
+   "new": "G0B_STATUS = {\"suspend\": \"SUSPENDED\", \"abort\": \"SUSPENDED\"}",
+   "k": "rule_violation"
+  },
+  {
+   "name": "unreadable document has no reason",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        return None, f\"{path.name} cannot be read: {exc}\"",
+   "new": "        return None, None",
+   "k": "does_not_fit_its_schema"
+  },
+  {
+   "name": "seed manifest schema not checked",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "_readable(base / SEED_MANIFEST, \"seed-manifest\")",
+   "new": "_readable(base / SEED_MANIFEST, None)",
+   "k": "does_not_fit_its_schema"
+  },
+  {
+   "name": "white-box run not refused",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if seed_ref.get(\"state\") == \"not_applicable\":\n        raise ValueError(f\"run {rid} has no B stage",
+   "new": "    if False:\n        raise ValueError(f\"run {rid} has no B stage",
+   "k": "white_box_run_has_no_g0b"
+  },
+  {
+   "name": "status not checked",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if record[\"status\"] != \"RUNNING\":",
+   "new": "    if False:",
+   "k": "while_the_run_is_running"
+  },
+  {
+   "name": "G0a not required",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if not g0a or g0a[-1][\"outcome\"] != \"VERIFIED\":",
+   "new": "    if False:",
+   "k": "needs_a_verified_g0a"
+  },
+  {
+   "name": "first G0a counts instead of last",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "g0a[-1][\"outcome\"] != \"VERIFIED\"",
+   "new": "g0a[0][\"outcome\"] != \"VERIFIED\"",
+   "k": "did_not_fail_since"
+  },
+  {
+   "name": "pinned tools not required",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "for key in (\"tools\", \"models\")}",
+   "new": "for key in (\"models\", \"models\")}",
+   "k": "run_init_pinned"
+  },
+  {
+   "name": "not strict",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "allow_test_keys=allow_test_keys, strict=True)",
+   "new": "allow_test_keys=allow_test_keys, strict=False)",
+   "k": "without_a_seed_manifest or without_licenses"
+  },
+  {
+   "name": "licenses not passed",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "licenses_path=licenses_path,",
+   "new": "licenses_path=base / \"licenses.yaml\",",
+   "k": "without_licenses"
+  },
+  {
+   "name": "seed manifest not passed to the check",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        seed_manifest_path=seed_path, models_path",
+   "new": "        seed_manifest_path=None, models_path",
+   "k": "another_engagement or inside_its_window"
+  },
+  {
+   "name": "verification time ignored",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "models_path=pinned[\"models\"], at=at,",
+   "new": "models_path=pinned[\"models\"], at=None,",
+   "k": "inside_its_window"
+  },
+  {
+   "name": "pinned manifest not compared",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if outcome == \"VERIFIED\" and \"sha256\" in seed_ref and seed_ref[\"sha256\"] != seed_sha:",
+   "new": "    if False:",
+   "k": "changed_after_it_was_pinned"
+  },
+  {
+   "name": "reasons dropped",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    results[0][\"reason\"] = \"; \".join(problems) or None",
+   "new": "    results[0][\"reason\"] = None",
+   "k": "rule_violation or outside_the_testing_window"
+  },
+  {
+   "name": "signer ok always true",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "\"ok\": ok, \"reason\": None}\n               for sig, ok in zip(signatures, oks)]",
+   "new": "\"ok\": True, \"reason\": None}\n               for sig, ok in zip(signatures, oks)]",
+   "k": "does_not_verify"
+  },
+  {
+   "name": "verification numbering fixed",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    nth = 1 + sum(1 for g in record[\"gate_records\"] if g[\"gate\"] == \"G0b\")",
+   "new": "    nth = 1",
+   "k": "second_verification"
+  },
+  {
+   "name": "roe_verified on failure",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if outcome == \"VERIFIED\":\n        writer.append(\"roe_verified\"",
+   "new": "    if True:\n        writer.append(\"roe_verified\"",
+   "k": "rule_violation or expired"
+  },
+  {
+   "name": "approvers are not all the ROE signatories",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "                      for s in roe[\"signatories\"]],",
+   "new": "                      for s in roe[\"signatories\"][:1]],",
+   "k": "inside_its_window"
+  },
+  {
+   "name": "artifact kind engagement",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "\"artifact\": {\"kind\": \"roe\", \"sha256\": subject}",
+   "new": "\"artifact\": {\"kind\": \"engagement\", \"sha256\": subject}",
+   "k": "inside_its_window"
+  },
+  {
+   "name": "roe_ref not written",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    record[\"roe_ref\"] = subject\n",
+   "new": "    record[\"roe_ref\"] = None\n",
+   "k": "inside_its_window or expired"
+  },
+  {
+   "name": "seed manifest pinned on any outcome",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if outcome == \"VERIFIED\" and seed_sha is not None:",
+   "new": "    if seed_sha is not None:",
+   "k": "expired or rule_violation or l5"
+  },
+  {
+   "name": "seed manifest pinned only when proceeding",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if outcome == \"VERIFIED\" and seed_sha is not None:",
+   "new": "    if disposition == \"proceed\" and seed_sha is not None:",
+   "k": "outside_the_testing_window"
+  },
+  {
+   "name": "seed manifest never pinned",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if outcome == \"VERIFIED\" and seed_sha is not None:",
+   "new": "    if False:",
+   "k": "inside_its_window"
+  },
+  {
+   "name": "no status change",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if disposition == \"proceed\":\n        return gate_record",
+   "new": "    if True:\n        return gate_record",
+   "k": "rule_violation or outside_the_testing_window"
+  },
+  {
+   "name": "suspended run keeps running in the record",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    record[\"status\"], record[\"status_reason\"] = status, \"; \".join(problems)",
+   "new": "    record[\"status_reason\"] = \"; \".join(problems)",
+   "k": "outside_the_testing_window or rule_violation"
+  },
+  {
+   "name": "status reason dropped",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    record[\"status\"], record[\"status_reason\"] = status, \"; \".join(problems)",
+   "new": "    record[\"status\"], record[\"status_reason\"] = status, None",
+   "k": "outside_the_testing_window or rule_violation"
+  },
+  {
+   "name": "aborted run keeps its node",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if status == \"ABORTED\":\n        record[\"current_node\"] = None",
+   "new": "    if False:\n        record[\"current_node\"] = None",
+   "k": "rule_violation"
+  },
+  {
+   "name": "suspended run loses its node",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if status == \"ABORTED\":\n        record[\"current_node\"] = None",
+   "new": "    if True:\n        record[\"current_node\"] = None",
+   "k": "outside_the_testing_window or l5"
+  },
+  {
+   "name": "suspension anchored as run_end",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "reason=\"run_end\" if status == \"ABORTED\" else \"run_suspended\"))",
+   "new": "reason=\"run_end\"))",
+   "k": "outside_the_testing_window"
+  },
+  {
+   "name": "abort anchored as run_suspended",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "reason=\"run_end\" if status == \"ABORTED\" else \"run_suspended\"))",
+   "new": "reason=\"run_suspended\"))",
+   "k": "rule_violation"
+  },
+  {
+   "name": "status change from a fixed status",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "payload={\"from\": record[\"status\"], \"to\": status})",
+   "new": "payload={\"from\": \"WAITING_GATE\", \"to\": status})",
+   "k": "outside_the_testing_window or rule_violation"
+  },
+  {
+   "name": "test-only Z3 key not refused",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    _refuse_test_keys(allow_test_keys, **_local_key(countersigner))\n    rid = record[\"run_id\"]\n    seed_ref",
+   "new": "    rid = record[\"run_id\"]\n    seed_ref",
+   "k": "published_z3_key"
+  },
+  {
+   "name": "runtime: any G0b finishes the producer",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "any(g.get(\"outcome\") == \"VERIFIED\" for g in _gates(record, \"G0b\"))",
+   "new": "bool(_gates(record, \"G0b\"))",
+   "k": "did_not_verify or rule_violation"
+  },
+  {
+   "name": "runtime: G0b never finishes the producer",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "any(g.get(\"outcome\") == \"VERIFIED\" for g in _gates(record, \"G0b\"))",
+   "new": "False",
+   "k": "without_a_pinned"
+  },
+  {
+   "name": "runtime: later gates no longer count",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "            or bool(_gates(record, \"G3\", \"G4\", \"G5\")) or bool(record.get(\"jobs\")))",
+   "new": "            or bool(record.get(\"jobs\")))",
+   "k": "later_gate"
+  },
+  {
+   "name": "runtime: failed G0b is not black-box content",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "(producer_finished(record, key) or _gates(record, \"G0b\")):",
+   "new": "producer_finished(record, key):",
+   "k": "black_box_content"
+  },
+  {
+   "name": "validator: any G0b finishes the producer",
+   "file": "tools/vchlib/checks_runs.py",
+   "old": "    g0b = any(g.data.get(\"outcome\") == \"VERIFIED\" for g in c.ix.gate_records(rid, \"G0b\"))",
+   "new": "    g0b = bool(c.ix.gate_records(rid, \"G0b\"))",
+   "k": "without_a_seed_manifest or rule_violation"
+  },
+  {
+   "name": "validator: G0b never finishes the producer",
+   "file": "tools/vchlib/checks_runs.py",
+   "old": "    g0b = any(g.data.get(\"outcome\") == \"VERIFIED\" for g in c.ix.gate_records(rid, \"G0b\"))",
+   "new": "    g0b = False",
+   "k": "validator_wants"
+  },
+  {
+   "name": "validator: G0b is not black-box content",
+   "file": "tools/vchlib/checks_runs.py",
+   "old": "    black = later or bool(c.ix.gate_records(rid, \"G0b\"))",
+   "new": "    black = later",
+   "k": "validator_takes_any_g0b"
+  },
+  {
+   "name": "cli: --gate ignored",
+   "file": "src/vibecheck/__main__.py",
+   "old": "verify = verify_g0b if args.gate_name == \"G0b\" else verify_g0a",
+   "new": "verify = verify_g0a",
+   "k": "cli_verifies_g0b"
+  },
+  {
+   "name": "cli: --gate defaults to G0b",
+   "file": "src/vibecheck/__main__.py",
+   "old": "choices=[\"G0a\", \"G0b\"], default=\"G0a\"",
+   "new": "choices=[\"G0a\", \"G0b\"], default=\"G0b\"",
+   "k": "cli_verifies_g0b"
+  },
+  {
+   "name": "cli: suspended run exits 0",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            if args.action == \"verify\" and record[\"status\"] != \"RUNNING\":",
+   "new": "            if False:",
+   "k": "cli_exits_5"
+  }
+ ]
+}

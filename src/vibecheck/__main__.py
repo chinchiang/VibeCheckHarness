@@ -214,14 +214,17 @@ def main(argv: list[str] | None = None) -> int:
     g_list.add_argument("--run", dest="run_path", type=Path, required=True)
     g_list.add_argument("--json", dest="as_json", action="store_true")
 
-    g_ver = gate.add_parser("verify", help="verify G0a on a run's engagement")
+    g_ver = gate.add_parser("verify", help="verify G0a on a run's engagement, or G0b on its ROE")
+    g_ver.add_argument("--gate", dest="gate_name", choices=["G0a", "G0b"], default="G0a",
+                       help="gate to verify (default: G0a); G0b reads roe.yaml, seed-manifest.yaml and licenses.yaml "
+                            "from the run's configuration directory")
     g_ver.add_argument("--root", type=Path, required=True)
     g_ver.add_argument("--run", dest="run_path", type=Path, required=True)
     g_ver.add_argument("--audit-log", type=Path, required=True)
     g_ver.add_argument("--z3-key", type=Path, required=True)
     g_ver.add_argument("--anchor-state", type=Path, required=True)
     g_ver.add_argument("--gate-record-id", required=True)
-    g_ver.add_argument("--out", type=Path, required=True, help="output path for the G0a gate-record JSON")
+    g_ver.add_argument("--out", type=Path, required=True, help="output path for the gate-record JSON")
     g_ver.add_argument("--at", help="ISO 8601 timestamp (default: now)")
     g_ver.add_argument("--allow-test-keys", action="store_true")
 
@@ -876,7 +879,7 @@ def main(argv: list[str] | None = None) -> int:
         from datetime import datetime, timezone
 
         from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
-        from .gates import Approver, decide_g1, decide_gate, verify_g0a
+        from .gates import Approver, decide_g1, decide_gate, verify_g0a, verify_g0b
         from .keys import jsonstrict, yamlstrict
         from .keys.registry import parse_dt
         from .keys.yamlstrict import StrictYAMLError
@@ -894,8 +897,9 @@ def main(argv: list[str] | None = None) -> int:
                                  data_class=record["data_class"])
             z3 = LocalCountersigner(args.anchor_state, z3_key)
             if args.action == "verify":
-                gate_rec = verify_g0a(args.root, writer, record, gate_record_id=args.gate_record_id, opened_at=at, at=at,
-                                      countersigner=z3, allow_test_keys=args.allow_test_keys)
+                verify = verify_g0b if args.gate_name == "G0b" else verify_g0a
+                gate_rec = verify(args.root, writer, record, gate_record_id=args.gate_record_id, opened_at=at, at=at,
+                                  countersigner=z3, allow_test_keys=args.allow_test_keys)
             else:
                 approvers = []
                 for spec in args.approver:
@@ -924,6 +928,10 @@ def main(argv: list[str] | None = None) -> int:
             write_run(args.run_path, record)
             if args.action == "verify" and gate_rec["outcome"] != "VERIFIED":
                 return 4
+            if args.action == "verify" and record["status"] != "RUNNING":
+                # G0b VERIFIED outside the ROE's validity or testing windows: the run is SUSPENDED (docs/02 section 1.4)
+                print(f"vibecheck: run {record['run_id']} is {record['status']}: {record['status_reason']}", file=sys.stderr)
+                return 5
         except (StrictYAMLError, RecordInvalid, ValueError) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 3

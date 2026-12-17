@@ -453,7 +453,7 @@ class AnchorCountersigner(Protocol):
     # 連不上或逾時 → Z3Unavailable（§6.2 重試）。兩者不可混用：拒簽重試也不會成功
 ```
 
-**`RoeCheck` 的落地**（2026-12-17，`policy.check_roe`；G0b 節點尚未接線）：runtime 的 `RoeCheck` 是 `policy.py` 的 dataclass，欄位為 `result`（與 `roe verify` 相同的 `PolicyResult`）、`outcome`（`VERIFIED`／`VERIFY_FAILED`／`EXPIRED`；結束碼 2、3、6 這類根本沒驗到的情況為 `None`）、`disposition`（`proceed`／`suspend`／`abort`）、`in_window`、`roe_sha256`、`legal_review`（L-2、L-4、L-5、L-6 是否成立）、`allowed_tools_effective`。對應 [02 §1.4](02-methodology.md#14-關卡結果與-run-狀態)：
+**`RoeCheck` 的落地**（2026-12-17，`policy.check_roe`；由 `gates.verify_g0b` 呼叫，見下方「G0b 的落地」；`run start` 的圖尚未接線）：runtime 的 `RoeCheck` 是 `policy.py` 的 dataclass，欄位為 `result`（與 `roe verify` 相同的 `PolicyResult`）、`outcome`（`VERIFIED`／`VERIFY_FAILED`／`EXPIRED`；結束碼 2、3、6 這類根本沒驗到的情況為 `None`）、`disposition`（`proceed`／`suspend`／`abort`）、`in_window`、`roe_sha256`、`legal_review`（L-2、L-4、L-5、L-6 是否成立）、`allowed_tools_effective`。對應 [02 §1.4](02-methodology.md#14-關卡結果與-run-狀態)：
 
 | 情況 | `outcome` | `disposition` |
 |---|---|---|
@@ -467,6 +467,18 @@ class AnchorCountersigner(Protocol):
 - **`legal_review` 在 ROE 效期內到期**不是「已過期」而是規則違反（L-4 要求聲明的效期涵蓋 ROE），所以 `abort`。
 - **L-6 採拒絕**（使用者決定，2026-12-17；與參考驗證器的 `E-L6` 一致）：法務閘門元件未經核可 → `VERIFY_FAILED`／`abort`，不做「從清單移除後繼續」。因此 `allowed_tools_effective` 在 `proceed` 時等於 ROE 的 `allowed_tools`，其餘情況一律為空。[06 §2.1.1](06-security-legal-limitations.md#211-roe-的法務審查聲明legal_reviewg0b-檢查h) 與 [03 §5.2](03-system-architecture.md#52-主狀態圖) 仍寫「移除並記為缺口」，待更正。
 - **`strict=True`**（G0b 的呼叫方式）：`tools.yaml`、`licenses.yaml`、seed manifest、`models.yaml` 四份都必須給，缺任何一份 → `VERIFY_FAILED`／`abort`（§11.13）。`roe verify` 不用 `strict`，行為不變（沒給就略過並列在 `skipped`）。
+
+**G0b 的落地**（2026-12-17，`gates.verify_g0b`；`vibecheck gate verify --gate G0b`，#238）：逐步指令的 G0b。`run start` 的圖（`build_m1_graph`）還沒有這個節點。
+
+- **輸入**：全部來自 run 的設定目錄（`config_refs` 指到的那一個）：`roe.yaml`、`seed-manifest.yaml`、`licenses.yaml`、`engagement.yaml`、`key-registry.yaml`、`toolkit.yaml`；`tools.yaml` 與 `models.yaml` 用 `run_init` 釘住的參照（讀取時重算雜湊，§11.13），不接受另外傳入的路徑。
+- **前置條件**（不符就拒絕，什麼都不寫；CLI 結束碼 3）：run 的計畫含 B 階段、狀態是 `RUNNING`、最後一次 G0a 是 `VERIFIED`、`roe.yaml` 存在且有簽章、三份已簽章文件符合 schema、釘住的 `tools.yaml`／`models.yaml` 雜湊相符。
+- **結果**取自 `check_roe(strict=True)`。seed manifest 或 `licenses.yaml` 讀不到、不符 schema 時視同沒給（`VERIFY_FAILED`／`abort`），理由寫進紀錄。
+- **GateRecord**：`artifact.kind: roe`、`approvers` 為 ROE 的 `signatories`、`signatures: []`、`verification.signer_results` 為 ROE 每個簽章在 `issued_at` 的驗證結果（與參考驗證器的 `E-GATE-G0-VERIFY` 算法相同）；`check_roe` 找到的問題寫在第一筆的 `reason`（`VERIFIED` 但在時間窗外也寫，即 02 §1.4 的「另記」）。`decisions[0].decision`：`VERIFIED` → `accept`、`VERIFY_FAILED` → `reject`、`EXPIRED` → `needs_info`（沒有人做決定，`E-GATE-OUTCOME`）。
+- **稽核事件**：`key_registry_loaded`、`roe_verified`（`VERIFIED`）或 `roe_verify_failed`（其他）、`gate_decision`＋錨點；run 不能繼續時接著 `run_status_changed`＋錨點（`ABORTED` 為 `run_end` 錨點，`SUSPENDED` 為 `run_suspended`）。
+- **run 紀錄**：一律寫 `roe_ref`。**結果是 `VERIFIED` 就釘住 seed manifest**（含時間窗外而 `SUSPENDED` 的情況：ROE 已驗過，resume 時要對照的就是這一份）；`VERIFY_FAILED` 與 `EXPIRED` 不釘住。`suspend` → `SUSPENDED`、`abort` → `ABORTED`，`status_reason` 為理由。
+- **再次驗證**：run 已釘住 seed manifest 時，重新載入的那一份雜湊必須相同，不同 → `VERIFY_FAILED`／`ABORTED`（§11.13）。ROE 自己也簽了 `db_access.seed_manifest_sha256`，所以這條規則實際擋下的是「換了一份新簽署的 ROE，同時換了 seed manifest」。
+- **CLI 結束碼**：`VERIFIED` 且 run 繼續 → 0；`VERIFIED` 但 run `SUSPENDED` → 5；`VERIFY_FAILED`／`EXPIRED` → 4；無法進行 → 3（缺檔為 6）。不帶 `--gate` 時是 G0a，行為不變。
+- **尚未做**：`SUSPENDED` 之後的 resume（需要簽章的 `run_resume`，再重跑 G0b）不在這個指令裡；`B0_ownership_verify`；`E-SEED-SIDE-EFFECT`（#236）；GateRecord 的允許工具清單欄位。
 
 
 **v0.3 的擴充介面**寫在 §11，與規格放在一起：
@@ -1932,7 +1944,7 @@ class SessionProvider(Protocol):
 - `run_init` 必須有委任設定、toolkit、models、agents、tools、calibration（校準結果可以還沒有，但設定檔要有）。
 - W0.5 完成後要有不變量草稿，G1 之後要有它的核准紀錄；兩者是不同的產物狀態，W2 等消費端同時檢查內容與授權。
 - 純白箱的 run（含非 Lane A）把 `seed_manifest` 標為「不適用」；計畫含 B 階段時可以先標「尚未產生」，但 G0b 驗證 ROE 的引用前必須備齊，B4 前另外驗證種子與目標已就緒。
-- **G0b 驗證並釘住 seed manifest**（2026-12-17 補，#238）：計畫含 B 階段的 run，`G0b_roe_check` 必須載入 seed manifest，以 §2.4 `roe_rules.py` 的 seed manifest 規則（`E-ROE-SEED-MANIFEST`、`E-ROE-DB`、`E-SEED-MANIFEST`、`E-SEED-SENSITIVE`）對照 ROE 已簽章的 `db_access.seed_manifest_sha256`，通過後才把 `config_refs.seed_manifest` 寫成 `{path, sha256}`。這裡沒有 `roe verify` 那種「沒給就略過」：seed manifest 缺少、不符 schema 或違反上述任何一條 → G0b 結果為 `VERIFY_FAILED`，run → `ABORTED`（失效關閉，與驗章失敗相同；白箱產物可由新的 `followup` run 以 `reuse[]` 引用，[02 §1.4](02-methodology.md#14-關卡結果與-run-狀態)）。G0b 之後的消費端（`B3_validate_artifacts`、G4、`B4_preflight`、種子生命週期）只能讀 `config_refs.seed_manifest` 釘住的參照，並在讀取時重算 sha256；不接受呼叫者另外傳入的 manifest。每次 resume 重跑 G0b 時，重新載入的 manifest 必須與已釘住的雜湊相同，不同 → `ABORTED`。
+- **G0b 驗證並釘住 seed manifest**（2026-12-17 補，#238）：計畫含 B 階段的 run，`G0b_roe_check` 必須載入 seed manifest，以 §2.4 `roe_rules.py` 的 seed manifest 規則（`E-ROE-SEED-MANIFEST`、`E-ROE-DB`、`E-SEED-MANIFEST`、`E-SEED-SENSITIVE`）對照 ROE 已簽章的 `db_access.seed_manifest_sha256`，通過後才把 `config_refs.seed_manifest` 寫成 `{path, sha256}`。這裡沒有 `roe verify` 那種「沒給就略過」：seed manifest 缺少、不符 schema 或違反上述任何一條 → G0b 結果為 `VERIFY_FAILED`，run → `ABORTED`（失效關閉，與驗章失敗相同；白箱產物可由新的 `followup` run 以 `reuse[]` 引用，[02 §1.4](02-methodology.md#14-關卡結果與-run-狀態)）。G0b 之後的消費端（`B3_validate_artifacts`、G4、`B4_preflight`、種子生命週期）只能讀 `config_refs.seed_manifest` 釘住的參照，並在讀取時重算 sha256；不接受呼叫者另外傳入的 manifest。每次 resume 重跑 G0b 時，重新載入的 manifest 必須與已釘住的雜湊相同，不同 → `ABORTED`。**「產生節點已完成」的定義**（2026-12-17）：seed manifest 的產生節點是 G0b，只有結果為 `VERIFIED` 的 G0b 才算完成（比照不變量只算 `APPROVED` 的 G1）；`VERIFY_FAILED` 或 `EXPIRED` 的 G0b 之後 `seed_manifest` 維持「尚未產生」是合法的，`VERIFIED` 的 G0b（或任何 job、G3～G5 紀錄）之後仍是「尚未產生」則是 `E-RUN-CONFIG`。標為「不適用」的 run 只要有任何 G0b 紀錄（不論結果）就是 `E-RUN-CONFIG`。參考驗證器（`_run_reached`）與 runtime（`runs.artifacts.producer_finished`）用同一個定義。
 - resume 依已完成的節點重新檢查必要產物；擴大階段計畫時重新驗證前置條件，不能沿用「不適用」跳過檢查。
 - 驗收：G1 前保存、純白箱完成、缺必要產物時 resume——前兩者可以表示，最後一個被阻擋且不偽造空產物。
 
