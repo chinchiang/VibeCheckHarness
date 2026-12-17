@@ -4,6 +4,15 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：`roe verify` 補上 seed manifest 與 relay 模型的規則（#232 階段 B，2026-12-17）
+
+- **問題**：`vibecheck roe verify` 不讀 seed manifest 與 `models.yaml`，所以參考驗證器的這些規則在 runtime 沒有檢查：ROE 已簽章的 `db_access.seed_manifest_sha256` 與實際的 manifest 不符、manifest 屬於別的 engagement 或資料庫、relay 用了沒有登錄或資料等級不允許的模型，`roe verify` 都回結束碼 0。
+- **修正**：新增選用參數 `--seed-manifest` 與 `--models`。`roe_rules.py` 新增 `seed_manifest_problems`（`E-ROE-DB` 的 seed manifest 部分、`E-ROE-SEED-MANIFEST`、`E-SEED-MANIFEST`、`E-SEED-SENSITIVE`）與 `relay_model_problems`（`E-MODEL-UNKNOWN`、`E-ROE-RELAY` 的模型規則），逐條改寫自 `checks_roe.py`，各自是 `roe_problems` 的一段（沿用逐段 `E-INTERNAL` 防護）。違反 → 結束碼 5。
+- **選用檔案的行為**（比照 `--tools`）：沒有給就略過讀它的規則；給了卻不是存在的檔案 → 結束碼 6；不符 schema → 結束碼 3。也就是說，沒有給 `--seed-manifest` 時，已簽章的雜湊不會被比對。
+- **不在範圍**：`E-ROE-WHOAMI`、`E-ROE-PLATFORM` 的測試案例規則、`E-SEED-SIDE-EFFECT` 需要測試案例或 W0 盤點，run 執行中才有，不放進 `roe verify`，另以 #236 追蹤。
+- **文件**：08 §2.4 的 `checks_roe.py` 列與 §4.2 的 `roe verify` 列。
+- **測試**：新增 `tests/test_issue_232_seed_manifest.py`（在同一批修改過的 ROE、seed manifest、`models.yaml` 上與 `checks_roe.g_roe` 比對錯誤碼）與 `tests/mutations/issue_232_seed_manifest.json`。
+
 ## 執行期：`roe_rules.roe_problems` 逐段防護；更正一項錯誤的審查發現（#232，2026-12-17）
 
 - **逐段防護**：`roe_problems` 的十段規則各自防護（做法同參考驗證器的 `doc_guard`）。某一段遇到 schema 不允許的形狀（例如目標 `id` 是物件、`allowed_tools` 是數字）而拋例外時，回報一筆 `roe.yaml (<段名>): could not be checked (<例外類型>) (E-INTERNAL)`，其餘各段照常執行。先前整個函式會拋 `TypeError`。對 schema 合法的輸入，輸出不變。

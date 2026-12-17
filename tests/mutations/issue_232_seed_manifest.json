@@ -1,0 +1,215 @@
+{
+ "tests": "tests/test_issue_232_seed_manifest.py",
+ "mutations": [
+  {
+   "name": "manifest_ref not compared",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if access.get(\"seed_manifest_ref\") != manifest.get(\"manifest_ref\"):",
+   "new": "if False:",
+   "k": "test_the_runtime_refuses_what_the_reference_refuses"
+  },
+  {
+   "name": "db_target_id not compared",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if manifest.get(\"db_target_id\") != access.get(\"target_id\"):",
+   "new": "if False:",
+   "k": "test_the_runtime_refuses_what_the_reference_refuses"
+  },
+  {
+   "name": "engagement_id not compared",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if manifest.get(\"engagement_id\") != engagement.get(\"engagement_id\"):",
+   "new": "if False:",
+   "k": "test_the_runtime_refuses_what_the_reference_refuses"
+  },
+  {
+   "name": "oracle tables not compared",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if query.get(\"table\") not in oracle:",
+   "new": "if False:",
+   "k": "test_the_runtime_refuses_what_the_reference_refuses"
+  },
+  {
+   "name": "manifest hash not compared",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if manifest and access.get(\"seed_manifest_sha256\") != content_hash(manifest):",
+   "new": "if False:",
+   "k": "test_the_runtime_refuses_what_the_reference_refuses"
+  },
+  {
+   "name": "manifest hash compared with the ROE hash",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "access.get(\"seed_manifest_sha256\") != content_hash(manifest):",
+   "new": "access.get(\"seed_manifest_sha256\") != content_hash(roe):",
+   "k": "test_the_examples_have_no_problem"
+  },
+  {
+   "name": "any known target counts as http",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "return (targets.get(target_id) or {}).get(\"kind\") == \"http\"",
+   "new": "return target_id in targets",
+   "k": "test_the_runtime_refuses_what_the_reference_refuses"
+  },
+  {
+   "name": "read_only_endpoints targets not checked",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "for key in (\"state_changing_reads\", \"read_only_endpoints\"):",
+   "new": "for key in (\"state_changing_reads\",):",
+   "k": "test_the_runtime_refuses_what_the_reference_refuses"
+  },
+  {
+   "name": "state_changing_reads targets not checked",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "for key in (\"state_changing_reads\", \"read_only_endpoints\"):",
+   "new": "for key in (\"read_only_endpoints\",):",
+   "k": "test_the_runtime_refuses_what_the_reference_refuses"
+  },
+  {
+   "name": "digit count not checked",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "len(safety.sensitive_digits(value)) < safety.MIN_DIGITS:",
+   "new": "len(safety.sensitive_digits(value)) < 0:",
+   "k": "test_the_runtime_refuses_what_the_reference_refuses"
+  },
+  {
+   "name": "digit minimum off by one",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "len(safety.sensitive_digits(value)) < safety.MIN_DIGITS:",
+   "new": "len(safety.sensitive_digits(value)) <= safety.MIN_DIGITS:",
+   "k": "test_the_runtime_admits_what_the_reference_admits"
+  },
+  {
+   "name": "digit rule applied to every kind",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if field.get(\"kind\") in safety.DIGIT_KINDS and ",
+   "new": "if ",
+   "k": "test_the_runtime_admits_what_the_reference_admits"
+  },
+  {
+   "name": "sensitive values compared without normalising",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "owners.setdefault(safety.normalize_sensitive(value), set()).add(name)",
+   "new": "owners.setdefault(value, set()).add(name)",
+   "k": "test_the_runtime_refuses_what_the_reference_refuses"
+  },
+  {
+   "name": "shared sensitive value not reported",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if len(names) != 1:",
+   "new": "if len(names) > 2:",
+   "k": "test_the_runtime_refuses_what_the_reference_refuses"
+  },
+  {
+   "name": "create_only target not checked",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "        if not is_http(endpoint.get(\"target_id\")):",
+   "new": "        if False:",
+   "k": "test_the_runtime_refuses_what_the_reference_refuses"
+  },
+  {
+   "name": "created resource not checked",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "        problem = safety.created_resource_problem(endpoint)\n        if problem is not None:",
+   "new": "        problem = safety.created_resource_problem(endpoint)\n        if False:",
+   "k": "test_the_runtime_refuses_what_the_reference_refuses"
+  },
+  {
+   "name": "unknown relay model not reported",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if not isinstance(models.get(key), dict):",
+   "new": "if False:",
+   "k": "test_the_runtime_refuses_what_the_reference_refuses"
+  },
+  {
+   "name": "relay model allowed for any data class",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "        elif key not in allowed:",
+   "new": "        elif False:",
+   "k": "test_the_runtime_refuses_what_the_reference_refuses"
+  },
+  {
+   "name": "relay model checked against data class P",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": ".get(str(engagement.get(\"data_class\"))) or []",
+   "new": ".get(\"P\") or []",
+   "k": "test_the_runtime_refuses_what_the_reference_refuses"
+  },
+  {
+   "name": "manifest rules run without a manifest",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "    if manifest is not None:\n        seeds = manifest",
+   "new": "    if True:\n        seeds = manifest or {}",
+   "k": "test_without_the_documents_the_rules_are_skipped"
+  },
+  {
+   "name": "manifest section dropped",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "    if manifest is not None:\n        seeds = manifest",
+   "new": "    if False:\n        seeds = manifest",
+   "k": "test_the_runtime_refuses_what_the_reference_refuses"
+  },
+  {
+   "name": "models section dropped",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "    if models is not None:\n        registered = models",
+   "new": "    if False:\n        registered = models",
+   "k": "test_the_runtime_refuses_what_the_reference_refuses"
+  },
+  {
+   "name": "verify_roe does not pass the manifest",
+   "file": "src/vibecheck/policy.py",
+   "old": "tools_doc, manifest=manifest, models=models_doc)",
+   "new": "tools_doc, manifest=None, models=models_doc)",
+   "k": "test_roe_verify_refuses"
+  },
+  {
+   "name": "verify_roe does not pass models",
+   "file": "src/vibecheck/policy.py",
+   "old": "tools_doc, manifest=manifest, models=models_doc)",
+   "new": "tools_doc, manifest=manifest, models=None)",
+   "k": "test_roe_verify_refuses"
+  },
+  {
+   "name": "missing manifest path ignored",
+   "file": "src/vibecheck/policy.py",
+   "old": "for optional in (tools_path, licenses_path, seed_manifest_path, models_path):",
+   "new": "for optional in (tools_path, licenses_path, models_path):",
+   "k": "test_a_missing_seed_manifest_path"
+  },
+  {
+   "name": "missing models path ignored",
+   "file": "src/vibecheck/policy.py",
+   "old": "for optional in (tools_path, licenses_path, seed_manifest_path, models_path):",
+   "new": "for optional in (tools_path, licenses_path, seed_manifest_path):",
+   "k": "test_a_missing_models_path"
+  },
+  {
+   "name": "manifest schema not validated",
+   "file": "src/vibecheck/policy.py",
+   "old": "            validate_record(\"seed-manifest\", manifest)\n",
+   "new": "",
+   "k": "test_a_seed_manifest_the_schema_refuses"
+  },
+  {
+   "name": "models schema not validated",
+   "file": "src/vibecheck/policy.py",
+   "old": "            validate_record(\"model-registry\", models_doc)\n",
+   "new": "",
+   "k": "test_a_models_file_the_schema_refuses"
+  },
+  {
+   "name": "command line drops --seed-manifest",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            seed_manifest_path=args.seed_manifest_path,\n",
+   "new": "",
+   "k": "test_the_command_line_takes_both_documents"
+  },
+  {
+   "name": "command line drops --models",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            seed_manifest_path=args.seed_manifest_path,\n            models_path=args.models_path,\n",
+   "new": "            seed_manifest_path=args.seed_manifest_path,\n",
+   "k": "test_the_command_line_takes_both_documents"
+  }
+ ]
+}

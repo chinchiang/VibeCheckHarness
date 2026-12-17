@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """ROE rules of the reference validator that `vibecheck roe verify` can decide from the documents it loads: the ROE,
-the engagement, toolkit.yaml, the key registry and (when given) tools.yaml (issue #232; docs/08 section 2.4).
+the engagement, toolkit.yaml, the key registry and (when given) tools.yaml, the seed manifest and models.yaml
+(issue #232; docs/08 section 2.4).
 
 Each function ports one section of tools/vchlib/checks_roe.py (`g_roe`, `incident_rules`, `legal`, `platform_rules`)
 and returns problems that end with the reference error code in parentheses. A problem is reported where the reference
 check fails; tests/test_issue_232_roe_rules.py compares the two on altered copies of the example ROE.
 
-Not here, because they need documents `roe verify` does not load (seed manifest, models, testcases): the seed-manifest
-half of E-ROE-DB, the relay models of E-ROE-RELAY, E-ROE-WHOAMI, E-SEED-MANIFEST and the testcase rule of
-E-ROE-PLATFORM. Rules policy.verify_roe already applies (signatures, L-2/L-3/L-5/L-6, S3, the deny-list, URLs, host
+Not here, because they need documents a run produces (testcases, the W0 inventory): E-ROE-WHOAMI, the testcase rule of
+E-ROE-PLATFORM and E-SEED-SIDE-EFFECT. Rules policy.verify_roe already applies (signatures, L-2/L-3/L-5/L-6, S3, the deny-list, URLs, host
 exclusions, time windows, the engagement's retention) stay there.
 """
 
@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 from . import safety
+from .keys.canonical import content_hash
 from .keys.registry import parse_dt
 
 INCIDENT_COVERS = frozenset({"data_exposure", "third_party_side_effect", "shared_platform_impact", "staging_outage"})
@@ -217,6 +218,66 @@ def relay_problems(roe: dict[str, Any], engagement: dict[str, Any], toolkit: dic
     return problems
 
 
+def relay_model_problems(roe: dict[str, Any], engagement: dict[str, Any], models: dict[str, Any]) -> list[str]:
+    """The relay's models are in models.yaml and allowed for the engagement's data class."""
+    problems: list[str] = []
+    allowed = _section(engagement, "allowed_models").get(str(engagement.get("data_class"))) or []
+    for key in _section(roe, "relay").get("models") or []:
+        if not isinstance(models.get(key), dict):
+            problems.append(f"relay model {key!r} unknown (E-MODEL-UNKNOWN)")
+        elif key not in allowed:
+            problems.append(f"relay model {key} not allowed for the data class (E-ROE-RELAY)")
+    return problems
+
+
+def seed_manifest_problems(roe: dict[str, Any], engagement: dict[str, Any], manifest: dict[str, Any]) -> list[str]:
+    """The seed manifest is the one the ROE names and the infrastructure owner signed, and what it declares fits
+    the ROE's targets. The W0 inventory rule (E-SEED-SIDE-EFFECT) needs a run and is not here."""
+    problems: list[str] = []
+    targets = {t.get("id"): t for t in _dicts(roe.get("targets"))}
+    access = roe.get("db_access")
+    if isinstance(access, dict) and access:
+        if access.get("seed_manifest_ref") != manifest.get("manifest_ref"):
+            problems.append("db_access.seed_manifest_ref != seed manifest manifest_ref (E-ROE-DB)")
+        if manifest.get("db_target_id") != access.get("target_id"):
+            problems.append("seed manifest db_target_id != roe db_access.target_id (E-ROE-DB)")
+        if manifest.get("engagement_id") != engagement.get("engagement_id"):
+            problems.append("seed manifest engagement_id mismatch (E-ROE-DB)")
+        oracle = set(access.get("oracle_tables") or [])
+        for query_id, query in (manifest.get("oracle_queries") or {}).items():
+            if query.get("table") not in oracle:
+                problems.append(f"seed manifest oracle query {query_id}: table {query.get('table')} not in ROE oracle_tables (E-ROE-DB)")
+        if manifest and access.get("seed_manifest_sha256") != content_hash(manifest):
+            problems.append(f"db_access.seed_manifest_sha256 {access.get('seed_manifest_sha256')} != content hash of the seed manifest "
+                            f"{content_hash(manifest)}: the infrastructure owner must sign the manifest the run uses (E-ROE-SEED-MANIFEST)")
+
+    def is_http(target_id: Any) -> bool:
+        return (targets.get(target_id) or {}).get("kind") == "http"
+
+    for key in ("state_changing_reads", "read_only_endpoints"):
+        for entry in _dicts(manifest.get(key)):
+            if not is_http(entry.get("target_id")):
+                problems.append(f"seed manifest {key} target {entry.get('target_id')!r} must be an http ROE target (E-SEED-MANIFEST)")
+    owners: dict[str, set[str]] = {}
+    for name, seed in (manifest.get("seeds") or {}).items():
+        for field in (seed.get("sensitive_fields") or []) if isinstance(seed, dict) else []:
+            value = str(field.get("value", ""))
+            if field.get("kind") in safety.DIGIT_KINDS and len(safety.sensitive_digits(value)) < safety.MIN_DIGITS:
+                problems.append(f"seed manifest seeds.{name}.{field.get('field')}: a {field.get('kind')} needs at least "
+                                f"{safety.MIN_DIGITS} digits to be matched as a digit sequence (E-SEED-SENSITIVE)")
+            owners.setdefault(safety.normalize_sensitive(value), set()).add(name)
+    for value, names in owners.items():
+        if len(names) != 1:
+            problems.append(f"seed manifest sensitive value {value!r} is registered on several seeds {sorted(names)} (E-SEED-SENSITIVE)")
+    for endpoint in manifest.get("create_only_endpoints") or []:
+        if not is_http(endpoint.get("target_id")):
+            problems.append(f"seed manifest create_only_endpoints: {endpoint.get('target_id')} is not an http target of the ROE (E-SEED-MANIFEST)")
+        problem = safety.created_resource_problem(endpoint)
+        if problem is not None:
+            problems.append(f"seed manifest create_only_endpoints {endpoint.get('method')} {endpoint.get('path_template')}: {problem} (E-SEED-MANIFEST)")
+    return problems
+
+
 def data_handling_problems(roe: dict[str, Any], engagement: dict[str, Any], toolkit: dict[str, Any], persons: set[str]) -> list[str]:
     problems: list[str] = []
     handling = _section(roe, "data_handling")
@@ -262,8 +323,10 @@ def legal_period_problems(roe: dict[str, Any]) -> list[str]:
 
 
 def roe_problems(roe: dict[str, Any], engagement: dict[str, Any], toolkit: dict[str, Any], registry: dict[str, Any],
-                 tools_doc: dict[str, Any] | None = None) -> list[str]:
-    """Every problem of the rules above, in the order the reference validator checks them.
+                 tools_doc: dict[str, Any] | None = None, *, manifest: dict[str, Any] | None = None,
+                 models: dict[str, Any] | None = None) -> list[str]:
+    """Every problem of the rules above, in the order the reference validator checks them. The seed manifest and
+    models.yaml are optional: the rules that read one are applied only when it is given.
 
     Each section is guarded on its own, as the reference validator's doc_guard does: a value of a shape the schema
     does not allow (a mapping where an id belongs, a number where a list belongs) yields one E-INTERNAL problem for
@@ -272,7 +335,7 @@ def roe_problems(roe: dict[str, Any], engagement: dict[str, Any], toolkit: dict[
     def persons() -> set[str]:
         return registry_persons(registry)
 
-    sections: tuple[tuple[str, Callable[[], list[str]]], ...] = (
+    sections: list[tuple[str, Callable[[], list[str]]]] = [
         ("engagement and validity", lambda: engagement_problems(roe, engagement)),
         ("platform", lambda: platform_problems(roe, persons())),
         ("targets", lambda: target_problems(roe)),
@@ -283,7 +346,13 @@ def roe_problems(roe: dict[str, Any], engagement: dict[str, Any], toolkit: dict[
         ("data handling", lambda: data_handling_problems(roe, engagement, toolkit, persons())),
         ("incident response", lambda: incident_problems(roe, persons())),
         ("legal review", lambda: legal_period_problems(roe)),
-    )
+    ]
+    if manifest is not None:
+        seeds = manifest
+        sections.append(("seed manifest", lambda: seed_manifest_problems(roe, engagement, seeds)))
+    if models is not None:
+        registered = models
+        sections.append(("relay models", lambda: relay_model_problems(roe, engagement, registered)))
     problems: list[str] = []
     for name, check in sections:
         try:
