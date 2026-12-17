@@ -4,6 +4,21 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：暫停的 run 續跑——`run unsuspend`（G0b 接線的第 3 步，2026-12-18）
+
+- **問題**：G0b 把 run 轉成 `SUSPENDED`（時間窗外、ROE 過期、只有 L-5）之後，逐步指令沒有任何辦法讓它回到 `RUNNING`；`run resume` 是 `run start` 的圖的指令，不認得逐步指令的 run 紀錄（#238）。
+- **新增**：`runs.resume.resume_suspended_run` 與 `vibecheck run unsuspend --signer person_id:key_pem`。寫入簽章的 `run_resume`、`run_status_changed`（`SUSPENDED` → `RUNNING`）與錨點（三行一起寫或都不寫）。簽署人必須是 run 的 `run_owner` 或發起者，時間不晚於委任的 `validity.not_after`，金鑰必須是金鑰登錄中該人的有效金鑰；不符 → 拒絕，什麼都不寫（結束碼 3）。之後依序重跑 `gate verify`（G0a）與 `gate verify --gate G0b`。
+- **行為變更（`gates.verify_g0b`）**：
+  - 新前置條件：最後一次 G1 必須是 `APPROVED`（02 §1.3 的順序）；run 曾經 resume 時，最後一次 `run_resume` 之後必須已有 `VERIFIED` 的 G0a。不符 → 拒絕，什麼都不寫。
+  - **seed manifest 重新釘住**（使用者決定，取代上一則的「已釘住的 run 再次驗證時，雜湊不同 → `ABORTED`」）：結果是 `VERIFIED` 就釘住這一次讀到的那一份。ROE 沒換而 manifest 變了仍由 `E-ROE-SEED-MANIFEST` 擋下（`ABORTED`）；換了新簽署、指向新 manifest 的 ROE 才會重新釘住。
+- **行為變更（`gates.verify_g0a`）**：只在 run 是 `RUNNING` 時執行（暫停中的 run 先 resume）；之前會在 `SUSPENDED` 的 run 上寫出參考驗證器不接受的關卡決定（`E-RUN-STATUS`）。
+- **新增**：`AuditWriter.events()`（唯讀；與寫入時相同的編號與雜湊鏈檢查）。
+- **已知限制**：參考驗證器一個 bundle 只認一份 `roe.yaml`；run 中途換了新簽署的 ROE 之後，先前針對舊 ROE 的 G0b 紀錄會被報 `E-DERIVED`。驗證器未修改。
+- **不變的部分**：`run start`／`run resume` 的圖、參考驗證器、schema、範例 bundle 都沒有變更。
+- **尚未做**：`STOPPED` 的 resume、圖的 G0b 節點、`B0_ownership_verify`、`E-SEED-SIDE-EFFECT`（#236）、GateRecord 的允許工具清單欄位。
+- **文件**：08 §3「G0b 的落地」、§11.13。
+- **測試**：新增 `tests/test_run_unsuspend.py` 與 `tests/mutations/run_unsuspend.json`；`tests/test_g0b_gate_writer.py` 改用全新委任的 bundle（先核准 G1），並更新 `tests/mutations/g0b_gate_writer.json`。
+
 ## 執行期：G0b 的關卡紀錄與 `gate verify --gate G0b`（G0b 接線的第 2 步，2026-12-17）
 
 - **問題**：`policy.check_roe` 沒有任何呼叫者；計畫含 B 階段的 run 沒有辦法留下 G0b 的關卡紀錄，`config_refs.seed_manifest` 永遠是「尚未產生」（#238）。

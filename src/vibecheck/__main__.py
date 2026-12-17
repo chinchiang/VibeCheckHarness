@@ -133,6 +133,17 @@ def main(argv: list[str] | None = None) -> int:
     claim.add_argument("--at", help="ISO 8601 timestamp (default: now)")
     claim.add_argument("--allow-test-keys", action="store_true")
 
+    unsuspend = run.add_parser("unsuspend", help="let a SUSPENDED run go on: the signed run_resume of its run_owner or an "
+                               "initiator (docs/03 section 5.6); G0a, then G0b, are verified again after it")
+    unsuspend.add_argument("--root", type=Path, required=True, help="bundle repository root")
+    unsuspend.add_argument("--run", dest="run_path", type=Path, required=True, help="path to the run record JSON")
+    unsuspend.add_argument("--audit-log", type=Path, required=True)
+    unsuspend.add_argument("--z3-key", type=Path, required=True)
+    unsuspend.add_argument("--anchor-state", type=Path, required=True)
+    unsuspend.add_argument("--signer", required=True, help="person_id:key_pem of the run_owner or an initiator")
+    unsuspend.add_argument("--at", help="ISO 8601 timestamp (default: now)")
+    unsuspend.add_argument("--allow-test-keys", action="store_true")
+
     expire = run.add_parser("expire", help="close a SUSPENDED/STOPPED run via resume_expired after engagement validity ends (BL-69; #147)")
     expire.add_argument("--root", type=Path, required=True, help="bundle repository root")
     expire.add_argument("--run", dest="run_path", type=Path, required=True, help="path to the run record JSON")
@@ -688,6 +699,43 @@ def main(argv: list[str] | None = None) -> int:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 9
         except (AuditUnavailable, Z3Unavailable) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 9
+    elif args.command == "run" and args.action == "unsuspend":
+        from datetime import datetime, timezone
+
+        from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
+        from .keys import jsonstrict
+        from .keys.registry import parse_dt
+        from .runs.manifest import write_run
+        from .runs.resume import resume_suspended_run
+
+        if args.at is not None and parse_dt(args.at) is None:
+            parser.error(f"--at: not a valid RFC 3339 date-time with timezone offset: {args.at!r}")
+        signer_id, _, signer_key_path = args.signer.partition(":")
+        if not signer_id or not signer_key_path:
+            parser.error("--signer must be person_id:key_pem")
+        try:
+            z3_key, _ = load_key(args.z3_key, parser)
+            signer_key, _ = load_key(Path(signer_key_path), parser)
+            record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
+            at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
+            writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
+                                 data_class=record["data_class"])
+            resume_suspended_run(args.root, writer, record, person_id=signer_id, key=signer_key, at=at,
+                                 countersigner=LocalCountersigner(args.anchor_state, z3_key),
+                                 allow_test_keys=args.allow_test_keys)
+            write_run(args.run_path, record)
+        except ValueError as exc:                             # StrictYAMLError and RecordInvalid are ValueErrors
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        except AuditConflict as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 7
+        except (AnchorRejected, AuditUnavailable, Z3Unavailable) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 9
     elif args.command == "run" and args.action == "expire":

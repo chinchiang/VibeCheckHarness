@@ -107,13 +107,6 @@
    "k": "inside_its_window"
   },
   {
-   "name": "pinned manifest not compared",
-   "file": "src/vibecheck/gates/writer.py",
-   "old": "    if outcome == \"VERIFIED\" and \"sha256\" in seed_ref and seed_ref[\"sha256\"] != seed_sha:",
-   "new": "    if False:",
-   "k": "changed_after_it_was_pinned"
-  },
-  {
    "name": "reasons dropped",
    "file": "src/vibecheck/gates/writer.py",
    "old": "    results[0][\"reason\"] = \"; \".join(problems) or None",
@@ -315,6 +308,76 @@
    "old": "            if args.action == \"verify\" and record[\"status\"] != \"RUNNING\":",
    "new": "            if False:",
    "k": "cli_exits_5"
+  },
+  {
+   "name": "G0a status not checked",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if status != \"RUNNING\":",
+   "new": "    if False:",
+   "k": "g0a_is_verified_while"
+  },
+  {
+   "name": "G1 not required",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if not g1 or g1[-1][\"outcome\"] != \"APPROVED\":",
+   "new": "    if False:",
+   "k": "needs_an_approved_g1"
+  },
+  {
+   "name": "any G1 record counts",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if not g1 or g1[-1][\"outcome\"] != \"APPROVED\":",
+   "new": "    if not g1:",
+   "k": "not_turned_down_since"
+  },
+  {
+   "name": "first G1 counts instead of last",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "g1[-1][\"outcome\"] != \"APPROVED\"",
+   "new": "g1[0][\"outcome\"] != \"APPROVED\"",
+   "k": "not_turned_down_since"
+  },
+  {
+   "name": "resume without a new G0a accepted",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if resumed and not any(",
+   "new": "    if False and not any(",
+   "k": "resumed_run_verifies_g0a_again"
+  },
+  {
+   "name": "G0a before the resume counts",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "e[\"seq\"] > resumed and e[\"event_type\"] == \"gate_decision\"",
+   "new": "e[\"event_type\"] == \"gate_decision\"",
+   "k": "resumed_run_verifies_g0a_again"
+  },
+  {
+   "name": "failed G0a after the resume counts",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "\n                           and e[\"payload\"].get(\"outcome\") == \"VERIFIED\" for e in logged",
+   "new": " for e in logged",
+   "k": "failed_after_the_resume"
+  },
+  {
+   "name": "first resume counts instead of last",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    resumed = max((e[\"seq\"]",
+   "new": "    resumed = min((e[\"seq\"]",
+   "k": "every_resume_needs_its_own_g0a"
+  },
+  {
+   "name": "log not read",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "            return [event for event, _ in self._tail()[2].values()]",
+   "new": "            return []",
+   "k": "resumed_run_verifies_g0a_again"
+  },
+  {
+   "name": "seed manifest pinned only the first time",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if outcome == \"VERIFIED\" and seed_sha is not None:",
+   "new": "    if outcome == \"VERIFIED\" and seed_sha is not None and \"sha256\" not in seed_ref:",
+   "k": "pinned_anew"
   }
  ]
 }
