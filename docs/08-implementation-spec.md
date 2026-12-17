@@ -965,7 +965,7 @@ $VIBECHECK_AUDIT_ROOT/<engagement_id>/
 | N-22 | 稽核檔被修改一行、刪除一行、插入、交換順序；錨點被改；檔案被截到錨點之前（`E-AUDIT-TRUNCATED`）；錨點行 hash 不符（`E-AUDIT-ANCHOR-MISMATCH`）；錨點指向非錨點行或跳過錨點（`E-AUDIT-ANCHOR`）；終態 run 沒有以 `run_end` 錨點結尾（`E-AUDIT-TAIL`） | `audit verify` 結束碼 8。性質測試 ≥1,000 個隨機竄改（錨定範圍內），偵測率 100%。最後一個錨點之後的截斷**只能偵測到錨點為止**：非終態 run 的未錨定尾端 → `W-AUDIT-UNANCHORED-TAIL`（§7.4）| M1-X5 |
 | N-23 | 改動 CAS 物件的一個位元組 | `IntegrityError` | M1-X5 |
 | N-24 | 非 `lane_a` 的 `run start` 沒有簽章，或簽署人是自動化帳號 | 拒絕（D7）；結束碼 5 | M1-X2 |
-| N-25 | ROE 的 `allowed_tools` 含 `TOOLKIT_DENYLIST` 的模式；ROE 在時間窗外；進入 B 階段時 ROE 已過期；B 階段執行中 ROE 或 `legal_review` 到期；以已過期的 ROE resume | 依序：`roe verify` 拒絕；`SUSPENDED`；跳過 B 階段並記為缺口（`COMPLETED_WITH_GAPS`）；`SUSPENDED`（checkpoint 保留）；resume 被拒、維持 `SUSPENDED` | M1-X2 |
+| N-25 | ROE 的 `allowed_tools` 含 `TOOLKIT_DENYLIST` 的模式；ROE 在時間窗外；進入 B 階段時 ROE 已過期；B 階段執行中 ROE 或 `legal_review` 到期；以已過期的 ROE resume | 依序：`roe verify` 拒絕；`SUSPENDED`；`SUSPENDED`（等重新簽署的 ROE；[02 §1.4](02-methodology.md#14-關卡結果與-run-狀態)、[03 §5.2](03-system-architecture.md#52-主狀態圖)。本列先前寫「跳過 B 階段並記為缺口」，與這兩處不一致，2026-12-17 更正；跳到 B6 只適用於完全沒有提供 ROE 的 run）；`SUSPENDED`（checkpoint 保留）；resume 被拒、維持 `SUSPENDED` | M1-X2 |
 | N-26 | ROE 的 `legal_review` 不符 L-1–L-4；L-5（聲明者就是 `test_lead`） | `roe_verify_failed`；L-5 → `SUSPENDED` | M1-X2 |
 | N-27 | engagement 允許的模型不在 `models.yaml` 中；fallback 跨家族 | `ConfigInvalid` | M1-X2 |
 | N-28 | `toolkit.yaml` 的根金鑰指紋與登錄不符 | 行程拒絕啟動 | M1-X2 |
@@ -1751,14 +1751,14 @@ class SessionProvider(Protocol):
 - `policy_url` 是平台的安全測試政策；`accepted_by` 是登錄中的人。
 - `restrictions[]` 是給人看的文字，工具包**讀不懂**。ROE 簽署人必須把其中的限制轉成機器強制的欄位：`rate_limits`、`denied_modes`、`allowed_safety_classes`、`exclusions` [H]。
 
-**validator**（`E-ROE-PLATFORM`）：主機在清單中的目標必須用 `platform_project`，`platform` 必須等於該網域對應的值，而且 ROE 有同一個 `platform` 的 `platform_policies` 項目；這類主機一律不接受 `dns_txt`、`well_known_path`。`platform_project` 必須填齊 `platform`、`project_ref`、`evidence_ref`；`platform_policies[].accepted_by` 必須是登錄中的人。所有保證等級都適用，Lite 也一樣。
+**validator**（`E-ROE-PLATFORM`）：主機在清單中的目標必須用 `platform_project`，`platform` 必須等於該網域對應的值，而且 ROE 有同一個 `platform` 的 `platform_policies` 項目；這類主機一律不接受 `dns_txt`、`well_known_path`。`platform_project` 必須填齊 `platform`、`project_ref`、`evidence_ref`；`platform_policies[].accepted_by` 必須是登錄中的人。所有保證等級都適用，Lite 也一樣。`platform_project` 只是截圖或聲明，所以另有**技術證明**的規則（[06 §2.1](06-security-legal-limitations.md#21-授權範圍)；2026-12-17 補進本節，規則本身自審查 r7 起就在 `checks_roe.shared_platform_proof`）：有 `ownership_proof.technical_proof` 時，必須有 `token_ref`，而且 `method` 符合目標種類（HTTP：`deployed_path`、`response_header`；資料庫：`db_comment`）；沒有技術證明的共享平台目標只允許 S0 的測試案例，`safety_class_computed` 為 S1 以上 → `E-ROE-PLATFORM`。這條需要測試案例，所以不在 `roe verify` 的範圍（§2.4；runtime 的檢查點以 #236 追蹤）。
 
 **執行時**：
 - **自訂網域指向共享平台**（2026-11-22 內部審查）：清單只比對主機名稱，所以 `app.example.com` 以 CNAME 指向 `acme.vercel.app` 時，原本會被當成一般網域、以 DNS TXT 通過，也不要求平台政策。`B0_ownership_verify` 解析每個目標主機的 CNAME 鏈並記入 `run.ownership_results[].cname_chain`（依解析順序，不含目標主機本身；沒有 CNAME 或目標是資料庫時為空陣列）。鏈上任何一個名稱在清單中 → 這個目標比照該平台的主機處理：ROE 沒有以該平台的 `platform_project` 證明、或沒有該平台的 `platform_policies` 時，驗證結果為失敗（`ok: false`）。validator 檢查 `ok: true` 的結果符合這一條（`E-ROE-PLATFORM`，`checks_roe.cname_platform_problems`）。**擋不到**：以 A／ALIAS 記錄直接指向平台 IP 的頂層網域（沒有 CNAME 可看），以及 CNAME 指向平台專用的別名網域而該網域不在清單中（例如 `cname.vercel-dns.com`）；這兩種要靠 ROE 簽署人如實宣告，列在 [06 §3](06-security-legal-limitations.md#3-做不到不承諾的事) 第 37 條。
 - `B0_ownership_verify` 對 `platform_project` 目標不做 DNS 或 well-known 檢查。結果記為「以平台專案宣告」（`OwnershipCheck.method: platform_project`），由 Z3 簽署，並附一次 S0 的可達性 GET。
 - `B4_preflight` 每批重驗 ROE 的簽章、效期，以及 `platform_policies` 仍然存在。
 - 報告標示「所有權以平台專案證明，未以 DNS 驗證」（[06 §3](06-security-legal-limitations.md#3-做不到不承諾的事) 第 37 條）。
-- **建議**：共享平台上的目標只允許 S0／S1，除非平台政策明文允許更侵入的測試。validator 讀不懂政策文字，所以不強制這一條 [H]。
+- **建議**：共享平台上的目標只允許 S0／S1，除非平台政策明文允許更侵入的測試。validator 讀不懂政策文字，所以不強制這一條 [H]。這與上面「沒有技術證明只允許 S0」是兩條不同的規則：那一條 validator 強制。
 
 **工具包無法驗證**：`project_ref` 是否真的屬於簽署人；政策是否仍是最新版；平台是否允許這次的特定測試；共享的基礎設施是否只服務這個租用者。這些都是簽署人的聲明（06 §3）。
 
@@ -1916,6 +1916,7 @@ class SessionProvider(Protocol):
 - `run_init` 必須有委任設定、toolkit、models、agents、tools、calibration（校準結果可以還沒有，但設定檔要有）。
 - W0.5 完成後要有不變量草稿，G1 之後要有它的核准紀錄；兩者是不同的產物狀態，W2 等消費端同時檢查內容與授權。
 - 純白箱的 run（含非 Lane A）把 `seed_manifest` 標為「不適用」；計畫含 B 階段時可以先標「尚未產生」，但 G0b 驗證 ROE 的引用前必須備齊，B4 前另外驗證種子與目標已就緒。
+- **G0b 驗證並釘住 seed manifest**（2026-12-17 補，#238）：計畫含 B 階段的 run，`G0b_roe_check` 必須載入 seed manifest，以 §2.4 `roe_rules.py` 的 seed manifest 規則（`E-ROE-SEED-MANIFEST`、`E-ROE-DB`、`E-SEED-MANIFEST`、`E-SEED-SENSITIVE`）對照 ROE 已簽章的 `db_access.seed_manifest_sha256`，通過後才把 `config_refs.seed_manifest` 寫成 `{path, sha256}`。這裡沒有 `roe verify` 那種「沒給就略過」：seed manifest 缺少、不符 schema 或違反上述任何一條 → G0b 結果為 `VERIFY_FAILED`，run → `ABORTED`（失效關閉，與驗章失敗相同；白箱產物可由新的 `followup` run 以 `reuse[]` 引用，[02 §1.4](02-methodology.md#14-關卡結果與-run-狀態)）。G0b 之後的消費端（`B3_validate_artifacts`、G4、`B4_preflight`、種子生命週期）只能讀 `config_refs.seed_manifest` 釘住的參照，並在讀取時重算 sha256；不接受呼叫者另外傳入的 manifest。每次 resume 重跑 G0b 時，重新載入的 manifest 必須與已釘住的雜湊相同，不同 → `ABORTED`。
 - resume 依已完成的節點重新檢查必要產物；擴大階段計畫時重新驗證前置條件，不能沿用「不適用」跳過檢查。
 - 驗收：G1 前保存、純白箱完成、缺必要產物時 resume——前兩者可以表示，最後一個被阻擋且不偽造空產物。
 
