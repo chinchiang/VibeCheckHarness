@@ -11,15 +11,15 @@
   {
    "name": "licenses path not checked",
    "file": "src/vibecheck/policy.py",
-   "old": "for optional in (tools_path, licenses_path):",
-   "new": "for optional in (tools_path,):",
+   "old": "for optional in (tools_path, licenses_path, seed_manifest_path, models_path):",
+   "new": "for optional in (tools_path, seed_manifest_path, models_path):",
    "k": "missing or directory or mistyped or cli"
   },
   {
    "name": "tools path not checked",
    "file": "src/vibecheck/policy.py",
-   "old": "for optional in (tools_path, licenses_path):",
-   "new": "for optional in (licenses_path,):",
+   "old": "for optional in (tools_path, licenses_path, seed_manifest_path, models_path):",
+   "new": "for optional in (licenses_path, seed_manifest_path, models_path):",
    "k": "missing or directory or mistyped or cli"
   },
   {
