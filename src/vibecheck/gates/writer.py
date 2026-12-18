@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,7 +16,7 @@ from ..keys import crypto, yamlstrict
 from ..keys.canonical import approval_hash, content_hash, invariants_approval_hash, signing_payload
 from ..keys.registry import (MAX_CLOCK_SKEW, by_fingerprint, parse_dt, registry_problems, signatory_problems, signature_ok, test_only_keys,
                              test_only_private_name)
-from .. import policy
+from .. import policy, timeutil
 from ..models import validate_record
 from ..runs.artifacts import ArtifactBlocked, require
 from ..runs.atomic import write_text_atomic
@@ -361,11 +362,57 @@ def approver_problems(root: Path, record: dict[str, Any], gate: str, approvers: 
     return problems
 
 
-def refuse_unauthorised_approvers(root: Path, record: dict[str, Any], gate: str, approvers: list[Approver], at: str) -> None:
-    """Raise before anything is written when `approvers` may not decide `gate`."""
+def timing_problems(root: Path, record: dict[str, Any], gate: str, opened_at: str, at: str) -> list[str]:
+    """Why `gate` (G1-G5) may not be opened at `opened_at` and decided at `at`: what the reference validator would report
+    afterwards on the gate_opened and gate_decision times (E-GATE-TIME, E-GATE-ENGAGEMENT, E-GATE-ROE-VALIDITY,
+    E-GATE-TIMEOUT, E-G5-WINDOW). The G4 a G5 names (E-G5-G4) is not checked here."""
+    opened, decided = parse_dt(opened_at), parse_dt(at)
+    if opened is None or decided is None:
+        return [f"{gate} needs RFC 3339 times with an offset, got opened {opened_at!r} and decided {at!r}"]
+    engagement, toolkit = _load(root, record, "engagement.yaml"), _load(root, record, "toolkit.yaml")
+    problems = []
+    if opened > decided:
+        problems.append(f"{gate} is opened at {opened_at}, after it is decided at {at}")
+    validity = engagement.get("validity") or {}
+    e_nb, e_na = parse_dt(validity.get("not_before")), parse_dt(validity.get("not_after"))
+    if e_nb is None or e_na is None or not e_nb <= decided <= e_na:
+        problems.append(f"{gate} is decided at {at}, outside the engagement validity "
+                        f"{validity.get('not_before')} .. {validity.get('not_after')}")
+    hours = (engagement.get("gate_timeouts_hours") or {}).get(gate)
+    if hours is None:
+        hours = (toolkit.get("gate_timeouts_hours") or {}).get(gate)
+    roe = None if gate in ENGAGEMENT_GATES else _verified_roe(root, record)
+    if roe is not None:            # no verified ROE is already a reason of approver_problems
+        r_validity = roe.get("validity") or {}
+        r_nb, r_na = parse_dt(r_validity.get("not_before")), parse_dt(r_validity.get("not_after"))
+        if r_nb is None or r_na is None or not r_nb <= decided <= r_na:
+            problems.append(f"{gate} is decided at {at}, outside the ROE validity "
+                            f"{r_validity.get('not_before')} .. {r_validity.get('not_after')}")
+    if gate != "G5":
+        if hours is not None and decided - opened > dt.timedelta(hours=hours):
+            problems.append(f"{gate} is decided {decided - opened} after it was opened: its timeout is {hours} h")
+    elif roe is not None:
+        # the G5 timeout is the end of the ROE time window it was opened in, or its gate timeout if that comes first
+        windows = (roe.get("validity") or {}).get("windows") or []
+        window_end = timeutil.window_end(opened, windows)
+        if window_end is None:
+            problems.append(f"G5 is opened at {opened_at}, outside every ROE time window")
+        if not timeutil.in_any_window(decided, windows):
+            problems.append(f"G5 is decided at {at}, outside every ROE time window")
+        if window_end is not None:
+            deadline = min(window_end, opened + dt.timedelta(hours=hours if hours is not None else 24))
+            if decided >= deadline:
+                problems.append(f"G5 is decided at {at}, at or after its deadline {deadline.isoformat()}")
+    return problems
+
+
+def refuse_unauthorised_approvers(root: Path, record: dict[str, Any], gate: str, approvers: list[Approver], at: str,
+                                  opened_at: str | None = None) -> None:
+    """Raise before anything is written when `approvers` may not decide `gate`, or not at these times."""
     if gate not in GATE_ROLES:
         return
     problems = approver_problems(root, record, gate, approvers, at)
+    problems += timing_problems(root, record, gate, opened_at if opened_at is not None else at, at)
     if problems:
         raise ValueError(f"{gate} cannot be decided by these approvers: " + "; ".join(problems))
 
@@ -379,7 +426,7 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
     _refuse_test_keys(allow_test_keys, **_local_key(countersigner), **{f"the key of approver {a.person_id}": a.key for a in approvers})
     if not approvers:
         raise ValueError("decide_g1 needs at least one approver")
-    refuse_unauthorised_approvers(root, record, "G1", approvers, at)
+    refuse_unauthorised_approvers(root, record, "G1", approvers, at, opened_at)
     rid = record["run_id"]
     path = (root / invariants).resolve()
     if Path(invariants).is_absolute() or not path.is_relative_to(root.resolve()):

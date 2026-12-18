@@ -4,29 +4,29 @@
   {
    "name": "G1 is not checked",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at)\n",
+   "old": "    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at, opened_at)\n",
    "new": "",
    "k": "refuses or waits or answers_3 or every_reason or right_approver"
   },
   {
    "name": "G2 is not checked",
    "file": "src/vibecheck/gates/decide.py",
-   "old": "    refuse_unauthorised_approvers(root, record, gate, approvers, at)\n",
+   "old": "    refuse_unauthorised_approvers(root, record, gate, approvers, at, opened_at)\n",
    "new": "",
    "k": "refuses"
   },
   {
    "name": "G1 is checked as G2",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "refuse_unauthorised_approvers(root, record, \"G1\", approvers, at)",
-   "new": "refuse_unauthorised_approvers(root, record, \"G2\", approvers, at)",
+   "old": "refuse_unauthorised_approvers(root, record, \"G1\", approvers, at, opened_at)",
+   "new": "refuse_unauthorised_approvers(root, record, \"G2\", approvers, at, opened_at)",
    "k": "refuses or right_approver or decided_by_them"
   },
   {
    "name": "the check comes after the gate is opened",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at)\n    rid = record[\"run_id\"]\n",
-   "new": "    rid = record[\"run_id\"]\n    writer.append(\"gate_opened\", ts=opened_at, actor=GATE_SERVICE, node=\"G1\", zone=\"Z1\",\n                  idempotency_key=f\"{rid}:G1:gate_opened:early\", payload={\"gate\": \"G1\"})\n    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at)\n",
+   "old": "    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at, opened_at)\n    rid = record[\"run_id\"]\n",
+   "new": "    rid = record[\"run_id\"]\n    writer.append(\"gate_opened\", ts=opened_at, actor=GATE_SERVICE, node=\"G1\", zone=\"Z1\",\n                  idempotency_key=f\"{rid}:G1:gate_opened:early\", payload={\"gate\": \"G1\"})\n    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at, opened_at)\n",
    "k": "refuses or waits or answers_3"
   },
   {
