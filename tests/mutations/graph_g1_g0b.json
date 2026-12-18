@@ -1,0 +1,257 @@
+{
+ "tests": "tests/test_graph_g1_g0b.py",
+ "mutations": [
+  {
+   "name": "B-stage run started without the countersigner",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if b_stage and countersigner is None:\n        # every gate",
+   "new": "    if False:\n        # every gate",
+   "k": "needs_the_countersigner"
+  },
+  {
+   "name": "plan ignored",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "trigger=trigger, plan=plan,\n",
+   "new": "trigger=trigger, plan=\"white_box\",\n",
+   "k": "waits_at_g1"
+  },
+  {
+   "name": "B-stage run started twice",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if b_stage and (Path(state_dir) / \"runs\" / run_id).exists():",
+   "new": "    if False:",
+   "k": "started_once"
+  },
+  {
+   "name": "no initiator_claim written",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            claim_run(ledger.writer, record, person_id=claimant.person_id, role=claimant.role, key=claimant.key, at=when(),\n                      countersigner=b_z3, allow_test_keys=allow_test_keys)  # type: ignore[arg-type]\n",
+   "new": "            record[\"initiators\"].append(claimant.person_id)\n",
+   "k": "waits_at_g1"
+  },
+  {
+   "name": "claim role not the registry's",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "claimant = Approver(str(signer_id), roles[0],",
+   "new": "claimant = Approver(str(signer_id), \"run_owner\",",
+   "k": "waits_at_g1"
+  },
+  {
+   "name": "run_created not anchored",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            start_audit_log(ledger.writer, record, at=when(), countersigner=b_z3, allow_test_keys=allow_test_keys)  # type: ignore[arg-type]\n",
+   "new": "            ledger.append_audit(\"run_created\", f\"{state.run_id}:run_init\", {\"run_kind\": state.run_kind, \"repo_commit\": state.repo_commit})\n",
+   "k": "waits_at_g1"
+  },
+  {
+   "name": "G1 not waited for",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            interrupt({\"kind\": \"gate\", \"gate\": \"G1\", \"subject_hash\": None, \"deadline\": None})\n",
+   "new": "            return state\n",
+   "k": "waits_at_g1"
+  },
+  {
+   "name": "G1 decided without invariants",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if not approval.get(\"approvers\") or not approval.get(\"invariants\"):",
+   "new": "        if not approval.get(\"approvers\"):",
+   "k": "without_approvers"
+  },
+  {
+   "name": "G1 asked again after a resume",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if held and held[-1][\"outcome\"] == \"APPROVED\":\n            return state        # a run that was SUSPENDED",
+   "new": "        if False:\n            return state        # a run that was SUSPENDED",
+   "k": "verifies_g0a_and_g0b_again"
+  },
+  {
+   "name": "failed G0a does not end the run",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            return state.model_copy(update={\"pending_close\": _pending_close(\"ABORTED\", f\"G0a VERIFY_FAILED: {why}\")})\n",
+   "new": "            return state\n",
+   "k": "g0a_that_does_not_verify"
+  },
+  {
+   "name": "G1 runs after a failed G0a",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    def node_b_g1(state: RunState, resume_val: Any) -> RunState:\n        if _halted(state):\n            return state\n",
+   "new": "    def node_b_g1(state: RunState, resume_val: Any) -> RunState:\n",
+   "k": "g0a_that_does_not_verify"
+  },
+  {
+   "name": "G0b at the second of G1",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if g1 and g1[-1] is not None and (parse_dt(held) or g1[-1]) <= g1[-1]:",
+   "new": "        if False:",
+   "k": "pins_the_seed_manifest"
+  },
+  {
+   "name": "G0b not held",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        state, _gate_record = _hold_gate(ledger, state, \"G0b\", lambda record, gid: verify_g0b(\n            b_root, ledger.writer, record, gate_record_id=gid, opened_at=held, at=held, countersigner=b_z3,  # type: ignore[arg-type]\n            allow_test_keys=allow_test_keys))\n",
+   "new": "",
+   "k": "pins_the_seed_manifest"
+  },
+  {
+   "name": "gate record not stored",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    ledger.store_gate_record(gate_record_id, gate_record)\n    gates = {**state.gate_records, gate: gate_record_id}",
+   "new": "    gates = {**state.gate_records, gate: gate_record_id}",
+   "k": "waits_at_g1"
+  },
+  {
+   "name": "gate id not the round's",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "{1 + sum(1 for g in record['gate_records'] if g['gate'] == gate)}\"",
+   "new": "{1}\"",
+   "k": "verifies_g0a_and_g0b_again"
+  },
+  {
+   "name": "record changes of a gate dropped",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        \"base_record\": record, \"gate_refs\": record[\"gate_records\"], \"audit_anchors\": record[\"audit_anchors\"],",
+   "new": "        \"gate_refs\": record[\"gate_records\"], \"audit_anchors\": record[\"audit_anchors\"],",
+   "k": "pins_the_seed_manifest"
+  },
+  {
+   "name": "anchors of a gate dropped",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "\"gate_refs\": record[\"gate_records\"], \"audit_anchors\": record[\"audit_anchors\"],\n        \"status\": record[\"status\"]",
+   "new": "\"gate_refs\": record[\"gate_records\"],\n        \"status\": record[\"status\"]",
+   "k": "waits_at_g1"
+  },
+  {
+   "name": "decision made twice",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        raise IntegrityError(f\"{gate_record_id} is decided in the audit log of run {state.run_id}, and the run's last \"\n                             \"checkpoint does not know it: the run cannot go on\")",
+   "new": "        pass",
+   "k": "not_made_twice"
+  },
+  {
+   "name": "suspended run finishes",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if state.status == \"SUSPENDED\" and state.pending_close is None:\n            interrupt(",
+   "new": "        if False:\n            interrupt(",
+   "k": "outside_the_testing_window"
+  },
+  {
+   "name": "m1_finish completes an ended run",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if b_stage and _halted(state):\n            return state        # a gate ended",
+   "new": "        if False:\n            return state        # a gate ended",
+   "k": "one_run_end_anchor"
+  },
+  {
+   "name": "suspended wait left WAITING_GATE",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if waiting and state.status != \"SUSPENDED\":",
+   "new": "    if False:",
+   "k": "outside_the_testing_window"
+  },
+  {
+   "name": "run_end written twice",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if pending is None and state.status in TERMINAL_STATUSES and ledger.audit_status() == state.status:\n        return state, None",
+   "new": "    if False:\n        return state, None",
+   "k": "one_run_end_anchor"
+  },
+  {
+   "name": "ended or suspended run reported as ok",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if code is None or not has_b_stage(state.base_record):\n        return None",
+   "new": "    if True:\n        return None",
+   "k": "one_run_end_anchor"
+  },
+  {
+   "name": "SUSPENDED reported with exit code 4",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    code = {\"ABORTED\": 4, \"SUSPENDED\": 5}.get(state.status)",
+   "new": "    code = {\"ABORTED\": 4, \"SUSPENDED\": 4}.get(state.status)",
+   "k": "outside_the_testing_window"
+  },
+  {
+   "name": "suspended run resumed without a signature",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            if resumer is None:\n                return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=5, message=(\n                    f\"resuming SUSPENDED run {run_id} requires the signature of its run_owner or an initiator (03 section 5.6)\"))\n            record = run_state_to_run_record(snap)",
+   "new": "            if resumer is None:\n                resumer = _Resumer(\"alice\", crypto.load_private_pem(Path(\"tests/fixtures/TEST_ONLY_private_keys/alice.TEST_ONLY.pem\")))\n            record = run_state_to_run_record(snap)",
+   "k": "with_a_signature_only"
+  },
+  {
+   "name": "resume does not verify G0a again",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            command = Command(goto=\"G0a_engagement_check\")",
+   "new": "            command = Command(goto=\"G0b_roe_check\")",
+   "k": "verifies_g0a_and_g0b_again"
+  },
+  {
+   "name": "resume after the engagement ended reported as 4",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            except ValueError as exc:\n                return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=5, message=str(exc))",
+   "new": "            except ValueError as exc:\n                return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=4, message=str(exc))",
+   "k": "after_the_engagement_ended"
+  },
+  {
+   "name": "died at the wait resumed as a gate",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            record[\"status\"] = \"SUSPENDED\"          # what the log says",
+   "new": "            pass          # what the log says",
+   "k": "died_at_the_wait"
+  },
+  {
+   "name": "B-stage resume without root",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if root is None or countersigner is None:\n            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3,",
+   "new": "        if countersigner is None:\n            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3,",
+   "k": "needs_the_root_and"
+  },
+  {
+   "name": "B-stage resume without countersigner",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if root is None or countersigner is None:\n            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3,",
+   "new": "        if root is None:\n            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3,",
+   "k": "needs_the_root_and"
+  },
+  {
+   "name": "white_box run takes the B graph",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if b_stage:\n        bg = StateGraph(RunState)",
+   "new": "    if b_stage or countersigner is not None:\n        bg = StateGraph(RunState)",
+   "k": "white_box_run_is_what_it_was"
+  },
+  {
+   "name": "CLI drops --plan",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            plan=args.plan,\n",
+   "new": "",
+   "k": "commands_take_a_run"
+  },
+  {
+   "name": "CLI drops --approver",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            approvers=g1_approvers,\n",
+   "new": "",
+   "k": "commands_take_a_run"
+  },
+  {
+   "name": "CLI drops --invariants",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            invariants=args.invariants,\n",
+   "new": "",
+   "k": "commands_take_a_run"
+  },
+  {
+   "name": "CLI drops --root on resume",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            root=args.root,\n            invariants",
+   "new": "            invariants",
+   "k": "commands_take_a_run"
+  },
+  {
+   "name": "CLI accepts a malformed approver",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            if len(parts) != 3 or not all(parts):\n                parser.error(\"--approver must be person_id:role:key_pem\")\n            try:\n                g1_approvers",
+   "new": "            if False:\n                parser.error(\"--approver must be person_id:role:key_pem\")\n            try:\n                g1_approvers",
+   "k": "approver_is_given"
+  }
+ ]
+}

@@ -4,6 +4,20 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：`run start` 的圖加上 G1 與 G0b（2026-12-18）
+
+- **問題**：`run start` 的圖只有 `run_init → G0a → m1_finish`，計畫寫死 `white_box`，G0a 不寫關卡紀錄；用圖跑的 run 到不了 B 階段的入口（#238）。
+- **新增**：`run start --plan black_box`。圖為 `run_init → G0a_engagement_check → G1_invariant_gate → G0b_roe_check → suspended_wait → m1_finish`，三個關卡都呼叫 `gates.writer`，寫出與逐步指令相同的關卡紀錄、`gate_decision` 與錨點；`run_init` 另寫錨定的 `run_created` 與發起者簽章的 `initiator_claim`。
+- **新增**：`run resume --root --invariants --approver`（G1 的核准）；被 G0b `SUSPENDED` 的 run 以 `run resume --root --sign --signer --key` 續跑，重驗 G0a 與 G0b。
+- **必須有副署**：計畫含 B 階段而沒有 `--z3-key`／`--anchor-state` → 結束碼 3（使用者決定）。`white_box` 維持可不給。
+- **結束碼**：停在 G1 → 0（`WAITING_GATE`）；`SUSPENDED` → 5；`ABORTED` → 4；無法進行 → 3；稽核紀錄有 checkpoint 不知道的關卡決定 → 8。
+- **`run_end` 錨點只寫一次**：G0b 自己結束 run 時（`ABORTED`），圖的收尾不再寫第二個。
+- **不變的部分**：`white_box` 的圖、節點、稽核事件與 run 紀錄都沒有變更；`gates.writer`、`runs.resume`、參考驗證器、schema、範例 bundle 沒有變更。計畫只有 `white_box` 與 `black_box` 兩種（`runs.manifest.PLANS`），沒有 `full`。
+- **已知落差（既有）**：圖結束的 run 的 `run.json` 仍帶 `current_node`，參考驗證器報 `E-RUN-STATUS`（`white_box` 也一樣）；`decide_g1` 執行期不檢查核准者是否為委任指定的人（由驗證器事後報 `E-GATE-APPROVER`）。兩者都沒有在這次修改。
+- **尚未做**：圖的 W 與 B 階段節點、`STOPPED` 的 resume、`E-SEED-SIDE-EFFECT`（#236）。
+- **文件**：08 §3、§5 CLI 表、§11.13。
+- **測試**：新增 `tests/test_graph_g1_g0b.py` 與 `tests/mutations/graph_g1_g0b.json`。
+
 ## 執行期：消費端只讀 G0b 釘住的 seed manifest（2026-12-18）
 
 - **問題**：08 §11.13 規定 G0b 之後的消費端只能讀 `config_refs.seed_manifest` 釘住的參照並重算雜湊，但 `validate_b3_artifact`、`SeedLifecycleManager`、`StopConditionMonitor.check_response_pii` 都直接收呼叫者傳入的 dict，沒有任何東西確認那是 G0b 驗過的那一份（#238）。
