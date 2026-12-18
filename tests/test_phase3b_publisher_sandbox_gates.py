@@ -11,26 +11,24 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from test_gate_writer import RUN_ID, fresh_engagement
+from test_g0b_gate_writer import RUN_ID, new_bundle
+from test_g0b_gate_writer import Run as G0bRun
 from test_mvp0a_toolresults import FIXTURES
 
 from vibecheck import __main__ as cli
-from vibecheck.audit import AuditWriter, LocalCountersigner
 from vibecheck.gates import verify_g5_gate_record
-from vibecheck.keys import crypto, yamlstrict
+from vibecheck.keys import yamlstrict
 from vibecheck.reporter import (
     GitHubIssueClient,
     GitHubPublishError,
     execute_publish_actions,
     publish_report,
 )
-from vibecheck.runs.claim import claim_run
-from vibecheck.runs.manifest import init_run, start_audit_log, write_run
+from vibecheck.runs.manifest import write_run
 from vibecheck.sandbox import SubprocessContainerBackend
 
 KEYS_DIR = FIXTURES.parent / "TEST_ONLY_private_keys"
 AT = "2026-10-21T10:00:00+08:00"
-COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
 
 def test_github_publisher_executes_create_comment_and_respects_dry_run():
@@ -131,19 +129,14 @@ def test_subprocess_container_backend_bounded_streaming_prevents_oom():
 
 
 def test_gate_approve_cli_supports_g5_dual_approval_and_rejects_single_approver(tmp_path: Path):
-    root = fresh_engagement(tmp_path)
+    # G5 is the ROE's gate: it is decided on a black-box run whose G0b verified the ROE, by security reviewers the ROE
+    # names who did not start the run (E-GATE-ROE-APPROVER, E-GATE-ROLES, E-G5-INITIATOR; tests/test_roe_gate_approver_check.py)
+    run = G0bRun(new_bundle(tmp_path))
+    run.g0b()
+    root, audit_path = run.root, run.log
     run_path = tmp_path / "run.json"
-    audit_path = tmp_path / "audit.jsonl"
-    anchor_state = tmp_path / "z3-state.json"
-
-    record = init_run(root, run_id=RUN_ID, repo_commit=COMMIT, trigger="manual", plan="white_box")
-    writer = AuditWriter(audit_path, run_id=RUN_ID, engagement_id=record["engagement_id"], data_class=record["data_class"])
-    z3_key = crypto.load_private_pem(KEYS_DIR / "z3_executor.TEST_ONLY.pem")
-    alice_key = crypto.load_private_pem(KEYS_DIR / "alice.TEST_ONLY.pem")
-    cs = LocalCountersigner(anchor_state, z3_key)
-    start_audit_log(writer, record, at=AT, countersigner=cs, allow_test_keys=True)
-    claim_run(writer, record, person_id="alice", role="test_lead", key=alice_key, at=AT, countersigner=cs, allow_test_keys=True)
-    write_run(run_path, record)
+    anchor_state = root.with_name(root.name + ".z3-state.json")
+    write_run(run_path, run.record)
 
     subject_rel = "docs/examples/s2-job.json"
     subject_file = root / subject_rel
@@ -171,7 +164,7 @@ def test_gate_approve_cli_supports_g5_dual_approval_and_rejects_single_approver(
     ])
     assert rc_single == 3
 
-    # 2. Dual distinct approvers (alice + frank) on G5 -> succeeds and passes cryptographic verify_g5_gate_record!
+    # 2. Dual distinct approvers (erin + heidi) on G5 -> succeeds and passes cryptographic verify_g5_gate_record!
     out_g5 = tmp_path / "g5-approved.json"
     rc_dual = cli.main([
         "gate", "approve",
@@ -185,8 +178,8 @@ def test_gate_approve_cli_supports_g5_dual_approval_and_rejects_single_approver(
         "--job-id", "job-s2-001",
         "--g4-gate-record-id", "GR-G4-001",
         "--gate-record-id", "GR-G5-001",
-        "--approver", f"alice:test_lead:{KEYS_DIR / 'alice.TEST_ONLY.pem'}",
-        "--approver", f"frank:app_owner:{KEYS_DIR / 'frank.TEST_ONLY.pem'}",
+        "--approver", f"erin:security_reviewer:{KEYS_DIR / 'erin.TEST_ONLY.pem'}",
+        "--approver", f"heidi:security_reviewer:{KEYS_DIR / 'heidi.TEST_ONLY.pem'}",
         "--out", str(out_g5),
         "--at", AT,
         "--allow-test-keys",
@@ -201,4 +194,4 @@ def test_gate_approve_cli_supports_g5_dual_approval_and_rejects_single_approver(
     verified_signers = verify_g5_gate_record(
         g5_rec, registry=reg, expected_gate_record_id="GR-G5-001", expected_run_id=RUN_ID, at=AT
     )
-    assert set(verified_signers) == {"alice", "frank"}
+    assert set(verified_signers) == {"erin", "heidi"}

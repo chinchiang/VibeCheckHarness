@@ -44,24 +44,24 @@
    "k": "every_reason"
   },
   {
-   "name": "the ROE's gates are checked too",
+   "name": "the ROE's gates are checked against the engagement",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    if gate not in ENGAGEMENT_GATE_ROLES:\n        return\n",
-   "new": "    if gate not in ENGAGEMENT_GATE_ROLES:\n        gate = \"G2\"\n",
+   "old": "ENGAGEMENT_GATES = (\"G1\", \"G2\")",
+   "new": "ENGAGEMENT_GATES = (\"G1\", \"G2\", \"G3\")",
    "k": "roe_are_not"
   },
   {
    "name": "G1 needs security_reviewer",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "{\"G1\": \"app_owner\", \"G2\": \"security_reviewer\"}",
-   "new": "{\"G1\": \"security_reviewer\", \"G2\": \"security_reviewer\"}",
+   "old": "\"G1\": (\"app_owner\",)",
+   "new": "\"G1\": (\"security_reviewer\",)",
    "k": "named or needs"
   },
   {
    "name": "G2 needs app_owner",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "{\"G1\": \"app_owner\", \"G2\": \"security_reviewer\"}",
-   "new": "{\"G1\": \"app_owner\", \"G2\": \"app_owner\"}",
+   "old": "\"G2\": (\"security_reviewer\",)",
+   "new": "\"G2\": (\"app_owner\",)",
    "k": "named or needs"
   },
   {

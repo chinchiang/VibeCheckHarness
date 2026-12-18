@@ -289,27 +289,56 @@ class Approver:
     key: Ed25519PrivateKey
 
 
-# the gates a person decides before the ROE takes effect: who may decide them is the engagement's gate_approvers, and the
-# role each of them needs is the one the reference validator asks for (vchlib report.GATE_ROLES)
-ENGAGEMENT_GATE_ROLES = {"G1": "app_owner", "G2": "security_reviewer"}
+# the roles each gate decided by people needs (vchlib report.GATE_ROLES, E-GATE-ROLES)
+GATE_ROLES = {"G1": ("app_owner",), "G2": ("security_reviewer",), "G3": ("security_reviewer", "app_owner"),
+              "G4": ("security_reviewer",), "G5": ("security_reviewer",)}
+# G1 and G2 are decided before the ROE takes effect: who may decide them is the engagement's gate_approvers; G3-G5 are
+# the ROE's gates: their approvers are the ROE's signatories and gate_approvers (B8, H-D2)
+ENGAGEMENT_GATES = ("G1", "G2")
+
+
+def _verified_roe(root: Path, record: dict[str, Any]) -> dict[str, Any] | None:
+    """The ROE the run's last G0b verified and pinned (roe_ref), or None: a G0b that failed pins roe_ref all the same."""
+    g0b = [g for g in record["gate_records"] if g["gate"] == "G0b"]
+    if not g0b or g0b[-1]["outcome"] != "VERIFIED" or not record.get("roe_ref"):
+        return None
+    roe = _load(root, record, "roe.yaml")
+    return roe if content_hash(roe) == record["roe_ref"] else None
 
 
 def approver_problems(root: Path, record: dict[str, Any], gate: str, approvers: list[Approver], at: str) -> list[str]:
-    """Why these people may not decide `gate` (G1 or G2) at `at`: what the reference validator would report on the
-    record afterwards (E-GATE-APPROVER, E-GATE-APPROVER-ENG, E-GATE-ROLES, E-GATE-SOD), found before it is written."""
+    """Why these people may not decide `gate` (G1-G5) at `at`: what the reference validator would report on the record
+    afterwards (E-GATE-APPROVER, E-GATE-APPROVER-ENG, E-GATE-ROE-APPROVER, E-GATE-ROLES, E-GATE-SOD, E-G4-INITIATOR,
+    E-G5-INITIATOR, E-G5-TWO-PERSON), found before it is written. When a gate is decided (the ROE's validity, the G5
+    window, the G4 a G5 names) is not checked here."""
     engagement, registry = _load(root, record, "engagement.yaml"), _load(root, record, "key-registry.yaml")
-    allowed = (engagement.get("gate_approvers") or {}).get(gate) or []
     consolidation = engagement.get("role_consolidation") or {}
     one_person = consolidation.get("person_id") if (engagement.get("assurance_profile") == "lite"
                                                     and consolidation.get("acknowledged") is True) else None
     entries, now, problems = by_fingerprint(registry), parse_dt(at), []
+    if gate in ENGAGEMENT_GATES:
+        allowed = (engagement.get("gate_approvers") or {}).get(gate) or []
+    else:
+        roe = _verified_roe(root, record)
+        if roe is None:
+            return [f"{gate} is the ROE's gate: run {record['run_id']} has no ROE its last G0b verified"]
+        roe_people = {(p.get("person_id"), p.get("key_fingerprint"))
+                      for p in (roe.get("signatories") or []) + (roe.get("gate_approvers") or [])}
+    initiators = record.get("initiators") or []
     roles_of: dict[str, set[str]] = {}
     for a in approvers:
-        who = f"{gate} approver {a.person_id}"
+        who, fingerprint = f"{gate} approver {a.person_id}", crypto.fingerprint(crypto.raw_public(a.key))
         roles_of.setdefault(a.person_id, set()).add(a.role)
-        if a.person_id not in allowed:
-            problems.append(f"{who} is not in engagement.yaml gate_approvers.{gate} {sorted(allowed)}")
-        entry = entries.get(crypto.fingerprint(crypto.raw_public(a.key)))
+        if gate in ENGAGEMENT_GATES:
+            if a.person_id not in allowed:
+                problems.append(f"{who} is not in engagement.yaml gate_approvers.{gate} {sorted(allowed)}")
+        elif (a.person_id, fingerprint) not in roe_people:
+            problems.append(f"{who} is not a signatory or gate_approver of roe.yaml with that key")
+        if gate == "G4" and a.person_id not in initiators:
+            problems.append(f"{who} is not an initiator of the run {sorted(initiators)}")
+        if gate == "G5" and a.person_id in initiators:
+            problems.append(f"{who} is an initiator of the run: G5 is approved by someone who did not start it")
+        entry = entries.get(fingerprint)
         if entry is None or entry.get("person_id") != a.person_id:
             problems.append(f"{who} signs with a key the key registry does not hold for that person")
             continue
@@ -319,19 +348,22 @@ def approver_problems(root: Path, record: dict[str, Any], gate: str, approvers: 
         probe = {"gate": gate, "run_id": record["run_id"]}
         if not signature_ok(registry, signing_payload(probe), crypto.sign_document(probe, a.person_id, a.key), now):
             problems.append(f"{who} signs with a key that is not valid at {at}")
-    need = ENGAGEMENT_GATE_ROLES[gate]
-    if need not in {a.role for a in approvers}:
-        problems.append(f"{gate} needs an approver in the role {need!r}")
+    for need in GATE_ROLES[gate]:
+        if need not in {a.role for a in approvers}:
+            problems.append(f"{gate} needs an approver in the role {need!r}")
     for person, roles in sorted(roles_of.items()):
         if len(roles) > 1 and person != one_person:
             problems.append(f"{person} decides {gate} in several roles {sorted(roles)}")
+    if gate == "G5" and engagement.get("assurance_profile") == "full":
+        reviewers = {a.person_id for a in approvers if a.role == "security_reviewer"}
+        if len(reviewers) < 2:
+            problems.append(f"assurance_profile full: G5 needs two distinct security_reviewer approvers, got {sorted(reviewers)}")
     return problems
 
 
 def refuse_unauthorised_approvers(root: Path, record: dict[str, Any], gate: str, approvers: list[Approver], at: str) -> None:
-    """Raise before anything is written when `approvers` may not decide `gate`; a gate the ROE governs (G3-G5) is not
-    checked here."""
-    if gate not in ENGAGEMENT_GATE_ROLES:
+    """Raise before anything is written when `approvers` may not decide `gate`."""
+    if gate not in GATE_ROLES:
         return
     problems = approver_problems(root, record, gate, approvers, at)
     if problems:

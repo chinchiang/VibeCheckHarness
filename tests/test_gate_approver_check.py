@@ -6,8 +6,8 @@ holding any key could sign an APPROVED G1 or G2 under any name and role; the run
 validator said so later (E-GATE-APPROVER, E-GATE-APPROVER-ENG, E-GATE-ROLES, E-GATE-SOD). Now both refuse, before
 anything is written: an approver the engagement's gate_approvers does not name, a key the key registry does not hold for
 that person or that is not valid at the decision, a role the registry does not give them, a gate without its required
-role, and one person in several roles (an acknowledged lite role_consolidation excepted). G3 to G5 are the ROE's gates
-and are not checked here.
+role, and one person in several roles (an acknowledged lite role_consolidation excepted). G3 to G5 are the ROE's gates:
+tests/test_roe_gate_approver_check.py.
 """
 
 import pytest
@@ -192,9 +192,11 @@ def test_the_right_approver_decides_after_a_refusal(tmp_path):
 
 def test_the_gates_of_the_roe_are_not_checked_against_the_engagement(tmp_path):
     run = Gates(tmp_path)
-    g3 = run.decide("G3", FRANK)             # gate_approvers of engagement.yaml has no G3: the ROE names its approvers
-    assert not isinstance(g3, ValueError), f"G3 was refused: {g3}"
-    assert (g3["gate"], g3["outcome"]) == ("G3", "APPROVED")
+    # gate_approvers of engagement.yaml has no G3: the ROE names its approvers, and this white-box run has no ROE
+    # (tests/test_roe_gate_approver_check.py checks G3-G5 against it)
+    g3 = run.decide("G3", ERIN, FRANK)
+    assert str(g3) == ("G3 cannot be decided by these approvers: "
+                       f"G3 is the ROE's gate: run {run.record['run_id']} has no ROE its last G0b verified")
 
 
 # ------------------------------------------------------------------ the step-by-step command and the graph
