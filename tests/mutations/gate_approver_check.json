@@ -1,0 +1,173 @@
+{
+ "tests": "tests/test_gate_approver_check.py",
+ "mutations": [
+  {
+   "name": "G1 is not checked",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at)\n",
+   "new": "",
+   "k": "refuses or waits or answers_3 or every_reason or right_approver"
+  },
+  {
+   "name": "G2 is not checked",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "    refuse_unauthorised_approvers(root, record, gate, approvers, at)\n",
+   "new": "",
+   "k": "refuses"
+  },
+  {
+   "name": "G1 is checked as G2",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "refuse_unauthorised_approvers(root, record, \"G1\", approvers, at)",
+   "new": "refuse_unauthorised_approvers(root, record, \"G2\", approvers, at)",
+   "k": "refuses or right_approver or decided_by_them"
+  },
+  {
+   "name": "the check comes after the gate is opened",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at)\n    rid = record[\"run_id\"]\n",
+   "new": "    rid = record[\"run_id\"]\n    writer.append(\"gate_opened\", ts=opened_at, actor=GATE_SERVICE, node=\"G1\", zone=\"Z1\",\n                  idempotency_key=f\"{rid}:G1:gate_opened:early\", payload={\"gate\": \"G1\"})\n    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at)\n",
+   "k": "refuses or waits or answers_3"
+  },
+  {
+   "name": "problems do not refuse",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if problems:\n        raise ValueError(f\"{gate} cannot be decided",
+   "new": "    if not problems:\n        raise ValueError(f\"{gate} cannot be decided",
+   "k": "refuses or decided_by_them"
+  },
+  {
+   "name": "only the first reason is reported",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "\"; \".join(problems))",
+   "new": "\"; \".join(problems[:1]))",
+   "k": "every_reason"
+  },
+  {
+   "name": "the ROE's gates are checked too",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if gate not in ENGAGEMENT_GATE_ROLES:\n        return\n",
+   "new": "    if gate not in ENGAGEMENT_GATE_ROLES:\n        gate = \"G2\"\n",
+   "k": "roe_are_not"
+  },
+  {
+   "name": "G1 needs security_reviewer",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "{\"G1\": \"app_owner\", \"G2\": \"security_reviewer\"}",
+   "new": "{\"G1\": \"security_reviewer\", \"G2\": \"security_reviewer\"}",
+   "k": "named or needs"
+  },
+  {
+   "name": "G2 needs app_owner",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "{\"G1\": \"app_owner\", \"G2\": \"security_reviewer\"}",
+   "new": "{\"G1\": \"app_owner\", \"G2\": \"app_owner\"}",
+   "k": "named or needs"
+  },
+  {
+   "name": "everybody is allowed",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if a.person_id not in allowed:\n",
+   "new": "        if False:\n",
+   "k": "does_not_name or names_nobody"
+  },
+  {
+   "name": "the list of another gate",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "(engagement.get(\"gate_approvers\") or {}).get(gate) or []",
+   "new": "(engagement.get(\"gate_approvers\") or {}).get(\"G1\") or []",
+   "k": "named or does_not_name"
+  },
+  {
+   "name": "an unregistered key is accepted",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if entry is None or entry.get(\"person_id\") != a.person_id:\n",
+   "new": "        if entry is None:\n",
+   "k": "another_persons"
+  },
+  {
+   "name": "another person's key is the only key problem",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if entry is None or entry.get(\"person_id\") != a.person_id:\n",
+   "new": "        if entry is not None and entry.get(\"person_id\") != a.person_id:\n",
+   "k": "another_persons"
+  },
+  {
+   "name": "any role is accepted",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if a.role not in (entry.get(\"roles\") or []):\n",
+   "new": "        if False:\n",
+   "k": "does_not_give"
+  },
+  {
+   "name": "the role is read from the approver",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if a.role not in (entry.get(\"roles\") or []):\n",
+   "new": "        if a.role not in (entry.get(\"roles\") or [a.role]) + [a.role]:\n",
+   "k": "does_not_give"
+  },
+  {
+   "name": "a key outside its validity is accepted",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "crypto.sign_document(probe, a.person_id, a.key), now):",
+   "new": "crypto.sign_document(probe, a.person_id, a.key), now) and False:",
+   "k": "not_valid"
+  },
+  {
+   "name": "validity at another time",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "entries, now, problems = by_fingerprint(registry), parse_dt(at), []",
+   "new": "entries, now, problems = by_fingerprint(registry), parse_dt('2026-09-01T10:00:00+08:00'), []",
+   "k": "not_valid"
+  },
+  {
+   "name": "the required role is not asked for",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if need not in {a.role for a in approvers}:\n",
+   "new": "    if False:\n",
+   "k": "needs or every_reason"
+  },
+  {
+   "name": "several roles are accepted",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if len(roles) > 1 and person != one_person:\n",
+   "new": "        if False:\n",
+   "k": "several or does_not_give"
+  },
+  {
+   "name": "two roles are not several",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if len(roles) > 1 and person != one_person:\n",
+   "new": "        if len(roles) > 2 and person != one_person:\n",
+   "k": "several or does_not_give"
+  },
+  {
+   "name": "consolidation in every profile",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "if (engagement.get(\"assurance_profile\") == \"lite\"\n",
+   "new": "if (True\n",
+   "k": "several"
+  },
+  {
+   "name": "consolidation without acknowledgement",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "and consolidation.get(\"acknowledged\") is True) else None",
+   "new": "and consolidation.get(\"acknowledged\") is not None) else None",
+   "k": "several"
+  },
+  {
+   "name": "consolidation for anybody",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if len(roles) > 1 and person != one_person:\n",
+   "new": "        if len(roles) > 1 and one_person is None:\n",
+   "k": "several"
+  },
+  {
+   "name": "roles are counted for all people together",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "roles_of.setdefault(a.person_id, set()).add(a.role)",
+   "new": "roles_of.setdefault(gate, set()).add(a.role)",
+   "k": "named or several or does_not_give"
+  }
+ ]
+}
