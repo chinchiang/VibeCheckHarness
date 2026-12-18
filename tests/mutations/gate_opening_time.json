@@ -1,0 +1,89 @@
+{
+ "tests": "tests/test_gate_opening_time.py",
+ "mutations": [
+  {
+   "name": "decide_g1 ignores the recorded opening",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "opened_at = recorded_opening(writer, rid, \"G1\", gate_record_id) or opened_at",
+   "new": "opened_at = opened_at",
+   "k": "decide_g1 or gate_open_then"
+  },
+  {
+   "name": "decide_gate ignores the recorded opening",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "opened_at = recorded_opening(writer, rid, gate, gate_record_id) or opened_at",
+   "new": "opened_at = opened_at",
+   "k": "decide_gate"
+  },
+  {
+   "name": "recorded_opening never finds the event",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "if e.get(\"idempotency_key\") == key), None)",
+   "new": "if e.get(\"idempotency_key\") == key + \"x\"), None)",
+   "k": "opening or opened"
+  },
+  {
+   "name": "open_gate rewrites an opened gate",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if opened is not None:\n        return opened\n    writer.append(\"gate_opened\"",
+   "new": "    if opened is not None and False:\n        return opened\n    writer.append(\"gate_opened\"",
+   "k": "opened_once"
+  },
+  {
+   "name": "open_gate opens a decided gate",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "raise ValueError(f\"{gate_record_id} is decided already: it cannot be opened again\")",
+   "new": "pass",
+   "k": "not_opened_again or gate_open_then"
+  },
+  {
+   "name": "open_gate opens any gate",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if gate not in GATE_ROLES:\n        raise ValueError(f\"open_gate opens",
+   "new": "    if False:\n        raise ValueError(f\"open_gate opens",
+   "k": "only_g1"
+  },
+  {
+   "name": "open_gate returns the new time for an opened gate",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if opened is not None:\n        return opened",
+   "new": "    if opened is not None:\n        return at",
+   "k": "opened_once"
+  },
+  {
+   "name": "the graph does not open G1 before it stops",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "                open_gate(ledger.writer, record, gate=\"G1\", gate_record_id=_gate_record_id(record, \"G1\"), at=opened)",
+   "new": "                pass",
+   "k": "graph"
+  },
+  {
+   "name": "the graph opens G1 at the G0a second",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            if g0a and g0a[-1] is not None and (parse_dt(opened) or g0a[-1]) <= g0a[-1]:",
+   "new": "            if False:",
+   "k": "graph"
+  },
+  {
+   "name": "the graph opens G1 under another id",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "gate_record_id=_gate_record_id(record, \"G1\"), at=opened)",
+   "new": "gate_record_id=\"GR-G1-x\", at=opened)",
+   "k": "graph"
+  },
+  {
+   "name": "gate open is not printed",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            print(open_gate(writer, record, gate=args.gate_name, gate_record_id=args.gate_record_id, at=at))",
+   "new": "            open_gate(writer, record, gate=args.gate_name, gate_record_id=args.gate_record_id, at=at)",
+   "k": "gate_open_then"
+  },
+  {
+   "name": "gate open refusal answers 0",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        except (ValueError, AuditConflict, AuditUnavailable) as exc:\n            print(f\"vibecheck: {exc}\", file=sys.stderr)\n            return 3\n    elif args.command == \"gate\" and args.action in (\"verify\", \"approve\"):",
+   "new": "        except (ValueError, AuditConflict, AuditUnavailable) as exc:\n            print(f\"vibecheck: {exc}\", file=sys.stderr)\n            return 0\n    elif args.command == \"gate\" and args.action in (\"verify\", \"approve\"):",
+   "k": "gate_open_then"
+  }
+ ]
+}

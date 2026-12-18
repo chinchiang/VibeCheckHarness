@@ -406,6 +406,34 @@ def timing_problems(root: Path, record: dict[str, Any], gate: str, opened_at: st
     return problems
 
 
+def _opening_key(rid: str, gate: str, gate_record_id: str) -> str:
+    return f"{rid}:{gate}:gate_opened:{gate_record_id}"
+
+
+def recorded_opening(writer: AuditWriter, rid: str, gate: str, gate_record_id: str) -> str | None:
+    """When `gate_record_id` was opened: the time of its gate_opened event in the run's log (open_gate), or None."""
+    key = _opening_key(rid, gate, gate_record_id)
+    return next((str(e["ts"]) for e in writer.events() if e.get("idempotency_key") == key), None)
+
+
+def open_gate(writer: AuditWriter, record: dict[str, Any], *, gate: str, gate_record_id: str, at: str) -> str:
+    """Open `gate` (G1-G5) as `gate_record_id` at `at`: its gate_opened event, from which the validator measures the
+    gate's timeout (E-GATE-TIMEOUT, E-G5-WINDOW). A gate opened already keeps its time, which is returned; the writers
+    (decide_g1, decide_gate) read it back, so a decision is measured from when the gate was opened, not from itself."""
+    if gate not in GATE_ROLES:
+        raise ValueError(f"open_gate opens {sorted(GATE_ROLES)}, got {gate!r}")
+    rid = record["run_id"]
+    if any(e.get("event_type") == "gate_decision" and (e.get("payload") or {}).get("gate_record_id") == gate_record_id
+           for e in writer.events()):
+        raise ValueError(f"{gate_record_id} is decided already: it cannot be opened again")
+    opened = recorded_opening(writer, rid, gate, gate_record_id)
+    if opened is not None:
+        return opened
+    writer.append("gate_opened", ts=at, actor=GATE_SERVICE, node=gate, zone="Z1",
+                  idempotency_key=_opening_key(rid, gate, gate_record_id), payload={"gate": gate})
+    return at
+
+
 def refuse_unauthorised_approvers(root: Path, record: dict[str, Any], gate: str, approvers: list[Approver], at: str,
                                   opened_at: str | None = None) -> None:
     """Raise before anything is written when `approvers` may not decide `gate`, or not at these times."""
@@ -426,8 +454,9 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
     _refuse_test_keys(allow_test_keys, **_local_key(countersigner), **{f"the key of approver {a.person_id}": a.key for a in approvers})
     if not approvers:
         raise ValueError("decide_g1 needs at least one approver")
-    refuse_unauthorised_approvers(root, record, "G1", approvers, at, opened_at)
     rid = record["run_id"]
+    opened_at = recorded_opening(writer, rid, "G1", gate_record_id) or opened_at     # open_gate's time, if it opened
+    refuse_unauthorised_approvers(root, record, "G1", approvers, at, opened_at)
     path = (root / invariants).resolve()
     if Path(invariants).is_absolute() or not path.is_relative_to(root.resolve()):
         # the file is rewritten with the signoffs, and the run record pins `invariants` as a path under the root
@@ -455,7 +484,7 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
         elif "reject" in statuses:
             outcome = "REJECTED"
     writer.append("gate_opened", ts=opened_at, actor=GATE_SERVICE, node="G1", zone="Z1",
-                  idempotency_key=f"{rid}:G1:gate_opened:{gate_record_id}", payload={"gate": "G1"})
+                  idempotency_key=_opening_key(rid, "G1", gate_record_id), payload={"gate": "G1"})
     decision_rows = []
     for item in items:
         iid = item["requirement_id"]
