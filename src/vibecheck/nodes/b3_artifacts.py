@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from ..errors import PolicyDenied
 from ..policy import SafetyClassifier
+from ..runs.artifacts import PinnedSeedManifest, seed_manifest_doc
 from ..safety import ambiguous_ip_host, host_excluded, norm_host
 
 # Disallowed CLI flags that could bypass TLS, proxy, or ROE scope boundaries (ST-6 / M4-X4).
@@ -157,7 +158,7 @@ def validate_b3_artifact(
     testcase: dict[str, Any],
     roe: dict[str, Any],
     tools: dict[str, Any],
-    manifest: dict[str, Any] | None = None,
+    manifest: PinnedSeedManifest | None = None,
     proven_reads: set[tuple[str, str]] | None = None,
     tool_args: Sequence[str] = (),
 ) -> ArtifactValidationResult:
@@ -170,7 +171,7 @@ def validate_b3_artifact(
     """
     tc_id = str(testcase.get("testcase_id", "<unknown>"))
     classifier = SafetyClassifier()
-    cls = classifier.classify(testcase, roe, tools, manifest=manifest, proven_reads=proven_reads)
+    cls = classifier.classify(testcase, roe, tools, manifest=seed_manifest_doc(manifest), proven_reads=proven_reads)
     violations: list[str] = []
 
     if cls.level == "S3":

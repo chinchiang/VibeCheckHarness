@@ -9,6 +9,7 @@ import pytest
 
 from vibecheck.errors import BuildMismatch, PolicyDenied, RestoreFailed
 from vibecheck.executor import StopConditionConfig, StopConditionMonitor
+from vibecheck.runs.artifacts import PinnedSeedManifest
 from vibecheck.nodes import (
     SeedLifecycleManager,
     check_build_identity,
@@ -63,7 +64,7 @@ def test_seed_lifecycle_idempotent_resolve_and_teardown() -> None:
         },
     }
     created_calls: list[str] = []
-    mgr = SeedLifecycleManager("run-1", manifest)
+    mgr = SeedLifecycleManager("run-1", PinnedSeedManifest.unverified_for_test(manifest))
     s1 = mgr.setup(creator=lambda k, ns: (created_calls.append(k) or f"{ns}{k}-01"))
     s2 = mgr.setup(creator=lambda k, ns: (created_calls.append(k) or f"{ns}{k}-02"))
     assert s1 == s2 and len(created_calls) == 1  # idempotent setup
@@ -136,7 +137,8 @@ def test_stop_conditions_every_03_section_7_3_row_fault_injection() -> None:
 
     # Row 7: PII hit in response (registered synthetic seed excluded, real PII stops job + B5 self-hosted only)
     m7 = StopConditionMonitor()
-    seed_manifest = {"seeds": {"cust": {"sensitive_fields": [{"field": "email", "value": "synth@example.test"}]}}}
+    seed_manifest = PinnedSeedManifest.unverified_for_test(
+        {"seeds": {"cust": {"sensitive_fields": [{"field": "email", "value": "synth@example.test"}]}}})
     assert m7.check_response_pii(job_id="j7", response_body="contact synth@example.test", manifest=seed_manifest).triggered is False
     d7 = m7.check_response_pii(job_id="j7", response_body="leaked real.user@corp.example", manifest=seed_manifest)
     assert d7.triggered and d7.condition == "pii_detected" and d7.scope == "job" and d7.b5_self_hosted_only is True

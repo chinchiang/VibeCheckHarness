@@ -4,6 +4,17 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：消費端只讀 G0b 釘住的 seed manifest（2026-12-18）
+
+- **問題**：08 §11.13 規定 G0b 之後的消費端只能讀 `config_refs.seed_manifest` 釘住的參照並重算雜湊，但 `validate_b3_artifact`、`SeedLifecycleManager`、`StopConditionMonitor.check_response_pii` 都直接收呼叫者傳入的 dict，沒有任何東西確認那是 G0b 驗過的那一份（#238）。
+- **新增**：`runs.artifacts.load_pinned_seed_manifest(root, record, consumer=..., cleanup=False)` 與 `PinnedSeedManifest`。檔案只讀一次，內容雜湊與釘住的不同、檔案讀不到、沒有釘住的參照、run 不是 `RUNNING`／`WAITING_GATE`、最後一次 G0b 不是 `VERIFIED` → `ArtifactBlocked`，run 紀錄不變。`cleanup=True`（種子 teardown）略過 run 狀態與最後一次 G0b 的檢查，雜湊照樣比對。
+- **行為變更（破壞相容）**：上述三個消費端的 `manifest` 參數改收 `PinnedSeedManifest`；傳入 dict → `TypeError`，`SeedLifecycleManager` 傳入 `None` → `TypeError`。這三個函式目前沒有執行期的呼叫者（`run start` 的圖還沒有 B 階段節點），受影響的只有自我測試與單元測試，已改用 `PinnedSeedManifest.unverified_for_test(doc)`。
+- **守住繞道**：回歸測試掃描 `src/`，`unverified_for_test` 只能出現在 `runs/artifacts.py`（定義）與 `selftest/`，`PinnedSeedManifest(...)` 只能在 `runs/artifacts.py` 建構。這是慣例加測試，不是語言層的保證。
+- **不變的部分**：`run start`／`run resume` 的圖、CLI、參考驗證器、schema、範例 bundle、裁決規則都沒有變更；自我測試的結果不變。
+- **尚未做**：圖的 B 階段節點（屆時用這個載入器取得 manifest）、`STOPPED` 的 resume、`B0_ownership_verify`、`E-SEED-SIDE-EFFECT`（#236）。
+- **文件**：08 §11.13。
+- **測試**：新增 `tests/test_pinned_seed_manifest.py` 與 `tests/mutations/pinned_seed_manifest.json`；`tests/test_m4_safety_b3_g4.py`、`tests/test_m4_preflight_stop_abort.py`、`tests/test_issue_211_decision_core.py`、`tests/test_issue_213_blackbox_boundaries.py` 的呼叫點改傳 `PinnedSeedManifest`（斷言不變）。
+
 ## 執行期：暫停的 run 續跑——`run unsuspend`（G0b 接線的第 3 步，2026-12-18）
 
 - **問題**：G0b 把 run 轉成 `SUSPENDED`（時間窗外、ROE 過期、只有 L-5）之後，逐步指令沒有任何辦法讓它回到 `RUNNING`；`run resume` 是 `run start` 的圖的指令，不認得逐步指令的 run 紀錄（#238）。

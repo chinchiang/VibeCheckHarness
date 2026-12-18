@@ -11,6 +11,7 @@ from vibecheck.errors import PolicyDenied
 from vibecheck.gates import assert_g4_can_open, select_g3_g4_spot_checks
 from vibecheck.nodes import derive_b3_testcase, validate_b3_artifact
 from vibecheck.policy import SafetyClassifier
+from vibecheck.runs.artifacts import PinnedSeedManifest
 
 
 def _base_roe() -> dict[str, Any]:
@@ -237,7 +238,7 @@ def test_b3_derive_validate_artifacts_and_g4_gate_blocks_s3() -> None:
         request_allowlist=[{"target_id": "tgt-app", "method": "GET", "path": "/api/invoices/{seed:tenant_a_invoice}"}],
         rate_limit={"requests_per_second": 2.0, "max_requests": 10},
     )
-    ok_val = validate_b3_artifact(testcase=tc, roe=roe, tools=tools, manifest=manifest)
+    ok_val = validate_b3_artifact(testcase=tc, roe=roe, tools=tools, manifest=PinnedSeedManifest.unverified_for_test(manifest))
     assert ok_val.ok is True
     assert ok_val.audit_event["event_type"] == "artifact_validation"
     assert_g4_can_open(validation_results=[ok_val], roe=roe)
@@ -247,7 +248,7 @@ def test_b3_derive_validate_artifacts_and_g4_gate_blocks_s3() -> None:
         testcase=tc,
         roe=roe,
         tools=tools,
-        manifest=manifest,
+        manifest=PinnedSeedManifest.unverified_for_test(manifest),
         tool_args=["--insecure", "https://evil.example/steal"],
     )
     assert bad_flag.ok is False
@@ -257,7 +258,7 @@ def test_b3_derive_validate_artifacts_and_g4_gate_blocks_s3() -> None:
 
     # S3 testcase NEVER enters G4 (M4-X5)
     s3_tc = _mk_tc(adapter="nuclei:code_protocol")
-    s3_val = validate_b3_artifact(testcase=s3_tc, roe=roe, tools=tools, manifest=manifest)
+    s3_val = validate_b3_artifact(testcase=s3_tc, roe=roe, tools=tools, manifest=PinnedSeedManifest.unverified_for_test(manifest))
     assert s3_val.safety_class == "S3" and s3_val.ok is False
     with pytest.raises(PolicyDenied, match="classified as S3"):
         assert_g4_can_open(validation_results=[s3_val], roe=roe)

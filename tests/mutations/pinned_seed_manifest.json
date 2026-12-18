@@ -1,0 +1,194 @@
+{
+ "tests": "tests/test_pinned_seed_manifest.py",
+ "mutations": [
+  {
+   "name": "nothing pinned not reported",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "    if \"path\" not in ref:\n        raise ArtifactBlocked(\"seed_manifest\", artifact_state(root, record, \"seed_manifest\"), consumer)\n    if not cleanup:",
+   "new": "    if \"path\" not in ref:\n        return PinnedSeedManifest({}, \"\", \"\")\n    if not cleanup:",
+   "k": "before_g0b"
+  },
+  {
+   "name": "white box handed an empty manifest",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "    if \"path\" not in ref:\n        raise ArtifactBlocked(\"seed_manifest\", artifact_state(root, record, \"seed_manifest\"), consumer)\n    if not cleanup:",
+   "new": "    if \"path\" not in ref and record[\"plan\"] == \"white_box\":\n        return PinnedSeedManifest({}, \"\", \"\")\n    if \"path\" not in ref:\n        raise ArtifactBlocked(\"seed_manifest\", artifact_state(root, record, \"seed_manifest\"), consumer)\n    if not cleanup:",
+   "k": "white_box"
+  },
+  {
+   "name": "cleanup skips the pinned check",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "    if \"path\" not in ref:\n        raise",
+   "new": "    if \"path\" not in ref and not cleanup:\n        raise",
+   "k": "cleanup_still_needs"
+  },
+  {
+   "name": "run status not checked",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "        if record.get(\"status\") not in B_STAGE_STATES:",
+   "new": "        if False:",
+   "k": "suspended"
+  },
+  {
+   "name": "SUSPENDED counts as a B stage state",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "B_STAGE_STATES = (\"RUNNING\", \"WAITING_GATE\")",
+   "new": "B_STAGE_STATES = (\"RUNNING\", \"WAITING_GATE\", \"SUSPENDED\")",
+   "k": "suspended"
+  },
+  {
+   "name": "ABORTED counts as a B stage state",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "B_STAGE_STATES = (\"RUNNING\", \"WAITING_GATE\")",
+   "new": "B_STAGE_STATES = (\"RUNNING\", \"WAITING_GATE\", \"ABORTED\")",
+   "k": "later_g0b"
+  },
+  {
+   "name": "WAITING_GATE refused",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "B_STAGE_STATES = (\"RUNNING\", \"WAITING_GATE\")",
+   "new": "B_STAGE_STATES = (\"RUNNING\",)",
+   "k": "waiting_at_a_gate"
+  },
+  {
+   "name": "last G0b not checked",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "        if not g0b or g0b[-1].get(\"outcome\") != \"VERIFIED\":",
+   "new": "        if False:",
+   "k": "later_g0b"
+  },
+  {
+   "name": "first G0b counts instead of last",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "g0b[-1].get(\"outcome\") != \"VERIFIED\":",
+   "new": "g0b[0].get(\"outcome\") != \"VERIFIED\":",
+   "k": "later_g0b"
+  },
+  {
+   "name": "any VERIFIED G0b counts",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "        if not g0b or g0b[-1].get(\"outcome\") != \"VERIFIED\":",
+   "new": "        if not any(g.get(\"outcome\") == \"VERIFIED\" for g in g0b):",
+   "k": "later_g0b"
+  },
+  {
+   "name": "cleanup refused after the run stopped",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "    if not cleanup:\n        if record.get(\"status\")",
+   "new": "    if True:\n        if record.get(\"status\")",
+   "k": "cleanup_uses"
+  },
+  {
+   "name": "hash not compared",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "    if ref[\"sha256\"] != actual:\n        raise ArtifactBlocked(\"seed_manifest\", Missing(f\"{ref['path']} hashes",
+   "new": "    if False:\n        raise ArtifactBlocked(\"seed_manifest\", Missing(f\"{ref['path']} hashes",
+   "k": "changed_after"
+  },
+  {
+   "name": "cleanup skips the hash",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "    if ref[\"sha256\"] != actual:\n        raise ArtifactBlocked(\"seed_manifest\", Missing(f\"{ref['path']} hashes",
+   "new": "    if ref[\"sha256\"] != actual and not cleanup:\n        raise ArtifactBlocked(\"seed_manifest\", Missing(f\"{ref['path']} hashes",
+   "k": "changed_after"
+  },
+  {
+   "name": "raw bytes hashed instead of content",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "        doc = yamlstrict.load((root / ref[\"path\"]).read_text(encoding=\"utf-8\"))\n        actual = content_hash(doc)",
+   "new": "        text = (root / ref[\"path\"]).read_text(encoding=\"utf-8\")\n        doc = yamlstrict.load(text)\n        actual = \"sha256:\" + __import__(\"hashlib\").sha256(text.encode()).hexdigest()",
+   "k": "pinned_is_loaded"
+  },
+  {
+   "name": "file read twice",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "        doc = yamlstrict.load((root / ref[\"path\"]).read_text(encoding=\"utf-8\"))\n        actual = content_hash(doc)",
+   "new": "        doc = yamlstrict.load((root / ref[\"path\"]).read_text(encoding=\"utf-8\"))\n        actual = content_hash(yamlstrict.load((root / ref[\"path\"]).read_text(encoding=\"utf-8\")))",
+   "k": "read_once"
+  },
+  {
+   "name": "missing file not reported as blocked",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "    except (OSError, ValueError) as exc:\n        raise ArtifactBlocked(\"seed_manifest\", Missing(f\"{ref['path']} cannot",
+   "new": "    except (ValueError,) as exc:\n        raise ArtifactBlocked(\"seed_manifest\", Missing(f\"{ref['path']} cannot",
+   "k": "that_is_gone"
+  },
+  {
+   "name": "unparsable file not reported as blocked",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "    except (OSError, ValueError) as exc:\n        raise ArtifactBlocked(\"seed_manifest\", Missing(f\"{ref['path']} cannot",
+   "new": "    except (OSError,) as exc:\n        raise ArtifactBlocked(\"seed_manifest\", Missing(f\"{ref['path']} cannot",
+   "k": "not_yaml"
+  },
+  {
+   "name": "loaded manifest loses its path",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "    return PinnedSeedManifest(doc, ref[\"path\"], actual)",
+   "new": "    return PinnedSeedManifest(doc, \"<unverified>\", actual)",
+   "k": "pinned_is_loaded"
+  },
+  {
+   "name": "plain dict passes as a manifest",
+   "file": "src/vibecheck/runs/artifacts.py",
+   "old": "    if not isinstance(manifest, PinnedSeedManifest):\n        raise TypeError",
+   "new": "    if isinstance(manifest, dict):\n        return manifest\n    if not isinstance(manifest, PinnedSeedManifest):\n        raise TypeError",
+   "k": "b3_refuses"
+  },
+  {
+   "name": "B3 takes a plain dict",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "manifest=seed_manifest_doc(manifest), proven_reads",
+   "new": "manifest=manifest if isinstance(manifest, dict) else seed_manifest_doc(manifest), proven_reads",
+   "k": "b3_refuses"
+  },
+  {
+   "name": "B3 ignores the manifest",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "manifest=seed_manifest_doc(manifest), proven_reads",
+   "new": "manifest=None, proven_reads",
+   "k": "b3_reads"
+  },
+  {
+   "name": "seed lifecycle takes a plain dict",
+   "file": "src/vibecheck/nodes/b4_preflight_abort.py",
+   "old": "        doc = seed_manifest_doc(manifest)",
+   "new": "        doc = manifest if isinstance(manifest, dict) else seed_manifest_doc(manifest)",
+   "k": "lifecycle_refuses"
+  },
+  {
+   "name": "seed lifecycle wraps a plain dict as unverified",
+   "file": "src/vibecheck/nodes/b4_preflight_abort.py",
+   "old": "        doc = seed_manifest_doc(manifest)",
+   "new": "        doc = seed_manifest_doc(PinnedSeedManifest.unverified_for_test(manifest) if isinstance(manifest, dict) else manifest)",
+   "k": "unverified_manifests"
+  },
+  {
+   "name": "seed lifecycle runs without a manifest",
+   "file": "src/vibecheck/nodes/b4_preflight_abort.py",
+   "old": "        if doc is None:\n            raise TypeError(\"the seed lifecycle",
+   "new": "        if doc is None:\n            doc = {}\n        if False:\n            raise TypeError(\"the seed lifecycle",
+   "k": "lifecycle_refuses"
+  },
+  {
+   "name": "PII stop takes a plain dict",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "manifest=seed_manifest_doc(manifest), canaries",
+   "new": "manifest=manifest if isinstance(manifest, dict) else seed_manifest_doc(manifest), canaries",
+   "k": "pii_stop_condition_refuses"
+  },
+  {
+   "name": "PII stop ignores the manifest",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "manifest=seed_manifest_doc(manifest), canaries",
+   "new": "manifest=None, canaries",
+   "k": "pii_stop_condition_reads"
+  },
+  {
+   "name": "B3 constructs a manifest itself",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "manifest=seed_manifest_doc(manifest), proven_reads",
+   "new": "manifest=seed_manifest_doc(manifest if manifest is None else PinnedSeedManifest(manifest.doc, manifest.path, manifest.sha256)), proven_reads",
+   "k": "unverified_manifests"
+  }
+ ]
+}

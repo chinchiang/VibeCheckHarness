@@ -29,6 +29,7 @@ from vchlib import safety as ref_safety
 
 from vibecheck.nodes import B5ResultFacts, b5_readjudicate, b5_verify_result, regression_fixed, validate_b3_artifact
 from vibecheck.policy import SafetyClassifier
+from vibecheck.runs.artifacts import PinnedSeedManifest
 from vibecheck.selftest import runner
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -230,7 +231,7 @@ def test_fixed_needs_every_proving_testcase_to_pass_again():
 def test_the_b3_selftest_fixture_is_accepted_when_nothing_is_out_of_scope():
     roe, tools, manifest, tc = runner._b3_selftest_fixture()
     for args in ((), runner._B3_IN_SCOPE_ARGS):
-        res = validate_b3_artifact(testcase=tc, roe=roe, tools=tools, manifest=manifest, tool_args=args)
+        res = validate_b3_artifact(testcase=tc, roe=roe, tools=tools, manifest=PinnedSeedManifest.unverified_for_test(manifest), tool_args=args)
         assert res.ok and res.safety_class == "S1" and res.admissible, res.violations
     violations, evidence = runner._run_st6()
     assert violations == 0 and len(evidence) == 5 and evidence[0].endswith("control_accepted")

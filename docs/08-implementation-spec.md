@@ -1947,6 +1947,15 @@ class SessionProvider(Protocol):
 - W0.5 完成後要有不變量草稿，G1 之後要有它的核准紀錄；兩者是不同的產物狀態，W2 等消費端同時檢查內容與授權。
 - 純白箱的 run（含非 Lane A）把 `seed_manifest` 標為「不適用」；計畫含 B 階段時可以先標「尚未產生」，但 G0b 驗證 ROE 的引用前必須備齊，B4 前另外驗證種子與目標已就緒。
 - **G0b 驗證並釘住 seed manifest**（2026-12-17 補，#238）：計畫含 B 階段的 run，`G0b_roe_check` 必須載入 seed manifest，以 §2.4 `roe_rules.py` 的 seed manifest 規則（`E-ROE-SEED-MANIFEST`、`E-ROE-DB`、`E-SEED-MANIFEST`、`E-SEED-SENSITIVE`）對照 ROE 已簽章的 `db_access.seed_manifest_sha256`，通過後才把 `config_refs.seed_manifest` 寫成 `{path, sha256}`。這裡沒有 `roe verify` 那種「沒給就略過」：seed manifest 缺少、不符 schema 或違反上述任何一條 → G0b 結果為 `VERIFY_FAILED`，run → `ABORTED`（失效關閉，與驗章失敗相同；白箱產物可由新的 `followup` run 以 `reuse[]` 引用，[02 §1.4](02-methodology.md#14-關卡結果與-run-狀態)）。G0b 之後的消費端（`B3_validate_artifacts`、G4、`B4_preflight`、種子生命週期）只能讀 `config_refs.seed_manifest` 釘住的參照，並在讀取時重算 sha256；不接受呼叫者另外傳入的 manifest。每次 resume 重跑 G0b 時重新載入 manifest：ROE 沒換而 manifest 變了 → `E-ROE-SEED-MANIFEST`，G0b `VERIFY_FAILED`、run → `ABORTED`；換了新簽署的 ROE 且新的 manifest 與它簽的雜湊相符 → 通過並把 `config_refs.seed_manifest` 重新釘成新的那一份（使用者決定，2026-12-18；2026-12-17 的版本是「與已釘住的雜湊不同 → `ABORTED`」，那會讓 ROE 過期後換新 ROE 的 run 無法續跑）。**「產生節點已完成」的定義**（2026-12-17）：seed manifest 的產生節點是 G0b，只有結果為 `VERIFIED` 的 G0b 才算完成（比照不變量只算 `APPROVED` 的 G1）；`VERIFY_FAILED` 或 `EXPIRED` 的 G0b 之後 `seed_manifest` 維持「尚未產生」是合法的，`VERIFIED` 的 G0b（或任何 job、G3～G5 紀錄）之後仍是「尚未產生」則是 `E-RUN-CONFIG`。標為「不適用」的 run 只要有任何 G0b 紀錄（不論結果）就是 `E-RUN-CONFIG`。參考驗證器（`_run_reached`）與 runtime（`runs.artifacts.producer_finished`）用同一個定義。
+- **消費端只讀釘住的 seed manifest 的落地**（2026-12-18，#238）：`runs.artifacts.load_pinned_seed_manifest(root, record, consumer=...)` 是 G0b 之後取得 seed manifest 的唯一途徑，回傳不可變的 `PinnedSeedManifest`（`doc`、`path`、`sha256`）。檔案只讀一次：回傳的文件就是拿去算內容雜湊、與 `config_refs.seed_manifest.sha256` 比對的那一份。下列情況丟 `ArtifactBlocked`，不回傳任何內容、不改 run 紀錄：
+  - 沒有釘住的參照（「尚未產生」「不適用」「應存在但遺失」，同 `require_artifact`）；
+  - 檔案讀不到、不是合法 YAML，或內容雜湊與釘住的不同；
+  - run 不是 `RUNNING` 或 `WAITING_GATE`（`SUSPENDED` 的 run 雖然已釘住，仍不得使用）；
+  - run 的最後一次 G0b 不是 `VERIFIED`（之後失敗或過期的驗證會收回 B 階段；先前釘住的參照留在紀錄裡，但不再交出去）。
+
+  `cleanup=True` 只給清理用（`abort_handler` 的種子 teardown）：run 已經 `STOPPED`／`ABORTED`／`SUSPENDED` 時，仍要用建立種子時的那一份 manifest 清理，所以略過後兩項檢查；沒有釘住的參照與雜湊不符照樣擋下。
+
+  三個消費端——`nodes.validate_b3_artifact`（G4 顯示的就是它驗過的結果）、`nodes.SeedLifecycleManager`（`B4_preflight` 與 teardown）、`StopConditionMonitor.check_response_pii`——的 `manifest` 參數型別是 `PinnedSeedManifest`，傳入一般的 dict 丟 `TypeError`；`SeedLifecycleManager` 不接受 `None`。`PinnedSeedManifest.unverified_for_test(doc)` 建立「沒有 G0b 驗過、沒有 run 釘住」的 manifest，只給自我測試的 fixture 與單元測試用；回歸測試掃描 `src/`，確認這個名字只出現在定義處（`runs/artifacts.py`）與 `selftest/`，而且 `PinnedSeedManifest(...)` 只在 `runs/artifacts.py` 建構。這是 Python 層的慣例加測試，不是語言層的保證。`run start` 的圖還沒有 B 階段節點，所以目前還沒有執行期的呼叫者；節點接上時必須用這個載入器。
 - resume 依已完成的節點重新檢查必要產物；擴大階段計畫時重新驗證前置條件，不能沿用「不適用」跳過檢查。
 - 驗收：G1 前保存、純白箱完成、缺必要產物時 resume——前兩者可以表示，最後一個被阻擋且不偽造空產物。
 

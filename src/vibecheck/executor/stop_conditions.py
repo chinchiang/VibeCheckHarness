@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from ..pii import detect_pii_hits, pii_stop_hits
+from ..runs.artifacts import PinnedSeedManifest, seed_manifest_doc
 
 
 @dataclass(frozen=True)
@@ -204,12 +205,12 @@ class StopConditionMonitor:
         *,
         job_id: str,
         response_body: str,
-        manifest: dict[str, Any] | None = None,
+        manifest: PinnedSeedManifest | None = None,
         canaries: Sequence[str] = (),
     ) -> StopDecision:
         """Row 7: high-confidence PII hit (excluding registered seeds & canaries) -> stop job, B5 self-hosted only."""
         raw_hits = detect_pii_hits(response_body)
-        stop_hits = pii_stop_hits(raw_hits, manifest=manifest, canaries=canaries)
+        stop_hits = pii_stop_hits(raw_hits, manifest=seed_manifest_doc(manifest), canaries=canaries)
         if stop_hits:
             return StopDecision(
                 True, "pii_detected", "job", "stop_job",

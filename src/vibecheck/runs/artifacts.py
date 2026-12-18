@@ -5,6 +5,12 @@ Every artifact a node consumes is in one of four states: Pending (its producing 
 (outside the run's phase plan), Produced (readable, hash equal) or Missing (should exist but does not). A node may only
 use a Produced artifact (require); resume re-checks every artifact against the nodes the run completed (check_resume).
 Neither changes the run record: a missing artifact is reported, never downgraded nor replaced by an empty one.
+
+The seed manifest is more than a reference: it decides which requests count as reads, where objects may be created and
+which values a leak detector looks for, and the infrastructure owner signed its hash with the ROE. What the B stage uses
+is therefore a PinnedSeedManifest, the document load_pinned_seed_manifest read from the reference G0b pinned, hashed as
+it was read; the consumers (B3_validate_artifacts, the seed lifecycle, the PII stop condition) take that and no dict
+(issue #238).
 """
 
 from __future__ import annotations
@@ -44,10 +50,17 @@ class Missing:
 ArtifactState = Pending | NotApplicable | Produced | Missing
 
 
+@dataclass(frozen=True)
+class Withheld:
+    """The artifact is there, and the run is not in a state to use it (load_pinned_seed_manifest)."""
+
+    reason: str
+
+
 class ArtifactBlocked(Exception):
     """A node may not consume `key` in its current state."""
 
-    def __init__(self, key: str, state: ArtifactState, consumer: str) -> None:
+    def __init__(self, key: str, state: ArtifactState | Withheld, consumer: str) -> None:
         super().__init__(f"{consumer} may not consume {key}: {state}")
         self.key, self.state, self.consumer = key, state, consumer
 
@@ -106,6 +119,66 @@ def require(root: Path, record: dict[str, Any], key: str, *, consumer: str, plan
     if isinstance(state, NotApplicable) and not planned:
         return None
     raise ArtifactBlocked(key, state, consumer)
+
+
+B_STAGE_STATES = ("RUNNING", "WAITING_GATE")               # the states in which a run works or decides a gate
+
+
+@dataclass(frozen=True)
+class PinnedSeedManifest:
+    """A seed manifest and where it came from. In a run it is made by load_pinned_seed_manifest and by nothing else."""
+
+    doc: dict[str, Any]
+    path: str
+    sha256: str
+
+    @classmethod
+    def unverified_for_test(cls, doc: dict[str, Any]) -> PinnedSeedManifest:
+        """A manifest no G0b verified and no run pinned: for the self-test's fixtures and for unit tests, never for a
+        run (tests/test_pinned_seed_manifest.py keeps the name out of the rest of src/)."""
+        return cls(doc, "<unverified>", content_hash(doc))
+
+
+def seed_manifest_doc(manifest: PinnedSeedManifest | None) -> dict[str, Any] | None:
+    """The document of a pinned seed manifest (None stays None). Anything else is a TypeError: a consumer that took a
+    plain dict would take whatever its caller read from wherever."""
+    if manifest is None:
+        return None
+    if not isinstance(manifest, PinnedSeedManifest):
+        raise TypeError(f"a seed manifest is used as a PinnedSeedManifest (runs.artifacts.load_pinned_seed_manifest), "
+                        f"not as {type(manifest).__name__}")
+    return manifest.doc
+
+
+def load_pinned_seed_manifest(root: Path, record: dict[str, Any], *, consumer: str,
+                              cleanup: bool = False) -> PinnedSeedManifest:
+    """The seed manifest the run's G0b pinned, for `consumer` to use, or ArtifactBlocked.
+
+    The file is read once: the document that is returned is the one whose content hash was compared with the pinned
+    one. Blocked: nothing is pinned (Pending, Missing, NotApplicable); the file cannot be read or hashes to something
+    else; the run is not RUNNING or WAITING_GATE; the run's last G0b is not VERIFIED (a later verification that
+    failed or expired takes the B stage away again).
+
+    `cleanup`: the caller removes what the run set up (seed teardown in abort_handler). That is done with the manifest
+    the seeds were made from, whatever the run's status and its last G0b are; the hash is compared all the same."""
+    ref = record["config_refs"]["seed_manifest"]
+    if "path" not in ref:
+        raise ArtifactBlocked("seed_manifest", artifact_state(root, record, "seed_manifest"), consumer)
+    if not cleanup:
+        if record.get("status") not in B_STAGE_STATES:
+            raise ArtifactBlocked("seed_manifest", Withheld(f"the run is {record.get('status')}"), consumer)
+        g0b = _gates(record, "G0b")
+        if not g0b or g0b[-1].get("outcome") != "VERIFIED":
+            raise ArtifactBlocked("seed_manifest", Withheld("the run's last G0b is not VERIFIED"), consumer)
+    try:
+        doc = yamlstrict.load((root / ref["path"]).read_text(encoding="utf-8"))
+        actual = content_hash(doc)
+    except (OSError, ValueError) as exc:
+        raise ArtifactBlocked("seed_manifest", Missing(f"{ref['path']} cannot be read: {exc}"), consumer) from exc
+    if ref["sha256"] != actual:
+        raise ArtifactBlocked("seed_manifest", Missing(f"{ref['path']} hashes to {actual}, the run pinned {ref['sha256']}"),
+                              consumer)
+    return PinnedSeedManifest(doc, ref["path"], actual)
 
 
 class ResumeBlocked(Exception):
