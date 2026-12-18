@@ -4,12 +4,22 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：G3–G5 的核准者在決定當下檢查（2026-12-18）
+
+- **問題**：`decide_gate` 對 G3–G5 只檢查「有核准者」「不是 TEST ONLY 金鑰」「G5 至少兩人」。任何持有金鑰的人都能以任意姓名與角色簽出 `APPROVED` 的 G3–G5，即使 run 根本沒有驗證過的 ROE；只有參考驗證器事後會報錯。
+- **修正**：`decide_gate` 在寫入任何東西之前拒絕：run 最後一次 G0b 不是 `VERIFIED`，或設定目錄的 `roe.yaml` 不是它釘住的那一份（`roe_ref`）；核准者的 `(person_id, 金鑰指紋)` 不在該 ROE 的 `signatories`／`gate_approvers`；金鑰不屬於本人或在決定時間無效；角色不是登錄授予的；缺必要角色（G3：`security_reviewer` 加 `app_owner`；G4、G5：`security_reviewer`）；同一人多角色；G4 的核准者不是 run 的發起者；G5 的核准者是發起者；`assurance_profile: full` 下 G5 沒有兩位不同的 `security_reviewer`。
+- **行為變更**：先前能通過的不合法 G3–G5 核准，現在 `gate approve` 當下回結束碼 3。
+- **範圍**：只檢查「誰」（使用者決定）。「什麼時候」仍只由驗證器事後檢查：ROE 效期、G5 時間窗、G5 指向的 G4、輪數、逾時、抽查推翻後升級的兩人規則。
+- **不變的部分**：參考驗證器、schema、範例 bundle、`gates/service.py` 都沒有變更。
+- **文件**：08 §3。
+- **測試**：新增 `tests/test_roe_gate_approver_check.py` 與 `tests/mutations/roe_gate_approver_check.json`。`tests/test_phase3b_publisher_sandbox_gates.py` 的 G5 測試原本讓發起者 alice（`test_lead`）與 frank（`app_owner`）在沒有 G0b 的 run 上核准 G5，這筆核准本身不合法；改成在通過 G0b 的 run 上由 erin 與 heidi（`security_reviewer`）核准，其餘斷言不變。`tests/test_gate_approver_check.py` 中「G3 不檢查」的測試改成「沒有 ROE 的 run 不能決定 G3」；`tests/mutations/gate_approver_check.json` 三個錨點隨改寫的程式行更新，突變的意思不變。
+
 ## 執行期：G1 與 G2 的核准者在決定當下檢查（2026-12-18）
 
 - **問題**：`decide_g1` 與 `decide_gate` 只檢查「有核准者」與「不是 TEST ONLY 金鑰」。任何持有金鑰的人都能以任意姓名與角色簽出 `APPROVED` 的 G1／G2，run 繼續往下走；只有事後跑參考驗證器才會報 `E-GATE-APPROVER`、`E-GATE-APPROVER-ENG`、`E-GATE-ROLES`、`E-GATE-SOD`。
 - **修正**：兩者在寫入任何東西之前（`gate_opened` 之前、改寫 `invariants.yaml` 之前）檢查每位核准者：是委任 `gate_approvers` 為該關卡指定的人；金鑰在金鑰登錄中屬於本人，且在決定時間有效（與其他簽章相同的規則：效期內、未撤銷）；角色是登錄授予的；關卡有必要角色（G1：`app_owner`；G2：`security_reviewer`）；同一人不以多個角色核准（已確認的 lite `role_consolidation` 那一人除外）。不符 → `ValueError`，列出全部原因。
 - **行為變更**：先前能通過的不合法核准，現在當下被拒——`gate approve` 結束碼 3；圖的 `run resume` 結束碼 5，run 仍停在 G1，換對的核准者可再送。合法的核准不受影響。
-- **範圍**：只有委任管的關卡（G1、G2；使用者決定）。G3–G5 的核准者來自 ROE，執行期仍未檢查（驗證器事後報 `E-GATE-ROE-APPROVER`）。
+- **範圍**：只有委任管的關卡（G1、G2；使用者決定）。G3–G5 見上一則。
 - **不變的部分**：參考驗證器、schema、範例 bundle、裁決規則、關卡紀錄的內容都沒有變更。
 - **文件**：08 §3。
 - **測試**：新增 `tests/test_gate_approver_check.py` 與 `tests/mutations/gate_approver_check.json`。`tests/test_gate_writer.py` 的 `test_an_approver_signing_with_another_persons_key_is_caught` 原本靠 `decide_g1` 寫出不合法的紀錄來證明驗證器會抓到；現在先讓執行期的檢查失效再寫（斷言不變）。

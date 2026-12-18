@@ -1,0 +1,166 @@
+{
+ "tests": "tests/test_roe_gate_approver_check.py",
+ "mutations": [
+  {
+   "name": "G3-G5 are not checked",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if gate not in GATE_ROLES:\n        return\n",
+   "new": "    if gate not in ENGAGEMENT_GATES:\n        return\n",
+   "k": "refuses or answers_3"
+  },
+  {
+   "name": "no G0b is a ROE",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if not g0b or g0b[-1][\"outcome\"] != \"VERIFIED\" or not record.get(\"roe_ref\"):\n",
+   "new": "    if not record.get(\"roe_ref\"):\n",
+   "k": "without_g0b or did_not_verify or last_g0b"
+  },
+  {
+   "name": "any G0b verifies",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "g0b[-1][\"outcome\"] != \"VERIFIED\"",
+   "new": "not any(g[\"outcome\"] == \"VERIFIED\" for g in g0b)",
+   "k": "did_not_verify or last_g0b"
+  },
+  {
+   "name": "the first G0b counts",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "g0b[-1][\"outcome\"] != \"VERIFIED\"",
+   "new": "g0b[0][\"outcome\"] != \"VERIFIED\"",
+   "k": "last_g0b"
+  },
+  {
+   "name": "the ROE there now is the ROE",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "return roe if content_hash(roe) == record[\"roe_ref\"] else None",
+   "new": "return roe",
+   "k": "changed_after"
+  },
+  {
+   "name": "no ROE is no problem",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "            return [f\"{gate} is the ROE's gate: run {record['run_id']} has no ROE its last G0b verified\"]\n",
+   "new": "            return []\n",
+   "k": "without_g0b or did_not_verify or changed_after or last_g0b"
+  },
+  {
+   "name": "the ROE's gate_approvers are not approvers",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "(roe.get(\"signatories\") or []) + (roe.get(\"gate_approvers\") or [])",
+   "new": "(roe.get(\"signatories\") or [])",
+   "k": "named or validator or refuses"
+  },
+  {
+   "name": "the ROE's signatories are not approvers",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "(roe.get(\"signatories\") or []) + (roe.get(\"gate_approvers\") or [])",
+   "new": "(roe.get(\"gate_approvers\") or [])",
+   "k": "each_gate_needs"
+  },
+  {
+   "name": "the ROE's key is not compared",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        elif (a.person_id, fingerprint) not in roe_people:\n",
+   "new": "        elif a.person_id not in {p for p, _ in roe_people}:\n",
+   "k": "does_not_name or another_persons"
+  },
+  {
+   "name": "anyone is in the ROE",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        elif (a.person_id, fingerprint) not in roe_people:\n",
+   "new": "        elif False:\n",
+   "k": "does_not_name or another_persons or refuses"
+  },
+  {
+   "name": "G4 needs no initiator",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if gate == \"G4\" and a.person_id not in initiators:\n",
+   "new": "        if False:\n",
+   "k": "initiator or refuses or answers_3"
+  },
+  {
+   "name": "G5 takes an initiator",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if gate == \"G5\" and a.person_id in initiators:\n",
+   "new": "        if False:\n",
+   "k": "did_not_start or refuses"
+  },
+  {
+   "name": "G4 wants a non-initiator",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if gate == \"G4\" and a.person_id not in initiators:\n",
+   "new": "        if gate == \"G4\" and a.person_id in initiators:\n",
+   "k": "named or initiator"
+  },
+  {
+   "name": "the initiator rules swapped",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "if gate == \"G5\" and a.person_id in initiators:",
+   "new": "if gate == \"G4\" and a.person_id in initiators:",
+   "k": "named or did_not_start or validator"
+  },
+  {
+   "name": "G3 needs no app_owner",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "\"G3\": (\"security_reviewer\", \"app_owner\")",
+   "new": "\"G3\": (\"security_reviewer\",)",
+   "k": "each_gate_needs"
+  },
+  {
+   "name": "G3 needs no security_reviewer",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "\"G3\": (\"security_reviewer\", \"app_owner\")",
+   "new": "\"G3\": (\"app_owner\",)",
+   "k": "each_gate_needs"
+  },
+  {
+   "name": "G4 needs app_owner",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "\"G4\": (\"security_reviewer\",)",
+   "new": "\"G4\": (\"app_owner\",)",
+   "k": "named or each_gate_needs"
+  },
+  {
+   "name": "G5 needs no role",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "\"G5\": (\"security_reviewer\",)}",
+   "new": "\"G5\": ()}",
+   "k": "each_gate_needs"
+  },
+  {
+   "name": "only the first required role",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    for need in GATE_ROLES[gate]:\n",
+   "new": "    for need in GATE_ROLES[gate][:1]:\n",
+   "k": "each_gate_needs or registry_does_not_give"
+  },
+  {
+   "name": "full asks for nothing",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if gate == \"G5\" and engagement.get(\"assurance_profile\") == \"full\":\n",
+   "new": "    if False:\n",
+   "k": "full"
+  },
+  {
+   "name": "every profile is full",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if gate == \"G5\" and engagement.get(\"assurance_profile\") == \"full\":\n",
+   "new": "    if gate == \"G5\":\n",
+   "k": "named or full or validator"
+  },
+  {
+   "name": "one reviewer is two",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if len(reviewers) < 2:\n",
+   "new": "        if len(reviewers) < 1:\n",
+   "k": "full"
+  },
+  {
+   "name": "reviewers by any role",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "reviewers = {a.person_id for a in approvers if a.role == \"security_reviewer\"}",
+   "new": "reviewers = {a.person_id for a in approvers}",
+   "k": "full"
+  }
+ ]
+}

@@ -184,13 +184,13 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 
 | 錯誤碼 | 規則 | 守住的測試 |
 |---|---|---|
-| `E-G4-INITIATOR` | G4 核准者必須列在 `run.initiators` | `test_validator` |
+| `E-G4-INITIATOR` | G4 核准者必須列在 `run.initiators` | `test_roe_gate_approver_check`、`test_validator` |
 | `E-G5-G4` | G5 的 `g4_gate_record_id` 是同一 run 的 G4、在 G5 開啟前決定、是 G5 開啟時該測試案例最新且 accept 的 G4 決定（過期的 G4 round 不算，與其他查詢一致），G4 與 G5 的核准者不重疊；其他關卡為 null | `test_v05_backlog_high`、`test_v07_r11_external` |
-| `E-G5-INITIATOR` | G5 核准者不能是 run 的發起者，也不能是該關卡紀錄的 `initiator` | `test_validator` |
+| `E-G5-INITIATOR` | G5 核准者不能是 run 的發起者，也不能是該關卡紀錄的 `initiator` | `test_roe_gate_approver_check`、`test_validator` |
 | `E-G5-JOB` | G5 的 `job_id` 必須是該 run 中 `safety_class` 為 S2 的 job | `test_bl66_run_gates` |
-| `E-G5-TWO-PERSON` | （同一條規則也涵蓋 `E-GATE-APPROVER-ENG`、`E-GATE-SOD`、`E-GATE-RUN`、`E-GATE-ARTIFACT`）G0a／G1／G2 核准者來自 engagement gate_approvers（G0b／G3／G4／G5 來自 ROE：`E-GATE-ROE-APPROVER`；G3／G4／G5 必須在 ROE 有效期間內決定：`E-GATE-ROE-VALIDITY`；G0b 不受此限，它本身就是發現 ROE 未生效並讓 run 暫停的檢查）；同一人不兼兩個關卡角色；run 只能列自己的關卡紀錄；關卡紀錄必須有 artifact；full 的 G5 需兩位 security_reviewer；同一委任另一個 run 中，已錨定且早於本 run 開始的 `spot_check_result`（`item_kind: g5`、`outcome: overturned`）也要求兩位資安審查者（`checks_gates.g5_escalation`） | `test_v03_gates`、`test_v06_r7_methodology` |
+| `E-G5-TWO-PERSON` | （同一條規則也涵蓋 `E-GATE-APPROVER-ENG`、`E-GATE-SOD`、`E-GATE-RUN`、`E-GATE-ARTIFACT`）G0a／G1／G2 核准者來自 engagement gate_approvers（G0b／G3／G4／G5 來自 ROE：`E-GATE-ROE-APPROVER`；G3／G4／G5 必須在 ROE 有效期間內決定：`E-GATE-ROE-VALIDITY`；G0b 不受此限，它本身就是發現 ROE 未生效並讓 run 暫停的檢查）；同一人不兼兩個關卡角色；run 只能列自己的關卡紀錄；關卡紀錄必須有 artifact；full 的 G5 需兩位 security_reviewer；同一委任另一個 run 中，已錨定且早於本 run 開始的 `spot_check_result`（`item_kind: g5`、`outcome: overturned`）也要求兩位資安審查者（`checks_gates.g5_escalation`） | `test_v03_gates`、`test_roe_gate_approver_check`、`test_v06_r7_methodology` |
 | `E-G5-WINDOW` | G5 必須在某個 ROE 時間窗內開啟與決定，且決定時間早於該時間窗結束與「開啟時間加逾時（未設定時 24 小時）」兩者中較早者 | `test_validator` |
-| `E-GATE-APPROVER` | 每個核准者的 `key_fingerprint` 必須是金鑰登錄中該 `person_id` 的金鑰，且該金鑰具有所列的角色 | `test_gate_approver_check`、`test_gate_writer`、`test_validator` |
+| `E-GATE-APPROVER` | 每個核准者的 `key_fingerprint` 必須是金鑰登錄中該 `person_id` 的金鑰，且該金鑰具有所列的角色 | `test_gate_approver_check`、`test_gate_writer`、`test_roe_gate_approver_check` 等 4 份 |
 | `E-GATE-APPROVER-ENG` | （同一條規則也涵蓋 `E-GATE-SOD`、`E-GATE-RUN`、`E-GATE-ARTIFACT`、`E-G5-TWO-PERSON`）G0a／G1／G2 核准者來自 engagement gate_approvers（G0b／G3／G4／G5 來自 ROE：`E-GATE-ROE-APPROVER`；G3／G4／G5 必須在 ROE 有效期間內決定：`E-GATE-ROE-VALIDITY`；G0b 不受此限，它本身就是發現 ROE 未生效並讓 run 暫停的檢查）；同一人不兼兩個關卡角色；run 只能列自己的關卡紀錄；關卡紀錄必須有 artifact；full 的 G5 需兩位 security_reviewer；同一委任另一個 run 中，已錨定且早於本 run 開始的 `spot_check_result`（`item_kind: g5`、`outcome: overturned`）也要求兩位資安審查者（`checks_gates.g5_escalation`） | `test_v03_gates`、`test_gate_approver_check` |
 | `E-GATE-ARTIFACT` | （同一條規則也涵蓋 `E-GATE-APPROVER-ENG`、`E-GATE-SOD`、`E-GATE-RUN`、`E-G5-TWO-PERSON`）G0a／G1／G2 核准者來自 engagement gate_approvers（G0b／G3／G4／G5 來自 ROE：`E-GATE-ROE-APPROVER`；G3／G4／G5 必須在 ROE 有效期間內決定：`E-GATE-ROE-VALIDITY`；G0b 不受此限，它本身就是發現 ROE 未生效並讓 run 暫停的檢查）；同一人不兼兩個關卡角色；run 只能列自己的關卡紀錄；關卡紀錄必須有 artifact；full 的 G5 需兩位 security_reviewer；同一委任另一個 run 中，已錨定且早於本 run 開始的 `spot_check_result`（`item_kind: g5`、`outcome: overturned`）也要求兩位資安審查者（`checks_gates.g5_escalation`） | `test_v03_robustness` |
 | `E-GATE-CARRY` | `decisions[].carried_from` 只限 G1／G3 的 accept；來源是祖先 run（同一委任）的同一關卡紀錄、同項目 accept 且 `item_sha256` 相同；來源簽章以現行金鑰登錄重新驗證；G3 另要求兩個 run 的 G0b 驗證同一份 ROE | `test_v05_backlog_high` |
@@ -207,12 +207,12 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-GATE-ORDER` | 以稽核事件的收件時間檢查 run 的結構：各關卡第一次決定依 G0a < G1 < G2 < G0b < G3 < G4 < G5；G0a 之後的事件都在 VERIFIED 的 G0a 之後；B 階段事件（B0～B6 節點、G3／G4／G5 決定、B4 的 job）都在 VERIFIED 的 G0b 之後、而且中間沒有 VERIFY_FAILED；有 G3／G4／G5 紀錄或 job 的 run 一定有 VERIFIED 的 G0b；W4 在 G2 決定之後、G0b 之前；第十三輪外部審查：`W1`～`W5` 的每個事件之前要有 APPROVED 的 G1，`W2`～`W5` 的事件晚於第一個 W1 事件（`run_kind: lane_a` 沒有 G1，不適用；之前 W1 在 G1 前掃描、W3 在 G1 前裁決都過）；第十四輪內部審查：zone Z3 的 job 事件是 B 階段事件（需 VERIFIED 的 G0b）；G0a／G0b `VERIFY_FAILED` 之後的下一筆非錨點事件必須是 `run_status_changed` → ABORTED／SUSPENDED | `test_v07_r8_validator`、`test_v07_r13_external`、`test_v07_r14_validator` 等 4 份 |
 | `E-GATE-OUTCOME` | `assurance_profile: lite` 的 G2 是確認已讀，決定只能是 needs_info（2026-12-08 使用者決定；之前允許 accept，紀錄看起來像審過）；第十四輪內部審查：GB `EXPIRED` 時 `gb.choice` 與 `new_caps` 必須是 null（沒有人決定；之前每個 choice 都映射成 APPROVED／REJECTED，GB EXPIRED → SUSPENDED 的路徑寫不出來） | `test_bl60_suspend`、`test_v05_round6_group4`、`test_v07_r14_validator` 等 7 份 |
 | `E-GATE-OVER-CAP` | G3 的 `over_cap` 決定不能用在有 `attack_tree_ref` 或 impact 為 high 的威脅（這類威脅永遠不受 G3 佇列上限影響） | `test_v05_round6_group4` |
-| `E-GATE-ROE-APPROVER` | G3～G5 的核准者必須是 ROE 的簽署人或 ROE 列出的 `gate_approvers` | `test_v03_gates` |
+| `E-GATE-ROE-APPROVER` | G3～G5 的核准者必須是 ROE 的簽署人或 ROE 列出的 `gate_approvers` | `test_v03_gates`、`test_roe_gate_approver_check` |
 | `E-GATE-ROE-VALIDITY` | G3～G5 的決定（收件時間）必須在 ROE 的有效期間內 | `test_v03_gates` |
-| `E-GATE-ROLES` | 核准者的角色必須涵蓋該關卡的必要角色（`report.GATE_ROLES`，例如 G3 需要 security_reviewer 與 app_owner） | `test_bl66_run_gates`、`test_gate_approver_check` |
+| `E-GATE-ROLES` | 核准者的角色必須涵蓋該關卡的必要角色（`report.GATE_ROLES`，例如 G3 需要 security_reviewer 與 app_owner） | `test_bl66_run_gates`、`test_gate_approver_check`、`test_roe_gate_approver_check` |
 | `E-GATE-ROUND` | 審查 r11：關卡紀錄的 `round` 不超過 [02 §1.4](../02-methodology.md#14-關卡結果與-run-狀態) 的重擬上限：G1、G3 最多 3 輪，G4 最多 2 輪，其他關卡 1 輪（schema 另以 `maximum: 3` 擋下）。之前上限只是文字 | `test_v07_r11_anchor`、`test_v07_r12_examples` |
 | `E-GATE-RUN` | （同一條規則也涵蓋 `E-GATE-APPROVER-ENG`、`E-GATE-SOD`、`E-GATE-ARTIFACT`、`E-G5-TWO-PERSON`）G0a／G1／G2 核准者來自 engagement gate_approvers（G0b／G3／G4／G5 來自 ROE：`E-GATE-ROE-APPROVER`；G3／G4／G5 必須在 ROE 有效期間內決定：`E-GATE-ROE-VALIDITY`；G0b 不受此限，它本身就是發現 ROE 未生效並讓 run 暫停的檢查）；同一人不兼兩個關卡角色；run 只能列自己的關卡紀錄；關卡紀錄必須有 artifact；full 的 G5 需兩位 security_reviewer；同一委任另一個 run 中，已錨定且早於本 run 開始的 `spot_check_result`（`item_kind: g5`、`outcome: overturned`）也要求兩位資安審查者（`checks_gates.g5_escalation`） | `test_v03_gates` |
-| `E-GATE-SOD` | （同一條規則也涵蓋 `E-GATE-APPROVER-ENG`、`E-GATE-RUN`、`E-GATE-ARTIFACT`、`E-G5-TWO-PERSON`）G0a／G1／G2 核准者來自 engagement gate_approvers（G0b／G3／G4／G5 來自 ROE：`E-GATE-ROE-APPROVER`；G3／G4／G5 必須在 ROE 有效期間內決定：`E-GATE-ROE-VALIDITY`；G0b 不受此限，它本身就是發現 ROE 未生效並讓 run 暫停的檢查）；同一人不兼兩個關卡角色；run 只能列自己的關卡紀錄；關卡紀錄必須有 artifact；full 的 G5 需兩位 security_reviewer；同一委任另一個 run 中，已錨定且早於本 run 開始的 `spot_check_result`（`item_kind: g5`、`outcome: overturned`）也要求兩位資安審查者（`checks_gates.g5_escalation`） | `test_g0b_gate_writer`、`test_gate_approver_check`、`test_v03_gates` |
+| `E-GATE-SOD` | （同一條規則也涵蓋 `E-GATE-APPROVER-ENG`、`E-GATE-RUN`、`E-GATE-ARTIFACT`、`E-G5-TWO-PERSON`）G0a／G1／G2 核准者來自 engagement gate_approvers（G0b／G3／G4／G5 來自 ROE：`E-GATE-ROE-APPROVER`；G3／G4／G5 必須在 ROE 有效期間內決定：`E-GATE-ROE-VALIDITY`；G0b 不受此限，它本身就是發現 ROE 未生效並讓 run 暫停的檢查）；同一人不兼兩個關卡角色；run 只能列自己的關卡紀錄；關卡紀錄必須有 artifact；full 的 G5 需兩位 security_reviewer；同一委任另一個 run 中，已錨定且早於本 run 開始的 `spot_check_result`（`item_kind: g5`、`outcome: overturned`）也要求兩位資安審查者（`checks_gates.g5_escalation`） | `test_g0b_gate_writer`、`test_gate_approver_check`、`test_roe_gate_approver_check` 等 4 份 |
 | `E-GATE-TIME` | 關卡的開啟時間不能晚於決定時間（收件時間） | `test_bl66_run_gates` |
 | `E-GATE-TIMEOUT` | G5 以外的關卡，決定時間與開啟時間的間隔不能超過逾時（委任 `gate_timeouts_hours`，未設定時用工具包上限）；第十三輪外部審查：只約束人工結果（APPROVED／REJECTED／NEEDS_INFO），EXPIRED 由系統寫入、只需不早於期限（`E-GATE-EXPIRED-EARLY`），之前兩條同時套在 EXPIRED 上，逾時紀錄只能剛好寫在期限那一刻 | `test_v05_round6_group3`、`test_v07_r13_external` |
 | `E-GB-APPROVER` | GB 核准者只能是委任的 `run_owner` 或 `budget_approver` | `test_bl66_run_gates` |
@@ -305,8 +305,8 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-SIG-ISSUED-AT` | 委任設定／ROE 的 `issued_at` 不能晚於首次驗章（G0a／G0b 收件時間）超過時鐘容差 | `test_v05_round6_group3` |
 | `E-SIG-MISSING` | 預期的簽署人或關卡核准者沒有簽章 | `test_v05_round6_group3`、`test_g0a_trust`、`test_gate_writer` |
 | `E-SIG-REVOKED` | 金鑰以 `compromised` 以外的原因撤銷，且簽章時間不早於 `revoked_at` | `test_v05_r7_bypasses`、`test_v05_round6_group3`、`test_validator` |
-| `E-SIG-ROLE` | 簽章金鑰在登錄中沒有所需的角色 | `test_validator_rule_gaps`、`test_g0a_trust`、`test_gate_approver_check` 等 5 份 |
-| `E-SIG-SIGNER` | 簽章的金鑰屬於 `signer` 以外的人員；稽核事件簽章的 `signer` 不等於 `actor.id` | `test_gate_approver_check`、`test_gate_writer`、`test_validator` |
+| `E-SIG-ROLE` | 簽章金鑰在登錄中沒有所需的角色 | `test_validator_rule_gaps`、`test_g0a_trust`、`test_gate_approver_check` 等 6 份 |
+| `E-SIG-SIGNER` | 簽章的金鑰屬於 `signer` 以外的人員；稽核事件簽章的 `signer` 不等於 `actor.id` | `test_gate_approver_check`、`test_gate_writer`、`test_roe_gate_approver_check` 等 4 份 |
 | `E-SIG-UNKNOWN-KEY` | 簽章的 `key_fingerprint` 不在金鑰登錄中 | `test_bl66_trust` |
 
 **人員參照**
