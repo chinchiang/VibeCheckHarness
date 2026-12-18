@@ -128,7 +128,7 @@ def test_subprocess_container_backend_bounded_streaming_prevents_oom():
     assert isinstance(code, int)
 
 
-def test_gate_approve_cli_supports_g5_dual_approval_and_rejects_single_approver(tmp_path: Path):
+def test_gate_approve_cli_supports_g5_dual_approval_and_rejects_single_approver(tmp_path: Path, capsys):
     # G5 is the ROE's gate: it is decided on a black-box run whose G0b verified the ROE, by security reviewers the ROE
     # names who did not start the run (E-GATE-ROE-APPROVER, E-GATE-ROLES, E-G5-INITIATOR; tests/test_roe_gate_approver_check.py)
     run = G0bRun(new_bundle(tmp_path))
@@ -143,7 +143,8 @@ def test_gate_approve_cli_supports_g5_dual_approval_and_rejects_single_approver(
     subject_file.parent.mkdir(parents=True, exist_ok=True)
     subject_file.write_text(json.dumps({"job_id": "job-s2-001", "action": "probe"}) + "\n", encoding="utf-8")
 
-    # 1. Single approver on G5 -> rejected (exit 3)
+    # 1. Single approver on G5 -> rejected (exit 3); heidi alone may approve it in every other respect, so the refusal is
+    #    the two-person rule's
     out_single = tmp_path / "g5-single.json"
     rc_single = cli.main([
         "gate", "approve",
@@ -157,12 +158,13 @@ def test_gate_approve_cli_supports_g5_dual_approval_and_rejects_single_approver(
         "--job-id", "job-s2-001",
         "--g4-gate-record-id", "GR-G4-001",
         "--gate-record-id", "GR-G5-SINGLE",
-        "--approver", f"alice:test_lead:{KEYS_DIR / 'alice.TEST_ONLY.pem'}",
+        "--approver", f"heidi:security_reviewer:{KEYS_DIR / 'heidi.TEST_ONLY.pem'}",
         "--out", str(out_single),
         "--at", AT,
         "--allow-test-keys",
     ])
     assert rc_single == 3
+    assert "G5 requires at least 2 distinct approvers" in capsys.readouterr().err
 
     # 2. Dual distinct approvers (erin + heidi) on G5 -> succeeds and passes cryptographic verify_g5_gate_record!
     out_g5 = tmp_path / "g5-approved.json"
