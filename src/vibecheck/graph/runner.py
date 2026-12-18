@@ -1107,11 +1107,11 @@ def start_run(
         on_m1_finish=on_m1_finish,
         cas_root=cas_root,
         kek_provider=kek_provider,
-        defer_close=countersigner is not None,
         b_stage=b_stage,
         root=Path(root),
         countersigner=countersigner,
         claimant=claimant,
+        defer_close=countersigner is not None,
     )
     initial = new_run_state(record, repo_path=str(repo_path), at=_now_iso(), initiator_claim=initiator_claim)
     ledger = _ledger_of(state_dir, initial, countersigner)

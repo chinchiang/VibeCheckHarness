@@ -813,9 +813,9 @@ def main(argv: list[str] | None = None) -> int:
             signer_id=args.signer_id if args.sign else None,
             signer_key_path=args.signer_key_path if args.sign else None,
             allow_test_keys=args.allow_test_keys,
+            plan=args.plan,
             at=args.at,
             countersigner=run_end_countersigner(args, parser),
-            plan=args.plan,
         )
         if args.as_json:
             print(json.dumps(rs_res.to_dict(), ensure_ascii=False))
@@ -887,11 +887,11 @@ def main(argv: list[str] | None = None) -> int:
             signer_key_path=args.signer_key_path if args.sign else None,
             gate_record_id=args.gate_record_id,
             allow_test_keys=args.allow_test_keys,
-            at=args.at,
-            countersigner=run_end_countersigner(args, parser),
             root=args.root,
             invariants=args.invariants,
             approvers=g1_approvers,
+            at=args.at,
+            countersigner=run_end_countersigner(args, parser),
         )
         if args.as_json:
             print(json.dumps(rr_res.to_dict(), ensure_ascii=False))
