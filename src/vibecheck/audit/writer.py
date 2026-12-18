@@ -184,6 +184,11 @@ class AuditWriter:
                 line = self._write_all([*new, event]) if new else self._write(event)
         return {"seq": event["seq"], "line_sha256": _sha256(line)}
 
+    def events(self) -> list[dict[str, Any]]:
+        """The events in the log, in order, after checking its numbering and chain as every write does (read-only)."""
+        with _locked(self._lock_path, self._lock_timeout):
+            return [event for event, _ in self._tail()[2].values()]
+
     def tail_hash(self) -> str:
         """The prev_hash the next appended event will chain to (sha256(run_id) on an empty log)."""
         with _locked(self._lock_path, self._lock_timeout):

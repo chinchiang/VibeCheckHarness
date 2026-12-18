@@ -3,8 +3,10 @@
 
 policy.check_roe gives the verdict; the gate writer turns it into what a run keeps: the G0b gate record, its anchored
 gate_decision, the run's roe_ref, the pinned seed manifest and, when the run cannot go on, the status change. As in
-tests/test_gate_writer.py the oracle is the reference validator on a copy of the example bundle: the run this file
-writes sits beside the example runs and the whole bundle must still validate.
+tests/test_gate_writer.py the oracle is the reference validator on a copy of the example bundle. G0b follows an
+APPROVED G1 (docs/02 section 1.3), and the validator knows one invariants.yaml per bundle, so the copy is the example
+engagement before any run (test_gate_writer.fresh_engagement): the run this file writes is the only one, its
+invariants are the bundle's, and the whole bundle must validate (E-SCHEMA-NO-EXAMPLE aside: the examples are gone).
 
 A G0b that did not verify pins no seed manifest (docs/08 section 11.13), so "the producing node of the seed manifest
 finished" means a VERIFIED G0b, in the validator (E-RUN-CONFIG) and in runs.artifacts alike.
@@ -17,27 +19,29 @@ import shutil
 import pytest
 import yaml
 from test_audit_log import ROOT, Z3_KEY, bundle_copy, errors_of, z3
-from test_gate_writer import key
+from test_gate_writer import INVARIANTS, key, semantic_errors
 from test_issue_232_roe_rules import set_in
 
 from vibecheck import __main__ as cli
 from vibecheck.audit import AuditWriter
-from vibecheck.gates import verify_g0a, verify_g0b
+from vibecheck.gates import Approver, decide_g1, verify_g0a, verify_g0b
 from vibecheck.keys import crypto
 from vibecheck.keys.canonical import content_hash
 from vibecheck.keys.yamlstrict import load as load_yaml
 from vibecheck.runs import artifacts
 from vibecheck.runs.claim import claim_run
 from vibecheck.runs.manifest import init_run, start_audit_log, write_run
+from vibecheck.runs.resume import resume_suspended_run
 
 RUN_ID = "run-2026-12-17-g0b"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 KEYS = Z3_KEY.parent
-# Monday 2026-10-12: after the example runs' last anchor (the Z3 executor numbers an engagement's anchors in the order
-# it receives them, E-AUDIT-ANCHOR-GAP), inside the ROE's validity; its testing window that day is 20:00-23:00
+# Monday 2026-10-12: inside the ROE's validity; its testing window that day is 20:00-23:00
 MORNING, MORNING_G0A, MORNING_G0B = "2026-10-12T09:50:00+08:00", "2026-10-12T09:51:00+08:00", "2026-10-12T10:00:00+08:00"
 EVENING, EVENING_G0A, EVENING_G0B = "2026-10-12T20:50:00+08:00", "2026-10-12T20:51:00+08:00", "2026-10-12T21:00:00+08:00"
 LATER = "2026-10-12T22:00:00+08:00"
+G1_AT = {MORNING: ("2026-10-12T09:52:00+08:00", "2026-10-12T09:55:00+08:00"),       # opened and decided, between G0a and G0b
+         EVENING: ("2026-10-12T20:52:00+08:00", "2026-10-12T20:55:00+08:00")}
 SEED = "docs/examples/seed-manifest.yaml"
 PENDING = {"state": "pending", "expected_node": "G0b"}
 SAME = lambda d: None  # noqa: E731
@@ -52,6 +56,22 @@ def rewrite(path, change, signers=()):
     path.write_text(yaml.safe_dump(doc, allow_unicode=True), encoding="utf-8")
 
 
+def fresh(root):
+    """The engagement of `root` before any run (as test_gate_writer.fresh_engagement): the example runs' artefacts
+    removed, the invariants drafted for this file's run."""
+    for path in (root / "docs" / "schemas" / "examples").iterdir():
+        if path.is_file():
+            path.unlink()
+    invariants = root / INVARIANTS
+    invariants.write_text(invariants.read_text(encoding="utf-8").replace("run_id: run-2026-09-23-001", f"run_id: {RUN_ID}"),
+                          encoding="utf-8")
+    return root
+
+
+def new_bundle(tmp_path):
+    return fresh(bundle_copy(tmp_path))
+
+
 def lite_copy(tmp_path):
     """The lite variant as files: the example bundle with the variant's overlay applied (vchlib load_variant)."""
     root = bundle_copy(tmp_path)
@@ -60,13 +80,13 @@ def lite_copy(tmp_path):
     for line in (overlay / "removed.txt").read_text(encoding="utf-8").splitlines():
         if line.strip() and not line.startswith("#"):
             (root / line.strip()).unlink()
-    return root
+    return fresh(root)
 
 
 class Run:
-    """A claimed run on a bundle copy, G0a verified, G0b next."""
+    """A claimed run on a bundle copy, G0a verified and G1 approved, G0b next."""
 
-    def __init__(self, root, *, plan="black_box", start=EVENING, g0a=EVENING_G0A):
+    def __init__(self, root, *, plan="black_box", start=EVENING, g0a=EVENING_G0A, g1="frank"):
         self.root, self.examples = root, root / "docs" / "schemas" / "examples"
         self.record = init_run(root, run_id=RUN_ID, repo_commit=COMMIT, trigger="manual", plan=plan)
         self.log = self.examples / f"audit-event.{RUN_ID}.example.jsonl"
@@ -78,6 +98,20 @@ class Run:
         if g0a is not None:
             self.store(verify_g0a(root, self.writer, self.record, gate_record_id="GR-G0a-newg0b", opened_at=start, at=g0a,
                                   countersigner=z3(root), allow_test_keys=True))
+        if g0a is not None and g1:
+            opened, decided = G1_AT[start]
+            approver = Approver(g1, "app_owner", key(g1))                               # engagement.yaml gate_approvers.G1
+            self.store(decide_g1(root, self.writer, self.record, invariants=INVARIANTS, approvers=[approver],
+                                 gate_record_id="GR-G1-newg0b", opened_at=opened, at=decided, countersigner=z3(root),
+                                 allow_test_keys=True))
+
+    def g0a_again(self, at, gate_record_id="GR-G0a-again"):
+        return self.store(verify_g0a(self.root, self.writer, self.record, gate_record_id=gate_record_id, opened_at=at, at=at,
+                                     countersigner=z3(self.root), allow_test_keys=True))
+
+    def resume(self, at, who="alice"):
+        resume_suspended_run(self.root, self.writer, self.record, person_id=who, key=key(who), at=at,
+                             countersigner=z3(self.root), allow_test_keys=True)
 
     def store(self, gate_record):
         path = self.examples / f"gate-record.{gate_record['gate_record_id'].lower()}.example.json"
@@ -103,11 +137,15 @@ class Run:
     def types(self):
         return [e["event_type"] for e in self.events()]
 
-    def own_errors(self):
-        """What the validator says about this run's own files. A test that alters roe.yaml or the seed manifest breaks
-        the example runs that were recorded under the original ones; those errors are not this run's."""
+    def errors(self):
+        """What the validator says about the bundle with this run in it."""
         self.events()
-        return [e for e in errors_of(self.root) if RUN_ID in e[1] + e[2] or "newg0b" in e[1]]
+        return semantic_errors(self.root)
+
+    def own_errors(self):
+        """What the validator says about this run's own files. A test that alters roe.yaml or the engagement makes the
+        validator report the document itself as well; that is the test's doing, not the gate writer's."""
+        return [e for e in self.errors() if RUN_ID in e[1] + e[2] or "newg0b" in e[1]]
 
     def seed(self):
         return self.record["config_refs"]["seed_manifest"]
@@ -124,7 +162,7 @@ def summary(run, gate_record):
 # ------------------------------------------------------------------ the five verdicts
 
 def test_a_verified_roe_inside_its_window_lets_the_run_go_on(tmp_path):
-    run = Run(bundle_copy(tmp_path))
+    run = Run(new_bundle(tmp_path))
     gate_record = run.g0b()
     roe = load_yaml((run.root / "docs" / "examples" / "roe.yaml").read_text(encoding="utf-8"))
 
@@ -143,13 +181,13 @@ def test_a_verified_roe_inside_its_window_lets_the_run_go_on(tmp_path):
     verified = run.events()[-3]
     assert verified["node"] == "G0b" and verified["payload"] == {"roe": "eng-acme-invoices-2026q4@1",
                                                                  "signers": ["alice", "carol", "dave", "grace"]}
-    assert [(g["gate"], g["outcome"]) for g in run.record["gate_records"]] == [("G0a", "VERIFIED"), ("G0b", "VERIFIED")]
-    assert errors_of(run.root) == []
+    assert [(g["gate"], g["outcome"]) for g in run.record["gate_records"]] == [("G0a", "VERIFIED"), ("G1", "APPROVED"), ("G0b", "VERIFIED")]
+    assert run.errors() == []
     assert isinstance(artifacts.artifact_state(run.root, run.record, "seed_manifest"), artifacts.Produced)
 
 
 def test_outside_the_testing_window_the_roe_is_verified_and_the_run_is_suspended(tmp_path):
-    run = Run(bundle_copy(tmp_path), start=MORNING, g0a=MORNING_G0A)
+    run = Run(new_bundle(tmp_path), start=MORNING, g0a=MORNING_G0A)
     gate_record = run.g0b(at=MORNING_G0B)
 
     assert summary(run, gate_record) == ("VERIFIED", "accept", "SUSPENDED")
@@ -161,11 +199,11 @@ def test_outside_the_testing_window_the_roe_is_verified_and_the_run_is_suspended
     assert events[-2]["payload"] == {"from": "RUNNING", "to": "SUSPENDED"}
     assert events[-1]["payload"]["reason"] == "run_suspended"
     assert len(run.record["audit_anchors"]) == sum(1 for e in events if e["event_type"] == "audit_anchor")
-    assert errors_of(run.root) == []
+    assert run.errors() == []
 
 
 def test_an_roe_past_not_after_is_expired_and_the_run_is_suspended(tmp_path):
-    root = bundle_copy(tmp_path)
+    root = new_bundle(tmp_path)
     rewrite(root / "docs" / "examples" / "roe.yaml", set_in("validity", "not_after", value="2026-10-11T23:59:59+08:00"),
             ("alice", "carol", "dave", "grace"))
     run = Run(root)
@@ -183,7 +221,7 @@ def test_only_l5_fails_the_verification_and_suspends_the_run(tmp_path):
     # the lite engagement lets alice attest her own ROE by naming her in role_consolidation; naming someone else leaves
     # L-5 as the only rule broken
     rewrite(root / "docs" / "examples" / "engagement.yaml", set_in("role_consolidation", "person_id", value="carol"), ("alice",))
-    run = Run(root)
+    run = Run(root, g1="alice")                            # the lite engagement's G1 approver
     gate_record = run.g0b()
 
     assert summary(run, gate_record) == ("VERIFY_FAILED", "reject", "SUSPENDED"), reason_of(gate_record)
@@ -195,7 +233,7 @@ def test_only_l5_fails_the_verification_and_suspends_the_run(tmp_path):
 
 
 def test_a_rule_violation_fails_the_verification_and_aborts_the_run(tmp_path):
-    root = bundle_copy(tmp_path)
+    root = new_bundle(tmp_path)
     rewrite(root / "docs" / "examples" / "roe.yaml", set_in("stop_conditions", "max_5xx_ratio", value=0.06),
             ("alice", "carol", "dave", "grace"))
     run = Run(root)
@@ -216,7 +254,7 @@ def test_a_rule_violation_fails_the_verification_and_aborts_the_run(tmp_path):
 # ------------------------------------------------------------------ the documents G0b needs
 
 def test_without_a_seed_manifest_the_verification_fails_and_nothing_is_pinned(tmp_path):
-    root = bundle_copy(tmp_path)
+    root = new_bundle(tmp_path)
     (root / SEED).unlink()
     run = Run(root)
     gate_record = run.g0b()
@@ -228,7 +266,7 @@ def test_without_a_seed_manifest_the_verification_fails_and_nothing_is_pinned(tm
 
 
 def test_a_seed_manifest_that_does_not_fit_its_schema_fails_the_verification(tmp_path):
-    root = bundle_copy(tmp_path)
+    root = new_bundle(tmp_path)
     rewrite(root / SEED, lambda d: d.update(unknown_field=True))
     run = Run(root)
     gate_record = run.g0b()
@@ -238,7 +276,7 @@ def test_a_seed_manifest_that_does_not_fit_its_schema_fails_the_verification(tmp
 
 
 def test_a_seed_manifest_for_another_engagement_fails_the_verification(tmp_path):
-    root = bundle_copy(tmp_path)
+    root = new_bundle(tmp_path)
     rewrite(root / SEED, set_in("engagement_id", value="eng-someone-else"))
     run = Run(root)
     gate_record = run.g0b()
@@ -248,7 +286,7 @@ def test_a_seed_manifest_for_another_engagement_fails_the_verification(tmp_path)
 
 
 def test_without_licenses_the_verification_fails(tmp_path):
-    root = bundle_copy(tmp_path)
+    root = new_bundle(tmp_path)
     (root / "docs" / "examples" / "licenses.yaml").unlink()
     run = Run(root)
     gate_record = run.g0b()
@@ -258,7 +296,7 @@ def test_without_licenses_the_verification_fails(tmp_path):
 
 
 def test_a_signature_that_does_not_verify_is_named_in_the_record(tmp_path):
-    root = bundle_copy(tmp_path)
+    root = new_bundle(tmp_path)
 
     def swap(d):
         d["signatures"][1]["value"] = d["signatures"][2]["value"]          # carol's entry carries dave's signature
@@ -273,40 +311,70 @@ def test_a_signature_that_does_not_verify_is_named_in_the_record(tmp_path):
 
 
 def test_tools_and_models_are_the_ones_run_init_pinned(tmp_path):
-    run = Run(bundle_copy(tmp_path))
+    run = Run(new_bundle(tmp_path))
     rewrite(run.root / "docs" / "examples" / "tools.yaml", lambda d: d.update(version=d.get("version", 0) + 1))
     before = run.log.read_text(encoding="utf-8")
 
     assert "G0b may not consume tools" in run.g0b(refusal="tools.yaml changed")
-    assert run.log.read_text(encoding="utf-8") == before and len(run.record["gate_records"]) == 1
+    assert run.log.read_text(encoding="utf-8") == before and len(run.record["gate_records"]) == 2
 
 
 # ------------------------------------------------------------------ verified again
 
 def test_a_second_verification_meets_the_pinned_seed_manifest(tmp_path):
-    run = Run(bundle_copy(tmp_path))
+    run = Run(new_bundle(tmp_path))
     run.g0b()
     again = run.g0b(at=LATER, gate_record_id="GR-G0b-again")
 
     assert summary(run, again) == ("VERIFIED", "accept", "RUNNING")
     assert run.types().count("roe_verified") == 2          # each verification has its own events
-    assert errors_of(run.root) == []
+    assert run.errors() == []
 
 
-def test_a_seed_manifest_changed_after_it_was_pinned_fails_the_next_verification(tmp_path):
-    run = Run(bundle_copy(tmp_path))
-    run.g0b()
-    pinned = dict(run.seed())
-    # a newly signed ROE that names another seed manifest verifies by itself (E-ROE-SEED-MANIFEST compares the two);
-    # the run already pinned the manifest of its first G0b
+def superseded_only(run, earlier):
+    """The validator's only complaints are about `earlier`, a G0b record of the ROE that was since signed again: a
+    bundle holds one roe.yaml, and the validator derives every G0b record's hashes from it (E-DERIVED). The record
+    is right about the document it verified; the run, its log and its later records validate."""
+    errors = run.errors()
+    name = f"gate-record.{earlier['gate_record_id'].lower()}.example.json"
+    assert errors and all(code == "E-DERIVED" and where.endswith(name) and earlier["artifact"]["sha256"] in msg
+                          for code, where, msg in errors), errors
+    return True
+
+
+def another_seed_manifest(run):
+    """Put another seed manifest in the run's configuration; returns its content hash."""
     rewrite(run.root / SEED, lambda d: d["seeds"].update(extra_seed=copy.deepcopy(next(iter(d["seeds"].values())))))
-    changed = content_hash(load_yaml((run.root / SEED).read_text(encoding="utf-8")))
+    return content_hash(load_yaml((run.root / SEED).read_text(encoding="utf-8")))
+
+
+def test_a_newly_signed_roe_with_another_seed_manifest_is_pinned_anew(tmp_path):
+    # decided 2026-12-18 (docs/08 section 11.13): the ROE names the seed manifest it was signed for, so a newly signed
+    # ROE with another manifest is a verification like any other, and the run pins what that verification read
+    run = Run(new_bundle(tmp_path))
+    first = run.g0b()
+    pinned = dict(run.seed())
+    changed = another_seed_manifest(run)
     rewrite(run.root / "docs" / "examples" / "roe.yaml", set_in("db_access", "seed_manifest_sha256", value=changed),
             ("alice", "carol", "dave", "grace"))
     again = run.g0b(at=LATER, gate_record_id="GR-G0b-again")
 
+    assert summary(run, again) == ("VERIFIED", "accept", "RUNNING"), reason_of(again)
+    assert changed != pinned["sha256"] and run.seed() == {"path": SEED, "sha256": changed}
+    assert run.record["roe_ref"] == again["artifact"]["sha256"] != first["artifact"]["sha256"]
+    assert isinstance(artifacts.artifact_state(run.root, run.record, "seed_manifest"), artifacts.Produced)
+    assert superseded_only(run, first)
+
+
+def test_another_seed_manifest_under_the_same_roe_fails_the_verification(tmp_path):
+    run = Run(new_bundle(tmp_path))
+    run.g0b()
+    pinned = dict(run.seed())
+    another_seed_manifest(run)
+    again = run.g0b(at=LATER, gate_record_id="GR-G0b-again")
+
     assert summary(run, again) == ("VERIFY_FAILED", "reject", "ABORTED"), reason_of(again)
-    assert "the run pinned" in reason_of(again) and pinned["sha256"] in reason_of(again)
+    assert "E-ROE-SEED-MANIFEST" in reason_of(again)
     assert run.seed() == pinned                            # what was pinned stays pinned: the file no longer matches it
     assert isinstance(artifacts.artifact_state(run.root, run.record, "seed_manifest"), artifacts.Missing)
 
@@ -320,39 +388,96 @@ def refused(run, why, **options):
 
 
 def test_a_white_box_run_has_no_g0b(tmp_path):
-    refused(Run(bundle_copy(tmp_path), plan="white_box"), "has no B stage")
+    refused(Run(new_bundle(tmp_path), plan="white_box"), "has no B stage")
 
 
 def test_g0b_needs_a_verified_g0a(tmp_path):
-    refused(Run(bundle_copy(tmp_path), g0a=None), "no VERIFIED G0a")
+    refused(Run(new_bundle(tmp_path), g0a=None), "no VERIFIED G0a")
+
+
+def test_g0b_needs_an_approved_g1(tmp_path):
+    refused(Run(new_bundle(tmp_path), g1=None), "no APPROVED G1")
+
+
+def test_g0b_needs_a_g1_that_was_not_turned_down_since(tmp_path):
+    run = Run(new_bundle(tmp_path))
+    run.record["gate_records"].append({**run.record["gate_records"][1], "outcome": "REJECTED"})
+    refused(run, "no APPROVED G1")
+
+
+def test_a_resumed_run_verifies_g0a_again_before_g0b(tmp_path):
+    run = Run(new_bundle(tmp_path), start=MORNING, g0a=MORNING_G0A)
+    run.g0b(at=MORNING_G0B)                                # SUSPENDED: outside the window
+    run.resume(EVENING)
+    refused(run, "no VERIFIED G0a since", at=EVENING_G0B, gate_record_id="GR-G0b-again")
+
+    run.g0a_again(EVENING_G0A)
+    again = run.g0b(at=EVENING_G0B, gate_record_id="GR-G0b-again")
+    assert summary(run, again) == ("VERIFIED", "accept", "RUNNING"), reason_of(again)
+    assert run.errors() == []
+
+
+def test_every_resume_needs_its_own_g0a(tmp_path):
+    run = Run(new_bundle(tmp_path), start=MORNING, g0a=MORNING_G0A)
+    run.g0b(at=MORNING_G0B)
+    run.resume(EVENING)
+    run.g0a_again(EVENING_G0A)
+    night = "2026-10-12T23:30:00+08:00"                    # the window closed at 23:00: SUSPENDED again
+    assert summary(run, run.g0b(at=night, gate_record_id="GR-G0b-night")) == ("VERIFIED", "accept", "SUSPENDED")
+    run.resume("2026-10-13T20:10:00+08:00")
+    # the G0a after the first resume is not one after the second
+    refused(run, "no VERIFIED G0a since", at="2026-10-13T20:20:00+08:00", gate_record_id="GR-G0b-tuesday")
+
+
+def test_a_g0a_that_failed_after_the_resume_does_not_count(tmp_path):
+    run = Run(new_bundle(tmp_path), start=MORNING, g0a=MORNING_G0A)
+    run.g0b(at=MORNING_G0B)
+    run.resume(EVENING)
+    # the engagement's validity ended: this G0a is VERIFY_FAILED
+    rewrite(run.root / "docs" / "examples" / "engagement.yaml", set_in("validity", "not_after", value="2026-10-12T20:50:30+08:00"))
+    assert run.g0a_again(EVENING_G0A)["outcome"] == "VERIFY_FAILED"
+    refused(run, "no VERIFIED G0a", at=EVENING_G0B, gate_record_id="GR-G0b-again")
+    # and it is the log that says so: a run record that calls that G0a VERIFIED does not make it one
+    run.record["gate_records"][-1]["outcome"] = "VERIFIED"
+    refused(run, "no VERIFIED G0a since", at=EVENING_G0B, gate_record_id="GR-G0b-again")
+
+
+def test_g0a_is_verified_while_the_run_is_running(tmp_path):
+    run = Run(new_bundle(tmp_path), start=MORNING, g0a=MORNING_G0A)
+    run.g0b(at=MORNING_G0B)                                # SUSPENDED
+    before, record = run.log.read_text(encoding="utf-8"), json.dumps(run.record, sort_keys=True)
+    with pytest.raises(ValueError, match="is SUSPENDED: G0a is verified while the run is RUNNING"):
+        verify_g0a(run.root, run.writer, run.record, gate_record_id="GR-G0a-again", opened_at=EVENING, at=EVENING_G0A,
+                   countersigner=z3(run.root), allow_test_keys=True)
+    assert run.log.read_text(encoding="utf-8") == before and json.dumps(run.record, sort_keys=True) == record
 
 
 def test_g0b_needs_a_g0a_that_did_not_fail_since(tmp_path):
-    run = Run(bundle_copy(tmp_path))
+    run = Run(new_bundle(tmp_path))
     run.record["gate_records"].append({**run.record["gate_records"][0], "outcome": "VERIFY_FAILED"})
     refused(run, "no VERIFIED G0a")
 
 
 def test_g0b_is_verified_while_the_run_is_running(tmp_path):
-    run = Run(bundle_copy(tmp_path), start=MORNING, g0a=MORNING_G0A)
+    run = Run(new_bundle(tmp_path), start=MORNING, g0a=MORNING_G0A)
     run.g0b(at=MORNING_G0B)                                # SUSPENDED: outside the window
     refused(run, "is SUSPENDED", at=EVENING_G0B, gate_record_id="GR-G0b-again")
 
 
 def test_g0b_needs_an_roe(tmp_path):
-    root = bundle_copy(tmp_path)
+    root = new_bundle(tmp_path)
     (root / "docs" / "examples" / "roe.yaml").unlink()
     refused(Run(root), "nothing for G0b to verify")
 
 
 def test_g0b_needs_a_signed_roe(tmp_path):
-    root = bundle_copy(tmp_path)
+    root = new_bundle(tmp_path)
     rewrite(root / "docs" / "examples" / "roe.yaml", lambda d: d.update(signatures=[]))
     refused(Run(root), "signatures")
 
 
 def test_g0b_refuses_the_published_z3_key_unless_told(tmp_path):
-    refused(Run(bundle_copy(tmp_path)), "TEST ONLY", allow_test_keys=False)
+    refused(Run(new_bundle(tmp_path)), "TEST ONLY", allow_test_keys=False)
 
 
 # ------------------------------------------------------------------ "the producing node finished" (docs/08 section 11.13)
@@ -394,14 +519,14 @@ def config_errors(run, change):
 
 
 def test_the_validator_wants_the_seed_manifest_after_a_verified_g0b(tmp_path):
-    run = Run(bundle_copy(tmp_path))
+    run = Run(new_bundle(tmp_path))
     run.g0b()
     problems = config_errors(run, lambda refs: refs.update(seed_manifest=dict(PENDING)))
     assert len(problems) == 1 and "should exist but missing" in problems[0]
 
 
 def test_the_validator_takes_any_g0b_as_black_box_content(tmp_path):
-    root = bundle_copy(tmp_path)
+    root = new_bundle(tmp_path)
     (root / SEED).unlink()
     run = Run(root)
     assert run.g0b()["outcome"] == "VERIFY_FAILED"
@@ -427,11 +552,14 @@ def cli_run(root, tmp_path, *, start, g0a):
         return code, (json.loads(out.read_text(encoding="utf-8")) if out.exists() else None)
 
     assert verify("GR-G0a-newg0b", g0a)[0] == 0               # no --gate: G0a, as before
+    assert cli.main(["gate", "approve", "--root", str(root), "--run", str(paths["run"]), "--invariants", INVARIANTS,
+                     "--gate-record-id", "GR-G1-newg0b", "--approver", f"frank:app_owner:{KEYS / 'frank.TEST_ONLY.pem'}",
+                     "--out", str(examples / "gate-record.gr-g1-newg0b.example.json"), "--at", G1_AT[start][1], *common]) == 0
     return verify, paths
 
 
 def test_cli_verifies_g0b_and_the_bundle_validates(tmp_path, capsys):
-    root = bundle_copy(tmp_path)
+    root = new_bundle(tmp_path)
     verify, paths = cli_run(root, tmp_path, start=EVENING, g0a=EVENING_G0A)
     g0a = json.loads((paths["run"].parent / "gate-record.gr-g0a-newg0b.example.json").read_text(encoding="utf-8"))
     assert g0a["gate"] == "G0a"
@@ -440,25 +568,25 @@ def test_cli_verifies_g0b_and_the_bundle_validates(tmp_path, capsys):
     assert code == 0 and gate_record["gate"] == "G0b" and gate_record["outcome"] == "VERIFIED"
     record = json.loads(paths["run"].read_text(encoding="utf-8"))
     assert record["config_refs"]["seed_manifest"]["path"] == SEED and record["status"] == "RUNNING"
-    assert errors_of(root) == []
+    assert semantic_errors(root) == []
     assert cli.main(["gate", "list", "--run", str(paths["run"]), "--json"]) == 0
     listed = json.loads(capsys.readouterr().out)
-    assert [g["gate"] for g in listed["recorded"]] == ["G0a", "G0b"] and listed["pending"] == ["G1"]
+    assert [g["gate"] for g in listed["recorded"]] == ["G0a", "G1", "G0b"] and "G1" not in listed["pending"]
 
 
 def test_cli_exits_5_when_g0b_verified_but_the_run_is_suspended(tmp_path, capsys):
-    root = bundle_copy(tmp_path)
+    root = new_bundle(tmp_path)
     verify, paths = cli_run(root, tmp_path, start=MORNING, g0a=MORNING_G0A)
 
     code, gate_record = verify("GR-G0b-newg0b", MORNING_G0B, "--gate", "G0b")
     assert code == 5 and gate_record["outcome"] == "VERIFIED"
     assert "is SUSPENDED" in capsys.readouterr().err
     assert json.loads(paths["run"].read_text(encoding="utf-8"))["status"] == "SUSPENDED"
-    assert errors_of(root) == []
+    assert semantic_errors(root) == []
 
 
 def test_cli_exits_4_when_g0b_fails_and_saves_the_aborted_run(tmp_path):
-    root = bundle_copy(tmp_path)
+    root = new_bundle(tmp_path)
     (root / SEED).unlink()
     verify, paths = cli_run(root, tmp_path, start=EVENING, g0a=EVENING_G0A)
 
@@ -469,7 +597,7 @@ def test_cli_exits_4_when_g0b_fails_and_saves_the_aborted_run(tmp_path):
 
 
 def test_cli_exits_3_when_g0b_cannot_be_held(tmp_path, capsys):
-    root = bundle_copy(tmp_path)
+    root = new_bundle(tmp_path)
     (root / "docs" / "examples" / "roe.yaml").unlink()
     verify, paths = cli_run(root, tmp_path, start=EVENING, g0a=EVENING_G0A)
 

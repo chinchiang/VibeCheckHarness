@@ -1,0 +1,187 @@
+{
+ "tests": "tests/test_run_unsuspend.py",
+ "mutations": [
+  {
+   "name": "TEST ONLY keys accepted",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": "        name = None if allow_test_keys or not isinstance(priv, Ed25519PrivateKey) else test_only_private_name(priv)",
+   "new": "        name = None",
+   "k": "published_test_keys"
+  },
+  {
+   "name": "status not checked",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": "    if record[\"status\"] != \"SUSPENDED\":",
+   "new": "    if False:",
+   "k": "running_run or aborted_run or stopped_run"
+  },
+  {
+   "name": "no word about the test lead",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": "if record[\"status\"] == \"STOPPED\" else \"\"",
+   "new": "if False else \"\"",
+   "k": "stopped_run"
+  },
+  {
+   "name": "anyone resumes",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": "    if person_id != record.get(\"run_owner\") and person_id not in record[\"initiators\"]:",
+   "new": "    if False:",
+   "k": "nobody_else"
+  },
+  {
+   "name": "the run_owner is refused",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": "    if person_id != record.get(\"run_owner\") and person_id not in record[\"initiators\"]:",
+   "new": "    if person_id not in record[\"initiators\"]:",
+   "k": "run_owner_resumes"
+  },
+  {
+   "name": "an initiator is refused",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": "    if person_id != record.get(\"run_owner\") and person_id not in record[\"initiators\"]:",
+   "new": "    if person_id != record.get(\"run_owner\"):",
+   "k": "initiator_resumes"
+  },
+  {
+   "name": "validity not checked",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": "    if received is None or not_after is None or received > not_after:",
+   "new": "    if received is None or not_after is None:",
+   "k": "after_the_engagements_validity"
+  },
+  {
+   "name": "validity ends a second early",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": "received > not_after:",
+   "new": "received >= not_after:",
+   "k": "last_moment"
+  },
+  {
+   "name": "key not checked against the registry",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": "    if not signature_ok(registry, probe,",
+   "new": "    if False and not signature_ok(registry, probe,",
+   "k": "persons_own"
+  },
+  {
+   "name": "run_resume says STOPPED",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": "                     {\"from_status\": \"SUSPENDED\"}, key),",
+   "new": "                     {\"from_status\": \"STOPPED\"}, key),",
+   "k": "resumed_and_verified"
+  },
+  {
+   "name": "run_resume not signed",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": "                     {\"from_status\": \"SUSPENDED\"}, key),",
+   "new": "                     {\"from_status\": \"SUSPENDED\"}),",
+   "k": "resumed_and_verified"
+  },
+  {
+   "name": "run_resume by the system",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": "PendingEvent(\"run_resume\", at, {\"kind\": \"human\", \"id\": person_id}, \"resume\"",
+   "new": "PendingEvent(\"run_resume\", at, {\"kind\": \"system\", \"id\": person_id}, \"resume\"",
+   "k": "resumed_and_verified"
+  },
+  {
+   "name": "status change to the wrong status",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": "{\"from\": \"SUSPENDED\", \"to\": \"RUNNING\"}",
+   "new": "{\"from\": \"SUSPENDED\", \"to\": \"WAITING_GATE\"}",
+   "k": "resumed_and_verified"
+  },
+  {
+   "name": "record stays SUSPENDED",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": "    record[\"status\"], record[\"status_reason\"] = \"RUNNING\", None",
+   "new": "    record[\"status_reason\"] = None",
+   "k": "resumed_and_verified"
+  },
+  {
+   "name": "status_reason kept",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": "    record[\"status\"], record[\"status_reason\"] = \"RUNNING\", None",
+   "new": "    record[\"status\"] = \"RUNNING\"",
+   "k": "resumed_and_verified"
+  },
+  {
+   "name": "anchor not kept in the record",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": "    record[\"audit_anchors\"].append(writer.anchor_after(",
+   "new": "    list(writer.anchor_after(",
+   "k": "resumed_and_verified"
+  },
+  {
+   "name": "anchor at another node",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": "ts=at, node=\"resume\", zone=\"Z1\", reason=\"run_resume\"",
+   "new": "ts=at, node=\"END\", zone=\"Z1\", reason=\"run_resume\"",
+   "k": "resumed_and_verified"
+  },
+  {
+   "name": "every resume shares one anchor",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": "anchor_id=f\"run_resume:{nth}\"",
+   "new": "anchor_id=\"run_resume\"",
+   "k": "own_resume"
+  },
+  {
+   "name": "every resume shares one key",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": "f\"{rid}:resume:run_resume:{nth}\"",
+   "new": "f\"{rid}:resume:run_resume:1\"",
+   "k": "own_resume"
+  },
+  {
+   "name": "every status change counted",
+   "file": "src/vibecheck/runs/resume.py",
+   "old": " and e[\"payload\"].get(\"to\") == \"SUSPENDED\")",
+   "new": ")",
+   "k": "own_resume"
+  },
+  {
+   "name": "log not read",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "            return [event for event, _ in self._tail()[2].values()]",
+   "new": "            return []",
+   "k": "own_resume"
+  },
+  {
+   "name": "CLI: refusal exits 4",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        except ValueError as exc:                             # StrictYAMLError and RecordInvalid are ValueErrors\n            print(f\"vibecheck: {exc}\", file=sys.stderr)\n            return 3",
+   "new": "        except ValueError as exc:                             # StrictYAMLError and RecordInvalid are ValueErrors\n            print(f\"vibecheck: {exc}\", file=sys.stderr)\n            return 4",
+   "k": "cli_exits_3"
+  },
+  {
+   "name": "CLI: run record not saved",
+   "file": "src/vibecheck/__main__.py",
+   "old": "                                 allow_test_keys=args.allow_test_keys)\n            write_run(args.run_path, record)\n        except ValueError as exc:",
+   "new": "                                 allow_test_keys=args.allow_test_keys)\n        except ValueError as exc:",
+   "k": "cli_resumes"
+  },
+  {
+   "name": "CLI: --signer without a key accepted",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        if not signer_id or not signer_key_path:",
+   "new": "        if False:",
+   "k": "wants_a_person_and_a_key"
+  },
+  {
+   "name": "CLI: --allow-test-keys always on",
+   "file": "src/vibecheck/__main__.py",
+   "old": "                                 countersigner=LocalCountersigner(args.anchor_state, z3_key),\n                                 allow_test_keys=args.allow_test_keys)",
+   "new": "                                 countersigner=LocalCountersigner(args.anchor_state, z3_key),\n                                 allow_test_keys=True)",
+   "k": "cli_refuses_test_keys"
+  },
+  {
+   "name": "G0a verified on a SUSPENDED run",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if status != \"RUNNING\":",
+   "new": "    if False:",
+   "k": "cli_resumes"
+  }
+ ]
+}

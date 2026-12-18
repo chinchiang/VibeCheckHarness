@@ -84,6 +84,10 @@ def verify_g0a(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
     signer_results lists the signatures on the document with the outcome of each at issued_at, as the validator
     recomputes it (E-GATE-G0-VERIFY). Anything else that fails the verification is a `reason`: on the signature it is
     about, or on the first entry when it is about the registry or a signatory who did not sign."""
+    status = record["status"]
+    if status != "RUNNING":
+        # a gate is decided while the run is RUNNING (E-RUN-STATUS): a SUSPENDED run is resumed first, then verified
+        raise ValueError(f"run {record['run_id']} is {status}: G0a is verified while the run is RUNNING")
     _refuse_test_keys(allow_test_keys, **_local_key(countersigner))
     rid = record["run_id"]
     engagement, registry, toolkit = (_load(root, record, name) for name in ("engagement.yaml", "key-registry.yaml", "toolkit.yaml"))
@@ -171,14 +175,17 @@ def verify_g0b(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
     directory; tools.yaml and models.yaml are the ones run_init pinned. What follows the verdict (docs/02 section 1.4):
 
     - VERIFIED and nothing to wait for: the run goes on; the seed manifest G0b read is pinned in config_refs.
-    - VERIFIED outside the validity or the testing windows: the seed manifest is pinned, the run is SUSPENDED.
+    - VERIFIED outside the validity or the testing windows: the seed manifest is pinned, the run is SUSPENDED
+      (runs.resume.resume_suspended_run lets it go on; G0a and then G0b are verified again).
     - EXPIRED (the ROE or its legal review ran out), and VERIFY_FAILED for L-5 alone: SUSPENDED, nothing pinned.
     - any other VERIFY_FAILED: ABORTED, with the run_end anchor; nothing pinned.
 
-    A run that verifies again (a resume) must meet the seed manifest it pinned: another one fails the verification.
+    A run that verifies again (a resume) pins the seed manifest of that verification: the ROE names the manifest it
+    was signed for (E-ROE-SEED-MANIFEST), so another manifest only verifies under a newly signed ROE (decided 2026-12-18).
     signer_results are the ROE's signatures at issued_at, as the validator recomputes them (E-GATE-G0-VERIFY); what
     check_roe found is the `reason` of the first entry. Nothing is written when G0b cannot be held at all (ValueError):
-    the run has no B stage, is not RUNNING, has no VERIFIED G0a, or its signed documents cannot be read."""
+    the run has no B stage, is not RUNNING, has no VERIFIED G0a (or none since it was last resumed), has no APPROVED
+    G1 (docs/02 section 1.3: G0a, G1, G2, then G0b), or its signed documents cannot be read."""
     _refuse_test_keys(allow_test_keys, **_local_key(countersigner))
     rid = record["run_id"]
     seed_ref = record["config_refs"]["seed_manifest"]
@@ -189,6 +196,14 @@ def verify_g0b(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
     g0a = [g for g in record["gate_records"] if g["gate"] == "G0a"]
     if not g0a or g0a[-1]["outcome"] != "VERIFIED":
         raise ValueError(f"run {rid} has no VERIFIED G0a: the engagement is verified before the ROE")
+    g1 = [g for g in record["gate_records"] if g["gate"] == "G1"]
+    if not g1 or g1[-1]["outcome"] != "APPROVED":
+        raise ValueError(f"run {rid} has no APPROVED G1: the B stage is entered after the white-box gates (docs/02 section 1.3)")
+    logged = writer.events()
+    resumed = max((e["seq"] for e in logged if e["event_type"] == "run_resume"), default=0)
+    if resumed and not any(e["seq"] > resumed and e["event_type"] == "gate_decision" and e["payload"].get("gate") == "G0a"
+                           and e["payload"].get("outcome") == "VERIFIED" for e in logged):
+        raise ValueError(f"run {rid} was resumed and has no VERIFIED G0a since: every resume verifies the engagement again first")
     base = _config(root, record)
     if not (base / "roe.yaml").is_file():
         raise ValueError(f"{base / 'roe.yaml'} does not exist: there is nothing for G0b to verify")
@@ -216,9 +231,6 @@ def verify_g0b(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
         outcome, disposition = "VERIFY_FAILED", "abort"
         problems.append("a ROE signature does not verify at issued_at")
     seed_sha = content_hash(yamlstrict.load(seed_path.read_text(encoding="utf-8"))) if seed_path is not None else None
-    if outcome == "VERIFIED" and "sha256" in seed_ref and seed_ref["sha256"] != seed_sha:
-        outcome, disposition = "VERIFY_FAILED", "abort"
-        problems.append(f"{SEED_MANIFEST} hashes to {seed_sha}, the run pinned {seed_ref['sha256']} at an earlier G0b")
     subject = content_hash(roe)
     roe_id = f"{roe['engagement']['id']}@{roe['engagement']['version']}"
     results = [{"person_id": sig.get("signer"), "key_fingerprint": sig.get("key_fingerprint"), "ok": ok, "reason": None}
