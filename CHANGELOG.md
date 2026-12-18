@@ -4,6 +4,16 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：G1–G5 的時間在決定當下檢查（2026-12-18）
+
+- **問題**：`decide_g1` 與 `decide_gate` 不看時間：委任效期過後、ROE 效期外、逾時之後、開啟晚於決定，或 G5 在 ROE 時間窗外的決定都照樣寫入，只有參考驗證器事後報 `E-GATE-ENGAGEMENT`、`E-GATE-ROE-VALIDITY`、`E-GATE-TIMEOUT`、`E-GATE-TIME`、`E-G5-WINDOW`。
+- **修正**：新增 `gates.writer.timing_problems`，以 writer 寫進 `gate_opened`／`gate_decision` 的時間逐條檢查上述五條規則；`refuse_unauthorised_approvers` 把它與核准者的問題一起列出，在寫入任何東西之前拒絕。時間窗沿用 `vibecheck.timeutil`（與驗證器同一套邏輯）；ROE 只用 G0b 釘住的那一份。
+- **行為變更**：上述時間不合規的 G1–G5 決定，`gate approve` 回結束碼 3；圖的 `run resume` 回 5，run 仍停在 G1。
+- **限制（既有，未改）**：`gate approve` 以同一個 `--at` 開啟並決定關卡，逾時規則在逐步指令上不會觸發；圖的 G1 以實際時鐘的 `updated_at` 為開啟時間，`--at` 給過去時間時量不到逾時。
+- **不做**：G5 指向的 G4（`E-G5-G4`）、輪數、抽查推翻後升級的兩人規則（使用者決定）。參考驗證器、schema、範例 bundle 沒有變更。
+- **文件**：08 §3。
+- **測試**：新增 `tests/test_gate_timing_check.py` 與 `tests/mutations/gate_timing_check.json`。`tests/test_phase3b_publisher_sandbox_gates.py` 的 G5 原本在週三 10:00（ROE 時間窗外）核准，改到 21:00，其餘不變。`tests/mutations/gate_approver_check.json` 六個欄位隨 `refuse_unauthorised_approvers` 多帶 `opened_at` 而更新，突變的意思不變。
+
 ## 執行期：G3–G5 的核准者在決定當下檢查（2026-12-18）
 
 - **問題**：`decide_gate` 對 G3–G5 只檢查「有核准者」「不是 TEST ONLY 金鑰」「G5 至少兩人」。任何持有金鑰的人都能以任意姓名與角色簽出 `APPROVED` 的 G3–G5，即使 run 根本沒有驗證過的 ROE；只有參考驗證器事後會報錯。

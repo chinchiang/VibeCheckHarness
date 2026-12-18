@@ -28,7 +28,7 @@ from vibecheck.runs.manifest import write_run
 from vibecheck.sandbox import SubprocessContainerBackend
 
 KEYS_DIR = FIXTURES.parent / "TEST_ONLY_private_keys"
-AT = "2026-10-21T10:00:00+08:00"
+AT = "2026-10-21T21:00:00+08:00"   # a Wednesday evening: inside the ROE time window G5 is decided in (E-G5-WINDOW)
 
 
 def test_github_publisher_executes_create_comment_and_respects_dry_run():

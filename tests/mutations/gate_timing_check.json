@@ -1,0 +1,201 @@
+{
+ "tests": "tests/test_gate_timing_check.py",
+ "mutations": [
+  {
+   "name": "timing is not checked",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    problems += timing_problems(root, record, gate, opened_at if opened_at is not None else at, at)\n",
+   "new": "",
+   "k": "refuses or answers_3 or graph"
+  },
+  {
+   "name": "opened is the decision",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "opened_at if opened_at is not None else at, at)",
+   "new": "at, at)",
+   "k": "g1_refuses_after"
+  },
+  {
+   "name": "decide_gate does not pass opened_at",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "    refuse_unauthorised_approvers(root, record, gate, approvers, at, opened_at)\n",
+   "new": "    refuse_unauthorised_approvers(root, record, gate, approvers, at)\n",
+   "k": "decide_gate_refuses_after"
+  },
+  {
+   "name": "decide_g1 does not pass opened_at",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at, opened_at)\n",
+   "new": "    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at)\n",
+   "k": "g1_refuses_after"
+  },
+  {
+   "name": "bad times are accepted",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        return [f\"{gate} needs RFC 3339 times with an offset, got opened {opened_at!r} and decided {at!r}\"]\n",
+   "new": "        return []\n",
+   "k": "rfc3339"
+  },
+  {
+   "name": "opened after decided is fine",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if opened > decided:\n",
+   "new": "    if False:\n",
+   "k": "opened_after"
+  },
+  {
+   "name": "opened at the decision is late",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if opened > decided:\n",
+   "new": "    if opened >= decided:\n",
+   "k": "lawful or engagement_validity or roe_validity"
+  },
+  {
+   "name": "engagement validity is not asked",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if e_nb is None or e_na is None or not e_nb <= decided <= e_na:\n",
+   "new": "    if False:\n",
+   "k": "engagement_validity or graph"
+  },
+  {
+   "name": "the engagement's last second is outside",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "not e_nb <= decided <= e_na:",
+   "new": "not e_nb <= decided < e_na:",
+   "k": "engagement_validity"
+  },
+  {
+   "name": "the engagement is measured at the opening",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "not e_nb <= decided <= e_na:",
+   "new": "not e_nb <= opened <= e_na:",
+   "k": "engagement_validity or graph or g1_refuses_after"
+  },
+  {
+   "name": "roe validity is not asked",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if r_nb is None or r_na is None or not r_nb <= decided <= r_na:\n",
+   "new": "        if False:\n",
+   "k": "roe_validity"
+  },
+  {
+   "name": "the roe's first second is outside",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "not r_nb <= decided <= r_na:",
+   "new": "not r_nb < decided <= r_na:",
+   "k": "roe_validity"
+  },
+  {
+   "name": "roe validity for G1 and G2 too",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    roe = None if gate in ENGAGEMENT_GATES else _verified_roe(root, record)\n",
+   "new": "    roe = _verified_roe(root, record)\n",
+   "k": "not_asked_of_g1"
+  },
+  {
+   "name": "no timeout",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if hours is not None and decided - opened > dt.timedelta(hours=hours):\n",
+   "new": "        if False:\n",
+   "k": "timeout"
+  },
+  {
+   "name": "the timeout's last second is late",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "decided - opened > dt.timedelta(hours=hours):",
+   "new": "decided - opened >= dt.timedelta(hours=hours):",
+   "k": "after_the_timeout or toolkit"
+  },
+  {
+   "name": "the toolkit is never asked",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        hours = (toolkit.get(\"gate_timeouts_hours\") or {}).get(gate)\n",
+   "new": "        hours = None\n",
+   "k": "toolkit"
+  },
+  {
+   "name": "the toolkit wins",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    hours = (engagement.get(\"gate_timeouts_hours\") or {}).get(gate)\n    if hours is None:\n",
+   "new": "    hours = None\n    if hours is None:\n",
+   "k": "g5_timeout_shorter or after_the_timeout"
+  },
+  {
+   "name": "no timeout is a zero timeout",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if hours is not None and decided - opened > dt.timedelta(hours=hours):\n",
+   "new": "        if decided - opened > dt.timedelta(hours=hours or 0):\n",
+   "k": "no_timeout_anywhere"
+  },
+  {
+   "name": "G5 has a plain timeout",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if gate != \"G5\":\n",
+   "new": "    if gate != \"G6\":\n",
+   "k": "g5 or lawful"
+  },
+  {
+   "name": "the window is not asked",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    elif roe is not None:\n",
+   "new": "    elif False:\n",
+   "k": "g5_"
+  },
+  {
+   "name": "opened outside the windows is fine",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if window_end is None:\n            problems.append",
+   "new": "        if False:\n            problems.append",
+   "k": "outside_every"
+  },
+  {
+   "name": "decided outside the windows is fine",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if not timeutil.in_any_window(decided, windows):\n",
+   "new": "        if False:\n",
+   "k": "outside_every or decide_gate_refuses"
+  },
+  {
+   "name": "the window is asked of the opening",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if not timeutil.in_any_window(decided, windows):\n",
+   "new": "        if not timeutil.in_any_window(opened, windows):\n",
+   "k": "outside_every or decide_gate_refuses"
+  },
+  {
+   "name": "no deadline",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "            if decided >= deadline:\n",
+   "new": "            if False:\n",
+   "k": "later_window or shorter"
+  },
+  {
+   "name": "the deadline second is in time",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "            if decided >= deadline:\n",
+   "new": "            if decided > deadline:\n",
+   "k": "later_window or shorter or outside_every"
+  },
+  {
+   "name": "the deadline is the window end only",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "deadline = min(window_end, opened + dt.timedelta(hours=hours if hours is not None else 24))",
+   "new": "deadline = window_end",
+   "k": "shorter"
+  },
+  {
+   "name": "the deadline is the timeout only",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "deadline = min(window_end, opened + dt.timedelta(hours=hours if hours is not None else 24))",
+   "new": "deadline = opened + dt.timedelta(hours=hours if hours is not None else 24)",
+   "k": "later_window or outside_every"
+  },
+  {
+   "name": "no G5 timeout is no time",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "hours=hours if hours is not None else 24))",
+   "new": "hours=hours if hours is not None else 0))",
+   "k": "without_any_timeout"
+  }
+ ]
+}

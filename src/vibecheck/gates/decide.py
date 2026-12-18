@@ -50,7 +50,7 @@ def decide_gate(
             raise ValueError("G5 requires at least 2 distinct approvers (dual-approval SoD)")
         if not job_id or not g4_gate_record_id:
             raise ValueError("G5 requires --job-id and --g4-gate-record-id")
-    refuse_unauthorised_approvers(root, record, gate, approvers, at)
+    refuse_unauthorised_approvers(root, record, gate, approvers, at, opened_at)
 
     rid = record["run_id"]
     target_path = (root / subject).resolve()
