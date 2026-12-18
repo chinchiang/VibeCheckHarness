@@ -37,7 +37,7 @@ from .service import (
     sort_presentation_items,
 )
 from .decide import decide_gate
-from .writer import Approver, decide_g1, verify_g0a, verify_g0b
+from .writer import Approver, decide_g1, open_gate, verify_g0a, verify_g0b
 
 __all__ = [
     "Approver",
@@ -61,6 +61,7 @@ __all__ = [
     "decide_g1",
     "decide_gate",
     "evaluate_g3_approval",
+    "open_gate",
     "reconcile_s2_on_resume",
     "select_asi09_spot_checks",
     "select_g3_g4_spot_checks",

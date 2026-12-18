@@ -18,7 +18,7 @@ from typing import Any, Callable, Literal
 from ..audit.countersign import AnchorCountersigner, AnchorRejected, sha256_text
 from ..audit.writer import AuditConflict, AuditWriter, PendingEvent
 from ..errors import IntegrityError, PolicyDenied, SignatureInvalid, Z3Unavailable
-from ..gates.writer import Approver, decide_g1, verify_g0a, verify_g0b
+from ..gates.writer import Approver, decide_g1, open_gate, verify_g0a, verify_g0b
 from ..keys import crypto, yamlstrict
 from ..keys.canonical import content_hash, signing_payload
 from ..keys.registry import (
@@ -485,6 +485,12 @@ def _halted(state: RunState) -> bool:
     return state.status in TERMINAL_STATUSES or state.status == "SUSPENDED" or state.pending_close is not None
 
 
+def _gate_record_id(record: dict[str, Any], gate: str) -> str:
+    """The id of the next round of `gate` in the run: the run's and the round's, so a node that runs again opens and
+    decides the same gate record."""
+    return f"GR-{gate}-{record['run_id']}-{1 + sum(1 for g in record['gate_records'] if g['gate'] == gate)}"
+
+
 def _hold_gate(ledger: RunLedger, state: RunState, gate: str,
                decide: Callable[[dict[str, Any], str], dict[str, Any]]) -> tuple[RunState, dict[str, Any]]:
     """Hold `gate` with the gate writer the step-by-step commands use (gates.writer): `decide(record, gate_record_id)`
@@ -495,7 +501,7 @@ def _hold_gate(ledger: RunLedger, state: RunState, gate: str,
     checkpoint: the record it changed is gone, so it is not decided a second time (IntegrityError)."""
     record = run_state_to_run_record(state)
     record["status"] = "RUNNING"                            # a gate is decided while the run is RUNNING (E-RUN-STATUS)
-    gate_record_id = f"GR-{gate}-{state.run_id}-{1 + sum(1 for g in record['gate_records'] if g['gate'] == gate)}"
+    gate_record_id = _gate_record_id(record, gate)
     if any(e.get("event_type") == "gate_decision" and (e.get("payload") or {}).get("gate_record_id") == gate_record_id
            for e in ledger.read_audit_events()):
         raise IntegrityError(f"{gate_record_id} is decided in the audit log of run {state.run_id}, and the run's last "
@@ -760,11 +766,20 @@ def build_m1_graph(
         if held and held[-1]["outcome"] == "APPROVED":
             return state        # a run that was SUSPENDED and resumed verifies G0a and G0b again; its G1 stands
         approval = resume_val if isinstance(resume_val, dict) else {}
-        if not approval.get("approvers") or not approval.get("invariants"):
-            interrupt({"kind": "gate", "gate": "G1", "subject_hash": None, "deadline": None})
         ledger = _ledger_of(state_dir, state)
-        decided = when()
-        opened = state.updated_at if (parse_dt(state.updated_at) or parse_dt(decided)) <= parse_dt(decided) else decided  # type: ignore[operator]
+        if not approval.get("approvers") or not approval.get("invariants"):
+            # G1 opens when the run stops at it: its timeout is measured from this gate_opened (gates.writer.open_gate),
+            # which is after the G0a decision (E-GATE-ORDER), also when both fall within the same second
+            record, opened = run_state_to_run_record(state), when()
+            g0a = [parse_dt(g["decided_at"]) for g in state.gate_refs if g["gate"] == "G0a"]
+            if g0a and g0a[-1] is not None and (parse_dt(opened) or g0a[-1]) <= g0a[-1]:
+                opened = (g0a[-1] + dt.timedelta(seconds=1)).isoformat(timespec="seconds")
+            try:
+                open_gate(ledger.writer, record, gate="G1", gate_record_id=_gate_record_id(record, "G1"), at=opened)
+            except ValueError as exc:
+                raise PolicyDenied(f"G1 cannot be opened: {exc}") from exc
+            interrupt({"kind": "gate", "gate": "G1", "subject_hash": None, "deadline": None})
+        decided = opened = when()           # decide_g1 measures from the time G1 was opened, which is in the log
         state, gate_record = _hold_gate(ledger, state, "G1", lambda record, gid: decide_g1(
             b_root, ledger.writer, record, invariants=str(approval["invariants"]), approvers=list(approval["approvers"]),
             gate_record_id=gid, opened_at=opened, at=decided, countersigner=b_z3, allow_test_keys=allow_test_keys))  # type: ignore[arg-type]

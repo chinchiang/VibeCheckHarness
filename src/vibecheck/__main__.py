@@ -248,6 +248,13 @@ def main(argv: list[str] | None = None) -> int:
     g_ver.add_argument("--at", help="ISO 8601 timestamp (default: now)")
     g_ver.add_argument("--allow-test-keys", action="store_true")
 
+    g_open = gate.add_parser("open", help="open G1..G5: the gate_opened event its timeout is measured from")
+    g_open.add_argument("--gate", dest="gate_name", choices=["G1", "G2", "G3", "G4", "G5"], required=True)
+    g_open.add_argument("--run", dest="run_path", type=Path, required=True)
+    g_open.add_argument("--audit-log", type=Path, required=True)
+    g_open.add_argument("--gate-record-id", required=True, help="the id `gate approve` decides the gate under")
+    g_open.add_argument("--at", help="ISO 8601 timestamp (default: now)")
+
     g_app = gate.add_parser("approve", help="decide G1..G5 gate record (G1 on invariants, G2-G5 on --subject)")
     g_app.add_argument("--gate", dest="gate_name", choices=["G1", "G2", "G3", "G4", "G5"], default="G1",
                        help="gate to decide (default: G1)")
@@ -947,6 +954,22 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{g['gate']} {g['gate_record_id']} {g['outcome']}")
             for p in pending:
                 print(f"{p} PENDING")
+    elif args.command == "gate" and args.action == "open":
+        from datetime import datetime, timezone
+
+        from .audit import AuditConflict, AuditUnavailable, AuditWriter
+        from .gates import open_gate
+        from .keys import jsonstrict
+
+        try:
+            record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
+            writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
+                                 data_class=record["data_class"])
+            at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
+            print(open_gate(writer, record, gate=args.gate_name, gate_record_id=args.gate_record_id, at=at))
+        except (ValueError, AuditConflict, AuditUnavailable) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
     elif args.command == "gate" and args.action in ("verify", "approve"):
         import json
         from datetime import datetime, timezone

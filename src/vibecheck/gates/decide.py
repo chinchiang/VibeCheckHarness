@@ -11,7 +11,8 @@ from ..audit import AnchorCountersigner, AuditWriter
 from ..keys import crypto, yamlstrict
 from ..keys.canonical import content_hash
 from ..models import validate_record
-from .writer import GATE_SERVICE, Approver, _decide, _initiator, _local_key, _refuse_test_keys, refuse_unauthorised_approvers
+from .writer import (GATE_SERVICE, Approver, _decide, _initiator, _local_key, _opening_key, _refuse_test_keys,
+                     recorded_opening, refuse_unauthorised_approvers)
 
 _GATE_ARTIFACT_KIND: dict[str, str] = {
     "G2": "disputed_clusters",
@@ -50,9 +51,10 @@ def decide_gate(
             raise ValueError("G5 requires at least 2 distinct approvers (dual-approval SoD)")
         if not job_id or not g4_gate_record_id:
             raise ValueError("G5 requires --job-id and --g4-gate-record-id")
+    rid = record["run_id"]
+    opened_at = recorded_opening(writer, rid, gate, gate_record_id) or opened_at       # open_gate's time, if it opened
     refuse_unauthorised_approvers(root, record, gate, approvers, at, opened_at)
 
-    rid = record["run_id"]
     target_path = (root / subject).resolve()
     if Path(subject).is_absolute() or not target_path.is_relative_to(root.resolve()):
         raise ValueError(f"{subject!r} is not a path inside {root}")
@@ -64,7 +66,7 @@ def decide_gate(
         subject_sha = "sha256:" + hashlib.sha256(raw_bytes).hexdigest()
 
     writer.append("gate_opened", ts=opened_at, actor=GATE_SERVICE, node=gate, zone="Z1",
-                  idempotency_key=f"{rid}:{gate}:gate_opened:{gate_record_id}", payload={"gate": gate})
+                  idempotency_key=_opening_key(rid, gate, gate_record_id), payload={"gate": gate})
     decision_val = "accept" if outcome == "APPROVED" else ("needs_info" if outcome == "NEEDS_INFO" else "reject")
     gate_record: dict[str, Any] = {
         "gate_record_id": gate_record_id,

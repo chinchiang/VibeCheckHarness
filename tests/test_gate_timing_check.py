@@ -239,8 +239,8 @@ def test_gate_approve_answers_3_outside_the_window(tmp_path, capsys):
 
 
 def test_the_graph_waits_on_at_g1_after_the_engagement_ended(tmp_path):
-    # the graph opens G1 at the run state's updated_at, a wall-clock time; with `at` given in the past it falls back to
-    # the decision time, so its G1 timeout is not observable here, while the engagement validity is
+    # the decision is checked against the engagement validity; its G1 timeout, measured from the gate_opened the graph
+    # writes when it stops at G1, is test_gate_opening_time's
     graph = Graph(tmp_path)
     assert outcome(graph.start()) == (True, "WAITING_GATE", 0)
     late = t("2026-11-02", "21:00:00")
