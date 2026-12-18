@@ -171,6 +171,9 @@ def main(argv: list[str] | None = None) -> int:
     r_start.add_argument("--repo", dest="repo_path", type=Path, required=True)
     r_start.add_argument("--commit", dest="repo_commit", required=True)
     r_start.add_argument("--kind", dest="run_kind", choices=["initial", "followup", "regression", "lane_a"], default="initial")
+    r_start.add_argument("--plan", choices=["white_box", "black_box"], default="white_box",
+                         help="black_box: the run has a B stage; G0a, G1 and G0b are held and anchored (needs --z3-key and "
+                              "--anchor-state), and the run waits at G1 for `run resume --invariants --approver`")
     r_start.add_argument("--sign", action="store_true", help="sign initiator_claim with --signer and --key (required except lane_a)")
     r_start.add_argument("--signer", dest="signer_id", default=None)
     r_start.add_argument("--key", dest="signer_key_path", type=Path, default=None)
@@ -207,6 +210,12 @@ def main(argv: list[str] | None = None) -> int:
     r_resume.add_argument("--signer", dest="signer_id", default=None)
     r_resume.add_argument("--key", dest="signer_key_path", type=Path, default=None)
     r_resume.add_argument("--gate-record-id", default=None)
+    r_resume.add_argument("--root", type=Path, default=None,
+                          help="directory the run's configuration paths are relative to; required for a run with a B stage")
+    r_resume.add_argument("--invariants", default=None,
+                          help="G1 of a run with a B stage: the invariants to approve, a path relative to --root")
+    r_resume.add_argument("--approver", action="append", default=[],
+                          help="G1 of a run with a B stage: person_id:role:key_pem of an approver (repeatable)")
     r_resume.add_argument("--at", default=None)
     r_resume.add_argument("--allow-test-keys", action="store_true")
     r_resume.add_argument("--json", dest="as_json", action="store_true")
@@ -806,6 +815,7 @@ def main(argv: list[str] | None = None) -> int:
             allow_test_keys=args.allow_test_keys,
             at=args.at,
             countersigner=run_end_countersigner(args, parser),
+            plan=args.plan,
         )
         if args.as_json:
             print(json.dumps(rs_res.to_dict(), ensure_ascii=False))
@@ -853,8 +863,20 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "run" and args.action == "resume":
         import json
 
+        from .gates import Approver
         from .graph import resume_run
+        from .keys import crypto
 
+        g1_approvers = []
+        for spec in args.approver:
+            parts = spec.split(":", 2)
+            if len(parts) != 3 or not all(parts):
+                parser.error("--approver must be person_id:role:key_pem")
+            try:
+                g1_approvers.append(Approver(parts[0], parts[1], crypto.load_private_pem(Path(parts[2]))))
+            except Exception as exc:  # noqa: BLE001 - whatever makes the file no key
+                print(f"vibecheck: the key of approver {parts[0]} cannot be read: {exc}", file=sys.stderr)
+                return 6
         rr_res = resume_run(
             state_dir=args.state_dir,
             run_id=args.run_id,
@@ -867,6 +889,9 @@ def main(argv: list[str] | None = None) -> int:
             allow_test_keys=args.allow_test_keys,
             at=args.at,
             countersigner=run_end_countersigner(args, parser),
+            root=args.root,
+            invariants=args.invariants,
+            approvers=g1_approvers,
         )
         if args.as_json:
             print(json.dumps(rr_res.to_dict(), ensure_ascii=False))

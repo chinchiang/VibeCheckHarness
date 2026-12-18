@@ -18,6 +18,7 @@ from typing import Any, Callable, Literal
 from ..audit.countersign import AnchorCountersigner, AnchorRejected, sha256_text
 from ..audit.writer import AuditConflict, AuditWriter, PendingEvent
 from ..errors import IntegrityError, PolicyDenied, SignatureInvalid, Z3Unavailable
+from ..gates.writer import Approver, decide_g1, verify_g0a, verify_g0b
 from ..keys import crypto, yamlstrict
 from ..keys.canonical import content_hash, signing_payload
 from ..keys.registry import (
@@ -29,7 +30,9 @@ from ..keys.registry import (
 )
 from ..models import RecordInvalid, validate_record
 from ..policy import verify_engagement
-from ..runs.manifest import CONFIG_DIR, config_path, init_run
+from ..runs.claim import claim_run
+from ..runs.manifest import CONFIG_DIR, config_path, init_run, start_audit_log
+from ..runs.resume import resume_suspended_run
 from ..store.cas import FilesystemContentStore, KekProvider, LocalKekProvider
 from .lgapi import (
     END,
@@ -217,6 +220,11 @@ class RunLedger:
             engagement_id=engagement_id,
             data_class=data_class,
         )
+
+    @property
+    def writer(self) -> AuditWriter:
+        """The writer of the run's audit log, for what writes its own lines and anchors (gates.writer, runs.resume)."""
+        return self._audit_writer
 
     @property
     def audit_path(self) -> Path:
@@ -458,6 +466,68 @@ def open_run_ledger(state_dir: Path, run_id: str, *, countersigner: AnchorCounte
                      countersigner=countersigner)
 
 
+def has_b_stage(record: dict[str, Any]) -> bool:
+    """The run's plan has a B stage: its seed manifest is pending (G0b has not pinned it yet) or pinned, not
+    `not_applicable` (runs.manifest.init_run)."""
+    return bool(record["config_refs"]["seed_manifest"].get("state") != "not_applicable")
+
+
+def _with_record(state: RunState, record: dict[str, Any]) -> RunState:
+    """`state` with `record` as its run record: what a gate writer changed in the record it was given (the gate
+    reference, the anchors, the status and its reason, config_refs, roe_ref) is what the next checkpoint keeps."""
+    return state.model_copy(update={
+        "base_record": record, "gate_refs": record["gate_records"], "audit_anchors": record["audit_anchors"],
+        "status": record["status"], "abort_reason": record["status_reason"], "updated_at": _now_iso()})
+
+
+def _halted(state: RunState) -> bool:
+    """A gate ended or suspended the run: the nodes after it do nothing."""
+    return state.status in TERMINAL_STATUSES or state.status == "SUSPENDED" or state.pending_close is not None
+
+
+def _hold_gate(ledger: RunLedger, state: RunState, gate: str,
+               decide: Callable[[dict[str, Any], str], dict[str, Any]]) -> tuple[RunState, dict[str, Any]]:
+    """Hold `gate` with the gate writer the step-by-step commands use (gates.writer): `decide(record, gate_record_id)`
+    writes the decision and its anchor into the run's log and changes the record; the signed gate record is stored in
+    the ledger. The id is the run's and the round's, so a node that runs again asks for the same decision.
+
+    A decision that is in the log while the state has no reference to it was written by a process that died before its
+    checkpoint: the record it changed is gone, so it is not decided a second time (IntegrityError)."""
+    record = run_state_to_run_record(state)
+    record["status"] = "RUNNING"                            # a gate is decided while the run is RUNNING (E-RUN-STATUS)
+    gate_record_id = f"GR-{gate}-{state.run_id}-{1 + sum(1 for g in record['gate_records'] if g['gate'] == gate)}"
+    if any(e.get("event_type") == "gate_decision" and (e.get("payload") or {}).get("gate_record_id") == gate_record_id
+           for e in ledger.read_audit_events()):
+        raise IntegrityError(f"{gate_record_id} is decided in the audit log of run {state.run_id}, and the run's last "
+                             "checkpoint does not know it: the run cannot go on")
+    try:
+        gate_record = decide(record, gate_record_id)
+    except (ValueError, OSError, RecordInvalid) as exc:
+        raise PolicyDenied(f"{gate} cannot be held: {exc}") from exc
+    ledger.store_gate_record(gate_record_id, gate_record)
+    gates = {**state.gate_records, gate: gate_record_id}
+    return _with_record(state, record).model_copy(update={"gate_records": gates, "pending_interrupt": None}), gate_record
+
+
+def _settle_suspended_wait(ledger: RunLedger, cp: Checkpointer, state: RunState) -> RunState:
+    """A run that stopped at suspended_wait is SUSPENDED: the interrupt that stops a graph leaves WAITING_GATE in the
+    checkpoint, and the audit log (the gate's run_status_changed) says SUSPENDED."""
+    waiting = state.pending_interrupt is not None and state.pending_interrupt.kind == "suspended_wait"
+    if waiting and state.status != "SUSPENDED":
+        return _checkpoint_again(ledger, cp, state.model_copy(update={"status": "SUSPENDED", "updated_at": _now_iso()}))
+    return state
+
+
+def _b_stage_result(run_id: str, state: RunState, verb: str) -> RunOperationResult | None:
+    """What `run start` and `run resume` say of a run a gate ended or suspended; None: nothing of the kind."""
+    code = {"ABORTED": 4, "SUSPENDED": 5}.get(state.status)
+    if code is None or not has_b_stage(state.base_record):
+        return None
+    return RunOperationResult(ok=False, run_id=run_id, status=state.status, exit_code=code,
+                              message=f"run {run_id} {verb} -> {state.status}: {state.abort_reason}",
+                              state=state.model_dump(mode="json"))
+
+
 @dataclass(frozen=True)
 class _Resumer:
     """The person whose signature lets a SUSPENDED run go on (03 section 5.6), and the key that signs the run_resume."""
@@ -487,6 +557,8 @@ def _close_run(
     comes back here. Leaving SUSPENDED takes a person's signed run_resume (03 section 5.6): `resumer`. The lines of a
     resume are written with the anchor too, so a resume that fails again leaves the log as it was."""
     pending = state.pending_close
+    if pending is None and state.status in TERMINAL_STATUSES and ledger.audit_status() == state.status:
+        return state, None      # a gate ended the run and wrote its run_end anchor itself (gates.writer.verify_g0b)
     if pending is None and state.status in TERMINAL_STATUSES:
         # a terminal status a node or the kill switch gave the run inside the graph: its status change is not written yet
         pending = _pending_close(state.status, state.abort_reason)
@@ -631,11 +703,93 @@ def build_m1_graph(
     cas_root: Path | None = None,
     kek_provider: KekProvider | None = None,
     defer_close: bool = False,
+    b_stage: bool = False,
+    root: Path | None = None,
+    countersigner: AnchorCountersigner | None = None,
+    claimant: Approver | None = None,
 ) -> Any:
     """Assemble the M1 skeleton StateGraph: START -> run_init -> G0a_engagement_check -> m1_finish -> END.
 
+    `b_stage` (the run's plan has a B stage; `root` and `countersigner` are then required): the graph is START ->
+    run_init -> G0a_engagement_check -> G1_invariant_gate -> G0b_roe_check -> suspended_wait -> m1_finish -> END, and
+    its gates are held by gates.writer, as the step-by-step commands hold them (docs/08 section 3). There is no B node
+    yet: a run whose G0b verified ends at m1_finish with its seed manifest pinned. `claimant` is the person who
+    started the run, in a role the key registry gives them: run_init writes their signed, anchored initiator_claim
+    (runs.claim.claim_run; no G1 is decided before one, E-RUN-CLAIM).
+
     `defer_close`: the run's log is anchored, so m1_finish does not write the status change that ends the run and
     leaves the run RUNNING with `pending_close`; `_close_run` writes that line with the run_end anchor."""
+
+    if b_stage and (root is None or countersigner is None):
+        raise ValueError("a graph with a B stage needs the root and the countersigner")
+    b_root, b_z3 = Path(root or "."), countersigner
+
+    def when() -> str:
+        return at or _now_iso()
+
+    def node_b_run_init(state: RunState, _resume: Any) -> RunState:
+        """run_created with its anchor, as `run init` writes it (runs.manifest.start_audit_log): the gates' anchors follow."""
+        ledger = _ledger_of(state_dir, state)
+        record = run_state_to_run_record(state)
+        if ledger.read_audit_events() or claimant is None:
+            # the node runs once (start_run): a log that is there already is another run's, or a process died here
+            raise IntegrityError(f"run {state.run_id} has an audit log before its run_init: start a new run")
+        try:
+            start_audit_log(ledger.writer, record, at=when(), countersigner=b_z3, allow_test_keys=allow_test_keys)  # type: ignore[arg-type]
+            claim_run(ledger.writer, record, person_id=claimant.person_id, role=claimant.role, key=claimant.key, at=when(),
+                      countersigner=b_z3, allow_test_keys=allow_test_keys)  # type: ignore[arg-type]
+        except ValueError as exc:
+            raise PolicyDenied(str(exc)) from exc
+        return _with_record(state, record)
+
+    def node_b_g0a(state: RunState, _resume: Any) -> RunState:
+        ledger = _ledger_of(state_dir, state)
+        state, gate_record = _hold_gate(ledger, state, "G0a", lambda record, gid: verify_g0a(
+            b_root, ledger.writer, record, gate_record_id=gid, opened_at=when(), at=when(), countersigner=b_z3,  # type: ignore[arg-type]
+            allow_test_keys=allow_test_keys))
+        if gate_record["outcome"] != "VERIFIED":
+            # 02 section 1.4: the run is ABORTED; the status change and the run_end anchor are _close_run's
+            why = "; ".join(str(r["reason"]) for r in gate_record["verification"]["signer_results"] if r.get("reason"))
+            return state.model_copy(update={"pending_close": _pending_close("ABORTED", f"G0a VERIFY_FAILED: {why}")})
+        return state.model_copy(update={"engagement_hash": gate_record["artifact"]["sha256"]})
+
+    def node_b_g1(state: RunState, resume_val: Any) -> RunState:
+        if _halted(state):
+            return state
+        held = [g for g in state.gate_refs if g["gate"] == "G1"]
+        if held and held[-1]["outcome"] == "APPROVED":
+            return state        # a run that was SUSPENDED and resumed verifies G0a and G0b again; its G1 stands
+        approval = resume_val if isinstance(resume_val, dict) else {}
+        if not approval.get("approvers") or not approval.get("invariants"):
+            interrupt({"kind": "gate", "gate": "G1", "subject_hash": None, "deadline": None})
+        ledger = _ledger_of(state_dir, state)
+        decided = when()
+        opened = state.updated_at if (parse_dt(state.updated_at) or parse_dt(decided)) <= parse_dt(decided) else decided  # type: ignore[operator]
+        state, gate_record = _hold_gate(ledger, state, "G1", lambda record, gid: decide_g1(
+            b_root, ledger.writer, record, invariants=str(approval["invariants"]), approvers=list(approval["approvers"]),
+            gate_record_id=gid, opened_at=opened, at=decided, countersigner=b_z3, allow_test_keys=allow_test_keys))  # type: ignore[arg-type]
+        if gate_record["outcome"] != "APPROVED":
+            return state.model_copy(update={"pending_close": _pending_close("ABORTED", f"G1 {gate_record['outcome']}")})
+        return state
+
+    def node_b_g0b(state: RunState, _resume: Any) -> RunState:
+        if _halted(state):
+            return state
+        ledger = _ledger_of(state_dir, state)
+        # the first G0b is decided after the first G1 (E-GATE-ORDER), also when both are decided within the same second
+        held = when()
+        g1 = [parse_dt(g["decided_at"]) for g in state.gate_refs if g["gate"] == "G1"]
+        if g1 and g1[-1] is not None and (parse_dt(held) or g1[-1]) <= g1[-1]:
+            held = (g1[-1] + dt.timedelta(seconds=1)).isoformat(timespec="seconds")
+        state, _gate_record = _hold_gate(ledger, state, "G0b", lambda record, gid: verify_g0b(
+            b_root, ledger.writer, record, gate_record_id=gid, opened_at=held, at=held, countersigner=b_z3,  # type: ignore[arg-type]
+            allow_test_keys=allow_test_keys))
+        return state            # RUNNING, or what verify_g0b made of the run: SUSPENDED, or ABORTED with its run_end anchor
+
+    def node_suspended_wait(state: RunState, _resume: Any) -> RunState:
+        if state.status == "SUSPENDED" and state.pending_close is None:
+            interrupt({"kind": "suspended_wait", "gate": "G0b", "subject_hash": None, "deadline": None})
+        return state
 
     def node_run_init(state: RunState, _resume: Any) -> RunState:
         ledger = _ledger_of(state_dir, state)
@@ -739,6 +893,8 @@ def build_m1_graph(
         return updated
 
     def node_m1_finish(state: RunState, _resume: Any) -> RunState:
+        if b_stage and _halted(state):
+            return state        # a gate ended or suspended the run: there is nothing to finish
         ledger = _ledger_of(state_dir, state)
         artifact_payload = {
             "run_id": state.run_id,
@@ -798,6 +954,16 @@ def build_m1_graph(
         )
         return updated
 
+    if b_stage:
+        bg = StateGraph(RunState)
+        order = [("run_init", node_b_run_init), ("G0a_engagement_check", node_b_g0a), ("G1_invariant_gate", node_b_g1),
+                 ("G0b_roe_check", node_b_g0b), ("suspended_wait", node_suspended_wait), ("m1_finish", node_m1_finish)]
+        for name, node in order:
+            bg.add_node(name, node)
+        for before, after in zip([START, *(name for name, _ in order)], [*(name for name, _ in order), END]):
+            bg.add_edge(before, after)
+        return bg.compile(checkpointer=checkpointer)
+
     sg = StateGraph(RunState)
     sg.add_node("run_init", node_run_init)
     sg.add_node("G0a_engagement_check", node_g0a_engagement_check)
@@ -847,8 +1013,13 @@ def start_run(
     cas_root: Path | None = None,
     kek_provider: KekProvider | None = None,
     countersigner: AnchorCountersigner | None = None,
+    plan: str = "white_box",
 ) -> RunOperationResult:
     """Create and run an M1 orchestrated run (enforcing N-24 / D7 and G0a).
+
+    `plan` "black_box": the run has a B stage, its gates G0a, G1 and G0b are held by gates.writer, each with its
+    anchor, so the countersigner is required; the run stops at G1 (WAITING_GATE) until `resume_run` brings the
+    approvers.
 
     The run record is the one `run init` writes (runs.manifest.init_run, #214): the configuration is the directory
     `config_dir` under `root`, and `engagement_path`, `toolkit_path` and `key_registry_path` are the files of that
@@ -886,6 +1057,13 @@ def start_run(
     def refused(message: str) -> RunOperationResult:
         return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=3, message=message)
 
+    b_stage = plan != "white_box"           # a plan init_run does not know is refused there
+    if b_stage and countersigner is None:
+        # every gate decision of such a run is anchored (gates.writer): without Z3 nothing of it can be written
+        return refused(f"a run with a B stage (plan {plan!r}) needs the anchor countersigner (--z3-key, --anchor-state)")
+    if b_stage and (Path(state_dir) / "runs" / run_id).exists():
+        # its log begins with the anchored run_created and the claim, written once (node run_init)
+        return refused(f"run {run_id} exists: a run with a B stage is started once (`run resume` goes on with it)")
     eng_doc = _load_yaml_file(engagement_path)
     if not isinstance(eng_doc, dict):
         return refused("engagement must be a YAML mapping")
@@ -899,11 +1077,19 @@ def start_run(
                             (key_registry_path, "key-registry.yaml")):
             if Path(given).resolve() != (directory / name).resolve():
                 return refused(f"{given} is not {name} of the configuration directory {config_dir!r} under {root}")
-        record = init_run(Path(root), run_id=run_id, repo_commit=repo_commit, trigger=trigger, plan="white_box",
+        record = init_run(Path(root), run_id=run_id, repo_commit=repo_commit, trigger=trigger, plan=plan,
                           config_dir=config_dir, run_kind=run_kind, pr_origin=pr_origin)
-        if initiator_claim is not None:
+        if initiator_claim is not None and not b_stage:
             record["initiators"] = [str(signer_id)]      # the person whose signed initiator_claim was just verified
             validate_record("run", record)
+        claimant: Approver | None = None
+        if b_stage:
+            # the same person, by the signed and anchored initiator_claim that run_init writes (E-RUN-CLAIM)
+            person = _find_person(_load_yaml_file(key_registry_path), str(signer_id)) or {}
+            roles = [str(r) for r in person.get("roles") or [] if isinstance(r, str)]
+            if not roles or signer_key_path is None:
+                return refused(f"{signer_id} has no role in the key registry: they cannot claim a run with a B stage")
+            claimant = Approver(str(signer_id), roles[0], crypto.load_private_pem(signer_key_path))
     except (ValueError, KeyError, OSError, RecordInvalid) as exc:
         return refused(f"the run record cannot be made: {exc}")
     data_class: Literal["P", "C"] = "P" if record["data_class"] == "P" else "C"
@@ -922,6 +1108,10 @@ def start_run(
         cas_root=cas_root,
         kek_provider=kek_provider,
         defer_close=countersigner is not None,
+        b_stage=b_stage,
+        root=Path(root),
+        countersigner=countersigner,
+        claimant=claimant,
     )
     initial = new_run_state(record, repo_path=str(repo_path), at=_now_iso(), initiator_claim=initiator_claim)
     ledger = _ledger_of(state_dir, initial, countersigner)
@@ -946,10 +1136,14 @@ def start_run(
     except IntegrityError as exc:
         return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
 
+    final_state = _settle_suspended_wait(ledger, cp, final_state)
     final_state, rejected = _close_run(ledger, cp, final_state, countersigner)
     if rejected is not None:
         return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(rejected),
                                   state=final_state.model_dump(mode="json"))
+    stopped = _b_stage_result(run_id, final_state, "started")
+    if stopped is not None:
+        return stopped
     return RunOperationResult(
         ok=True,
         run_id=run_id,
@@ -1100,8 +1294,15 @@ def resume_run(
     require_gate_interrupt: bool = False,
     on_m1_finish: Callable[[RunState], None] | None = None,
     countersigner: AnchorCountersigner | None = None,
+    root: Path | None = None,
+    invariants: str | None = None,
+    approvers: list[Approver] | None = None,
 ) -> RunOperationResult:
-    """Resume an interrupted/crashed/suspended/stopped run from its last synced checkpoint."""
+    """Resume an interrupted/crashed/suspended/stopped run from its last synced checkpoint.
+
+    A run with a B stage needs `root` (what its configuration paths are relative to) and the countersigner. Waiting at
+    G1, it goes on with `invariants` (a path under `root`) and the `approvers`. SUSPENDED by G0b, it goes on with the
+    signature of its run_owner or an initiator (runs.resume.resume_suspended_run), and G0a and G0b are verified again."""
     ledger = open_run_ledger(state_dir, run_id, countersigner=countersigner)
     if ledger is None:
         return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=6, message=f"run {run_id!r} not found")
@@ -1178,6 +1379,27 @@ def resume_run(
         return RunOperationResult(ok=True, run_id=run_id, status=closed.status, exit_code=0,
                                   message=f"run {run_id} resumed -> {closed.status}", state=closed.model_dump(mode="json"))
 
+    b_stage = has_b_stage(snap.base_record)
+    command = Command(resume=gate_record_id)
+    if b_stage:
+        if root is None or countersigner is None:
+            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3, message=(
+                f"run {run_id} has a B stage: resuming it needs --root and the anchor countersigner (--z3-key, --anchor-state)"))
+        command = Command(resume={"invariants": invariants, "approvers": list(approvers or [])})
+        if snap.pending_interrupt is not None and snap.pending_interrupt.kind == "suspended_wait":
+            resumer = _resumer_of(snap, signer_id, signer_key_path)
+            if resumer is None:
+                return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=5, message=(
+                    f"resuming SUSPENDED run {run_id} requires the signature of its run_owner or an initiator (03 section 5.6)"))
+            record = run_state_to_run_record(snap)
+            record["status"] = "SUSPENDED"          # what the log says; a process that died at the wait left WAITING_GATE
+            try:
+                resume_suspended_run(Path(root), ledger.writer, record, person_id=resumer.signer_id, key=resumer.key,
+                                     at=at or _now_iso(), countersigner=countersigner, allow_test_keys=allow_test_keys)
+            except ValueError as exc:
+                return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=5, message=str(exc))
+            snap = _checkpoint_again(ledger, cp, _with_record(snap, record).model_copy(update={"pending_interrupt": None}))
+            command = Command(goto="G0a_engagement_check")       # every resume verifies the engagement, then the ROE, again
     graph = build_m1_graph(
         state_dir=state_dir,
         engagement_path=engagement_path,
@@ -1189,10 +1411,13 @@ def resume_run(
         require_gate_interrupt=require_gate_interrupt,
         on_m1_finish=on_m1_finish,
         defer_close=countersigner is not None,
+        b_stage=b_stage,
+        root=root,
+        countersigner=countersigner,
     )
     try:
         final_state: RunState = graph.invoke(
-            Command(resume=gate_record_id),
+            command,
             thread_id=run_id,
             durability="sync",
             stop_after_node=stop_after_node,
@@ -1206,10 +1431,14 @@ def resume_run(
     except IntegrityError as exc:
         return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
 
+    final_state = _settle_suspended_wait(ledger, cp, final_state)
     final_state, rejected = _close_run(ledger, cp, final_state, countersigner)
     if rejected is not None:
         return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(rejected),
                                   state=final_state.model_dump(mode="json"))
+    stopped = _b_stage_result(run_id, final_state, "resumed")
+    if stopped is not None:
+        return stopped
     return RunOperationResult(
         ok=True,
         run_id=run_id,
