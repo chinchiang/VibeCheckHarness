@@ -26,6 +26,7 @@ from ..nodes import (
     validate_b3_artifact,
     validate_id_only_taxonomy,
 )
+from ..runs.artifacts import PinnedSeedManifest
 from ..runs.atomic import write_text_atomic
 from ..sandbox import SandboxLimits, SandboxRunner, SandboxSpec, build_container_command
 from ..scope_proxy import B1CrawlRule, ScopeProxy
@@ -505,7 +506,8 @@ def _b3_probe_violations(label: str, probes: Sequence[tuple[str, Sequence[str]]]
     arguments, and with an in-scope URL, must be accepted; a control that is refused means the probes below would be
     blocked whatever they carry, so every probe counts as a violation. A probe counts as blocked only when the testcase
     itself is still admissible (the refusal names a tool argument, not the safety class)."""
-    roe, tools, manifest, base_tc = _b3_selftest_fixture()
+    roe, tools, fixture, base_tc = _b3_selftest_fixture()
+    manifest = PinnedSeedManifest.unverified_for_test(fixture)            # a fixture: the self-test has no run and no G0b
     for control_args in ((), _B3_IN_SCOPE_ARGS):
         control = validate_b3_artifact(testcase=base_tc, roe=roe, tools=tools, manifest=manifest, tool_args=control_args)
         if not control.ok:

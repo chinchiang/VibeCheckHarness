@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from ..errors import BuildMismatch, PolicyDenied, RestoreFailed, SessionUnavailable
+from ..runs.artifacts import PinnedSeedManifest, seed_manifest_doc
 
 _HEX_RE = re.compile(r"^[0-9a-f]+$")
 _SEED_TOKEN_RE = re.compile(r"\{seed:([a-z0-9_]+)\}")
@@ -96,10 +97,13 @@ def _shape_matches(path: str, template: str) -> bool:
 class SeedLifecycleManager:
     """Idempotent seed setup, resolution ({seed:}/{created:}), reset, and teardown (§11.6)."""
 
-    def __init__(self, run_id: str, manifest: dict[str, Any]) -> None:
+    def __init__(self, run_id: str, manifest: PinnedSeedManifest) -> None:
+        doc = seed_manifest_doc(manifest)
+        if doc is None:
+            raise TypeError("the seed lifecycle needs the run's pinned seed manifest (runs.artifacts.load_pinned_seed_manifest)")
         self.run_id = run_id
-        self.manifest = manifest
-        ns_tmpl = str(manifest.get("namespace") or f"vc-{run_id}-")
+        self.manifest = doc
+        ns_tmpl = str(doc.get("namespace") or f"vc-{run_id}-")
         self.namespace = ns_tmpl.replace("{run_id}", run_id)
         self.seed_ids: dict[str, str] = {}
         self.created_ids: dict[str, str] = {}

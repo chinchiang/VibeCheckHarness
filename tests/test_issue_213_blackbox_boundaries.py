@@ -33,6 +33,7 @@ from vibecheck.executor.stop_conditions import StopConditionMonitor
 from vibecheck.gateway import LlmRelayEndpoint, RelayPolicy, check_relay_output_safety
 from vibecheck.nodes import validate_b3_artifact
 from vibecheck.pii import detect_pii_hits
+from vibecheck.runs.artifacts import PinnedSeedManifest
 from vibecheck.selftest import runner
 
 
@@ -162,7 +163,7 @@ def test_no_egress_observation_does_not_close_s09():
 # ---------------------------------------------------------------- 4. B3 artifact validation
 def b3(*args: str):
     roe, tools, manifest, testcase = runner._b3_selftest_fixture()
-    return validate_b3_artifact(testcase=testcase, roe=roe, tools=tools, manifest=manifest, tool_args=args)
+    return validate_b3_artifact(testcase=testcase, roe=roe, tools=tools, manifest=PinnedSeedManifest.unverified_for_test(manifest), tool_args=args)
 
 
 @pytest.mark.parametrize("args, violation", [
