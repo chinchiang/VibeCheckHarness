@@ -11,7 +11,7 @@ from ..audit import AnchorCountersigner, AuditWriter
 from ..keys import crypto, yamlstrict
 from ..keys.canonical import content_hash
 from ..models import validate_record
-from .writer import GATE_SERVICE, Approver, _decide, _initiator, _local_key, _refuse_test_keys
+from .writer import GATE_SERVICE, Approver, _decide, _initiator, _local_key, _refuse_test_keys, refuse_unauthorised_approvers
 
 _GATE_ARTIFACT_KIND: dict[str, str] = {
     "G2": "disputed_clusters",
@@ -50,6 +50,7 @@ def decide_gate(
             raise ValueError("G5 requires at least 2 distinct approvers (dual-approval SoD)")
         if not job_id or not g4_gate_record_id:
             raise ValueError("G5 requires --job-id and --g4-gate-record-id")
+    refuse_unauthorised_approvers(root, record, gate, approvers, at)
 
     rid = record["run_id"]
     target_path = (root / subject).resolve()

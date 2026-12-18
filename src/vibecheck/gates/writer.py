@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from ..audit import AnchorCountersigner, AuditWriter
 from ..keys import crypto, yamlstrict
 from ..keys.canonical import approval_hash, content_hash, invariants_approval_hash, signing_payload
-from ..keys.registry import (MAX_CLOCK_SKEW, parse_dt, registry_problems, signatory_problems, signature_ok, test_only_keys,
+from ..keys.registry import (MAX_CLOCK_SKEW, by_fingerprint, parse_dt, registry_problems, signatory_problems, signature_ok, test_only_keys,
                              test_only_private_name)
 from .. import policy
 from ..models import validate_record
@@ -289,6 +289,55 @@ class Approver:
     key: Ed25519PrivateKey
 
 
+# the gates a person decides before the ROE takes effect: who may decide them is the engagement's gate_approvers, and the
+# role each of them needs is the one the reference validator asks for (vchlib report.GATE_ROLES)
+ENGAGEMENT_GATE_ROLES = {"G1": "app_owner", "G2": "security_reviewer"}
+
+
+def approver_problems(root: Path, record: dict[str, Any], gate: str, approvers: list[Approver], at: str) -> list[str]:
+    """Why these people may not decide `gate` (G1 or G2) at `at`: what the reference validator would report on the
+    record afterwards (E-GATE-APPROVER, E-GATE-APPROVER-ENG, E-GATE-ROLES, E-GATE-SOD), found before it is written."""
+    engagement, registry = _load(root, record, "engagement.yaml"), _load(root, record, "key-registry.yaml")
+    allowed = (engagement.get("gate_approvers") or {}).get(gate) or []
+    consolidation = engagement.get("role_consolidation") or {}
+    one_person = consolidation.get("person_id") if (engagement.get("assurance_profile") == "lite"
+                                                    and consolidation.get("acknowledged") is True) else None
+    entries, now, problems = by_fingerprint(registry), parse_dt(at), []
+    roles_of: dict[str, set[str]] = {}
+    for a in approvers:
+        who = f"{gate} approver {a.person_id}"
+        roles_of.setdefault(a.person_id, set()).add(a.role)
+        if a.person_id not in allowed:
+            problems.append(f"{who} is not in engagement.yaml gate_approvers.{gate} {sorted(allowed)}")
+        entry = entries.get(crypto.fingerprint(crypto.raw_public(a.key)))
+        if entry is None or entry.get("person_id") != a.person_id:
+            problems.append(f"{who} signs with a key the key registry does not hold for that person")
+            continue
+        if a.role not in (entry.get("roles") or []):
+            problems.append(f"{who} does not hold the role {a.role!r} in the key registry")
+        # the same rule as every other signature of the bundle: the key is in its validity and not revoked at that time
+        probe = {"gate": gate, "run_id": record["run_id"]}
+        if not signature_ok(registry, signing_payload(probe), crypto.sign_document(probe, a.person_id, a.key), now):
+            problems.append(f"{who} signs with a key that is not valid at {at}")
+    need = ENGAGEMENT_GATE_ROLES[gate]
+    if need not in {a.role for a in approvers}:
+        problems.append(f"{gate} needs an approver in the role {need!r}")
+    for person, roles in sorted(roles_of.items()):
+        if len(roles) > 1 and person != one_person:
+            problems.append(f"{person} decides {gate} in several roles {sorted(roles)}")
+    return problems
+
+
+def refuse_unauthorised_approvers(root: Path, record: dict[str, Any], gate: str, approvers: list[Approver], at: str) -> None:
+    """Raise before anything is written when `approvers` may not decide `gate`; a gate the ROE governs (G3-G5) is not
+    checked here."""
+    if gate not in ENGAGEMENT_GATE_ROLES:
+        return
+    problems = approver_problems(root, record, gate, approvers, at)
+    if problems:
+        raise ValueError(f"{gate} cannot be decided by these approvers: " + "; ".join(problems))
+
+
 def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invariants: str, approvers: list[Approver],
               gate_record_id: str, opened_at: str, at: str, countersigner: AnchorCountersigner,
               decisions_doc: dict[str, Any] | None = None,
@@ -298,6 +347,7 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
     _refuse_test_keys(allow_test_keys, **_local_key(countersigner), **{f"the key of approver {a.person_id}": a.key for a in approvers})
     if not approvers:
         raise ValueError("decide_g1 needs at least one approver")
+    refuse_unauthorised_approvers(root, record, "G1", approvers, at)
     rid = record["run_id"]
     path = (root / invariants).resolve()
     if Path(invariants).is_absolute() or not path.is_relative_to(root.resolve()):

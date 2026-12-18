@@ -168,10 +168,13 @@ def test_a_g1_record_edited_after_its_decision_is_caught(tmp_path):
     assert "E-AUDIT-GATE" in codes(run)
 
 
-def test_an_approver_signing_with_another_persons_key_is_caught(tmp_path):
+def test_an_approver_signing_with_another_persons_key_is_caught(tmp_path, monkeypatch):
     run = Run(fresh_engagement(tmp_path))
     run.claim()
     run.g0a()
+    # decide_g1 refuses this itself (tests/test_gate_approver_check.py); the validator must still catch the record of a
+    # writer that did not
+    monkeypatch.setattr("vibecheck.gates.writer.refuse_unauthorised_approvers", lambda *a, **k: None)
     run.g1(signing_key="erin")             # the record names frank, the signature is erin's
     assert codes(run) & {"E-SIG-SIGNER", "E-SIG-BAD", "E-SIG-EXTRA", "E-SIG-MISSING", "E-GATE-APPROVER"}
 

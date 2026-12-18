@@ -490,7 +490,7 @@ class AnchorCountersigner(Protocol):
   - **含 B 階段的 run 的 resume** 一律需要 `--root` 與副署（缺 → 結束碼 3）。
   - **當機**：關卡決定已寫進稽核紀錄、節點的 checkpoint 卻沒有寫成時，run 紀錄的變動已經遺失；resume 不會再決定一次，回報 `IntegrityError`（結束碼 8），該 run 只能中止。
   - **已知落差（既有，非本次變更）**：圖結束的 run 在 `run.json` 仍帶著最後一個節點的名稱（`current_node: m1_finish`），參考驗證器對終止狀態要求 `current_node` 為 null（`E-RUN-STATUS`）。`white_box` 的 run 也一樣。除此之外，圖產出的 run 紀錄、稽核紀錄與關卡紀錄放進 bundle 後通過參考驗證器。
-  - **`decide_g1` 不檢查核准者是否為委任的 `gate_approvers.G1`**（既有；逐步指令相同）：不符的核准由參考驗證器事後報 `E-GATE-APPROVER`，執行期不擋。
+  - **G1、G2 的核准者在決定當下檢查**（2026-12-18）：`decide_g1` 與 `decide_gate`（G2）在寫入任何東西之前，依委任（engagement）的 `gate_approvers` 與金鑰登錄（key registry）檢查每位核准者——必須是該關卡指定的人、金鑰在登錄中屬於本人且在決定時間有效（未過期、未撤銷）、角色是登錄授予的、關卡要有必要角色（G1：`app_owner`；G2：`security_reviewer`）、同一人不得以多個角色核准（`assurance_profile: lite` 且 `role_consolidation.acknowledged` 的那一人除外）。不符 → `ValueError`，訊息列出全部原因：`gate approve` 結束碼 3；圖的 `run resume` 結束碼 5，run 仍停在 G1（`WAITING_GATE`），換對的核准者可再送。規則與參考驗證器的 `E-GATE-APPROVER`、`E-GATE-APPROVER-ENG`、`E-GATE-ROLES`、`E-GATE-SOD` 相同，驗證器仍會事後再查一次。**G3–G5（核准者來自 ROE）執行期尚未檢查**，仍只由驗證器事後報 `E-GATE-ROE-APPROVER`。
 - **尚未做**：`STOPPED` 的 resume（需要 ROE 的 `test_lead`；逐步指令目前不會產生 `STOPPED`）；圖的 W 與 B 階段節點（`B0_ownership_verify` 起）；`E-SEED-SIDE-EFFECT`（#236）；GateRecord 的允許工具清單欄位。
 
 
