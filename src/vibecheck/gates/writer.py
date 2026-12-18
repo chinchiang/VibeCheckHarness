@@ -416,6 +416,36 @@ def recorded_opening(writer: AuditWriter, rid: str, gate: str, gate_record_id: s
     return next((str(e["ts"]) for e in writer.events() if e.get("idempotency_key") == key), None)
 
 
+def _opening_problems(writer: AuditWriter, record: dict[str, Any], gate: str, gate_record_id: str, at: str) -> list[str]:
+    """Why `gate` may not be opened as `gate_record_id` at `at`: a gate_opened the validator would report afterwards
+    (E-AUDIT-TAIL, E-AUDIT-TS, E-GATE-ORDER, E-GATE-OPENED), found before it is written to the log, which cannot be
+    corrected afterwards. A time that is not RFC 3339 is the audit writer's to refuse."""
+    problems = []
+    if record["status"] not in ("RUNNING", "WAITING_GATE"):
+        problems.append(f"run {record['run_id']} is {record['status']}: a gate is opened while the run is RUNNING or "
+                        "WAITING_GATE (E-AUDIT-TAIL)")
+    events, opened = writer.events(), parse_dt(at)
+    last = parse_dt(events[-1].get("ts")) if events else None
+    if opened is not None and last is not None and opened < last:
+        problems.append(f"{gate} cannot be opened at {at}, before the last event of the log at {events[-1].get('ts')} "
+                        "(E-AUDIT-TS)")
+    g0a = [e for e in events if e.get("event_type") == "gate_decision" and (e.get("payload") or {}).get("gate") == "G0a"]
+    g0a_at = parse_dt(g0a[-1].get("ts")) if g0a else None
+    if opened is not None and not (g0a and (g0a[-1].get("payload") or {}).get("outcome") == "VERIFIED"
+                                   and g0a_at is not None and g0a_at < opened):
+        problems.append(f"{gate} cannot be opened at {at}: it opens after a VERIFIED G0a decision, not within the same "
+                        "second (E-GATE-ORDER)")
+    decided = {(e.get("payload") or {}).get("gate_record_id") for e in events if e.get("event_type") == "gate_decision"}
+    marker = f"{record['run_id']}:{gate}:gate_opened:"
+    pending = sorted(str(e["idempotency_key"])[len(marker):] for e in events if e.get("event_type") == "gate_opened"
+                     and str(e.get("idempotency_key", "")).startswith(marker)
+                     and str(e["idempotency_key"])[len(marker):] not in decided | {gate_record_id})
+    if pending:
+        problems.append(f"{gate} is open already as {', '.join(pending)}, not decided: one {gate} is open at a time, as "
+                        "the validator measures a decision from the last gate_opened of its gate (E-GATE-OPENED)")
+    return problems
+
+
 def open_gate(writer: AuditWriter, record: dict[str, Any], *, gate: str, gate_record_id: str, at: str) -> str:
     """Open `gate` (G1-G5) as `gate_record_id` at `at`: its gate_opened event, from which the validator measures the
     gate's timeout (E-GATE-TIMEOUT, E-G5-WINDOW). A gate opened already keeps its time, which is returned; the writers
@@ -429,17 +459,21 @@ def open_gate(writer: AuditWriter, record: dict[str, Any], *, gate: str, gate_re
     opened = recorded_opening(writer, rid, gate, gate_record_id)
     if opened is not None:
         return opened
+    problems = _opening_problems(writer, record, gate, gate_record_id, at)
+    if problems:
+        raise ValueError(f"{gate} cannot be opened: " + "; ".join(problems))
     writer.append("gate_opened", ts=at, actor=GATE_SERVICE, node=gate, zone="Z1",
                   idempotency_key=_opening_key(rid, gate, gate_record_id), payload={"gate": gate})
     return at
 
 
 def refuse_unauthorised_approvers(root: Path, record: dict[str, Any], gate: str, approvers: list[Approver], at: str,
-                                  opened_at: str | None = None) -> None:
-    """Raise before anything is written when `approvers` may not decide `gate`, or not at these times."""
+                                  opened_at: str | None = None, opening: list[str] | None = None) -> None:
+    """Raise before anything is written when `approvers` may not decide `gate`, or not at these times; `opening`: why
+    the gate may not be opened by this decision, when it was not opened before (_opening_problems)."""
     if gate not in GATE_ROLES:
         return
-    problems = approver_problems(root, record, gate, approvers, at)
+    problems = list(opening or []) + approver_problems(root, record, gate, approvers, at)
     problems += timing_problems(root, record, gate, opened_at if opened_at is not None else at, at)
     if problems:
         raise ValueError(f"{gate} cannot be decided by these approvers: " + "; ".join(problems))
@@ -455,8 +489,10 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
     if not approvers:
         raise ValueError("decide_g1 needs at least one approver")
     rid = record["run_id"]
-    opened_at = recorded_opening(writer, rid, "G1", gate_record_id) or opened_at     # open_gate's time, if it opened
-    refuse_unauthorised_approvers(root, record, "G1", approvers, at, opened_at)
+    recorded = recorded_opening(writer, rid, "G1", gate_record_id)          # open_gate's time, if it opened
+    opening = _opening_problems(writer, record, "G1", gate_record_id, opened_at) if recorded is None else []
+    opened_at = recorded or opened_at
+    refuse_unauthorised_approvers(root, record, "G1", approvers, at, opened_at, opening)
     path = (root / invariants).resolve()
     if Path(invariants).is_absolute() or not path.is_relative_to(root.resolve()):
         # the file is rewritten with the signoffs, and the run record pins `invariants` as a path under the root
