@@ -174,9 +174,32 @@ def _readable(path: Path, kind: str | None) -> tuple[Path | None, str | None]:
     return path, None
 
 
+@dataclass(frozen=True)
+class G0bEnding:
+    """The end G0b gives a run (docs/02 section 1.4): its status, why, and the round of G0b and the time it was decided."""
+
+    status: str                 # ABORTED or SUSPENDED
+    reason: str
+    nth: int
+    at: str
+
+
 def verify_g0b(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_record_id: str, opened_at: str, at: str,
                countersigner: AnchorCountersigner, allow_test_keys: bool = False) -> dict[str, Any]:
-    """Verify the ROE at the entry of the B stage, log the G0b decision and return the gate record.
+    """Verify the ROE at the entry of the B stage, log the G0b decision and return the gate record; a G0b that ends the
+    run (decide_g0b) ends it in the log and the record too (end_run_after_g0b). The two are two writes: the graph of
+    `run start` makes its checkpoint between them (#267), the step-by-step command does not."""
+    gate_record, ending = decide_g0b(root, writer, record, gate_record_id=gate_record_id, opened_at=opened_at, at=at,
+                                     countersigner=countersigner, allow_test_keys=allow_test_keys)
+    if ending is not None:
+        end_run_after_g0b(writer, record, ending, countersigner=countersigner)
+    return gate_record
+
+
+def decide_g0b(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_record_id: str, opened_at: str, at: str,
+               countersigner: AnchorCountersigner, allow_test_keys: bool = False) -> tuple[dict[str, Any], G0bEnding | None]:
+    """Verify the ROE at the entry of the B stage, log the G0b decision and return the gate record, with the end G0b
+    gives the run (None: the run goes on). The run's status is not changed here: end_run_after_g0b does it.
 
     The verdict is policy.check_roe's, called the strict way (tools.yaml, licenses.yaml, the seed manifest and
     models.yaml are all required; docs/08 sections 3 and 11.13), on the documents of the run's own configuration
@@ -186,7 +209,7 @@ def verify_g0b(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
     - VERIFIED outside the validity or the testing windows: the seed manifest is pinned, the run is SUSPENDED
       (runs.resume.resume_suspended_run lets it go on; G0a and then G0b are verified again).
     - EXPIRED (the ROE or its legal review ran out), and VERIFY_FAILED for L-5 alone: SUSPENDED, nothing pinned.
-    - any other VERIFY_FAILED: ABORTED, with the run_end anchor; nothing pinned.
+    - any other VERIFY_FAILED: ABORTED (with the run_end anchor end_run_after_g0b writes); nothing pinned.
 
     A run that verifies again (a resume) pins the seed manifest of that verification: the ROE names the manifest it
     was signed for (E-ROE-SEED-MANIFEST), so another manifest only verifies under a newly signed ROE (decided 2026-12-18).
@@ -273,19 +296,24 @@ def verify_g0b(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
     if outcome == "VERIFIED" and seed_sha is not None:
         record["config_refs"]["seed_manifest"] = {"path": f"{config_dir_of(record)}/{SEED_MANIFEST}", "sha256": seed_sha}
     if disposition == "proceed":
-        return gate_record
-    # the line after a failed verification is the status change (E-GATE-ORDER); an aborted run ends with its run_end anchor
-    status = G0B_STATUS[disposition]
-    # a second write of its own: the decision is anchored already (docs/08 section 3 names what is left when this fails)
-    changed = PendingEvent("run_status_changed", at, RUN_CONTROLLER, "END", "Z1", f"{rid}:END:run_status_changed:G0b:{nth}",
-                           {"from": record["status"], "to": status})
+        return gate_record, None
+    return gate_record, G0bEnding(G0B_STATUS[disposition], "; ".join(problems), nth, at)
+
+
+def end_run_after_g0b(writer: AuditWriter, record: dict[str, Any], ending: G0bEnding, *,
+                      countersigner: AnchorCountersigner) -> None:
+    """End the run as its G0b decided: the status change and the anchor over it (run_end for an ABORTED run, which ends
+    with it; run_suspended for a SUSPENDED one), written together or not at all, then the record. The line after a
+    failed verification is this status change (E-GATE-ORDER). A write of its own: the decision is anchored already."""
+    rid = record["run_id"]
+    changed = PendingEvent("run_status_changed", ending.at, RUN_CONTROLLER, "END", "Z1",
+                           f"{rid}:END:run_status_changed:G0b:{ending.nth}", {"from": record["status"], "to": ending.status})
     note_anchor(record, writer.anchor_after(
-        [changed], ts=at, node="END", zone="Z1", countersigner=countersigner, anchor_id=f"G0b:{nth}",
-        reason="run_end" if status == "ABORTED" else "run_suspended"))
-    record["status"], record["status_reason"] = status, "; ".join(problems)
-    if status == "ABORTED":
+        [changed], ts=ending.at, node="END", zone="Z1", countersigner=countersigner, anchor_id=f"G0b:{ending.nth}",
+        reason="run_end" if ending.status == "ABORTED" else "run_suspended"))
+    record["status"], record["status_reason"] = ending.status, ending.reason
+    if ending.status == "ABORTED":
         record["current_node"] = None
-    return gate_record
 
 
 @dataclass(frozen=True)

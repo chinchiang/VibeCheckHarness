@@ -18,8 +18,8 @@
   {
    "name": "#214 run_end order: the lines that end the run are written before the countersigner is asked",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "        ledger.close_audit(events, ts=pending[\"ts\"], countersigner=countersigner)\n",
-   "new": "        ledger.write_events(events)\n        ledger.close_audit(events, ts=pending[\"ts\"], countersigner=countersigner)\n",
+   "old": "        ledger.close_audit(events, ts=closed_at, countersigner=countersigner)\n",
+   "new": "        ledger.write_events(events)\n        ledger.close_audit(events, ts=closed_at, countersigner=countersigner)\n",
    "k": "test_"
   },
   {
@@ -53,7 +53,7 @@
   {
    "name": "#214 run_end order: the line that ends the run gets a new time on every attempt",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "events.append(ledger.status_change(pending[\"status\"], ts=pending[\"ts\"], name=",
+   "old": "events.append(ledger.status_change(pending[\"status\"], ts=closed_at, name=",
    "new": "events.append(ledger.status_change(pending[\"status\"], ts=_now_iso(), name=",
    "k": "test_"
   },

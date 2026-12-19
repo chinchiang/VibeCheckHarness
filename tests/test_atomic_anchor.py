@@ -25,10 +25,10 @@ from typing import Any
 
 import pytest
 from test_audit_log import z3
-from test_g0b_gate_writer import EVENING_G0B, Run as G0bRun, new_bundle, rewrite
+from test_g0b_gate_writer import EVENING_G0B, LATER, MORNING, Run as G0bRun, new_bundle, rewrite
 from test_gate_approver_check import SUBJECT, Gates, people
 from test_gate_writer import INVARIANTS, RUN_ID as GATES_RUN, T0, T1, T2, T3, Run, fresh_engagement, key, semantic_errors
-from test_graph_g1_g0b import EVENING, EVENING_G1, Graph, outcome
+from test_graph_g1_g0b import EVENING, EVENING_G1, MORNING_G1, Graph, outcome
 from test_issue_232_roe_rules import set_in
 from test_phase2_packaging_cli import AT as WB_AT, COMMIT as WB_COMMIT, HMAC_KEY, KEYS_DIR
 from test_white_box_gate_path import LANE_A, anchors, lane_a_graph
@@ -458,6 +458,84 @@ def test_a_black_box_run_whose_g0b_z3_did_not_anchor_is_suspended_and_goes_on_wi
     done = graph.signed(EVENING_G1)
     assert outcome(done) == (True, "COMPLETED", 0)                     # G0a again; the approved G1 stands; G0b verified
     assert graph.gates() == [("G0a", "VERIFIED"), ("G1", "APPROVED"), ("G0a", "VERIFIED"), ("G0b", "VERIFIED")]
+    assert graph.errors() == []
+
+
+# ------------------------------------------------------------------ #267: the end G0b gives a run, after its decision
+#
+# G0b decides to end the run (ABORTED, or SUSPENDED outside its windows) and the status change after the decision is a
+# write of its own. Before: verify_g0b wrote both inside the node, so when Z3 failed at the second, the decision stood in
+# the log while the checkpoint did not know it, and the signed resume ran G0b again into "decided in the audit log, and
+# the run's last checkpoint does not know it" (exit 8): `run abort` was the only way out. Now the graph's G0b writes the
+# decision only; the end of the run is written after the checkpoint (ABORTED by _close_run, as for G0a; SUSPENDED by
+# suspended_wait), and the resume finds the decision in the checkpoint.
+
+def a_clock(monkeypatch, start: str = "2026-10-12T21:00:00+08:00") -> None:
+    """The graph's own clock (the end it fixes, the resume that writes it) goes on a minute at each call, from `start`:
+    the sample engagement is valid then, and two times the graph takes are never within the same second."""
+    import datetime as dt
+
+    from vibecheck.graph import runner
+
+    ticks = iter(range(10_000))
+    monkeypatch.setattr(runner, "_now_iso", lambda: (dt.datetime.fromisoformat(start) + dt.timedelta(
+        minutes=next(ticks))).isoformat(timespec="seconds"))
+
+
+@pytest.mark.parametrize("broken", BROKEN)
+def test_a_g0b_that_ends_the_run_whose_end_z3_did_not_anchor_ends_it_on_a_signed_resume(tmp_path, monkeypatch, broken):
+    a_clock(monkeypatch)
+    graph = Graph(tmp_path)
+    graph.start()
+    # a signed ROE whose stop condition is looser than the toolkit's: G0b VERIFY_FAILED (E-ROE-STOP), the run ABORTED
+    rewrite(graph.root / "docs" / "examples" / "roe.yaml", set_in("stop_conditions", "max_5xx_ratio", value=0.06),
+            ("alice", "carol", "dave", "grace"))
+    result = graph.approve(countersigner=FailsAt(z3(graph.root), broken(), "run_end"))
+    assert outcome(result) == (False, "SUSPENDED", 9)
+    # the line after the failed G0b (and its anchor) is the status change (E-GATE-ORDER), then the refusal, if any
+    decided = max(e["seq"] for e in graph.events() if e["event_type"] == "gate_decision")
+    after = [(e["event_type"], e["payload"].get("to")) for e in graph.events() if e["seq"] > decided + 1]
+    assert after == [("run_status_changed", "SUSPENDED"), *([("anchor_rejected", None)] if broken is Refuses else [])]
+    assert graph.record()["status"] == "SUSPENDED"
+    assert graph.gates()[-1] == ("G0b", "VERIFY_FAILED")                  # the checkpoint knows the decision
+
+    done = graph.signed(LATER)                         # the resume writes the end that was decided: the run is ended
+    assert outcome(done) == (True, "ABORTED", 0), done.message
+    assert graph.count("gate_decision", gate="G0b") == 1                   # decided once, not again
+    assert graph.count("run_status_changed", to="ABORTED") == 1 and graph.events()[-1]["payload"].get("reason") == "run_end"
+    # the ROE is loose on purpose (E-ROE-STOP), and nothing else: in particular not E-GATE-ORDER (a refusal of Z3 is
+    # not the line after the failed G0b) or E-AUDIT-TS (the end, fixed before the resume, is written after it)
+    assert [code for code, *_ in graph.errors()] == ["E-ROE-STOP"]
+
+
+def test_a_g0b_that_suspends_the_run_with_z3_signing_has_its_status_change_after_the_checkpoint(tmp_path):
+    """The control of the test below: suspended_wait writes the status change G0b decided, anchored, from the log's
+    RUNNING, right after the decision, and the run record names that anchor."""
+    graph = Graph(tmp_path)
+    graph.start(at=MORNING)
+    assert outcome(graph.approve(at=MORNING_G1)) == (False, "SUSPENDED", 5)
+    events = graph.events()
+    assert [(e["event_type"], e["payload"].get("reason") or e["payload"].get("to")) for e in events[-4:]] == [
+        ("gate_decision", None), ("audit_anchor", "gate_decision"), ("run_status_changed", "SUSPENDED"),
+        ("audit_anchor", "run_suspended")]
+    assert events[-2]["payload"]["from"] == "RUNNING"
+    assert [a["seq"] for a in graph.record()["audit_anchors"]] == [e["seq"] for e in events if e["event_type"] == "audit_anchor"]
+    assert graph.errors() == []
+
+
+@pytest.mark.parametrize("broken", BROKEN)
+def test_a_g0b_that_suspends_the_run_whose_status_change_z3_did_not_anchor_goes_on_with_a_signed_resume(tmp_path, broken):
+    graph = Graph(tmp_path)
+    graph.start(at=MORNING)
+    result = graph.approve(at=MORNING_G1, countersigner=FailsAt(z3(graph.root), broken(), "run_suspended"))
+    assert outcome(result) == (False, "SUSPENDED", 9)
+    suspended_in_the_log(graph)
+    assert graph.gates()[-1] == ("G0b", "VERIFIED")
+
+    done = graph.signed(EVENING)
+    assert outcome(done) == (True, "COMPLETED", 0), done.message
+    assert graph.gates() == [("G0a", "VERIFIED"), ("G1", "APPROVED"), ("G0b", "VERIFIED"), ("G0a", "VERIFIED"),
+                             ("G0b", "VERIFIED")]                          # G0b verified again, in its second round
     assert graph.errors() == []
 
 
