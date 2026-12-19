@@ -19,9 +19,9 @@ from test_gate_writer import INVARIANTS, key, semantic_errors
 
 from vibecheck import __main__ as cli
 from vibecheck.gates import Approver, verify_g0a
-from vibecheck.graph import resume_run, runner, start_run
+from vibecheck.graph import default_sqlite_checkpointer, resume_run, runner, start_run
 from vibecheck.graph.runner import open_run_ledger
-from vibecheck.graph.state import run_state_to_run_record
+from vibecheck.graph.state import RunState, run_state_to_run_record
 from vibecheck.runs.artifacts import load_pinned_seed_manifest
 
 EVENING_G1, MORNING_G1 = "2026-10-12T20:55:00+08:00", "2026-10-12T09:55:00+08:00"
@@ -239,7 +239,7 @@ def test_a_run_that_died_at_the_wait_is_suspended_all_the_same(tmp_path, monkeyp
 
 # ------------------------------------------------------------------ G0b that does not verify: ABORTED, closed once
 
-def test_a_g0b_that_does_not_verify_ends_the_run_with_one_run_end_anchor(tmp_path):
+def test_a_g0b_that_does_not_verify_ends_the_run_with_one_run_end_anchor(tmp_path, monkeypatch):
     graph = Graph(tmp_path)
     graph.start()
     (graph.root / "docs" / "examples" / "licenses.yaml").unlink()
@@ -251,6 +251,18 @@ def test_a_g0b_that_does_not_verify_ends_the_run_with_one_run_end_anchor(tmp_pat
     ends = [e for e in graph.events() if e["event_type"] == "audit_anchor" and e["payload"].get("reason") == "run_end"]
     assert len(ends) == 1 and graph.events()[-1] == ends[0] and graph.count("run_status_changed", to="ABORTED") == 1
     assert len(record["audit_anchors"]) == graph.count("audit_anchor")
+    # #267: G0b leaves the end to _close_run (pending_close), as G0a does: m1_finish, after it, does nothing
+    latest = default_sqlite_checkpointer(graph.state_dir).get_latest(RUN_ID)
+    assert latest is not None and latest.state["pending_close"] is None and latest.state["final_artifact_hash"] is None
+    assert not any(key.endswith(":m1_finish:emit_artifact") for key in latest.state["executed_side_effects"])
+    # and _close_run of a run whose end is in its log already writes nothing: a second run_end would be a second end
+    # (later: in the same second the writer would take the same lines for the ones it has, and write none)
+    lines = graph.events()
+    monkeypatch.setattr(runner, "_now_iso", lambda: LATER)
+    state = RunState.model_validate(latest.state)
+    closed = runner._close_run(open_run_ledger(graph.state_dir, RUN_ID), default_sqlite_checkpointer(graph.state_dir),
+                               state, z3(graph.root))
+    assert closed == (state, None) and graph.events() == lines
     assert outcome(graph.signed(LATER)) == (False, "ABORTED", 7)
 
 
