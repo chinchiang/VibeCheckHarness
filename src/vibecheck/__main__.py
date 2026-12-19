@@ -254,6 +254,7 @@ def main(argv: list[str] | None = None) -> int:
     g_open.add_argument("--audit-log", type=Path, required=True)
     g_open.add_argument("--gate-record-id", required=True, help="the id `gate approve` decides the gate under")
     g_open.add_argument("--at", help="ISO 8601 timestamp (default: now)")
+    g_open.add_argument("--job-id", default=None, help="S2 job_id (required for G5)")
 
     g_app = gate.add_parser("approve", help="decide G1..G5 gate record (G1 on invariants, G2-G5 on --subject)")
     g_app.add_argument("--gate", dest="gate_name", choices=["G1", "G2", "G3", "G4", "G5"], default="G1",
@@ -966,7 +967,8 @@ def main(argv: list[str] | None = None) -> int:
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])
             at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
-            print(open_gate(writer, record, gate=args.gate_name, gate_record_id=args.gate_record_id, at=at))
+            print(open_gate(writer, record, gate=args.gate_name, gate_record_id=args.gate_record_id, at=at,
+                            job_id=args.job_id))
         except (ValueError, AuditConflict, AuditUnavailable) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 3

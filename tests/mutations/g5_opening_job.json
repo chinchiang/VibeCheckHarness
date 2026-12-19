@@ -1,0 +1,89 @@
+{
+ "tests": "tests/test_g5_opening_job.py",
+ "mutations": [
+  {
+   "name": "payload without job_id",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "return {\"gate\": gate, \"job_id\": job_id} if gate == \"G5\" else {\"gate\": gate}",
+   "new": "return {\"gate\": gate}",
+   "k": "names_its_job or decided_from or takes_the_job"
+  },
+  {
+   "name": "G5 job not required",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "if (gate == \"G5\") != bool(job_id):",
+   "new": "if gate != \"G5\" and job_id:",
+   "k": "other_gates_for_none or takes_the_job"
+  },
+  {
+   "name": "other gates may take a job",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "if (gate == \"G5\") != bool(job_id):",
+   "new": "if gate == \"G5\" and not job_id:",
+   "k": "other_gates_for_none"
+  },
+  {
+   "name": "job mismatch not checked",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if opened and opened[0] != job_id:\n",
+   "new": "    if False:\n",
+   "k": "another_job"
+  },
+  {
+   "name": "job mismatch for every gate",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if gate != \"G5\":\n        return []\n    key = _opening_key",
+   "new": "    if gate == \"G5\":\n        return []\n    key = _opening_key",
+   "k": "another_job"
+  },
+  {
+   "name": "open_gate skips job mismatch",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if mismatch:\n        raise ValueError",
+   "new": "    if False:\n        raise ValueError",
+   "k": "another_job"
+  },
+  {
+   "name": "F3 ignores job",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "and (gate != \"G5\" or (e.get(\"payload\") or {}).get(\"job_id\") == job_id))",
+   "new": ")",
+   "k": "two_jobs"
+  },
+  {
+   "name": "open_gate F3 without job",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "problems = _opening_problems(writer, record, gate, gate_record_id, at, job_id)",
+   "new": "problems = _opening_problems(writer, record, gate, gate_record_id, at)",
+   "k": "same_job"
+  },
+  {
+   "name": "open_gate payload without job",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "payload=opening_payload(gate, job_id))",
+   "new": "payload=opening_payload(gate, None))",
+   "k": "decided_from or takes_the_job"
+  },
+  {
+   "name": "decide_gate payload without job",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "payload=opening_payload(gate, job))",
+   "new": "payload=opening_payload(gate, None))",
+   "k": "names_its_job"
+  },
+  {
+   "name": "decide_gate skips job mismatch",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "else _job_problems(writer, rid, gate, gate_record_id, job))",
+   "new": "else [])",
+   "k": "another_job"
+  },
+  {
+   "name": "cli drops job",
+   "file": "src/vibecheck/__main__.py",
+   "old": "                            job_id=args.job_id))",
+   "new": "                            job_id=None))",
+   "k": "takes_the_job"
+  }
+ ]
+}
