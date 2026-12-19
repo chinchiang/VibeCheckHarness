@@ -61,6 +61,29 @@ def _now_iso() -> str:
     return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+def _at_problem(at: str | None) -> str | None:
+    """Why `at`, the time a command was given (--at), cannot be the time of a run's lines; None: it can. The gates are
+    decided at `at`, and what the graph writes at the machine's clock follows them (the end of the run, run_aborted, the
+    anchors, a resume): an `at` later than the clock put those lines before the decisions (E-AUDIT-TS, #270). `--at`
+    is for offline verification (docs/08 section 4.1)."""
+    if at is None:
+        return None
+    given = parse_dt(at)
+    if given is None:
+        return "not an RFC 3339 time with an offset"
+    now = parse_dt(_now_iso())
+    if now is not None and given > now:
+        return f"later than the machine's clock ({_now_iso()})"
+    return None
+
+
+def _refused_at(run_id: str, at: str | None) -> RunOperationResult | None:
+    """The result of a command whose `at` cannot be used (exit 3; nothing is written), or None."""
+    why = _at_problem(at)
+    return None if why is None else RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=3,
+                                                      message=f"--at {at!r}: {why}")
+
+
 def _is_automation_person(entry: dict[str, Any]) -> bool:
     """Return True if a key-registry person entry represents an automation/bot account (D7 / N-24)."""
     pid = str(entry.get("person_id", "")).strip().lower()
@@ -1030,6 +1053,8 @@ def start_run(
     The run record is the one `run init` writes (runs.manifest.init_run, #214): the configuration is the directory
     `config_dir` under `root`, and `engagement_path`, `toolkit_path` and `key_registry_path` are the files of that
     directory, so that what G0a verifies is what the record pins by hash."""
+    if (at_refused := _refused_at(run_id, at)) is not None:
+        return at_refused                                  # #270: before anything is written
     # N-24 / D7: non-lane_a runs MUST be signed by a registered human.
     initiator_claim: dict[str, Any] | None = None
     if run_kind != "lane_a":
@@ -1220,6 +1245,8 @@ def abort_run(
     countersigner: AnchorCountersigner | None = None,
 ) -> RunOperationResult:
     """Set external kill switch and transition run to ABORTED (docs/08 §4.2)."""
+    if (at_refused := _refused_at(run_id, at)) is not None:
+        return at_refused                                  # #270: before the kill switch and anything else is written
     ledger = open_run_ledger(state_dir, run_id, countersigner=countersigner)
     if ledger is None:
         return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=6, message=f"run {run_id!r} not found")
@@ -1325,6 +1352,8 @@ def resume_run(
     G1, it goes on with `invariants` (a path under `root`) and the `approvers`. SUSPENDED by G0b, or by an anchor Z3 did
     not give a node (#264), it goes on with the signature of its run_owner or an initiator
     (runs.resume.resume_suspended_run), and G0a (and G0b) are verified again."""
+    if (at_refused := _refused_at(run_id, at)) is not None:
+        return at_refused                                  # #270: before anything is written
     ledger = open_run_ledger(state_dir, run_id, countersigner=countersigner)
     if ledger is None:
         return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=6, message=f"run {run_id!r} not found")

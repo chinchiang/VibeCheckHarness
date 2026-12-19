@@ -1,0 +1,40 @@
+{
+ "tests": "tests/test_issue_270_future_at.py",
+ "mutations": [
+  {
+   "name": "run start takes an --at later than the clock (#270)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        return at_refused                                  # #270: before anything is written\n    # N-24 / D7",
+   "new": "        pass\n    # N-24 / D7",
+   "k": "started_at_a_time_later or g0a_that_fails_at_a_time_later"
+  },
+  {
+   "name": "run abort takes an --at later than the clock (#270)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        return at_refused                                  # #270: before the kill switch and anything else is written",
+   "new": "        pass",
+   "k": "aborted_at_a_time_later"
+  },
+  {
+   "name": "run resume takes an --at later than the clock (#270)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        return at_refused                                  # #270: before anything is written\n    ledger = open_run_ledger",
+   "new": "        pass\n    ledger = open_run_ledger",
+   "k": "resumed_at_a_time_later"
+  },
+  {
+   "name": "an --at equal to the clock is refused (#270)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if now is not None and given > now:",
+   "new": "    if now is not None and given >= now:",
+   "k": "started_at_the_time_of_the_clock"
+  },
+  {
+   "name": "an --at that is not a time is taken (#270)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if given is None:\n        return \"not an RFC 3339 time with an offset\"",
+   "new": "    if given is None:\n        return None",
+   "k": "what_is_not_a_time"
+  }
+ ]
+}
