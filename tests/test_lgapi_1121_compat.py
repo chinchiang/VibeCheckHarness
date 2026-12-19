@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from vibecheck.audit import LocalCountersigner
 from vibecheck.errors import IntegrityError
 from vibecheck.graph import (
     END,
@@ -222,6 +223,7 @@ def test_lg13_lg14_lg15_idempotency_migration_and_adr_present(tmp_path: Path) ->
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "docs" / "examples"
 ALICE_KEY = ROOT / "tests" / "fixtures" / "TEST_ONLY_private_keys" / "alice.TEST_ONLY.pem"
+Z3_KEY = ROOT / "tests" / "fixtures" / "TEST_ONLY_private_keys" / "z3_executor.TEST_ONLY.pem"
 AT = "2026-10-15T12:00:00Z"
 PG_DSN_ENV, PG_REQUIRED_ENV = "VCH_TEST_POSTGRES_DSN", "VCH_REQUIRE_POSTGRES"
 NODES = ("run_init", "G0a_engagement_check", "m1_finish")
@@ -313,7 +315,9 @@ def store(request, tmp_path):
 
 
 def run_arguments(state_dir: Path, run_id: str, **more: Any) -> dict[str, Any]:
-    return {"state_dir": state_dir, "run_id": run_id, "engagement_path": EXAMPLES / "engagement.yaml",
+    """With the anchor countersigner (#258: every run is started, and goes on, with it)."""
+    countersigner = LocalCountersigner(state_dir / "z3-anchors.json", crypto.load_private_pem(Z3_KEY))
+    return {"countersigner": countersigner, "state_dir": state_dir, "run_id": run_id, "engagement_path": EXAMPLES / "engagement.yaml",
             "key_registry_path": EXAMPLES / "key-registry.yaml", "toolkit_path": EXAMPLES / "toolkit.yaml",
             "allow_test_keys": True, "at": AT, **more}
 
@@ -469,7 +473,9 @@ import json, os, signal, sys
 from pathlib import Path
 
 config = json.loads(sys.argv[1])
+from vibecheck.audit import LocalCountersigner
 from vibecheck.graph import PostgresCheckpointer, SqliteCheckpointer, start_run
+from vibecheck.keys import crypto
 
 key = bytes.fromhex(config["key"])
 if config["kind"] == "sqlite":
@@ -515,7 +521,9 @@ start_run(checkpointer=KilledAt(config["node"], config["when"]), on_m1_finish=ef
           repo_commit="a" * 40, signer_id="alice", signer_key_path=Path(config["alice"]),
           engagement_path=Path(config["examples"]) / "engagement.yaml",
           key_registry_path=Path(config["examples"]) / "key-registry.yaml",
-          toolkit_path=Path(config["examples"]) / "toolkit.yaml", allow_test_keys=True, at=config["at"])
+          toolkit_path=Path(config["examples"]) / "toolkit.yaml", allow_test_keys=True, at=config["at"],
+          countersigner=LocalCountersigner(Path(config["state_dir"]) / "z3-anchors.json",
+                                           crypto.load_private_pem(Path(config["z3"]))))
 print("NOT KILLED")
 """
 
@@ -524,7 +532,7 @@ def killed_run(store: Store, tmp_path: Path, run_id: str, node: str, when: str) 
     """Start the run in a child process that is killed at (node, when); returns the file its side effect appends to."""
     effects = tmp_path / "effects.log"
     config = {**store.child_config(), "node": node, "when": when, "run_id": run_id, "state_dir": str(tmp_path),
-              "effects": str(effects), "alice": str(ALICE_KEY), "examples": str(EXAMPLES), "at": AT,
+              "effects": str(effects), "alice": str(ALICE_KEY), "z3": str(Z3_KEY), "examples": str(EXAMPLES), "at": AT,
               "root": str(ROOT)}
     environment = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT / "src"), os.environ.get("PYTHONPATH", "")])}
     child = subprocess.run([sys.executable, "-c", CHILD, json.dumps(config)], env=environment, capture_output=True,
@@ -556,11 +564,9 @@ def test_a_run_killed_at_any_checkpoint_resumes_to_the_same_result(store, tmp_pa
     resumed = resume_run(**run_arguments(
         tmp_path, run_id, checkpointer=store.open(),
         on_m1_finish=lambda state: effects.open("a", encoding="utf-8").write(state.run_id + "\n")))
-    if finished_already:
-        # the last checkpoint was committed, only run.json was behind: the run is over and says so
-        assert (resumed.ok, resumed.status) == (False, "COMPLETED")
-    else:
-        assert (resumed.ok, resumed.status) == (True, "COMPLETED")
+    # (m1_finish, after): every node has run and its checkpoint was committed, with COMPLETED pending; the resume writes
+    # the run_end anchor that closes the run (#258: every run has one), and runs nothing again
+    assert (resumed.ok, resumed.status) == (True, "COMPLETED"), finished_already
 
     status = get_run_status(state_dir=tmp_path, run_id=run_id, checkpointer=store.open())
     assert status.status == "COMPLETED"
@@ -568,7 +574,7 @@ def test_a_run_killed_at_any_checkpoint_resumes_to_the_same_result(store, tmp_pa
     assert status.state["completed_nodes"] == list(NODES)
     # the side effect ran once, and no audit event was written twice
     assert effects.read_text(encoding="utf-8").splitlines() == [run_id]
-    assert audit_types(tmp_path, run_id) == ["run_created", "engagement_verified", "run_status_changed"]
+    assert audit_types(tmp_path, run_id) == ["run_created", "engagement_verified", "run_status_changed", "audit_anchor"]
     # the record on disk is the one the last checkpoint hashed
     assert record_hash(tmp_path, run_id) == store.open().get_latest(run_id).state_sha256
 
@@ -594,9 +600,16 @@ def test_an_abort_sees_a_run_that_finished_while_its_record_was_behind(store, tm
     refused = abort_run(state_dir=tmp_path, run_id=run_id, reason="operator stop", signer_id="alice",
                         signer_key_path=ALICE_KEY, key_registry_path=EXAMPLES / "key-registry.yaml",
                         allow_test_keys=True, at=AT, checkpointer=store.open())
-    assert (refused.ok, refused.exit_code, refused.status) == (False, 7, "COMPLETED")
-    assert record_hash(tmp_path, run_id) == store.open().get_latest(run_id).state_sha256
+    # the checkpoint says what run.json does not yet: every node has run and the run ends COMPLETED; only its run_end
+    # anchor is pending, and an abort does not rewrite that end
+    assert (refused.ok, refused.exit_code, refused.status) == (False, 7, "RUNNING")
+    assert "ends COMPLETED" in refused.message
     assert "kill_switch" not in audit_types(tmp_path, run_id)
+    assert not (tmp_path / "runs" / run_id / "kill_switch.json").exists()
+    # the abort read the checkpoint and brought run.json up to it, before it refused
+    assert record_hash(tmp_path, run_id) == store.open().get_latest(run_id).state_sha256
+    closed = resume_run(**run_arguments(tmp_path, run_id, checkpointer=store.open()))
+    assert (closed.ok, closed.status) == (True, "COMPLETED")
 
 
 def test_without_a_dsn_the_postgres_half_reports_why_it_cannot_run(monkeypatch):

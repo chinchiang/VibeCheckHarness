@@ -49,7 +49,9 @@ def arguments(state_dir: Path) -> dict[str, Any]:
 
 
 def start(state_dir: Path, **more: Any) -> Any:
-    return start_run(**arguments(state_dir), root=ROOT, repo_path=state_dir, repo_commit="a" * 40, **SIGNED, **more)
+    """With the anchor countersigner unless the test gives another one (#258: every run is started with one)."""
+    return start_run(**{**arguments(state_dir), "root": ROOT, "repo_path": state_dir, "repo_commit": "a" * 40, **SIGNED,
+                        "countersigner": z3(state_dir), **more})
 
 
 def resume(state_dir: Path, **more: Any) -> Any:
@@ -182,15 +184,12 @@ def test_an_abort_ends_with_its_status_change_and_the_anchor(tmp_path):
     every_change_is_a_legal_transition(tmp_path)
 
 
-def test_without_a_countersigner_the_log_is_what_it_was(tmp_path):
-    """The control: no countersigner, no anchor, and the last node writes the line it always wrote."""
-    result = start(tmp_path)
-    assert (result.ok, result.status) == (True, "COMPLETED")
-    log = events(tmp_path)
-    assert [event["event_type"] for event in log] == ["run_created", "engagement_verified", "run_status_changed"]
-    assert sorted(log[-1]["payload"]) == ["artifact_sha256", "to"]
-    assert log[-1]["idempotency_key"] == f"{RUN}:END:m1_finish"
-    assert state_of(tmp_path).get("pending_close") is None
+def test_without_a_countersigner_nothing_is_written(tmp_path):
+    """#258: without a countersigner the last node wrote its status change (with no `from`) and the run COMPLETED with
+    no anchor. Such a run is not started now (tests/test_every_run_is_anchored.py)."""
+    result = start(tmp_path, countersigner=None)
+    assert (result.ok, result.status, result.exit_code) == (False, None, 3)
+    assert not log_path(tmp_path).exists()
 
 
 # ================================================================ a run that cannot be ended

@@ -37,10 +37,11 @@ def load_key(path: Path, parser: argparse.ArgumentParser) -> tuple[Any, bool]:
 
 def add_run_end_anchor_arguments(command: argparse.ArgumentParser) -> None:
     """--z3-key, --anchor-state and --z3-subprocess of `run start`, `run resume` and `run abort`: with them a run that
-    ends is closed with a `run_end` anchor (03 section 13); without them it is not (#214)."""
+    ends is closed with a `run_end` anchor (03 section 13). `run start`, and a `run resume` that lets the run go on,
+    refuse to run without them (exit 3, #258): a run with no anchor never passes the validator."""
     command.add_argument("--z3-key", type=Path,
-                         help="PEM of the Z3 executor key that countersigns the run_end anchor; without it a run that ends "
-                              f"gets no anchor. The passphrase of an encrypted key is asked for at the terminal, or read from {PASSPHRASE_ENV}")
+                         help="PEM of the Z3 executor key that countersigns the run_end anchor; `run start` needs it (exit 3 "
+                              f"without it). The passphrase of an encrypted key is asked for at the terminal, or read from {PASSPHRASE_ENV}")
     command.add_argument("--anchor-state", type=Path,
                          help="the countersigner's state file: it numbers the engagement's anchors and is kept between runs "
                               "(with --z3-key)")

@@ -278,7 +278,10 @@ class RunLedger:
                 payload["run_kind"] = str(raw["run_kind"])
             return payload
         if schema_event == "run_status_changed":
-            payload["to"] = "COMPLETED"
+            # E-RUN-STATUS: every change names the status it leaves, the `to` of the previous change (RUNNING at first)
+            if raw.get("from") is not None:
+                payload["from"] = str(raw["from"])
+            payload["to"] = str(raw.get("to") or "COMPLETED")
             if raw.get("final_artifact_hash"):
                 payload["artifact_sha256"] = str(raw["final_artifact_hash"])
             return payload
@@ -955,7 +958,7 @@ def build_m1_graph(
                 "pending_close": state.pending_close or _pending_close("COMPLETED", None, artifact_hash),
                 "executed_side_effects": effects, "final_artifact_hash": artifact_hash, "updated_at": _now_iso()})
         ev_key = f"{state.run_id}:m1_finish"
-        ledger.append_audit("run_completed", ev_key, {"final_artifact_hash": artifact_hash})
+        ledger.append_audit("run_completed", ev_key, {"from": ledger.audit_status(), "final_artifact_hash": artifact_hash})
         if ev_key not in audit_ids:
             audit_ids.append(ev_key)
 
@@ -1074,9 +1077,11 @@ def start_run(
         return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=3, message=message)
 
     b_stage = plan != "white_box"           # a plan init_run does not know is refused there
-    if b_stage and countersigner is None:
-        # every gate decision of such a run is anchored (gates.writer): without Z3 nothing of it can be written
-        return refused(f"a run with a B stage (plan {plan!r}) needs the anchor countersigner (--z3-key, --anchor-state)")
+    if countersigner is None:
+        # every run ends with its Z3-countersigned run_end anchor (E-AUDIT-TAIL, E-AUDIT-ANCHOR-SIG; #258), and every gate
+        # decision of a run with a B stage is anchored (gates.writer): without Z3 the run could never be verified
+        return refused(f"a run (plan {plan!r}) needs the anchor countersigner (--z3-key, --anchor-state): "
+                       "it ends with its countersigned run_end anchor")
     if b_stage and (Path(state_dir) / "runs" / run_id).exists():
         # its log begins with the anchored run_created and the claim, written once (node run_init)
         return refused(f"run {run_id} exists: a run with a B stage is started once (`run resume` goes on with it)")
@@ -1237,6 +1242,12 @@ def abort_run(
             exit_code=7,
             message=f"cannot abort run {run_id!r} in terminal status {snap.status}",
         )
+    if snap.pending_close is not None:
+        # every node has run and the end of the run is decided (its status and time are fixed in pending_close): what
+        # is left is its run_end anchor, which `run resume` writes. An abort would rewrite that end (#258)
+        return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=7, message=(
+            f"cannot abort run {run_id!r}: it ends {snap.pending_close.get('status')} and waits for its run_end anchor "
+            "(`run resume` with the countersigner writes it)"))
     try:
         _verify_human_signature(
             payload={"kind": "run_abort", "run_id": run_id, "reason": reason},
@@ -1395,12 +1406,17 @@ def resume_run(
         return RunOperationResult(ok=True, run_id=run_id, status=closed.status, exit_code=0,
                                   message=f"run {run_id} resumed -> {closed.status}", state=closed.model_dump(mode="json"))
 
+    if countersigner is None:
+        # the run would go on to its end, and that end is written with its countersigned run_end anchor (#258)
+        return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3, message=(
+            f"resuming run {run_id} needs the anchor countersigner (--z3-key, --anchor-state): "
+            "it ends with its countersigned run_end anchor"))
     b_stage = has_b_stage(snap.base_record)
     command = Command(resume=gate_record_id)
     if b_stage:
-        if root is None or countersigner is None:
+        if root is None:        # the countersigner is checked above, for every run
             return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3, message=(
-                f"run {run_id} has a B stage: resuming it needs --root and the anchor countersigner (--z3-key, --anchor-state)"))
+                f"run {run_id} has a B stage: resuming it needs --root (what its configuration paths are relative to)"))
         command = Command(resume={"invariants": invariants, "approvers": list(approvers or [])})
         if snap.pending_interrupt is not None and snap.pending_interrupt.kind == "suspended_wait":
             resumer = _resumer_of(snap, signer_id, signer_key_path)

@@ -3,8 +3,8 @@
 
 Before: start_run, resume_run and abort_run took a countersigner, but `run start`, `run resume` and `run abort` had no
 --z3-key and --anchor-state, so no run of the command had an anchor; and a countersigner that could not be used ended
-start_run with an exception, the run COMPLETED, unanchored and not resumable. Without the two options the commands do
-what they did: no anchor is written."""
+start_run with an exception, the run COMPLETED, unanchored and not resumable. Without the two options `run start` is
+refused (#258): the run could never be closed with its anchor, and its log would never pass the validator."""
 
 from __future__ import annotations
 
@@ -99,8 +99,10 @@ def run_arguments(state_dir: Path) -> dict[str, Any]:
 
 
 def started(state_dir: Path, **more: Any) -> Any:
-    return start_run(**run_arguments(state_dir), root=ROOT, repo_path=state_dir, repo_commit="a" * 40,
-                     signer_id="alice", signer_key_path=ALICE_KEY, **more)
+    """Started with the anchor countersigner of `anchor_options` (#258: every run has one)."""
+    signer = LocalCountersigner(state_dir / "z3-anchors.json", crypto.load_private_pem(Z3_KEY))
+    return start_run(**{**run_arguments(state_dir), "root": ROOT, "repo_path": state_dir, "repo_commit": "a" * 40,
+                        "signer_id": "alice", "signer_key_path": ALICE_KEY, "countersigner": signer, **more})
 
 
 # ================================================================ the three commands
@@ -148,12 +150,16 @@ def test_a_run_the_command_does_not_end_gets_no_anchor(tmp_path, capsys):
 
 
 # ================================================================ without the options, and with half of them
-def test_without_the_options_the_commands_write_no_anchor(tmp_path, capsys):
-    """The control, and the decision of 2026-12-15: a run started without --z3-key is not refused; it has no anchor."""
+def test_without_the_options_the_run_is_not_started(tmp_path, capsys):
+    """#258 replaces the decision of 2026-12-15 (a run started without --z3-key was not refused and had no anchor): its
+    log had no run_end anchor, which the validator refuses (E-AUDIT-TAIL). Exit 3, and nothing is written."""
     code, printed = command(start_command(tmp_path, "--allow-test-keys"), capsys)
-    assert (code, printed.get("status")) == (0, "COMPLETED")
-    assert [event["event_type"] for event in events(tmp_path)].count("audit_anchor") == 0
-    assert record_of(tmp_path)["audit_anchors"] == []
+    assert (code, printed.get("ok"), printed.get("status")) == (3, False, None)
+    assert "countersigner" in str(printed.get("message"))
+    assert not (tmp_path / "runs").exists()
+    code, printed = command(["run", "resume", RUN, "--state-dir", str(tmp_path), *CONFIG, "--at", AT, "--allow-test-keys",
+                             "--json"], capsys)
+    assert (code, printed.get("ok")) == (6, False)          # and nothing was there to resume
 
 
 @pytest.mark.parametrize("options", [
