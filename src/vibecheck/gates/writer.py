@@ -132,7 +132,8 @@ def verify_g0a(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
     gate_record = {
         "gate_record_id": gate_record_id, "gate": "G0a", "engagement_id": engagement["engagement_id"], "run_id": rid,
         "round": 1, "artifact": {"kind": "engagement", "sha256": subject}, "job_id": None, "g4_gate_record_id": None,
-        "initiator": _initiator(record),
+        # nobody claims a Lane A run (it has no G1, docs/02 section 1.5): its G0a has no initiator, as the bundle's example
+        "initiator": None if record["run_kind"] == "lane_a" else _initiator(record),
         "approvers": [{"person_id": s["person_id"], "role": s["role"], "key_fingerprint": s["key_fingerprint"]}
                       for s in engagement.get("signatories") or []],
         "outcome": "VERIFIED" if verified else "VERIFY_FAILED",

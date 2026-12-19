@@ -40,6 +40,10 @@ AT = "2026-10-15T12:00:00Z"
 ENGAGEMENT_ID = "eng-acme-invoices-2026q4"
 RUN = "run-214-order"
 SIGNED = {"signer_id": "alice", "signer_key_path": ALICE_KEY}
+# #258, second part: a white_box run waits at G1 for its approvers. The runs of this file end without a gate: they are
+# Lane A runs (run_init, G0a, m1_finish; nobody claims them, and alice ends them as the engagement's run_owner).
+LANE_A = {"run_kind": "lane_a", "trigger": "pull_request", "pr_origin": "same_repo", "signer_id": None,
+          "signer_key_path": None}
 
 
 def arguments(state_dir: Path) -> dict[str, Any]:
@@ -55,7 +59,7 @@ def start(state_dir: Path, **more: Any) -> Any:
 
 
 def resume(state_dir: Path, **more: Any) -> Any:
-    return resume_run(**arguments(state_dir), **more)
+    return resume_run(**{**arguments(state_dir), "root": ROOT, **more})
 
 
 def abort(state_dir: Path, **more: Any) -> Any:
@@ -97,6 +101,19 @@ class DiesAfterTheSignature:
         raise Killed
 
 
+class AtRunEnd:
+    """Z3 signs the anchors of the run until its run_end anchor, which `fails` answers. #258, second part: run_init and
+    G0a anchor their events too, so a countersigner that fails from the first request ends no run: it starts none."""
+
+    def __init__(self, fails: Any, real: LocalCountersigner) -> None:
+        self._fails, self._real = fails, real
+
+    def countersign(self, request: Any, timeout_s: float = 10.0) -> Any:
+        if (request.draft_anchor_event.get("payload") or {}).get("reason") == "run_end":
+            return self._fails.countersign(request, timeout_s)
+        return self._real.countersign(request, timeout_s)
+
+
 def log_path(state_dir: Path) -> Path:
     return state_dir / "runs" / RUN / "audit.jsonl"
 
@@ -111,6 +128,14 @@ def changes(state_dir: Path) -> list[tuple[Any, Any]]:
     """(from, to) of every run_status_changed of the log, in order."""
     return [(event["payload"].get("from"), event["payload"].get("to")) for event in events(state_dir)
             if event["event_type"] == "run_status_changed"]
+
+
+def anchor_reasons(state_dir: Path) -> list[Any]:
+    return [event["payload"].get("reason") for event in events(state_dir) if event["event_type"] == "audit_anchor"]
+
+
+def anchor_seqs(state_dir: Path) -> list[Any]:
+    return [event["seq"] for event in events(state_dir) if event["event_type"] == "audit_anchor"]
 
 
 def tail(state_dir: Path, count: int) -> list[str]:
@@ -157,7 +182,7 @@ def every_change_is_a_legal_transition(state_dir: Path) -> None:
 
 # ================================================================ a run that ends
 def test_the_terminal_status_and_the_run_end_anchor_are_the_last_two_lines(tmp_path):
-    result = start(tmp_path, countersigner=z3(tmp_path))
+    result = start(tmp_path, **LANE_A, countersigner=z3(tmp_path))
     assert (result.ok, result.status, result.exit_code) == (True, "COMPLETED", 0)
     log = events(tmp_path)
     assert tail(tmp_path, 2) == ["run_status_changed", "audit_anchor"]
@@ -166,7 +191,9 @@ def test_the_terminal_status_and_the_run_end_anchor_are_the_last_two_lines(tmp_p
     assert log[-1]["payload"].get("reason") == "run_end"
     assert changes(tmp_path) == [("RUNNING", "COMPLETED")]
     record = the_record_is_the_one_the_last_checkpoint_hashed(tmp_path)
-    assert (record["status"], [entry["seq"] for entry in record["audit_anchors"]]) == ("COMPLETED", [log[-1]["seq"]])
+    # the anchors of run_created and of G0a's gate decision, then the run_end anchor (#258, second part)
+    assert anchor_reasons(tmp_path) == ["run_created", "gate_decision", "run_end"]
+    assert (record["status"], [entry["seq"] for entry in record["audit_anchors"]]) == ("COMPLETED", anchor_seqs(tmp_path))
     assert state_of(tmp_path).get("pending_close") is None
     the_log_verifies(tmp_path)
     every_change_is_a_legal_transition(tmp_path)
@@ -195,14 +222,14 @@ def test_without_a_countersigner_nothing_is_written(tmp_path):
 # ================================================================ a run that cannot be ended
 @pytest.mark.parametrize("broken, refused", [(Unavailable, False), (Refuses, True)])
 def test_a_run_that_cannot_be_anchored_never_gets_its_terminal_status_in_the_log(tmp_path, broken, refused):
-    result = start(tmp_path, countersigner=broken())
+    result = start(tmp_path, **LANE_A, countersigner=AtRunEnd(broken(), z3(tmp_path)))
     assert (result.ok, result.status, result.exit_code) == (False, "SUSPENDED", 9)
     assert changes(tmp_path) == [("RUNNING", "SUSPENDED")]
     assert tail(tmp_path, 1) == ["run_status_changed"]
     assert ("anchor_rejected" in tail(tmp_path, 2)) is refused
-    assert "audit_anchor" not in [event["event_type"] for event in events(tmp_path)]
+    assert anchor_reasons(tmp_path) == ["run_created", "gate_decision"]       # and no run_end anchor
     record = the_record_is_the_one_the_last_checkpoint_hashed(tmp_path)
-    assert (record["status"], record["audit_anchors"]) == ("SUSPENDED", [])
+    assert (record["status"], [entry["seq"] for entry in record["audit_anchors"]]) == ("SUSPENDED", anchor_seqs(tmp_path))
     assert "pending_close" not in record
     assert (state_of(tmp_path).get("pending_close") or {}).get("status") == "COMPLETED"
     every_change_is_a_legal_transition(tmp_path)
@@ -223,7 +250,7 @@ def test_an_abort_that_cannot_be_anchored_keeps_the_kill_switch_and_not_the_term
 # ================================================================ the resume that ends it
 def test_a_signed_resume_ends_the_suspended_run_without_running_a_node_again(tmp_path):
     finished: list[str] = []
-    start(tmp_path, countersigner=Unavailable(), on_m1_finish=lambda state: finished.append(state.run_id))
+    start(tmp_path, **LANE_A, countersigner=AtRunEnd(Unavailable(), z3(tmp_path)), on_m1_finish=lambda state: finished.append(state.run_id))
     effects = (tmp_path / "runs" / RUN / "side_effects.json").read_bytes()
     checkpoints = len(default_sqlite_checkpointer(tmp_path).list_checkpoints(RUN))
 
@@ -243,7 +270,8 @@ def test_a_signed_resume_ends_the_suspended_run_without_running_a_node_again(tmp
     alice = crypto.raw_public(crypto.load_private_pem(ALICE_KEY))
     assert signature.get("signer") == "alice" and crypto.verify_event(resume_event, crypto.b64(alice))
     record = the_record_is_the_one_the_last_checkpoint_hashed(tmp_path)
-    assert (record["status"], record["status_reason"], len(record["audit_anchors"])) == ("COMPLETED", None, 1)
+    assert (record["status"], record["status_reason"], len(record["audit_anchors"])) == ("COMPLETED", None, 3)
+    assert anchor_reasons(tmp_path) == ["run_created", "gate_decision", "run_end"]
     assert state_of(tmp_path).get("pending_close") is None
     the_log_verifies(tmp_path)
     every_change_is_a_legal_transition(tmp_path)
@@ -264,7 +292,7 @@ def test_a_suspended_abort_is_ended_as_aborted_with_its_reason(tmp_path):
 @pytest.mark.parametrize("signer", [{}, {"signer_id": "carol", "signer_key_path": CAROL_KEY}],
                          ids=["unsigned", "neither run_owner nor initiator"])
 def test_a_suspended_run_is_ended_only_by_its_run_owner_or_an_initiator(tmp_path, signer):
-    start(tmp_path, countersigner=Unavailable())
+    start(tmp_path, **LANE_A, countersigner=AtRunEnd(Unavailable(), z3(tmp_path)))
     before = log_path(tmp_path).read_bytes()
     refused = resume(tmp_path, countersigner=z3(tmp_path), **signer)
     assert (refused.ok, refused.status, refused.exit_code) == (False, "SUSPENDED", 5)
@@ -273,7 +301,7 @@ def test_a_suspended_run_is_ended_only_by_its_run_owner_or_an_initiator(tmp_path
 
 
 def test_a_resume_that_fails_again_writes_nothing(tmp_path):
-    start(tmp_path, countersigner=Unavailable())
+    start(tmp_path, **LANE_A, countersigner=AtRunEnd(Unavailable(), z3(tmp_path)))
     before = log_path(tmp_path).read_bytes()
     again = resume(tmp_path, countersigner=Unavailable(), **SIGNED)
     assert (again.ok, again.status, again.exit_code) == (False, "SUSPENDED", 9)
@@ -285,7 +313,7 @@ def test_a_resume_that_fails_again_writes_nothing(tmp_path):
 
 
 def test_a_resume_that_is_refused_again_adds_the_refusal_and_nothing_else(tmp_path):
-    start(tmp_path, countersigner=Refuses())
+    start(tmp_path, **LANE_A, countersigner=AtRunEnd(Refuses(), z3(tmp_path)))
     before = events(tmp_path)
     try:
         again = resume(tmp_path, countersigner=Refuses(), **SIGNED)
@@ -300,7 +328,7 @@ def test_a_resume_that_is_refused_again_adds_the_refusal_and_nothing_else(tmp_pa
 
 
 def test_a_run_that_waits_for_its_anchor_is_not_resumed_without_a_countersigner(tmp_path):
-    start(tmp_path, countersigner=Unavailable())
+    start(tmp_path, **LANE_A, countersigner=AtRunEnd(Unavailable(), z3(tmp_path)))
     before = log_path(tmp_path).read_bytes()
     refused = resume(tmp_path, **SIGNED)
     assert (refused.ok, refused.status, refused.exit_code) == (False, "SUSPENDED", 5)
@@ -310,7 +338,7 @@ def test_a_run_that_waits_for_its_anchor_is_not_resumed_without_a_countersigner(
 # ================================================================ a process that dies while the run is ended
 def test_a_run_killed_before_its_anchor_is_still_running_and_is_ended_by_a_resume(tmp_path):
     with pytest.raises(Killed):
-        start(tmp_path, countersigner=DiesBeforeAsking())
+        start(tmp_path, **LANE_A, countersigner=AtRunEnd(DiesBeforeAsking(), z3(tmp_path)))
     state = state_of(tmp_path)
     assert (state["status"], (state.get("pending_close") or {}).get("status")) == ("RUNNING", "COMPLETED")
     assert changes(tmp_path) == []
@@ -326,11 +354,12 @@ def test_a_request_z3_signed_before_the_process_died_is_sent_again_as_the_same_r
     ticks = iter(range(10_000))
     monkeypatch.setattr("vibecheck.graph.runner._now_iso", lambda: f"2026-10-15T12:{next(ticks) // 60:02d}:{next(ticks) % 60:02d}Z")
     with pytest.raises(Killed):
-        start(tmp_path, countersigner=DiesAfterTheSignature(z3(tmp_path)))
+        start(tmp_path, **LANE_A, countersigner=AtRunEnd(DiesAfterTheSignature(z3(tmp_path)), z3(tmp_path)))
     assert changes(tmp_path) == []
     resumed = resume(tmp_path, countersigner=z3(tmp_path))
     assert (resumed.ok, resumed.status, resumed.exit_code) == (True, "COMPLETED", 0)
-    assert events(tmp_path)[-1]["payload"].get("anchor_counter") == 1
+    # Z3's third number: run_created and G0a's gate decision had the first two (#258, second part)
+    assert events(tmp_path)[-1]["payload"].get("anchor_counter") == 3
     the_log_verifies(tmp_path)
 
 

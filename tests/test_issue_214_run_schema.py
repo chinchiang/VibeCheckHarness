@@ -16,6 +16,8 @@ from typing import Any
 
 import pytest
 
+from test_issue_214_run_end_order import LANE_A
+
 from vibecheck import __main__ as cli
 from vibecheck.audit import LocalCountersigner
 from vibecheck.errors import IntegrityError
@@ -75,8 +77,8 @@ def start(state_dir: Path, **more: Any) -> Any:
 
 
 def resume(state_dir: Path, **more: Any) -> Any:
-    return resume_run(**{"countersigner": countersigner(state_dir), "state_dir": state_dir, "run_id": RUN, **config_files(), "allow_test_keys": True, "at": AT,
-                         **more})
+    return resume_run(**{"countersigner": countersigner(state_dir), "state_dir": state_dir, "run_id": RUN, **config_files(), "root": ROOT,
+                         "allow_test_keys": True, "at": AT, **more})
 
 
 def abort(state_dir: Path, **more: Any) -> Any:
@@ -116,15 +118,25 @@ def the_record_is_a_run_record(state_dir: Path, run_id: str = RUN, checkpointer:
 
 # ================================================================ run.json is a run record, at every step
 def test_the_record_of_a_finished_run_is_the_one_run_init_makes_for_its_configuration(tmp_path):
-    """The reproduction in the issue: `run start` wrote a RunState dump that the schema refuses."""
-    assert start(tmp_path).status == "COMPLETED"
+    """The reproduction in the issue: `run start` wrote a RunState dump that the schema refuses. #258, second part: a
+    white_box run waits at G1 (its approval is tests/test_white_box_gate_path.py); a Lane A run ends without a gate."""
+    assert start(tmp_path).status == "WAITING_GATE"
     record = the_record_is_a_run_record(tmp_path)
-
     fresh = init_run(ROOT, run_id=RUN, repo_commit=COMMIT, trigger="manual", plan="white_box")
     assert pinned(record) == pinned(fresh)
     assert (record["status"], record["current_node"], record["status_reason"], record["errors"]) == (
-        "COMPLETED", None, None, [])             # an ended run is at no node (E-RUN-STATUS, #251)
+        "WAITING_GATE", "G1_invariant_gate", None, [])
     assert record["initiators"] == ["alice"]          # the person whose initiator_claim start_run verified (N-24)
+
+    lane_a = tmp_path / "lane-a"
+    assert start(lane_a, **LANE_A).status == "COMPLETED"
+    record = the_record_is_a_run_record(lane_a)
+    fresh = init_run(ROOT, run_id=RUN, repo_commit=COMMIT, trigger="pull_request", plan="white_box",
+                     run_kind="lane_a", pr_origin="same_repo")
+    assert pinned(record) == pinned(fresh)
+    assert (record["status"], record["current_node"], record["status_reason"], record["errors"]) == (
+        "COMPLETED", None, None, [])             # an ended run is at no node (E-RUN-STATUS, #251)
+    assert record["initiators"] == []                 # nobody claims a Lane A run
 
 
 def test_the_record_pins_the_owner_and_the_configuration_of_the_engagement(tmp_path):
@@ -169,7 +181,7 @@ def test_a_gate_an_abort_and_a_resume_each_leave_a_run_record(tmp_path):
 
     other = tmp_path / "resumed"
     other.mkdir()
-    start(other, stop_after_node="run_init")
+    start(other, **LANE_A, stop_after_node="run_init")
     resumed = resume(other)
     assert (resumed.ok, resumed.status) == (True, "COMPLETED")
     assert the_record_is_a_run_record(other)["status"] == "COMPLETED"
@@ -178,7 +190,7 @@ def test_a_gate_an_abort_and_a_resume_each_leave_a_run_record(tmp_path):
 def test_resume_and_abort_start_from_the_checkpoint_not_from_run_json(tmp_path):
     """run.json no longer holds what the run has done, so nothing written into it can move the run: a record that
     says COMPLETED does not end a run whose last checkpoint is at its first node."""
-    start(tmp_path, stop_after_node="run_init")
+    start(tmp_path, **LANE_A, stop_after_node="run_init")
     path = tmp_path / "runs" / RUN / "run.json"
     path.write_text(json.dumps({**record_of(tmp_path), "status": "COMPLETED", "current_node": "m1_finish"}), encoding="utf-8")
 
@@ -203,13 +215,14 @@ def test_a_verified_gate_record_is_in_the_record_as_a_gate_ref(tmp_path):
 
 def test_the_run_end_anchor_is_in_the_record(tmp_path):
     countersigner = LocalCountersigner(tmp_path / "z3-anchors.json", crypto.load_private_pem(Z3_KEY))
-    assert start(tmp_path, countersigner=countersigner).status == "COMPLETED"
+    assert start(tmp_path, **LANE_A, countersigner=countersigner).status == "COMPLETED"
     record = the_record_is_a_run_record(tmp_path)
 
     lines = (tmp_path / "runs" / RUN / "audit.jsonl").read_text(encoding="utf-8").splitlines()
     anchors = [json.loads(line) for line in lines if json.loads(line)["event_type"] == "audit_anchor"]
-    assert len(anchors) == 1
-    assert [entry.get("seq") for entry in record["audit_anchors"]] == [anchors[0]["seq"]]
+    # run_created and G0a's gate decision are anchored too (#258, second part), the run_end anchor last
+    assert [anchor["payload"].get("reason") for anchor in anchors] == ["run_created", "gate_decision", "run_end"]
+    assert [entry.get("seq") for entry in record["audit_anchors"]] == [anchor["seq"] for anchor in anchors]
     assert record["audit_anchors"] == open_run_ledger(tmp_path, RUN).audit_anchor_entries()
 
 
@@ -277,13 +290,13 @@ def test_another_configuration_directory_is_the_one_the_record_pins(tmp_path):
     for source in EXAMPLES.glob("*.yaml"):
         (root / "config" / source.name).write_bytes(source.read_bytes())
     state_dir = tmp_path / "state"
-    result = start(state_dir, root=root, config_dir="config", **config_files(root / "config"))
+    result = start(state_dir, **LANE_A, root=root, config_dir="config", **config_files(root / "config"))
     assert (result.ok, result.status) == (True, "COMPLETED")
     record = record_of(state_dir)
     assert {record["config_refs"][key]["path"] for key in ("models", "agents", "tools", "calibration")} == {
         "config/models.yaml", "config/agents.yaml", "config/tools.yaml", "config/calibration.yaml"}
     # and the example directory's files are then not this run's
-    refused = start(tmp_path / "state2", root=root, config_dir="config")
+    refused = start(tmp_path / "state2", **LANE_A, root=root, config_dir="config")
     assert (refused.ok, refused.exit_code) == (False, 3)
 
 
@@ -391,7 +404,7 @@ def test_the_command_takes_the_configuration_directory_and_writes_a_run_record(t
                  "--sign", "--signer", "alice", "--key", str(ALICE_KEY), "--at", AT, "--allow-test-keys", "--json",
                  "--z3-key", str(Z3_KEY), "--anchor-state", str(tmp_path / "z3-anchors.json")]
     assert cli.main(arguments) == 0
-    assert json.loads(capsys.readouterr().out)["status"] == "COMPLETED"
+    assert json.loads(capsys.readouterr().out)["status"] == "WAITING_GATE"     # a white_box run waits at G1 (#258)
     record = the_record_is_a_run_record(tmp_path)
     assert record["config_refs"]["models"]["path"] == "docs/examples/models.yaml"
 
@@ -402,7 +415,7 @@ def test_the_command_takes_the_configuration_directory_and_writes_a_run_record(t
               "--pr-origin", "same_repo", "--at", AT, "--allow-test-keys", "--json",
               "--z3-key", str(Z3_KEY), "--anchor-state", str(tmp_path / "lane-a-anchors.json")]
     assert cli.main(lane_a) == 0
-    capsys.readouterr()
+    assert json.loads(capsys.readouterr().out)["status"] == "COMPLETED"
     assert record_of(tmp_path / "lane-a")["pr_origin"] == "same_repo"
 
     elsewhere = tmp_path / "engagement.yaml"

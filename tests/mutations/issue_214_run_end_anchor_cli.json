@@ -77,6 +77,20 @@
    "old": "    suspended = _checkpoint_again(ledger, cp, state.model_copy(update={\n        \"status\": \"SUSPENDED\", \"pending_close\": kept,",
    "new": "    suspended = (lambda s: (ledger.write_snapshot(s), s)[1])(state.model_copy(update={\n        \"status\": \"SUSPENDED\", \"pending_close\": kept,",
    "k": "cannot_be_reached"
+  },
+  {
+   "name": "Z3Unavailable in a node leaves resume_run with the exception",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    except (AnchorRejected, Z3Unavailable) as exc:\n        # a node's anchor (G0a and G1 of every run, #258): as in start_run",
+   "new": "    except AnchorRejected as exc:\n        # a node's anchor (G0a and G1 of every run, #258): as in start_run",
+   "k": "resume_are_suspended"
+  },
+  {
+   "name": "Z3Unavailable in run_init leaves `run start` with the exception",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    except (AnchorRejected, Z3Unavailable) as exc:\n        # from the last checkpoint, not from the initial state",
+   "new": "    except AnchorRejected as exc:\n        # from the last checkpoint, not from the initial state",
+   "k": "state_file_signed"
   }
  ]
 }

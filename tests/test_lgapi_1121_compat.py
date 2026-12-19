@@ -323,12 +323,16 @@ def run_arguments(state_dir: Path, run_id: str, **more: Any) -> dict[str, Any]:
     countersigner = LocalCountersigner(state_dir / "z3-anchors.json", crypto.load_private_pem(Z3_KEY))
     return {"countersigner": countersigner, "state_dir": state_dir, "run_id": run_id, "engagement_path": EXAMPLES / "engagement.yaml",
             "key_registry_path": EXAMPLES / "key-registry.yaml", "toolkit_path": EXAMPLES / "toolkit.yaml",
-            "allow_test_keys": True, "at": AT, **more}
+            "allow_test_keys": True, "at": AT, "root": ROOT, **more}
+
+
+# #258, second part: a white_box run waits at G1 for its approvers. The runs killed here go from run_init to m1_finish
+# without a gate: they are Lane A runs, which nobody claims
+LANE_A = {"run_kind": "lane_a", "trigger": "pull_request", "pr_origin": "same_repo"}
 
 
 def start(state_dir: Path, run_id: str, **more: Any) -> Any:
-    return start_run(**run_arguments(state_dir, run_id, root=ROOT, repo_path=state_dir, repo_commit="a" * 40, signer_id="alice",
-                                     signer_key_path=ALICE_KEY, **more))
+    return start_run(**run_arguments(state_dir, run_id, repo_path=state_dir, repo_commit="a" * 40, **LANE_A, **more))
 
 
 def events_of(state_dir: Path, run_id: str) -> list[dict[str, Any]]:
@@ -529,7 +533,7 @@ def effect(state):
 start_run(checkpointer=KilledAt(config["node"], config["when"]), on_m1_finish=effect,
           root=Path(config["root"]), state_dir=Path(config["state_dir"]), run_id=config["run_id"],
           repo_path=Path(config["state_dir"]),
-          repo_commit="a" * 40, signer_id="alice", signer_key_path=Path(config["alice"]),
+          repo_commit="a" * 40, run_kind="lane_a", trigger="pull_request", pr_origin="same_repo",
           engagement_path=Path(config["examples"]) / "engagement.yaml",
           key_registry_path=Path(config["examples"]) / "key-registry.yaml",
           toolkit_path=Path(config["examples"]) / "toolkit.yaml", allow_test_keys=True, at=config["at"],
@@ -562,7 +566,13 @@ def uninterrupted_artifact(tmp_path: Path, run_id: str) -> str:
     return result.state["final_artifact_hash"]
 
 
-KILL_POINTS = [(node, when) for node in NODES for when in ("before", "after")][1:]  # all but (run_init, before)
+# all but (run_init, before) and (G0a_engagement_check, before): the tests after this one
+KILL_POINTS = [(node, when) for node in NODES for when in ("before", "after")
+               if (node, when) not in (("run_init", "before"), ("G0a_engagement_check", "before"))]
+# run_created and the anchor of run_init, the gate decision of G0a and its anchor (gates.writer, #258 second part), the
+# status change that ends the run and its run_end anchor
+LOG = ["run_created", "audit_anchor", "config_loaded", "key_registry_loaded", "engagement_verified", "gate_decision",
+       "audit_anchor", "run_status_changed", "audit_anchor"]
 
 
 @pytest.mark.parametrize(("node", "when"), KILL_POINTS, ids=[f"{when}-{node}" for node, when in KILL_POINTS])
@@ -585,7 +595,7 @@ def test_a_run_killed_at_any_checkpoint_resumes_to_the_same_result(store, tmp_pa
     assert status.state["completed_nodes"] == list(NODES)
     # the side effect ran once, and no audit event was written twice
     assert effects.read_text(encoding="utf-8").splitlines() == [run_id]
-    assert audit_types(tmp_path, run_id) == ["run_created", "engagement_verified", "run_status_changed", "audit_anchor"]
+    assert audit_types(tmp_path, run_id) == LOG
     # the record on disk is the one the last checkpoint hashed
     assert record_hash(tmp_path, run_id) == store.open().get_latest(run_id).state_sha256
 
@@ -601,7 +611,24 @@ def test_a_run_killed_before_its_first_checkpoint_cannot_be_resumed(store, tmp_p
     resumed = resume_run(**run_arguments(tmp_path, run_id, checkpointer=store.open()))
     assert (resumed.ok, resumed.exit_code) == (False, 8)
     assert not effects.exists()
-    assert audit_types(tmp_path, run_id) == ["run_created"]
+    assert audit_types(tmp_path, run_id) == ["run_created", "audit_anchor"]
+
+
+def test_a_run_killed_between_its_g0a_decision_and_the_checkpoint_of_it_is_not_decided_again(store, tmp_path):
+    """#258, second part: G0a is a gate of gates.writer, whose decision and anchor are in the log before the node's
+    checkpoint is. A process killed in between leaves a decision the last checkpoint does not know, and the record it
+    changed is gone: the resume does not decide G0a a second time (_hold_gate, as for G0b of a black_box run). Exit 8,
+    nothing is written, and m1_finish does not run. Before, G0a wrote engagement_verified again under its idempotency
+    key and the run went on."""
+    run_id = store.thread("run-kill-g0a")
+    effects = killed_run(store, tmp_path, run_id, "G0a_engagement_check", "before")
+    log = audit_types(tmp_path, run_id)
+    assert log == LOG[:7]                                       # decided and anchored, not checkpointed
+    assert store.open().get_latest(run_id).node == "run_init"
+    resumed = resume_run(**run_arguments(tmp_path, run_id, checkpointer=store.open()))
+    assert (resumed.ok, resumed.status, resumed.exit_code) == (False, "FAILED", 8)
+    assert f"GR-G0a-{run_id}-1 is decided in the audit log" in resumed.message
+    assert (audit_types(tmp_path, run_id), effects.exists()) == (log, False)
 
 
 def test_an_abort_sees_a_run_that_finished_while_its_record_was_behind(store, tmp_path):

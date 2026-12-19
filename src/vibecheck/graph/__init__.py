@@ -31,7 +31,6 @@ from .runner import (
     get_run_status,
     resume_run,
     start_run,
-    verify_external_gate_record,
 )
 from .state import (
     RUN_STATE_SCHEMA_VERSION,
@@ -86,5 +85,4 @@ __all__ = [
     "run_state_to_run_record",
     "start_run",
     "state_content_hash",
-    "verify_external_gate_record",
 ]

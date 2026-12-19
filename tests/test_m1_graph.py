@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 from test_gate_writer import INVARIANTS, key
-from test_graph_g1_g0b import EVENING_G1, Graph, outcome
+from test_graph_g1_g0b import EVENING, EVENING_G1, Graph, outcome
 
 from vibecheck import __main__ as cli
 from vibecheck.audit import LocalCountersigner
@@ -45,6 +45,9 @@ TOOLKIT = EXAMPLES / "toolkit.yaml"
 ALICE_KEY = KEYS / "alice.TEST_ONLY.pem"
 Z3_KEY = KEYS / "z3_executor.TEST_ONLY.pem"
 VALID_AT = "2026-10-15T12:00:00Z"
+# #258, second part: a white_box run waits at G1 for its approvers; the runs here that go from run_init to m1_finish
+# without a gate are Lane A runs, which nobody claims
+LANE_A_CLI = ["--kind", "lane_a", "--trigger", "pull_request", "--pr-origin", "same_repo"]
 
 
 def _countersigner(state_dir: Path) -> LocalCountersigner:
@@ -246,9 +249,9 @@ def test_m1_x4_kill_at_every_node_boundary_matches_baseline_with_zero_duplicates
         root=ROOT,
         repo_path=tmp_path,
         repo_commit=commit,
-        run_kind="initial",
-        signer_id="alice",
-        signer_key_path=ALICE_KEY,
+        run_kind="lane_a",
+        trigger="pull_request",
+        pr_origin="same_repo",
         allow_test_keys=True,
         at=VALID_AT,
     )
@@ -270,9 +273,9 @@ def test_m1_x4_kill_at_every_node_boundary_matches_baseline_with_zero_duplicates
         root=ROOT,
         repo_path=tmp_path,
         repo_commit=commit,
-        run_kind="initial",
-        signer_id="alice",
-        signer_key_path=ALICE_KEY,
+        run_kind="lane_a",
+        trigger="pull_request",
+        pr_origin="same_repo",
         allow_test_keys=True,
         at=VALID_AT,
         stop_after_node="run_init",
@@ -287,6 +290,7 @@ def test_m1_x4_kill_at_every_node_boundary_matches_baseline_with_zero_duplicates
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
         toolkit_path=TOOLKIT,
+        root=ROOT,
         allow_test_keys=True,
         at=VALID_AT,
         stop_after_node="G0a_engagement_check",
@@ -301,6 +305,7 @@ def test_m1_x4_kill_at_every_node_boundary_matches_baseline_with_zero_duplicates
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
         toolkit_path=TOOLKIT,
+        root=ROOT,
         allow_test_keys=True,
         at=VALID_AT,
         on_m1_finish=lambda st: side_effect_runs.append(st.run_id),
@@ -317,8 +322,37 @@ def test_m1_x4_kill_at_every_node_boundary_matches_baseline_with_zero_duplicates
     assert ledger.record_side_effect("run-m1x4-001:m1_finish:emit_artifact", {"artifact_hash": baseline_hash}) is False
     audit_events = ledger.read_audit_events()
     keys = [e["idempotency_key"] for e in audit_events]
-    assert len(keys) == len(set(keys)) == 4          # run_created, engagement_verified, the status change, the anchor
+    # run_created and its anchor; G0a's config_loaded, key_registry_loaded, engagement_verified, gate_decision and its
+    # anchor (gates.writer, #258 second part); the status change and the run_end anchor
+    assert [e["event_type"] for e in audit_events] == [
+        "run_created", "audit_anchor", "config_loaded", "key_registry_loaded", "engagement_verified", "gate_decision",
+        "audit_anchor", "run_status_changed", "audit_anchor"]
+    assert len(keys) == len(set(keys)) == 9
     assert len(ledger.read_side_effects()) == 1
+
+
+def test_m1_x4_a_white_box_run_killed_at_every_node_boundary_before_g1_matches_the_baseline(tmp_path: Path) -> None:
+    """M1-X4 on the nodes of a white_box run (#258, second part): killed after run_init and after G0a, resumed to G1,
+    approved: the same artifact as the run nobody stopped, each gate decided once, the side effect run once."""
+    baseline = Graph(tmp_path / "baseline")
+    assert outcome(baseline.start(plan="white_box")) == (True, "WAITING_GATE", 0)
+    done = baseline.approve()
+    assert outcome(done) == (True, "COMPLETED", 0)
+
+    graph = Graph(tmp_path / "killed")
+    finished: list[str] = []
+    record_finish = {"on_m1_finish": lambda state: finished.append(state.run_id)}
+    assert outcome(graph.start(plan="white_box", stop_after_node="run_init", **record_finish)) == (True, "RUNNING", 0)
+    assert outcome(graph.resume(EVENING, stop_after_node="G0a_engagement_check", **record_finish)) == (True, "RUNNING", 0)
+    assert outcome(graph.resume(EVENING, **record_finish)) == (True, "WAITING_GATE", 0)
+    assert finished == []
+    resumed = graph.approve(**record_finish)
+    assert outcome(resumed) == (True, "COMPLETED", 0)
+    assert resumed.state["final_artifact_hash"] == done.state["final_artifact_hash"]
+    assert finished == [resumed.run_id]
+    assert graph.gates() == [("G0a", "VERIFIED"), ("G1", "APPROVED")]
+    assert (graph.count("gate_decision", gate="G0a"), graph.count("gate_decision", gate="G1")) == (1, 1)
+    assert graph.count("initiator_claim") == 1 and graph.errors() == []
 
 
 # ================================================================ 7. PostgresCheckpointer (pg_advisory_lock)
@@ -386,9 +420,9 @@ def test_postgres_checkpointer_uses_pg_advisory_lock_and_roundtrips(tmp_path: Pa
         root=ROOT,
         repo_path=tmp_path,
         repo_commit="f" * 40,
-        run_kind="initial",
-        signer_id="alice",
-        signer_key_path=ALICE_KEY,
+        run_kind="lane_a",
+        trigger="pull_request",
+        pr_origin="same_repo",
         allow_test_keys=True,
         at=VALID_AT,
         checkpointer=pg,
@@ -415,7 +449,7 @@ def test_cli_run_start_status_abort_and_resume(tmp_path: Path, capsys: pytest.Ca
         "--toolkit", str(TOOLKIT),
         "--repo", str(tmp_path),
         "--commit", "1" * 40,
-        "--sign", "--signer", "alice", "--key", str(ALICE_KEY),
+        *LANE_A_CLI,
         "--at", VALID_AT,
         "--allow-test-keys",
         "--json",

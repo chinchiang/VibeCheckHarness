@@ -18,15 +18,15 @@
   {
    "name": "B-stage run started twice",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "    if b_stage and (Path(state_dir) / \"runs\" / run_id).exists():",
+   "old": "    if (Path(state_dir) / \"runs\" / run_id).exists():",
    "new": "    if False:",
    "k": "started_once"
   },
   {
    "name": "no initiator_claim written",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "            claim_run(ledger.writer, record, person_id=claimant.person_id, role=claimant.role, key=claimant.key, at=when(),\n                      countersigner=b_z3, allow_test_keys=allow_test_keys)  # type: ignore[arg-type]\n",
-   "new": "            record[\"initiators\"].append(claimant.person_id)\n",
+   "old": "                claim_run(ledger.writer, record, person_id=claimant.person_id, role=claimant.role, key=claimant.key,\n                          at=when(), countersigner=b_z3, allow_test_keys=allow_test_keys)",
+   "new": "                record[\"initiators\"].append(claimant.person_id)",
    "k": "waits_at_g1"
   },
   {
@@ -39,8 +39,8 @@
   {
    "name": "run_created not anchored",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "            start_audit_log(ledger.writer, record, at=when(), countersigner=b_z3, allow_test_keys=allow_test_keys)  # type: ignore[arg-type]\n",
-   "new": "            ledger.append_audit(\"run_created\", f\"{state.run_id}:run_init\", {\"run_kind\": state.run_kind, \"repo_commit\": state.repo_commit})\n",
+   "old": "            start_audit_log(ledger.writer, record, at=when(), countersigner=b_z3, allow_test_keys=allow_test_keys)",
+   "new": "            ledger.append_audit(\"run_created\", f\"{state.run_id}:run_init\", {\"run_kind\": state.run_kind, \"repo_commit\": state.repo_commit})",
    "k": "waits_at_g1"
   },
   {
@@ -88,7 +88,7 @@
   {
    "name": "G0b not held",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "        state, _gate_record = _hold_gate(ledger, state, \"G0b\", lambda record, gid: verify_g0b(\n            b_root, ledger.writer, record, gate_record_id=gid, opened_at=held, at=held, countersigner=b_z3,  # type: ignore[arg-type]\n            allow_test_keys=allow_test_keys))\n",
+   "old": "        state, _gate_record = _hold_gate(ledger, state, \"G0b\", lambda record, gid: verify_g0b(\n            b_root, ledger.writer, record, gate_record_id=gid, opened_at=held, at=held, countersigner=b_z3,\n            allow_test_keys=allow_test_keys))\n",
    "new": "",
    "k": "pins_the_seed_manifest"
   },
@@ -137,8 +137,8 @@
   {
    "name": "m1_finish completes an ended run",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "        if b_stage and _halted(state):\n            return state        # a gate ended",
-   "new": "        if False:\n            return state        # a gate ended",
+   "old": "        if _halted(state):\n            return state        # a gate ended or suspended the run: there is nothing to finish",
+   "new": "        if False:\n            return state        # a gate ended or suspended the run: there is nothing to finish",
    "k": "one_run_end_anchor"
   },
   {
@@ -158,7 +158,7 @@
   {
    "name": "ended or suspended run reported as ok",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "    if code is None or not has_b_stage(state.base_record):\n        return None",
+   "old": "    if code is None:\n        return None",
    "new": "    if True:\n        return None",
    "k": "one_run_end_anchor"
   },
@@ -200,16 +200,16 @@
   {
    "name": "B-stage resume without the root",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "        if root is None:        # the countersigner is checked above, for every run",
-   "new": "        if False:        # the countersigner is checked above, for every run",
+   "old": "    if root is None:            # the countersigner is checked above, for every run",
+   "new": "    if False:            # the countersigner is checked above, for every run",
    "k": "needs_the_root_and"
   },
   {
-   "name": "white_box run takes the B graph",
+   "name": "a white_box run skips G1",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "    if b_stage:\n        bg = StateGraph(RunState)",
-   "new": "    if b_stage or countersigner is not None:\n        bg = StateGraph(RunState)",
-   "k": "white_box_run_is_what_it_was"
+   "old": "    if not lane_a:\n        order.append((\"G1_invariant_gate\", node_b_g1))",
+   "new": "    if not lane_a and b_stage:\n        order.append((\"G1_invariant_gate\", node_b_g1))",
+   "k": "white_box_run_goes_through_g0a_and_g1"
   },
   {
    "name": "CLI drops --plan",

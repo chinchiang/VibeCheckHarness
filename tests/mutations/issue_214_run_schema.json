@@ -109,15 +109,15 @@
   {
    "name": "#214 run schema: the verified initiator is not in the record",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "            record[\"initiators\"] = [str(signer_id)]",
-   "new": "            record[\"initiators\"] = []",
+   "old": "            if claimant is not None:\n                claim_run(",
+   "new": "            if False:\n                claim_run(",
    "k": "finished_run"
   },
   {
    "name": "#214 run schema: start_run ignores the run kind when it makes the record",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "config_dir=config_dir, run_kind=run_kind, pr_origin=pr_origin)\n        if initiator_claim",
-   "new": "config_dir=config_dir, run_kind=\"initial\", pr_origin=None)\n        if initiator_claim",
+   "old": "config_dir=config_dir, run_kind=run_kind, pr_origin=pr_origin)\n        claimant: Approver | None = None",
+   "new": "config_dir=config_dir, run_kind=\"initial\", pr_origin=None)\n        claimant: Approver | None = None",
    "k": "lane_a_run"
   },
   {
