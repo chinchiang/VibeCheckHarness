@@ -1,47 +1,47 @@
 {
-  "tests": "tests/test_audit_log.py",
-  "mutations": [
-    {
-      "name": "a reopened log restarts its chain at the run id",
-      "file": "src/vibecheck/audit/writer.py",
-      "old": "            prev = _sha256(line)\n            if isinstance(",
-      "new": "            if isinstance(",
-      "k": "continues_from_the_last_line"
-    },
-    {
-      "name": "a reopened log restarts its numbering",
-      "file": "src/vibecheck/audit/writer.py",
-      "old": "        return number, prev, written, since\n",
-      "new": "        return 0, prev, written, since\n",
-      "k": "anchored_run_created"
-    },
-    {
-      "name": "an anchor is written without the Z3 countersignature",
-      "file": "src/vibecheck/audit/countersign.py",
-      "old": "    event[\"payload\"][\"z3_countersignature\"] = response.countersignature\n",
-      "new": "",
-      "k": "anchored_run_created"
-    },
-    {
-      "name": "the run record names the anchor with a hash of another line",
-      "file": "src/vibecheck/audit/writer.py",
-      "old": "        return {\"seq\": event[\"seq\"], \"line_sha256\": _sha256(line)}\n",
-      "new": "        return {\"seq\": event[\"seq\"], \"line_sha256\": _sha256(line + \" \")}\n",
-      "k": "anchored_run_created"
-    },
-    {
-      "name": "run_created does not pin the run's commit",
-      "file": "src/vibecheck/runs/manifest.py",
-      "old": "\"repo_commit\": record[\"repo_commit\"],\n",
-      "new": "\"repo_commit\": None,\n",
-      "k": "anchored_run_created"
-    },
-    {
-      "name": "a new run lists an initiator who has not claimed it",
-      "file": "src/vibecheck/runs/manifest.py",
-      "old": "        \"initiators\": [],",
-      "new": "        \"initiators\": [\"alice\"],",
-      "k": "anchored_run_created"
-    }
-  ]
+ "tests": "tests/test_audit_log.py",
+ "mutations": [
+  {
+   "name": "a reopened log restarts its chain at the run id",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "            prev = _sha256(line)\n            if isinstance(",
+   "new": "            if isinstance(",
+   "k": "continues_from_the_last_line"
+  },
+  {
+   "name": "a reopened log restarts its numbering",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "        return number, prev, written, since\n",
+   "new": "        return 0, prev, written, since\n",
+   "k": "anchored_run_created or continues_from_the_last_line"
+  },
+  {
+   "name": "an anchor is written without the Z3 countersignature",
+   "file": "src/vibecheck/audit/countersign.py",
+   "old": "    event[\"payload\"][\"z3_countersignature\"] = response.countersignature\n",
+   "new": "",
+   "k": "anchored_run_created"
+  },
+  {
+   "name": "the run record names the anchor with a hash of another line",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "        return {\"seq\": event[\"seq\"], \"line_sha256\": _sha256(line)}\n",
+   "new": "        return {\"seq\": event[\"seq\"], \"line_sha256\": _sha256(line + \" \")}\n",
+   "k": "anchored_run_created"
+  },
+  {
+   "name": "run_created does not pin the run's commit",
+   "file": "src/vibecheck/runs/manifest.py",
+   "old": "\"repo_commit\": record[\"repo_commit\"],\n",
+   "new": "\"repo_commit\": None,\n",
+   "k": "anchored_run_created"
+  },
+  {
+   "name": "a new run lists an initiator who has not claimed it",
+   "file": "src/vibecheck/runs/manifest.py",
+   "old": "        \"initiators\": [],",
+   "new": "        \"initiators\": [\"alice\"],",
+   "k": "anchored_run_created"
+  }
+ ]
 }
