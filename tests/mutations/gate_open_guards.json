@@ -46,8 +46,8 @@
   {
    "name": "F3 decided rounds still count",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "and str(e[\"idempotency_key\"])[len(marker):] not in decided | {gate_record_id})",
-   "new": "and str(e[\"idempotency_key\"])[len(marker):] not in {gate_record_id})",
+   "old": "and str(e[\"idempotency_key\"])[len(marker):] not in decided | {gate_record_id}\n",
+   "new": "and str(e[\"idempotency_key\"])[len(marker):] not in {gate_record_id}\n",
    "k": "next_round"
   },
   {
@@ -74,8 +74,8 @@
   {
    "name": "decide_gate does not check its own opening",
    "file": "src/vibecheck/gates/decide.py",
-   "old": "opening = _opening_problems(writer, record, gate, gate_record_id, opened_at) if recorded is None else []",
-   "new": "opening = []",
+   "old": "opening = (_opening_problems(writer, record, gate, gate_record_id, opened_at, job) if recorded is None",
+   "new": "opening = ([] if recorded is None",
    "k": "second_round"
   },
   {

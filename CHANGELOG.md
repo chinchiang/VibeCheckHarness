@@ -4,6 +4,15 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：G5 依 S2 job 開啟（2026-12-19，#255）
+
+- **問題**：執行期寫入 G5 的 `gate_opened` 只有 `{"gate": "G5"}`；參考驗證器與 `docs/schemas/README.md` 的 `E-GATE-OPENED` 找的是同一關卡、同一個 `job_id` 的開啟事件，所以執行期決定的每個 G5 都被報 `E-GATE-OPENED`（以實驗重現）。#249 審查加上的「一次只開一輪」以關卡為單位，不同 job 的 G5 也不能同時開著。
+- **修正**：`gates.writer.opening_payload` 讓 G5 的 `gate_opened` 帶 `job_id`（`open_gate` 與 `decide_gate` 共用）；`open_gate` 新增 `job_id` 參數（G5 必填，其他關卡不得給）；新增 `_job_problems`：同一個關卡紀錄識別碼已為另一個 job 開啟時，`open_gate` 與 `decide_gate` 在寫入前拒絕；`_opening_problems` 的「一次只開一輪」對 G5 只算同一個 job。
+- **行為變更**：`vibecheck gate open` 新增 `--job-id`；G5 沒給、其他關卡給了、或 job 不符時回結束碼 3。
+- **不做**：修正前已寫入、不帶 `job_id` 的 G5 開啟事件（稽核紀錄只能附加）；`E-G5-G4`、`E-G5-JOB` 的執行期檢查（#250）。參考驗證器、schema、範例 bundle 沒有變更。
+- **文件**：08 §3、08 指令表。
+- **測試**：`tests/test_g5_opening_job.py`（8 項）、`tests/mutations/g5_opening_job.json`（12 個突變）。
+
 ## 執行期：關卡開啟前的三個防護（2026-12-18，#249 審查）
 
 - **問題**（PR #253 合併後的安全性審查，皆以實驗重現）：`open_gate`／`gate open` 照樣寫入：時間早於稽核紀錄最後一個事件（驗證器 `E-AUDIT-TS`，開在 G0a 之前或同一秒另有 `E-GATE-ORDER`）；run 已結束（`E-AUDIT-TAIL`）；同一關卡以另一個識別碼交錯開啟，執行期從先開的量逾時，驗證器從最後一個 `gate_opened` 量（`E-GATE-OPENED`）。稽核紀錄寫入後無法更正。

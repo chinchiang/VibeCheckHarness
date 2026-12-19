@@ -11,8 +11,9 @@ from ..audit import AnchorCountersigner, AuditWriter
 from ..keys import crypto, yamlstrict
 from ..keys.canonical import content_hash
 from ..models import validate_record
-from .writer import (GATE_SERVICE, Approver, _decide, _initiator, _local_key, _opening_key, _opening_problems,
-                     _refuse_test_keys, recorded_opening, refuse_unauthorised_approvers)
+from .writer import (GATE_SERVICE, Approver, _decide, _initiator, _job_problems, _local_key, _opening_key,
+                     _opening_problems, _refuse_test_keys, opening_payload, recorded_opening,
+                     refuse_unauthorised_approvers)
 
 _GATE_ARTIFACT_KIND: dict[str, str] = {
     "G2": "disputed_clusters",
@@ -53,7 +54,9 @@ def decide_gate(
             raise ValueError("G5 requires --job-id and --g4-gate-record-id")
     rid = record["run_id"]
     recorded = recorded_opening(writer, rid, gate, gate_record_id)          # open_gate's time, if it opened
-    opening = _opening_problems(writer, record, gate, gate_record_id, opened_at) if recorded is None else []
+    job = job_id if gate == "G5" else None
+    opening = (_opening_problems(writer, record, gate, gate_record_id, opened_at, job) if recorded is None
+               else _job_problems(writer, rid, gate, gate_record_id, job))
     opened_at = recorded or opened_at
     refuse_unauthorised_approvers(root, record, gate, approvers, at, opened_at, opening)
 
@@ -68,7 +71,7 @@ def decide_gate(
         subject_sha = "sha256:" + hashlib.sha256(raw_bytes).hexdigest()
 
     writer.append("gate_opened", ts=opened_at, actor=GATE_SERVICE, node=gate, zone="Z1",
-                  idempotency_key=_opening_key(rid, gate, gate_record_id), payload={"gate": gate})
+                  idempotency_key=_opening_key(rid, gate, gate_record_id), payload=opening_payload(gate, job))
     decision_val = "accept" if outcome == "APPROVED" else ("needs_info" if outcome == "NEEDS_INFO" else "reject")
     gate_record: dict[str, Any] = {
         "gate_record_id": gate_record_id,

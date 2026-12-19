@@ -416,10 +416,31 @@ def recorded_opening(writer: AuditWriter, rid: str, gate: str, gate_record_id: s
     return next((str(e["ts"]) for e in writer.events() if e.get("idempotency_key") == key), None)
 
 
-def _opening_problems(writer: AuditWriter, record: dict[str, Any], gate: str, gate_record_id: str, at: str) -> list[str]:
+def opening_payload(gate: str, job_id: str | None) -> dict[str, Any]:
+    """The gate_opened payload: a G5 names its S2 job, as the validator looks for the G5 opening of the same job_id
+    (E-GATE-OPENED, #255)."""
+    return {"gate": gate, "job_id": job_id} if gate == "G5" else {"gate": gate}
+
+
+def _job_problems(writer: AuditWriter, rid: str, gate: str, gate_record_id: str, job_id: str | None) -> list[str]:
+    """Why a G5 opened already as `gate_record_id` may not be taken on for `job_id`: it was opened for another job (or
+    for none), so the validator finds no opening of this job before its decision (E-GATE-OPENED)."""
+    if gate != "G5":
+        return []
+    key = _opening_key(rid, gate, gate_record_id)
+    opened = [(e.get("payload") or {}).get("job_id") for e in writer.events() if e.get("idempotency_key") == key]
+    if opened and opened[0] != job_id:
+        return [f"{gate_record_id} is opened for job {opened[0]!r}, not {job_id!r}: the validator measures a G5 from the "
+                "gate_opened of its own job (E-GATE-OPENED)"]
+    return []
+
+
+def _opening_problems(writer: AuditWriter, record: dict[str, Any], gate: str, gate_record_id: str, at: str,
+                      job_id: str | None = None) -> list[str]:
     """Why `gate` may not be opened as `gate_record_id` at `at`: a gate_opened the validator would report afterwards
     (E-AUDIT-TAIL, E-AUDIT-TS, E-GATE-ORDER, E-GATE-OPENED), found before it is written to the log, which cannot be
-    corrected afterwards. A time that is not RFC 3339 is the audit writer's to refuse."""
+    corrected afterwards. A time that is not RFC 3339 is the audit writer's to refuse. A G5 is one open at a time for
+    each S2 job (`job_id`), as the validator looks for the opening of the same gate and job."""
     problems = []
     if record["status"] not in ("RUNNING", "WAITING_GATE"):
         problems.append(f"run {record['run_id']} is {record['status']}: a gate is opened while the run is RUNNING or "
@@ -439,31 +460,39 @@ def _opening_problems(writer: AuditWriter, record: dict[str, Any], gate: str, ga
     marker = f"{record['run_id']}:{gate}:gate_opened:"
     pending = sorted(str(e["idempotency_key"])[len(marker):] for e in events if e.get("event_type") == "gate_opened"
                      and str(e.get("idempotency_key", "")).startswith(marker)
-                     and str(e["idempotency_key"])[len(marker):] not in decided | {gate_record_id})
+                     and str(e["idempotency_key"])[len(marker):] not in decided | {gate_record_id}
+                     and (gate != "G5" or (e.get("payload") or {}).get("job_id") == job_id))
     if pending:
         problems.append(f"{gate} is open already as {', '.join(pending)}, not decided: one {gate} is open at a time, as "
                         "the validator measures a decision from the last gate_opened of its gate (E-GATE-OPENED)")
     return problems
 
 
-def open_gate(writer: AuditWriter, record: dict[str, Any], *, gate: str, gate_record_id: str, at: str) -> str:
+def open_gate(writer: AuditWriter, record: dict[str, Any], *, gate: str, gate_record_id: str, at: str,
+              job_id: str | None = None) -> str:
     """Open `gate` (G1-G5) as `gate_record_id` at `at`: its gate_opened event, from which the validator measures the
     gate's timeout (E-GATE-TIMEOUT, E-G5-WINDOW). A gate opened already keeps its time, which is returned; the writers
-    (decide_g1, decide_gate) read it back, so a decision is measured from when the gate was opened, not from itself."""
+    (decide_g1, decide_gate) read it back, so a decision is measured from when the gate was opened, not from itself.
+    A G5 is opened for its S2 job (`job_id`, required); the other gates take none."""
     if gate not in GATE_ROLES:
         raise ValueError(f"open_gate opens {sorted(GATE_ROLES)}, got {gate!r}")
+    if (gate == "G5") != bool(job_id):
+        raise ValueError(f"G5 is opened for its S2 job (job_id), the other gates for none: {gate} got job_id={job_id!r}")
     rid = record["run_id"]
     if any(e.get("event_type") == "gate_decision" and (e.get("payload") or {}).get("gate_record_id") == gate_record_id
            for e in writer.events()):
         raise ValueError(f"{gate_record_id} is decided already: it cannot be opened again")
+    mismatch = _job_problems(writer, rid, gate, gate_record_id, job_id)
+    if mismatch:
+        raise ValueError(f"{gate} cannot be opened: " + "; ".join(mismatch))
     opened = recorded_opening(writer, rid, gate, gate_record_id)
     if opened is not None:
         return opened
-    problems = _opening_problems(writer, record, gate, gate_record_id, at)
+    problems = _opening_problems(writer, record, gate, gate_record_id, at, job_id)
     if problems:
         raise ValueError(f"{gate} cannot be opened: " + "; ".join(problems))
     writer.append("gate_opened", ts=at, actor=GATE_SERVICE, node=gate, zone="Z1",
-                  idempotency_key=_opening_key(rid, gate, gate_record_id), payload={"gate": gate})
+                  idempotency_key=_opening_key(rid, gate, gate_record_id), payload=opening_payload(gate, job_id))
     return at
 
 

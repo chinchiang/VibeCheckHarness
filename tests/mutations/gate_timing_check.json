@@ -130,8 +130,8 @@
   {
    "name": "G5 has a plain timeout",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    if gate != \"G5\":\n",
-   "new": "    if gate != \"G6\":\n",
+   "old": "    if gate != \"G5\":\n        if hours is not None",
+   "new": "    if gate != \"G6\":\n        if hours is not None",
    "k": "g5 or lawful"
   },
   {

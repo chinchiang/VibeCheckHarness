@@ -74,8 +74,8 @@
   {
    "name": "gate open is not printed",
    "file": "src/vibecheck/__main__.py",
-   "old": "            print(open_gate(writer, record, gate=args.gate_name, gate_record_id=args.gate_record_id, at=at))",
-   "new": "            open_gate(writer, record, gate=args.gate_name, gate_record_id=args.gate_record_id, at=at)",
+   "old": "print(open_gate(writer, record, gate=args.gate_name, gate_record_id=args.gate_record_id, at=at,",
+   "new": "str(open_gate(writer, record, gate=args.gate_name, gate_record_id=args.gate_record_id, at=at,",
    "k": "gate_open_then"
   },
   {
