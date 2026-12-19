@@ -32,7 +32,7 @@ from pydantic import BaseModel
 from ..errors import IntegrityError
 from ..keys.canonical import content_hash
 from ..models import RecordInvalid, validate_record
-from .state import PendingInterrupt, RunState, checkpoint_payload, state_of_checkpoint_payload
+from .state import TERMINAL_STATUSES, PendingInterrupt, RunState, checkpoint_payload, state_of_checkpoint_payload
 
 # Sole langgraph import seam in the entire product codebase.
 try:  # pragma: no cover - exercised when optional langgraph extras are installed
@@ -797,7 +797,8 @@ class CompiledGraph:
                     reason = kill_check()
                     if reason is not None:
                         state = state.model_copy(
-                            update={"status": "ABORTED", "abort_reason": reason, "updated_at": _now_iso()}
+                            update={"status": "ABORTED", "abort_reason": reason, "current_node": None,
+                                    "updated_at": _now_iso()}
                         )
                         self._checkpointer.put(
                             thread_id=thread_id,
@@ -840,9 +841,11 @@ class CompiledGraph:
                 completed = list(state.completed_nodes)
                 if current not in completed:
                     completed.append(current)
+                # a run that has ended is at no node: its record names none (E-RUN-STATUS, #251); the checkpoint
+                # keeps the node it ended at
                 state = state.model_copy(
                     update={
-                        "current_node": current,
+                        "current_node": None if state.status in TERMINAL_STATUSES else current,
                         "completed_nodes": completed,
                         "updated_at": _now_iso(),
                     }

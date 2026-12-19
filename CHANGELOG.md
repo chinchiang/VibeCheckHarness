@@ -4,6 +4,15 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：結束的 run 不在任何節點（2026-12-19，#251）
+
+- **問題**：圖結束的 run（`COMPLETED`、G0a／G0b 或 `run abort`、kill switch 造成的 `ABORTED`）在 `run.json` 仍帶著最後一個節點的名稱（`current_node: m1_finish` 等），參考驗證器對終止狀態要求 `current_node` 為 null，報 `E-RUN-STATUS`（以實驗重現；08 §3 原記為已知落差）。
+- **修正**：`RunState.current_node` 可為 `None`；`lgapi` 在節點回傳終止狀態與 kill switch 中止時、`runner._close_run` 結束 run 時、`runner.abort_run` 中止時設為 `None`；`_checkpoint_again` 與 `abort_run` 在 `current_node` 為 `None` 時以前一個 checkpoint 的節點作為 checkpoint 的 `node`。
+- **行為變更**：結束的 run 的 `run.json` 為 `current_node: null`；checkpoint 的 `node` 與數量不變。未結束的 run（停在關卡、`SUSPENDED`、`stop_after_node`）保留節點。
+- **不做**：不帶 countersigner 的 `white_box` run 在稽核紀錄另有一筆 `E-RUN-STATUS`（狀態變更沒有 `from`，既有）。參考驗證器、schema、範例 bundle 沒有變更。
+- **文件**：08 §3。
+- **測試**：`tests/test_graph_ended_run.py`（11 項）、`tests/mutations/graph_ended_run.json`（7 個突變）。`tests/test_graph_g1_g0b.py` 移除接受這個錯誤的 `KNOWN`，改為驗證器沒有任何錯誤（收緊），兩處 `current_node == "m1_finish"` 改為 `None`；`tests/test_issue_214_run_schema.py` 結束的 run 的 `current_node` 改為 `None`。
+
 ## 執行期：G5 依 S2 job 開啟（2026-12-19，#255）
 
 - **問題**：執行期寫入 G5 的 `gate_opened` 只有 `{"gate": "G5"}`；參考驗證器與 `docs/schemas/README.md` 的 `E-GATE-OPENED` 找的是同一關卡、同一個 `job_id` 的開啟事件，所以執行期決定的每個 G5 都被報 `E-GATE-OPENED`（以實驗重現）。#249 審查加上的「一次只開一輪」以關卡為單位，不同 job 的 G5 也不能同時開著。

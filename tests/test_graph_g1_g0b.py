@@ -26,9 +26,6 @@ from vibecheck.runs.artifacts import load_pinned_seed_manifest
 
 EVENING_G1, MORNING_G1 = "2026-10-12T20:55:00+08:00", "2026-10-12T09:55:00+08:00"
 AFTER_ENGAGEMENT = "2026-11-02T20:50:00+08:00"        # the engagement ended on 2026-10-31; the keys are valid still
-# a run that has ended keeps the name of its last node in run.json: so does every run of this graph, white_box too
-# (test_a_white_box_run_is_what_it_was); the validator wants none (E-RUN-STATUS). Not this change's to mend.
-KNOWN = [("E-RUN-STATUS", "docs/schemas/examples/run.graph.example.json", "COMPLETED run has a current node or pending gate")]
 
 
 class Graph:
@@ -142,7 +139,7 @@ def test_a_g0a_that_does_not_verify_ends_the_run(tmp_path):
     result = graph.start(at=AFTER_ENGAGEMENT)
     assert outcome(result) == (False, "ABORTED", 4) and "engagement_outside_validity" in result.message
     assert graph.gates() == [("G0a", "VERIFY_FAILED")]
-    assert graph.record()["current_node"] == "m1_finish"              # it did not stop at G1 on its way out
+    assert graph.record()["current_node"] is None                     # ended: at no node, nor at G1 (#251)
     assert graph.count("run_status_changed", to="ABORTED") == 1 and graph.events()[-1]["payload"].get("reason") == "run_end"
     assert outcome(graph.approve()) == (False, "ABORTED", 7)          # ended is ended
 
@@ -169,7 +166,7 @@ def test_approved_at_g1_the_run_verifies_the_roe_and_pins_the_seed_manifest(tmp_
     assert sorted(p.name for p in (graph.run_dir / "gates").glob("*.json")) == [
         f"GR-G0a-{RUN_ID}-1.json", f"GR-G0b-{RUN_ID}-1.json", f"GR-G1-{RUN_ID}-1.json"]
     assert len(record["audit_anchors"]) == graph.count("audit_anchor")
-    assert graph.errors() == KNOWN
+    assert graph.errors() == []
 
 
 # ------------------------------------------------------------------ G0b outside the window: SUSPENDED, and the way on
@@ -208,7 +205,7 @@ def test_resumed_the_run_verifies_g0a_and_g0b_again(tmp_path):
         ("alice", {"from_status": "SUSPENDED"}, "alice")]
     after = [e["event_type"] for e in graph.events() if e["seq"] > resumes[0]["seq"]]
     assert after.index("engagement_verified") < after.index("roe_verified")
-    assert graph.errors() == KNOWN
+    assert graph.errors() == []
 
 
 def test_resumed_outside_the_window_the_run_is_suspended_again(tmp_path):
@@ -216,7 +213,7 @@ def test_resumed_outside_the_window_the_run_is_suspended_again(tmp_path):
     assert outcome(graph.signed("2026-10-12T11:00:00+08:00")) == (False, "SUSPENDED", 5)
     assert graph.count("run_resume") == 1 and graph.count("run_status_changed", to="SUSPENDED") == 2
     assert outcome(graph.signed(LATER)) == (True, "COMPLETED", 0)
-    assert graph.count("run_resume") == 2 and graph.errors() == KNOWN
+    assert graph.count("run_resume") == 2 and graph.errors() == []
 
 
 def test_a_run_is_not_resumed_after_the_engagement_ended(tmp_path):
@@ -300,7 +297,7 @@ def test_a_white_box_run_is_what_it_was(tmp_path):
     assert record["config_refs"]["seed_manifest"]["state"] == "not_applicable" and record["gate_records"] == []
     assert [(e["event_type"], e["node"]) for e in graph.events()] == [
         ("run_created", "START"), ("engagement_verified", "G0a"), ("run_status_changed", "END"), ("audit_anchor", "END")]
-    assert record["current_node"] == "m1_finish"                      # KNOWN: so it was before this change
+    assert record["current_node"] is None                             # ended: at no node (#251)
     assert not (graph.run_dir / "gates").exists() or not list((graph.run_dir / "gates").iterdir())
 
 
@@ -340,7 +337,7 @@ def test_the_commands_take_a_run_from_start_to_the_pinned_seed_manifest(tmp_path
     assert (code, json.loads(out.out)["status"]) == (5, "SUSPENDED")
     code, out = run_cli(capsys, *resume, "--at", EVENING, "--sign", "--signer", "alice", "--key", KEYS / "alice.TEST_ONLY.pem")
     assert (code, json.loads(out.out)["status"]) == (0, "COMPLETED")
-    assert graph.record()["config_refs"]["seed_manifest"]["path"] == SEED and graph.errors() == KNOWN
+    assert graph.record()["config_refs"]["seed_manifest"]["path"] == SEED and graph.errors() == []
 
 
 def test_an_approver_is_given_as_person_role_and_key(tmp_path, capsys):
