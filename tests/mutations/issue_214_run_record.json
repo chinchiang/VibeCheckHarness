@@ -88,22 +88,22 @@
   {
    "name": "#214 B1: a refused anchor suspends the record but not the checkpoint",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "    suspended = _checkpoint_again(ledger, cp, state.model_copy(update={\"status\": \"SUSPENDED\", \"updated_at\": _now_iso()}))\n",
-   "new": "    suspended = state.model_copy(update={\"status\": \"SUSPENDED\", \"updated_at\": _now_iso()})\n    ledger.write_snapshot(suspended)\n",
+   "old": "    suspended = _checkpoint_again(ledger, cp, state.model_copy(update={\n        \"status\": \"SUSPENDED\", \"abort_reason\": why, \"pending_interrupt\": None, \"updated_at\": _now_iso()}))",
+   "new": "    suspended = state.model_copy(update={\n        \"status\": \"SUSPENDED\", \"abort_reason\": why, \"pending_interrupt\": None, \"updated_at\": _now_iso()})\n    ledger.write_snapshot(suspended)",
    "k": "refused_inside_a_node"
   },
   {
    "name": "#214 B1: a refused anchor does not suspend the run",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "    suspended = _checkpoint_again(ledger, cp, state.model_copy(update={\"status\": \"SUSPENDED\", \"updated_at\": _now_iso()}))\n",
-   "new": "    suspended = _checkpoint_again(ledger, cp, state.model_copy(update={\"updated_at\": _now_iso()}))\n",
+   "old": "        \"status\": \"SUSPENDED\", \"abort_reason\": why, \"pending_interrupt\": None, \"updated_at\": _now_iso()}))",
+   "new": "        \"abort_reason\": why, \"pending_interrupt\": None, \"updated_at\": _now_iso()}))",
    "k": "refused_inside_a_node"
   },
   {
    "name": "#214 B1: an anchor refused in a node throws away what the run had reached",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "_state_of_run(ledger, cp) or initial, exc)",
-   "new": "initial, exc)",
+   "old": "_state_of_run(ledger, cp) or initial, exc, at)",
+   "new": "initial, exc, at)",
    "k": "inside_a_node"
   }
  ]

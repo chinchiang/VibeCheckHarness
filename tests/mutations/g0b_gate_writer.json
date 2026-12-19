@@ -130,8 +130,8 @@
   {
    "name": "roe_verified on failure",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    if outcome == \"VERIFIED\":\n        writer.append(\"roe_verified\"",
-   "new": "    if True:\n        writer.append(\"roe_verified\"",
+   "old": "    if outcome == \"VERIFIED\":\n        before.append(PendingEvent(\"roe_verified\"",
+   "new": "    if True:\n        before.append(PendingEvent(\"roe_verified\"",
    "k": "rule_violation or expired"
   },
   {
@@ -228,8 +228,8 @@
   {
    "name": "status change from a fixed status",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "payload={\"from\": record[\"status\"], \"to\": status})",
-   "new": "payload={\"from\": \"WAITING_GATE\", \"to\": status})",
+   "old": "{\"from\": record[\"status\"], \"to\": status})",
+   "new": "{\"from\": \"WAITING_GATE\", \"to\": status})",
    "k": "outside_the_testing_window or rule_violation"
   },
   {

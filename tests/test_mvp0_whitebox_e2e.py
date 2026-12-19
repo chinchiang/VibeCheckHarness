@@ -132,3 +132,8 @@ def test_whitebox_stops_when_g0a_fails(tmp_path):
         "--hmac-key-file", str(hmac_file), "--at", AT, "--allow-test-keys",
     ])
     assert code == 3 and not (out_dir / "whitebox.sarif").exists()
+    # It stops right after G0a: W0 does not read the project (no redaction map, no stored artifacts) and no G1 opens.
+    log = out_dir / f"audit-event.{RUN_ID}.example.jsonl"
+    kinds = [json.loads(line)["event_type"] for line in log.read_text(encoding="utf-8").splitlines()]
+    assert kinds[-2:] == ["gate_decision", "audit_anchor"]
+    assert {"redaction_map_created", "artifact_stored", "gate_opened"}.isdisjoint(kinds[kinds.index("gate_decision"):])

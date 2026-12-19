@@ -1,61 +1,61 @@
 {
-  "tests": "tests/test_gate_writer.py",
-  "mutations": [
-    {
-      "name": "a claim is written unsigned",
-      "file": "src/vibecheck/runs/claim.py",
-      "old": "                  signer_key=key)\n",
-      "new": "                  signer_key=None)\n",
-      "k": "claims"
-    },
-    {
-      "name": "a claim is not anchored",
-      "file": "src/vibecheck/runs/claim.py",
-      "old": "    record[\"audit_anchors\"].append(writer.anchor(ts=at, node=\"claim_run\", zone=\"Z1\", reason=\"initiator_claim\",\n                                                 countersigner=countersigner))\n",
-      "new": "",
-      "k": "claims"
-    },
-    {
-      "name": "G0a passes whatever the signatures say",
-      "file": "src/vibecheck/gates/writer.py",
-      "old": "        \"outcome\": \"VERIFIED\" if verified else \"VERIFY_FAILED\",",
-      "new": "        \"outcome\": \"VERIFIED\",",
-      "k": "tampered"
-    },
-    {
-      "name": "G0a reports every signature as verified",
-      "file": "src/vibecheck/gates/writer.py",
-      "old": "    oks = [signature_ok(registry, payload, sig, signed_at) for sig in signatures]\n",
-      "new": "    oks = [True for sig in signatures]\n",
-      "k": "tampered"
-    },
-    {
-      "name": "a gate decision is not anchored",
-      "file": "src/vibecheck/gates/writer.py",
-      "old": "    record[\"audit_anchors\"].append(writer.anchor(ts=at, node=node, zone=\"Z1\", reason=\"gate_decision\",\n                                                 countersigner=countersigner, anchor_id=gid))\n",
-      "new": "",
-      "k": "g0a_verifies or g1_approves"
-    },
-    {
-      "name": "the run does not pin the approved invariants",
-      "file": "src/vibecheck/gates/writer.py",
-      "old": "    record[\"invariants_ref\"] = content_hash(doc)\n",
-      "new": "",
-      "k": "g1_approves"
-    },
-    {
-      "name": "G1 is decided without the approvers' signatures",
-      "file": "src/vibecheck/gates/writer.py",
-      "old": "    gate_record[\"signatures\"] = [crypto.sign_document(gate_record, a.person_id, a.key) for a in approvers]",
-      "new": "    gate_record[\"signatures\"] = []",
-      "k": "g1_approves"
-    },
-    {
-      "name": "#119: G1 approves its own record id again (the shallow approval hash)",
-      "file": "src/vibecheck/gates/writer.py",
-      "old": "\"sha256\": invariants_approval_hash(doc)}",
-      "new": "\"sha256\": approval_hash(doc)}",
-      "k": "g1_approves"
-    }
-  ]
+ "tests": "tests/test_gate_writer.py",
+ "mutations": [
+  {
+   "name": "a claim is written unsigned",
+   "file": "src/vibecheck/runs/claim.py",
+   "old": "{\"person_id\": person_id, \"role\": role}, signer_key=key)",
+   "new": "{\"person_id\": person_id, \"role\": role}, signer_key=None)",
+   "k": "claims"
+  },
+  {
+   "name": "a claim is not anchored",
+   "file": "src/vibecheck/runs/claim.py",
+   "old": "    note_anchor(record, writer.anchor_after([claim], ts=at, node=\"claim_run\", zone=\"Z1\", reason=\"initiator_claim\",\n                                            countersigner=countersigner))\n",
+   "new": "    [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in [claim]]\n",
+   "k": "claims"
+  },
+  {
+   "name": "G0a passes whatever the signatures say",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        \"outcome\": \"VERIFIED\" if verified else \"VERIFY_FAILED\",",
+   "new": "        \"outcome\": \"VERIFIED\",",
+   "k": "tampered"
+  },
+  {
+   "name": "G0a reports every signature as verified",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    oks = [signature_ok(registry, payload, sig, signed_at) for sig in signatures]\n",
+   "new": "    oks = [True for sig in signatures]\n",
+   "k": "tampered"
+  },
+  {
+   "name": "a gate decision is not anchored",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    note_anchor(record, writer.anchor_after([*before, decision], ts=at, node=node, zone=\"Z1\", reason=\"gate_decision\",\n                                            countersigner=countersigner, anchor_id=gid))\n",
+   "new": "    [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in [*before, decision]]\n",
+   "k": "g0a_verifies or g1_approves"
+  },
+  {
+   "name": "the run does not pin the approved invariants",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    record[\"invariants_ref\"] = content_hash(doc)\n",
+   "new": "",
+   "k": "g1_approves"
+  },
+  {
+   "name": "G1 is decided without the approvers' signatures",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    gate_record[\"signatures\"] = [crypto.sign_document(gate_record, a.person_id, a.key) for a in approvers]",
+   "new": "    gate_record[\"signatures\"] = []",
+   "k": "g1_approves"
+  },
+  {
+   "name": "#119: G1 approves its own record id again (the shallow approval hash)",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "\"sha256\": invariants_approval_hash(doc)}",
+   "new": "\"sha256\": approval_hash(doc)}",
+   "k": "g1_approves"
+  }
+ ]
 }

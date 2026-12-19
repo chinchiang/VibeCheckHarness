@@ -272,8 +272,10 @@ class RunLedger:
         detail: dict[str, Any] | None = None,
         *,
         node: str | None = None,
+        ts: str | None = None,
     ) -> bool:
-        """Append a schema-validated, hash-chained audit-event via AuditWriter, deduplicated by idempotency_key (#158)."""
+        """Append a schema-validated, hash-chained audit-event via AuditWriter, deduplicated by idempotency_key (#158).
+        `ts`: when it happened (default: now)."""
         schema_event, default_node = _AUDIT_EVENT_MAP.get(event_type, (event_type, "START"))
         resolved_node = node or default_node
         idempotency_key = self._normalize_audit_key(idempotency_key, resolved_node)
@@ -289,7 +291,7 @@ class RunLedger:
             return False
         self._audit_writer.append(
             schema_event,
-            ts=_now_iso(),
+            ts=ts or _now_iso(),
             actor={"kind": "system", "id": "run-controller"},
             node=resolved_node,
             zone="Z1",
@@ -330,13 +332,13 @@ class RunLedger:
         return status
 
     def status_change(self, to: str, *, ts: str, name: str, source: str | None = None,
-                      artifact_sha256: str | None = None) -> PendingEvent:
+                      artifact_sha256: str | None = None, node: str = "END") -> PendingEvent:
         """A run_status_changed to `to`, from `source` (default: where the log stands), not yet written."""
         payload: dict[str, Any] = {"from": source or self.audit_status(), "to": to}
         if artifact_sha256:
             payload["artifact_sha256"] = artifact_sha256
-        return PendingEvent("run_status_changed", ts, {"kind": "system", "id": "run-controller"}, "END", "Z1",
-                            f"{self.run_id}:END:{name}", payload)
+        return PendingEvent("run_status_changed", ts, {"kind": "system", "id": "run-controller"}, node, "Z1",
+                            f"{self.run_id}:{node}:{name}", payload)
 
     def close_audit(self, events: list[PendingEvent], *, ts: str, countersigner: AnchorCountersigner) -> dict[str, Any]:
         """The run's last lines: `events`, then the run_end anchor over them, written together or not at all."""
@@ -604,14 +606,8 @@ def _suspend_unclosed(ledger: RunLedger, cp: Checkpointer, state: RunState, pend
     suspended = _checkpoint_again(ledger, cp, state.model_copy(update={
         "status": "SUSPENDED", "pending_close": kept, "updated_at": _now_iso(),
         "abort_reason": f"{pending['reason']}; {why}" if pending.get("reason") else why}))
-    if isinstance(exc, AnchorRejected):
-        refusals = sum(1 for e in ledger.read_audit_events() if e.get("event_type") == "anchor_rejected")
-        ledger.append_audit("anchor_rejected", f"{state.run_id}:anchor_rejected:{exc.reason}:{refusals + 1}",
-                            {"reason": exc.reason, "detail": exc.detail})      # every refusal is one line
-    if ledger.audit_status() != "SUSPENDED":
-        turn = sum(1 for e in ledger.read_audit_events()
-                   if e.get("event_type") == "run_status_changed" and (e.get("payload") or {}).get("to") == "SUSPENDED") + 1
-        ledger.write_events([ledger.status_change("SUSPENDED", ts=_now_iso(), name=f"suspended:{turn}")])
+    _log_refusal(ledger, exc)
+    _logged_suspended(ledger)
     return suspended
 
 
@@ -631,18 +627,63 @@ def _checkpoint_again(ledger: RunLedger, cp: Checkpointer, state: RunState) -> R
     return state
 
 
-def _suspend_on_rejected_anchor(ledger: RunLedger, cp: Checkpointer, state: RunState,
-                                exc: AnchorRejected | Z3Unavailable) -> RunState:
-    """Z3 refused an anchor a node asked for (03 section 13), or could not be reached (08 section 6.1): the run is
-    SUSPENDED, in a checkpoint and in the run record alike. A refusal is in the log too; nothing was signed when Z3
-    could not be reached. #258, second part: every run anchors its run_created and its gates, so this is no longer
-    only a run with a B stage."""
-    suspended = _checkpoint_again(ledger, cp, state.model_copy(update={"status": "SUSPENDED", "updated_at": _now_iso()}))
+def _controller_node(ledger: RunLedger) -> str | None:
+    """The node of the run controller's lines (a suspension, a refusal of Z3, a resume) before the run's first VERIFIED
+    G0a: G0a, the node the run goes on at. Nothing but run_created, the claim and G0a happens before G0a verified the
+    engagement (the validator's E-GATE-ORDER). None: after it, each line has its own node."""
+    verified = any(e.get("event_type") == "gate_decision" and (e.get("payload") or {}).get("gate") == "G0a"
+                   and (e.get("payload") or {}).get("outcome") == "VERIFIED" for e in ledger.read_audit_events())
+    return None if verified else "G0a"
+
+
+def _log_refusal(ledger: RunLedger, exc: AnchorRejected | Z3Unavailable, at: str | None = None) -> None:
+    """A refusal of Z3 is a line of the log, every one of them (03 section 13); nothing was signed when Z3 could not be
+    reached, and there is nothing to write."""
     if isinstance(exc, AnchorRejected):
-        ledger.append_audit(
-            "anchor_rejected", f"{state.run_id}:anchor_rejected:{exc.reason}", {"reason": exc.reason, "detail": exc.detail}
-        )
+        refusals = sum(1 for e in ledger.read_audit_events() if e.get("event_type") == "anchor_rejected")
+        ledger.append_audit("anchor_rejected", f"{ledger.run_id}:anchor_rejected:{exc.reason}:{refusals + 1}",
+                            {"reason": exc.reason, "detail": exc.detail}, ts=at,
+                            node=_controller_node(ledger))
+
+
+def _logged_suspended(ledger: RunLedger, at: str | None = None) -> None:
+    """The run is SUSPENDED in its log: a status change, unless the log says so already (a resume that failed again)."""
+    if ledger.audit_status() != "SUSPENDED":
+        turn = sum(1 for e in ledger.read_audit_events()
+                   if e.get("event_type") == "run_status_changed" and (e.get("payload") or {}).get("to") == "SUSPENDED") + 1
+        ledger.write_events([ledger.status_change("SUSPENDED", ts=at or _now_iso(), name=f"suspended:{turn}",
+                                                  node=_controller_node(ledger) or "END")])
+
+
+def _suspend_on_rejected_anchor(ledger: RunLedger, cp: Checkpointer, state: RunState,
+                                exc: AnchorRejected | Z3Unavailable, at: str | None = None) -> RunState:
+    """Z3 refused an anchor a node asked for (03 section 13), or could not be reached (08 section 6.1), after the run's
+    first checkpoint: the run is SUSPENDED, in the checkpoint, the run record and the log alike (E-RUN-STATUS; #264).
+    The node wrote nothing: its events are written with their anchor or not at all. A signed `run resume` lets the run
+    go on, from G0a (resume_run)."""
+    why = f"anchor: {type(exc).__name__}: {exc}"
+    suspended = _checkpoint_again(ledger, cp, state.model_copy(update={
+        "status": "SUSPENDED", "abort_reason": why, "pending_interrupt": None, "updated_at": _now_iso()}))
+    _log_refusal(ledger, exc, at)
+    _logged_suspended(ledger, at)
     return suspended
+
+
+def _run_init_problem(events: list[dict[str, Any]], record: dict[str, Any], claimant: Approver | None) -> str | None:
+    """Why the audit log `events` is not one that run_init can go on with, or None: it is empty, or holds only what
+    run_init writes, each with its anchor (its run_created, for this commit and baseline, and the claim of `claimant`),
+    because Z3 failed on the next of them or the process died before the run's first checkpoint (#264)."""
+    created = {key: record[key] for key in ("run_kind", "trigger", "repo_commit", "baseline_run_id")}
+    for event in events:
+        kind, payload = event.get("event_type"), event.get("payload") or {}
+        if kind == "audit_anchor" and payload.get("reason") in ("run_created", "initiator_claim"):
+            continue
+        if kind == "run_created" and payload == created:
+            continue
+        if kind == "initiator_claim" and claimant is not None and (event.get("actor") or {}).get("id") == claimant.person_id:
+            continue
+        return f"its audit log has {kind} (seq {event.get('seq')}), which is not this run_init's"
+    return None
 
 
 def _state_of_run(ledger: RunLedger, cp: Checkpointer | None, *, write: bool = True) -> RunState | None:
@@ -730,14 +771,17 @@ def build_m1_graph(
         return at or _now_iso()
 
     def node_b_run_init(state: RunState, _resume: Any) -> RunState:
-        """run_created with its anchor, as `run init` writes it (runs.manifest.start_audit_log): the gates' anchors follow."""
+        """run_created with its anchor, as `run init` writes it (runs.manifest.start_audit_log), and the claim with its
+        anchor: the gates' anchors follow. The node runs again when it did not reach the run's first checkpoint (Z3
+        failed, or the process died): what it wrote with an anchor is not written again (#264)."""
         ledger = _ledger_of(state_dir, state)
         record = run_state_to_run_record(state)
-        if ledger.read_audit_events() or (claimant is None) is not lane_a:
-            # the node runs once (start_run): a log that is there already is another run's, or a process died here.
-            # Every run but a Lane A one is claimed by the person who started it; nobody claims a Lane A run
-            raise IntegrityError(f"run {state.run_id} has an audit log before its run_init, or is claimed by "
-                                 f"{claimant.person_id if claimant else 'nobody'}: start a new run")
+        problem = _run_init_problem(ledger.read_audit_events(), record, claimant)
+        if problem is not None or (claimant is None) is not lane_a:
+            # a log that holds more than run_init's own lines is another run's. Every run but a Lane A one is claimed by
+            # the person who started it; nobody claims a Lane A run
+            raise IntegrityError(f"run {state.run_id}: {problem or 'it is claimed by ' + (claimant.person_id if claimant else 'nobody')}"
+                                 ": start a new run")
         try:
             start_audit_log(ledger.writer, record, at=when(), countersigner=b_z3, allow_test_keys=allow_test_keys)
             if claimant is not None:
@@ -972,9 +1016,6 @@ def start_run(
         # decision of a run with a B stage is anchored (gates.writer): without Z3 the run could never be verified
         return refused(f"a run (plan {plan!r}) needs the anchor countersigner (--z3-key, --anchor-state): "
                        "it ends with its countersigned run_end anchor")
-    if (Path(state_dir) / "runs" / run_id).exists():
-        # its log begins with the anchored run_created (and the claim), written once (node run_init; #258)
-        return refused(f"run {run_id} exists: a run is started once (`run resume` goes on with it)")
     eng_doc = _load_yaml_file(engagement_path)
     if not isinstance(eng_doc, dict):
         return refused("engagement must be a YAML mapping")
@@ -1004,6 +1045,14 @@ def start_run(
     data_class: Literal["P", "C"] = "P" if record["data_class"] == "P" else "C"
 
     cp = checkpointer or default_sqlite_checkpointer(state_dir, encrypted=(data_class == "C"))
+    if (Path(state_dir) / "runs" / run_id).exists():
+        # a run is started once (`run resume` goes on with it), unless it did not reach its first checkpoint: then its
+        # log holds no more than what run_init writes with its anchors, and run_init runs again (#264)
+        existing = open_run_ledger(state_dir, run_id)
+        problem = ("it has a checkpoint" if cp.get_latest(run_id) is not None or existing is None
+                   else _run_init_problem(existing.read_audit_events(), record, claimant))
+        if problem is not None:
+            return refused(f"run {run_id} exists ({problem}): a run is started once (`run resume` goes on with it)")
     graph = build_m1_graph(
         state_dir=state_dir,
         engagement_path=engagement_path,
@@ -1035,8 +1084,13 @@ def start_run(
             on_checkpoint=ledger.write_snapshot,
         )
     except (AnchorRejected, Z3Unavailable) as exc:
+        if cp.get_latest(run_id) is None:
+            # run_init's anchor: the run has not started, and its log holds what was anchored, no more (#264)
+            return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=9, message=(
+                f"run {run_id} did not start: {type(exc).__name__}: {exc}; `run start` it again, with the same run id, "
+                "once the countersigner signs"))
         # from the last checkpoint, not from the initial state: the record keeps what the run had reached (#214)
-        suspended = _suspend_on_rejected_anchor(ledger, cp, _state_of_run(ledger, cp) or initial, exc)
+        suspended = _suspend_on_rejected_anchor(ledger, cp, _state_of_run(ledger, cp) or initial, exc, at)
         return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(exc), state=suspended.model_dump(mode="json"))
     except SignatureInvalid as exc:
         return RunOperationResult(ok=False, run_id=run_id, status="ABORTED", exit_code=4, message=str(exc))
@@ -1214,8 +1268,9 @@ def resume_run(
     """Resume an interrupted/crashed/suspended/stopped run from its last synced checkpoint.
 
     A run with a B stage needs `root` (what its configuration paths are relative to) and the countersigner. Waiting at
-    G1, it goes on with `invariants` (a path under `root`) and the `approvers`. SUSPENDED by G0b, it goes on with the
-    signature of its run_owner or an initiator (runs.resume.resume_suspended_run), and G0a and G0b are verified again."""
+    G1, it goes on with `invariants` (a path under `root`) and the `approvers`. SUSPENDED by G0b, or by an anchor Z3 did
+    not give a node (#264), it goes on with the signature of its run_owner or an initiator
+    (runs.resume.resume_suspended_run), and G0a (and G0b) are verified again."""
     ledger = open_run_ledger(state_dir, run_id, countersigner=countersigner)
     if ledger is None:
         return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=6, message=f"run {run_id!r} not found")
@@ -1302,32 +1357,38 @@ def resume_run(
             f"resuming run {run_id} needs --root (what its configuration paths are relative to): its gates are held "
             "by gates.writer"))
     events = ledger.read_audit_events()
-    if events and not any(e.get("event_type") == "audit_anchor" and (e.get("payload") or {}).get("reason") == "run_created"
-                          for e in events):
+    if "run_init" in snap.completed_nodes and not any(
+            e.get("event_type") == "audit_anchor" and (e.get("payload") or {}).get("reason") == "run_created" for e in events):
         # started on the graph before #258 (run_init wrote run_created with no anchor, nobody claimed the run, G0a had
-        # no gate record): that graph is gone and the run's log can never be verified. Or run_init did not finish: Z3
-        # did not anchor the run_created it had written, and run_init is not run twice. `run abort` ends either
-        why = ("was started on the graph before #258 (its run_created has no anchor)" if "run_init" in snap.completed_nodes
-               else "did not get past run_init (its run_created has no anchor)")
+        # no gate record): that graph is gone and the run's log can never be verified. `run abort` ends it. (A run whose
+        # run_init did not reach its first checkpoint has no checkpoint to resume from: `run start` runs it again, #264)
         return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3, message=(
-            f"run {run_id} {why}: it is not resumed; `run abort` ends it, and a new run starts on the gate path"))
+            f"run {run_id} was started on the graph before #258 (its run_created has no anchor): it is not resumed; "
+            "`run abort` ends it, and a new run starts on the gate path"))
     b_stage = has_b_stage(snap.base_record)
     command = Command(resume={"invariants": invariants, "approvers": list(approvers or [])})
-    if b_stage:
-        if snap.pending_interrupt is not None and snap.pending_interrupt.kind == "suspended_wait":
-            resumer = _resumer_of(snap, signer_id, signer_key_path)
-            if resumer is None:
-                return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=5, message=(
-                    f"resuming SUSPENDED run {run_id} requires the signature of its run_owner or an initiator (03 section 5.6)"))
-            record = run_state_to_run_record(snap)
-            record["status"] = "SUSPENDED"          # what the log says; a process that died at the wait left WAITING_GATE
-            try:
-                resume_suspended_run(Path(root), ledger.writer, record, person_id=resumer.signer_id, key=resumer.key,
-                                     at=at or _now_iso(), countersigner=countersigner, allow_test_keys=allow_test_keys)
-            except ValueError as exc:
-                return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=5, message=str(exc))
-            snap = _checkpoint_again(ledger, cp, _with_record(snap, record).model_copy(update={"pending_interrupt": None}))
-            command = Command(goto="G0a_engagement_check")       # every resume verifies the engagement, then the ROE, again
+    if snap.status == "SUSPENDED" or (snap.pending_interrupt is not None and snap.pending_interrupt.kind == "suspended_wait"):
+        # SUSPENDED by G0b, or by an anchor Z3 did not give a node (#264): leaving SUSPENDED takes a signed run_resume
+        resumer = _resumer_of(snap, signer_id, signer_key_path)
+        if resumer is None:
+            return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=5, message=(
+                f"resuming SUSPENDED run {run_id} requires the signature of its run_owner or an initiator (03 section 5.6)"))
+        _logged_suspended(ledger, at)   # a process that died between the checkpoint and the log line of its suspension
+        record = run_state_to_run_record(snap)
+        record["status"] = "SUSPENDED"          # what the log says; a process that died at the wait left WAITING_GATE
+        try:
+            resume_suspended_run(Path(root), ledger.writer, record, person_id=resumer.signer_id, key=resumer.key,
+                                 at=at or _now_iso(), countersigner=countersigner,
+                                 allow_test_keys=allow_test_keys, node=_controller_node(ledger) or "resume")
+        except ValueError as exc:
+            return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=5, message=str(exc))
+        except (AnchorRejected, Z3Unavailable) as exc:
+            # nothing of the resume is written (its lines go with their anchor): the run is SUSPENDED as it was
+            _log_refusal(ledger, exc, at)
+            return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(exc),
+                                      state=snap.model_dump(mode="json"))
+        snap = _checkpoint_again(ledger, cp, _with_record(snap, record).model_copy(update={"pending_interrupt": None}))
+        command = Command(goto="G0a_engagement_check")       # every resume verifies the engagement (and the ROE) again
     graph = build_m1_graph(
         state_dir=state_dir,
         engagement_path=engagement_path,
@@ -1354,7 +1415,7 @@ def resume_run(
         )
     except (AnchorRejected, Z3Unavailable) as exc:
         # a node's anchor (G0a and G1 of every run, #258): as in start_run, from the last checkpoint
-        suspended = _suspend_on_rejected_anchor(ledger, cp, _state_of_run(ledger, cp) or snap, exc)
+        suspended = _suspend_on_rejected_anchor(ledger, cp, _state_of_run(ledger, cp) or snap, exc, at)
         return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(exc),
                                   state=suspended.model_dump(mode="json"))
     except SignatureInvalid as exc:

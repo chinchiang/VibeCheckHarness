@@ -259,7 +259,8 @@ def test_a_state_file_signed_with_another_key_suspends_the_run_started_from_the_
     except Z3Unavailable:
         pytest.fail("run start raised Z3Unavailable")
     # #258, second part: the first anchor the run asks for is that of its run_created, in run_init; Z3Unavailable there
-    # left start_run with the exception (the command with a traceback)
-    assert (code, printed.get("status")) == (9, "SUSPENDED")
-    assert [event["event_type"] for event in events(tmp_path)] == ["run_created"]      # nothing was anchored
+    # left start_run with the exception (the command with a traceback). #264: run_created is written with its anchor or
+    # not at all: the run did not start (no status), and its log is empty
+    assert (code, printed.get("status")) == (9, None)
+    assert events(tmp_path) == []
     assert run_end_anchors(tmp_path) == []

@@ -25,15 +25,15 @@
   {
    "name": "run_init takes a white_box run nobody claims",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "if ledger.read_audit_events() or (claimant is None) is not lane_a:",
-   "new": "if ledger.read_audit_events() or (claimant is not None and lane_a):",
+   "old": "if problem is not None or (claimant is None) is not lane_a:",
+   "new": "if problem is not None or (claimant is not None and lane_a):",
    "k": "nobody_claims"
   },
   {
    "name": "run_init takes a claimed Lane A run",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "if ledger.read_audit_events() or (claimant is None) is not lane_a:",
-   "new": "if ledger.read_audit_events() or (claimant is None and not lane_a):",
+   "old": "if problem is not None or (claimant is None) is not lane_a:",
+   "new": "if problem is not None or (claimant is None and not lane_a):",
    "k": "nobody_claims"
   },
   {
@@ -60,22 +60,15 @@
   {
    "name": "a run started on the graph before is resumed",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "    if events and not any(e.get(\"event_type\") == \"audit_anchor\"",
-   "new": "    if False and not any(e.get(\"event_type\") == \"audit_anchor\"",
+   "old": "    if \"run_init\" in snap.completed_nodes and not any(",
+   "new": "    if False and not any(",
    "k": "graph_before"
-  },
-  {
-   "name": "a run that did not get past run_init is taken for one of the graph before",
-   "file": "src/vibecheck/graph/runner.py",
-   "old": "why = (\"was started on the graph before #258 (its run_created has no anchor)\" if \"run_init\" in snap.completed_nodes",
-   "new": "why = (\"was started on the graph before #258 (its run_created has no anchor)\" if True",
-   "k": "did_not_anchor"
   },
   {
    "name": "Z3Unavailable in a node leaves start_run with the exception",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "    except (AnchorRejected, Z3Unavailable) as exc:\n        # from the last checkpoint, not from the initial state",
-   "new": "    except AnchorRejected as exc:\n        # from the last checkpoint, not from the initial state",
+   "old": "    except (AnchorRejected, Z3Unavailable) as exc:\n        if cp.get_latest(run_id) is None:",
+   "new": "    except AnchorRejected as exc:\n        if cp.get_latest(run_id) is None:",
    "k": "did_not_anchor"
   },
   {

@@ -16,11 +16,11 @@ from typing import Any
 from urllib.parse import quote
 
 from .. import __version__
-from ..audit import AnchorCountersigner, AuditWriter
+from ..audit import AnchorCountersigner, AuditWriter, PendingEvent
 from ..keys import yamlstrict
 from ..keys.canonical import content_hash, sha256_ref
 from ..models import validate_record
-from .manifest import config_dir_of, config_path
+from .manifest import config_dir_of, config_path, note_anchor
 
 RUN_CONTROLLER = {"kind": "system", "id": "run-controller"}
 SARIF_SCHEMA_URI = "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json"
@@ -250,15 +250,14 @@ def publish_w5_report(
     validate_record("report-manifest", manifest)
     manifest_sha = content_hash(manifest)
 
-    writer.append("report_published", ts=at, actor=RUN_CONTROLLER, node="W5", zone="Z1",
-                  idempotency_key=f"{rid}:W5:report_published:{report_id}",
-                  payload={"report_id": report_id, "report_manifest_sha256": manifest_sha})
     terminal = "COMPLETED_WITH_GAPS" if record.get("gaps") else "COMPLETED"
-    writer.append("run_status_changed", ts=at, actor=RUN_CONTROLLER, node="END", zone="Z1",
-                  idempotency_key=f"{rid}:END:run_status_changed:1",
-                  payload={"from": record["status"], "to": terminal})
-    anchor = writer.anchor(ts=at, node="END", zone="Z1", reason="run_end", countersigner=countersigner)
-    record["audit_anchors"].append(anchor)
+    # the run's end and its anchor are written together or not at all (docs/08 section 11.19, #264)
+    events = [PendingEvent("report_published", at, RUN_CONTROLLER, "W5", "Z1", f"{rid}:W5:report_published:{report_id}",
+                           {"report_id": report_id, "report_manifest_sha256": manifest_sha}),
+              PendingEvent("run_status_changed", at, RUN_CONTROLLER, "END", "Z1", f"{rid}:END:run_status_changed:1",
+                           {"from": record["status"], "to": terminal})]
+    note_anchor(record, writer.anchor_after(events, ts=at, node="END", zone="Z1", reason="run_end",
+                                            countersigner=countersigner))
     record["w_sarif_ref"] = sarif_sha
     record["whitebox_report_ref"] = wb_sha
     record["report_manifest_ref"] = manifest_sha

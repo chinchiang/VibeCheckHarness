@@ -13,11 +13,11 @@ from pathlib import Path
 from typing import Any
 
 from ..aggregator import RULE_VERSION, Inputs, adjudicate
-from ..audit import AnchorCountersigner, AuditWriter
+from ..audit import AnchorCountersigner, AuditWriter, PendingEvent
 from ..keys import yamlstrict
 from ..keys.canonical import content_hash
 from ..models import validate_record
-from .manifest import config_dir_of, config_path
+from .manifest import config_dir_of, config_path, note_anchor
 
 AGGREGATOR_ACTOR = {"kind": "system", "id": "aggregator"}
 
@@ -119,6 +119,7 @@ def adjudicate_w3_tool_only(root: Path, writer: AuditWriter, record: dict[str, A
     diversity_degraded = (not lane_a) and (not no_eligible)
 
     verdicts: list[dict[str, Any]] = []
+    events: list[PendingEvent] = []
     for cluster in clusters:
         if cluster.get("origin") != "tool_only":
             raise ValueError(f"cluster {cluster.get('cluster_id')!r} has origin {cluster.get('origin')!r}, expected 'tool_only'")
@@ -177,12 +178,12 @@ def adjudicate_w3_tool_only(root: Path, writer: AuditWriter, record: dict[str, A
         }
         validate_record("verdict", verdict)
         verdict_sha = content_hash(verdict)
-        writer.append("verdict_changed", ts=at, actor=AGGREGATOR_ACTOR, node="W3", zone="Z1",
-                      idempotency_key=f"{rid}:W3:verdict_changed:{vid}",
-                      payload={"verdict_id": vid, "status": outcome.status, "verdict_sha256": verdict_sha})
-        record["verdicts"].append(vid)
+        events.append(PendingEvent("verdict_changed", at, AGGREGATOR_ACTOR, "W3", "Z1", f"{rid}:W3:verdict_changed:{vid}",
+                                   {"verdict_id": vid, "status": outcome.status, "verdict_sha256": verdict_sha}))
         verdicts.append(verdict)
 
-    anchor = writer.anchor(ts=at, node="W3", zone="Z1", reason="w3_verdicts", countersigner=countersigner)
-    record["audit_anchors"].append(anchor)
+    # the verdicts and their anchor are written together or not at all, and only then does the record name them (#264)
+    note_anchor(record, writer.anchor_after(events, ts=at, node="W3", zone="Z1", reason="w3_verdicts",
+                                            countersigner=countersigner))
+    record["verdicts"].extend(v["verdict_id"] for v in verdicts if v["verdict_id"] not in record["verdicts"])
     return verdicts

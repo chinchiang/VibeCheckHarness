@@ -88,8 +88,8 @@
   {
    "name": "Z3Unavailable in run_init leaves `run start` with the exception",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "    except (AnchorRejected, Z3Unavailable) as exc:\n        # from the last checkpoint, not from the initial state",
-   "new": "    except AnchorRejected as exc:\n        # from the last checkpoint, not from the initial state",
+   "old": "    except (AnchorRejected, Z3Unavailable) as exc:\n        if cp.get_latest(run_id) is None:",
+   "new": "    except AnchorRejected as exc:\n        if cp.get_latest(run_id) is None:",
    "k": "state_file_signed"
   }
  ]

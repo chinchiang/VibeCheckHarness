@@ -172,29 +172,29 @@
   {
    "name": "suspended run resumed without a signature",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "            if resumer is None:\n                return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=5, message=(\n                    f\"resuming SUSPENDED run {run_id} requires the signature of its run_owner or an initiator (03 section 5.6)\"))\n            record = run_state_to_run_record(snap)",
-   "new": "            if resumer is None:\n                resumer = _Resumer(\"alice\", crypto.load_private_pem(Path(\"tests/fixtures/TEST_ONLY_private_keys/alice.TEST_ONLY.pem\")))\n            record = run_state_to_run_record(snap)",
+   "old": "        if resumer is None:\n            return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=5, message=(\n                f\"resuming SUSPENDED run {run_id} requires the signature of its run_owner or an initiator (03 section 5.6)\"))\n        _logged_suspended(",
+   "new": "        if resumer is None:\n            resumer = _Resumer(\"alice\", crypto.load_private_pem(Path(\"tests/fixtures/TEST_ONLY_private_keys/alice.TEST_ONLY.pem\")))\n        _logged_suspended(",
    "k": "with_a_signature_only"
   },
   {
    "name": "resume does not verify G0a again",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "            command = Command(goto=\"G0a_engagement_check\")",
-   "new": "            command = Command(goto=\"G0b_roe_check\")",
+   "old": "        command = Command(goto=\"G0a_engagement_check\")",
+   "new": "        command = Command(goto=\"G0b_roe_check\" if b_stage else \"m1_finish\")",
    "k": "verifies_g0a_and_g0b_again"
   },
   {
    "name": "resume after the engagement ended reported as 4",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "            except ValueError as exc:\n                return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=5, message=str(exc))",
-   "new": "            except ValueError as exc:\n                return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=4, message=str(exc))",
+   "old": "        except ValueError as exc:\n            return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=5, message=str(exc))",
+   "new": "        except ValueError as exc:\n            return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=4, message=str(exc))",
    "k": "after_the_engagement_ended"
   },
   {
    "name": "died at the wait resumed as a gate",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "            record[\"status\"] = \"SUSPENDED\"          # what the log says",
-   "new": "            pass          # what the log says",
+   "old": "        record[\"status\"] = \"SUSPENDED\"          # what the log says",
+   "new": "        pass          # what the log says",
    "k": "died_at_the_wait"
   },
   {

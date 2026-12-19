@@ -206,14 +206,21 @@ def run_to_g1(root, monkeypatch, *, die_at=None):
     """START, the claim, G0a and G1 with the same inputs every time (times and record ids); the countersigner numbers
     the anchors from its state file, which a second call finds as the first one left it."""
     run = Run(root)
-    append = run.writer.append
+    append, anchor_after = run.writer.append, run.writer.anchor_after
 
     def maybe_die(event_type, **fields):
         if event_type == die_at:
             raise Crash()
         return append(event_type, **fields)
 
+    def maybe_die_with_the_anchor(events, **fields):
+        # an event written with its anchor (#264) dies before the one write of both
+        if die_at in [e.event_type for e in events]:
+            raise Crash()
+        return anchor_after(events, **fields)
+
     monkeypatch.setattr(run.writer, "append", maybe_die)
+    monkeypatch.setattr(run.writer, "anchor_after", maybe_die_with_the_anchor)
     run.claim()
     run.g0a()
     run.g1()

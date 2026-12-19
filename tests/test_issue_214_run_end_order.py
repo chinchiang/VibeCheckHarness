@@ -52,14 +52,23 @@ def arguments(state_dir: Path) -> dict[str, Any]:
             "allow_test_keys": True, "at": AT}
 
 
+def crashed(call: Any) -> Any:
+    """What `call` returns; an exception is a failed test, not a crash (a mutation that breaks the log is caught by an
+    assertion: tools/mutation_check.py)."""
+    try:
+        return call()
+    except Exception as error:  # noqa: BLE001 - which one it is, is the failure message
+        pytest.fail(f"the run raised {error!r}")
+
+
 def start(state_dir: Path, **more: Any) -> Any:
     """With the anchor countersigner unless the test gives another one (#258: every run is started with one)."""
-    return start_run(**{**arguments(state_dir), "root": ROOT, "repo_path": state_dir, "repo_commit": "a" * 40, **SIGNED,
-                        "countersigner": z3(state_dir), **more})
+    return crashed(lambda: start_run(**{**arguments(state_dir), "root": ROOT, "repo_path": state_dir, "repo_commit": "a" * 40,
+                                        **SIGNED, "countersigner": z3(state_dir), **more}))
 
 
 def resume(state_dir: Path, **more: Any) -> Any:
-    return resume_run(**{**arguments(state_dir), "root": ROOT, **more})
+    return crashed(lambda: resume_run(**{**arguments(state_dir), "root": ROOT, **more}))
 
 
 def abort(state_dir: Path, **more: Any) -> Any:

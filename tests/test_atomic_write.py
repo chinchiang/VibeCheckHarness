@@ -71,14 +71,15 @@ def test_g1_signs_off_the_invariants_before_its_decision_is_anchored(tmp_path, m
     run = Run(fresh_engagement(tmp_path))
     run.claim()
     run.g0a()
-    append = run.writer.append
+    anchor_after = run.writer.anchor_after
 
-    def die_at_the_decision(event_type, **fields):
-        if event_type == "gate_decision":
+    def die_at_the_decision(events, **fields):
+        # the decision is written with its anchor, in one write (#264): the process dies before that write
+        if "gate_decision" in [e.event_type for e in events]:
             raise Crash()
-        return append(event_type, **fields)
+        return anchor_after(events, **fields)
 
-    monkeypatch.setattr(run.writer, "append", die_at_the_decision)
+    monkeypatch.setattr(run.writer, "anchor_after", die_at_the_decision)
     with pytest.raises(Crash):
         run.g1()
 

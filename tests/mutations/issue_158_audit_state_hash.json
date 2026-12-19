@@ -11,8 +11,8 @@
   {
    "name": "#158 #2: RunLedger.append_audit skips AuditWriter call",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "        self._audit_writer.append(\n            schema_event,\n            ts=_now_iso(),",
-   "new": "        if False:\n            self._audit_writer.append(\n            schema_event,\n            ts=_now_iso(),",
+   "old": "        self._audit_writer.append(\n            schema_event,\n            ts=ts or _now_iso(),",
+   "new": "        if False:\n            self._audit_writer.append(\n            schema_event,\n            ts=ts or _now_iso(),",
    "k": "issue_158_item2_run_ledger_produces_verifiable_audit"
   },
   {

@@ -81,8 +81,8 @@
   {
    "name": "run_resume by the system",
    "file": "src/vibecheck/runs/resume.py",
-   "old": "PendingEvent(\"run_resume\", at, {\"kind\": \"human\", \"id\": person_id}, \"resume\"",
-   "new": "PendingEvent(\"run_resume\", at, {\"kind\": \"system\", \"id\": person_id}, \"resume\"",
+   "old": "PendingEvent(\"run_resume\", at, {\"kind\": \"human\", \"id\": person_id}, node",
+   "new": "PendingEvent(\"run_resume\", at, {\"kind\": \"system\", \"id\": person_id}, node",
    "k": "resumed_and_verified"
   },
   {
@@ -109,14 +109,14 @@
   {
    "name": "anchor not kept in the record",
    "file": "src/vibecheck/runs/resume.py",
-   "old": "    record[\"audit_anchors\"].append(writer.anchor_after(",
-   "new": "    list(writer.anchor_after(",
+   "old": "    note_anchor(record, writer.anchor_after(events, ts=at, node=node, zone=\"Z1\", reason=\"run_resume\",",
+   "new": "    list(writer.anchor_after(events, ts=at, node=node, zone=\"Z1\", reason=\"run_resume\",",
    "k": "resumed_and_verified"
   },
   {
    "name": "anchor at another node",
    "file": "src/vibecheck/runs/resume.py",
-   "old": "ts=at, node=\"resume\", zone=\"Z1\", reason=\"run_resume\"",
+   "old": "ts=at, node=node, zone=\"Z1\", reason=\"run_resume\"",
    "new": "ts=at, node=\"END\", zone=\"Z1\", reason=\"run_resume\"",
    "k": "resumed_and_verified"
   },
@@ -130,8 +130,8 @@
   {
    "name": "every resume shares one key",
    "file": "src/vibecheck/runs/resume.py",
-   "old": "f\"{rid}:resume:run_resume:{nth}\"",
-   "new": "f\"{rid}:resume:run_resume:1\"",
+   "old": "f\"{rid}:{node}:run_resume:{nth}\"",
+   "new": "f\"{rid}:{node}:run_resume:1\"",
    "k": "own_resume"
   },
   {

@@ -198,19 +198,19 @@ class NoRunCreatedAnchor:
         raise Z3Unavailable("the countersigner cannot be reached (test)")
 
 
-def test_a_run_whose_run_created_z3_did_not_anchor_is_suspended_and_is_not_resumed(tmp_path):
-    """Before: Z3Unavailable in run_init left start_run (and `run start`) with the exception. The run is SUSPENDED (08
-    section 6.1, exit 9); run_init, which wrote run_created, is not run twice, so a resume refuses it (exit 3) as a run
-    that did not get past run_init, and writes nothing. `run abort` ends it."""
+def test_a_run_whose_run_created_z3_did_not_anchor_did_not_start_and_is_started_again(tmp_path):
+    """Before #258's second part: Z3Unavailable in run_init left start_run with the exception. #258: the run was
+    SUSPENDED with an unanchored run_created in its log, and could only be aborted. #264: run_created is written with
+    its anchor or not at all, so the run did not start (exit 9, nothing in the log), and `run start` with the same run
+    id starts it once Z3 signs; a resume has no checkpoint to go on from (exit 8) and writes nothing."""
     graph = lane_a_graph(tmp_path)
     try:
         result = graph.start(**LANE_A, countersigner=NoRunCreatedAnchor())
     except Z3Unavailable:
         pytest.fail("start_run raised Z3Unavailable")
-    assert outcome(result) == (False, "SUSPENDED", 9)
-    assert [e["event_type"] for e in graph.events()] == ["run_created"]
-    before = (graph.run_dir / "audit.jsonl").read_bytes()
+    assert outcome(result) == (False, None, 9)
+    assert graph.events() == []
     resumed = graph.resume(EVENING_G1, signer_id="alice", signer_key_path=KEYS / "alice.TEST_ONLY.pem")
-    assert outcome(resumed) == (False, "SUSPENDED", 3)
-    assert "did not get past run_init" in resumed.message
-    assert (graph.run_dir / "audit.jsonl").read_bytes() == before
+    assert outcome(resumed)[2] == 8 and graph.events() == []
+    assert outcome(graph.start(**LANE_A)) == (True, "COMPLETED", 0)
+    assert graph.errors() == []
