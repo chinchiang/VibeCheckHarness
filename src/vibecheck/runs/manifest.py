@@ -15,7 +15,7 @@ from typing import Any
 
 
 from ..aggregator.rules import RULE_VERSION
-from ..audit import AnchorCountersigner, AuditWriter
+from ..audit import AnchorCountersigner, AuditWriter, PendingEvent
 from ..keys import yamlstrict
 from ..keys.canonical import content_hash
 from ..keys.registry import test_only_private_name
@@ -144,7 +144,8 @@ def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, plan: s
 
 def start_audit_log(writer: AuditWriter, record: dict[str, Any], *, at: str, countersigner: AnchorCountersigner,
                     allow_test_keys: bool = False) -> None:
-    """Write run_created (it pins the commit and the baseline, E-RUN-COMMIT) and anchor it; the run record names the anchor."""
+    """Write run_created (it pins the commit and the baseline, E-RUN-COMMIT) together with its anchor, or nothing if the
+    countersigner fails (#264); the run record names the anchor."""
     if not allow_test_keys:
         z3_key = getattr(countersigner, "key", None)
         if z3_key is not None:
@@ -152,12 +153,18 @@ def start_audit_log(writer: AuditWriter, record: dict[str, Any], *, at: str, cou
             if name is not None:
                 raise ValueError(f"z3_key is the published TEST ONLY key {name!r}: it proves nothing (allow_test_keys is for tests)")
     rid = record["run_id"]
-    writer.append("run_created", ts=at, actor={"kind": "system", "id": "run-controller"}, node="START", zone="Z1",
-                  idempotency_key=f"{rid}:START:run_created:1",
-                  payload={"run_kind": record["run_kind"], "trigger": record["trigger"], "repo_commit": record["repo_commit"],
-                           "baseline_run_id": record["baseline_run_id"]})
-    record["audit_anchors"].append(writer.anchor(ts=at, node="START", zone="Z1", reason="run_created",
-                                                 countersigner=countersigner))
+    created = PendingEvent("run_created", at, {"kind": "system", "id": "run-controller"}, "START", "Z1",
+                           f"{rid}:START:run_created:1",
+                           {"run_kind": record["run_kind"], "trigger": record["trigger"], "repo_commit": record["repo_commit"],
+                            "baseline_run_id": record["baseline_run_id"]})
+    note_anchor(record, writer.anchor_after([created], ts=at, node="START", zone="Z1", reason="run_created",
+                                            countersigner=countersigner))
+
+
+def note_anchor(record: dict[str, Any], anchor: dict[str, Any]) -> None:
+    """Name `anchor` in the run record's audit_anchors, once: a node that runs again gets the anchor it wrote before."""
+    if anchor not in record["audit_anchors"]:
+        record["audit_anchors"].append(anchor)
 
 
 def write_run(path: Path, record: dict[str, Any]) -> None:

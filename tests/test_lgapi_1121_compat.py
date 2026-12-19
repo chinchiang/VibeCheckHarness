@@ -600,9 +600,11 @@ def test_a_run_killed_at_any_checkpoint_resumes_to_the_same_result(store, tmp_pa
     assert record_hash(tmp_path, run_id) == store.open().get_latest(run_id).state_sha256
 
 
-def test_a_run_killed_before_its_first_checkpoint_cannot_be_resumed(store, tmp_path):
+def test_a_run_killed_before_its_first_checkpoint_cannot_be_resumed_and_is_started_again(store, tmp_path):
     """Nothing durable says how far the run got, and run.json alone is not an authority to start from (N-24: a run
-    starts with its initiator's signature): resume refuses, and nothing after run_init runs."""
+    starts with its initiator's signature): resume refuses, and nothing after run_init runs. #264: its log holds only
+    what run_init writes with its anchors, so `run start` with the same run id runs run_init again (writing nothing it
+    wrote already) and the run goes on to the result of a run nothing killed."""
     run_id = store.thread("run-kill-first")
     effects = killed_run(store, tmp_path, run_id, "run_init", "before")
     assert store.open().get_latest(run_id) is None
@@ -612,6 +614,11 @@ def test_a_run_killed_before_its_first_checkpoint_cannot_be_resumed(store, tmp_p
     assert (resumed.ok, resumed.exit_code) == (False, 8)
     assert not effects.exists()
     assert audit_types(tmp_path, run_id) == ["run_created", "audit_anchor"]
+
+    again = start(tmp_path, run_id, checkpointer=store.open())
+    assert (again.ok, again.status) == (True, "COMPLETED"), again.message
+    assert audit_types(tmp_path, run_id) == LOG
+    assert again.state["final_artifact_hash"] == uninterrupted_artifact(tmp_path, run_id)
 
 
 def test_a_run_killed_between_its_g0a_decision_and_the_checkpoint_of_it_is_not_decided_again(store, tmp_path):

@@ -16,7 +16,7 @@ from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from .audit import AnchorCountersigner, AuditWriter
+from .audit import AnchorCountersigner, AuditWriter, PendingEvent
 from .keys import crypto, jsonstrict, yamlstrict
 from .keys.canonical import signing_payload
 from .keys.registry import by_fingerprint, parse_dt, registry_problems, signature_ok, test_only_private_name
@@ -475,26 +475,16 @@ def expire_resumable_run(
         )
 
     rid = str(record["run_id"])
-    writer.append(
-        "resume_expired",
-        ts=at,
-        actor={"kind": "system", "id": "run-controller"},
-        node="START",
-        zone="Z1",
-        idempotency_key=f"{rid}:START:resume_expired:1",
-        payload={"from_status": prev_status, "engagement_not_after": not_after_raw, "reason": reason},
-    )
-    writer.append(
-        "run_status_changed",
-        ts=at,
-        actor={"kind": "system", "id": "run-controller"},
-        node="START",
-        zone="Z1",
-        idempotency_key=f"{rid}:START:run_status_changed:expired",
-        payload={"from": prev_status, "to": "COMPLETED_WITH_GAPS", "reason": reason},
-    )
-    anchor = writer.anchor(ts=at, node="START", zone="Z1", reason="run_end", countersigner=countersigner)
-    record.setdefault("audit_anchors", []).append(anchor)
+    controller = {"kind": "system", "id": "run-controller"}
+    # the run's end and its anchor are written together or not at all (docs/08 section 11.19, #264)
+    ending = [PendingEvent("resume_expired", at, controller, "START", "Z1", f"{rid}:START:resume_expired:1",
+                           {"from_status": prev_status, "engagement_not_after": not_after_raw, "reason": reason}),
+              PendingEvent("run_status_changed", at, controller, "START", "Z1", f"{rid}:START:run_status_changed:expired",
+                           {"from": prev_status, "to": "COMPLETED_WITH_GAPS", "reason": reason})]
+    anchor = writer.anchor_after(ending, ts=at, node="START", zone="Z1", reason="run_end", countersigner=countersigner)
+    anchors = record.setdefault("audit_anchors", [])
+    if anchor not in anchors:
+        anchors.append(anchor)
 
     record["status"] = "COMPLETED_WITH_GAPS"
     record["status_reason"] = reason

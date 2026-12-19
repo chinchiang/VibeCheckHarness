@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from ..audit import AnchorCountersigner, AuditWriter
+from ..audit import AnchorCountersigner, AuditWriter, PendingEvent
 from ..keys.canonical import content_hash
 from ..models import validate_record
+from .manifest import note_anchor
 
 W0_ACTOR = {"kind": "system", "id": "run-controller"}
 
@@ -43,17 +44,15 @@ def record_w0(writer: AuditWriter, record: dict[str, Any], result: W0Output, *, 
     validate_record("inventory", inventory)
     inv_hash = content_hash(inventory)
 
-    writer.append("redaction_map_created", ts=at, actor=W0_ACTOR, node="W0", zone="Z2",
-                  idempotency_key=f"{rid}:W0:redaction_map_created:1",
-                  payload={"entries": len(redaction_map["entries"])})
-    writer.append("artifact_stored", ts=at, actor=W0_ACTOR, node="W0", zone="Z1",
-                  idempotency_key=f"{rid}:W0:artifact_stored:1",
-                  payload={"artifact": "inventory", "sha256": inv_hash})
-    writer.append("artifact_stored", ts=at, actor=W0_ACTOR, node="W0", zone="Z1",
-                  idempotency_key=f"{rid}:W0:artifact_stored:2",
-                  payload={"artifact": "redaction-map", "sha256": rm_hash})
-    anchor = writer.anchor(ts=at, node="W0", zone="Z1", reason="w0_artifacts", countersigner=countersigner)
-    record["audit_anchors"].append(anchor)
+    # the events and their anchor are written together or not at all (#264)
+    events = [PendingEvent("redaction_map_created", at, W0_ACTOR, "W0", "Z2", f"{rid}:W0:redaction_map_created:1",
+                           {"entries": len(redaction_map["entries"])}),
+              PendingEvent("artifact_stored", at, W0_ACTOR, "W0", "Z1", f"{rid}:W0:artifact_stored:1",
+                           {"artifact": "inventory", "sha256": inv_hash}),
+              PendingEvent("artifact_stored", at, W0_ACTOR, "W0", "Z1", f"{rid}:W0:artifact_stored:2",
+                           {"artifact": "redaction-map", "sha256": rm_hash})]
+    note_anchor(record, writer.anchor_after(events, ts=at, node="W0", zone="Z1", reason="w0_artifacts",
+                                            countersigner=countersigner))
     record["inventory_ref"] = inv_hash
     record["redaction_map_ref"] = rm_hash
     record["sbom_ref"] = inventory.get("sbom_ref")

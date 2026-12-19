@@ -4,6 +4,31 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：事件與它的 Z3 錨點一起寫入（2026-12-19，#264）
+
+- **問題**：好幾處先 `append` 事件、再請 Z3 副署錨點，兩步不是原子的：
+  - 涉及的事件：`run_created`、`initiator_claim`、關卡決定與其驗證事件、G0b 結束 run 的狀態變更，以及 W0、W1、W3、W5、`run whitebox` 的 W1 零結果、`run expire`。
+  - Z3 拒簽或無法使用時，事件留在稽核紀錄中，沒有錨點涵蓋（違反 08 §11.19），run 紀錄也不知道它們。
+  - 圖的 run 因此無法繼續：`run_init` 不重跑（resume 結束碼 3），已寫入的關卡決定不重新決定（結束碼 8），只能 `run abort`。
+- **修正**：
+  - 以上各處都改用 `AuditWriter.anchor_after`：簽成功才與錨點一次寫入，否則什麼都不寫；run 紀錄只在寫成之後才記下錨點、關卡、發起者、工具版本與裁決。
+  - `PendingEvent` 新增 `payload_refs`（W1 需要）。寫出的行與原本逐字相同。
+  - 同一步重跑時，已寫入的錨點不重複記入 run 紀錄。
+- **圖的 run 在 Z3 失敗後能繼續**：
+  - **在第一個 checkpoint 之前失敗**：結束碼 9、`status` 為 `null`，以同一個 run id 再 `run start`。`run_init` 只在稽核紀錄只有它自己的行時重跑：同一個 commit 的 `run_created`、同一個發起人的聲明，各自連同錨點；否則結束碼 3。程序在第一個 checkpoint 之前被終止的 run 也能這樣接回。
+  - **之後失敗**：run `SUSPENDED`，稽核紀錄也寫入狀態變更（原本只改 checkpoint）。簽章的 `run resume` 寫 `run_resume`，回到 G0a 重驗，再繼續。原本只有 G0b 的 `suspended_wait` 走這條路。
+  - **調整一**：第一個 `VERIFIED` G0a 之前的暫停、拒簽與續跑記在節點 `G0a`（`E-GATE-ORDER`）。
+  - **調整二**：關卡紀錄依開啟時間插入 `gate_records`（`E-RUN-GATES`）。
+  - 續跑的錨點寫不成時，結束碼 9，什麼都不寫（原本帶著例外結束）。
+- **剩下的限制**（08 §3）：
+  - Z3 簽了但回應遺失：重送時以 `counter_regression` 被拒。
+  - G0b 結束 run 時，決定與狀態變更是兩次寫入。
+- **測試**：
+  - 新增 `tests/test_atomic_anchor.py`（40）。
+  - 更新 `test_white_box_gate_path`、`test_lgapi_1121_compat`（第一個 checkpoint 之前被終止的 run 可再 `run start`）、`test_issue_214_run_end_anchor_cli`、`test_gate_writer`、`test_atomic_write`。
+  - 新增突變清單 `tests/mutations/atomic_anchor.json`；更新受影響清單的錨點。
+- **文件**：08 §3「`run start` 的圖」、§11.19「可用性」、指令表 `run start`。
+
 ## 執行期：white_box 與 lane_a 走關卡路徑（2026-12-19，#258 第二部分之二）
 
 - **問題**：`run start` 的 `white_box`（預設）與 `lane_a` run 仍走 M1 骨架 `run_init → G0a_engagement_check → m1_finish`：`run_created` 沒有錨點、沒有已錨定的發起人聲明、G0a 沒有 `gates.writer` 的關卡紀錄、沒有 G1 與不變量。參考驗證器對每個這樣的 run 都報 `E-GATE-ORDER`、`E-RUN-CLAIM`、`E-RUN-COMMIT`、`E-DERIVED`、`E-RUN-CONFIG`。

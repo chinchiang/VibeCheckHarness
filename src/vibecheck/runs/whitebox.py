@@ -18,12 +18,12 @@ from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from ..audit import AnchorCountersigner, AuditWriter
+from ..audit import AnchorCountersigner, AuditWriter, PendingEvent
 from ..gates import Approver, decide_g1, verify_g0a
 from ..keys import yamlstrict
 from .atomic import write_text_atomic
 from .claim import claim_run
-from .manifest import CONFIG_DIR, init_run, start_audit_log, write_run
+from .manifest import CONFIG_DIR, init_run, note_anchor, start_audit_log, write_run
 from .w0 import W0Output, record_w0
 from .w1 import ToolResult, record_w1
 from .w3 import adjudicate_w3_tool_only
@@ -108,17 +108,15 @@ def run_whitebox(
         # W1 ran cleanly with 0 findings: record the invocation so W5 satisfies E-GATE-ORDER (W1 before W2-W5).
         inv_id = "inv-w1-rules-rls"
         w1_actor = {"kind": "system", "id": "run-controller"}
-        writer.append("tool_invocation_start", ts=_step(7), actor=w1_actor, node="W1", zone="Z2",
-                      idempotency_key=f"{run_id}:W1:{inv_id}:start",
-                      payload={"adapter": "rules:rls", "tool_version": "1.0.0", "invocation_id": inv_id})
-        writer.append("tool_invocation_end", ts=_step(7), actor=w1_actor, node="W1", zone="Z2",
-                      idempotency_key=f"{run_id}:W1:{inv_id}:end",
-                      payload={"adapter": "rules:rls", "tool_version": "1.0.0", "invocation_id": inv_id, "ok": True,
-                               "results": 0, "format": "sarif-2.1.0", "sarif_results": []},
-                      payload_refs=[])
+        # written together with its anchor or not at all (#264)
+        invocation = [PendingEvent("tool_invocation_start", _step(7), w1_actor, "W1", "Z2", f"{run_id}:W1:{inv_id}:start",
+                                   {"adapter": "rules:rls", "tool_version": "1.0.0", "invocation_id": inv_id}),
+                      PendingEvent("tool_invocation_end", _step(7), w1_actor, "W1", "Z2", f"{run_id}:W1:{inv_id}:end",
+                                   {"adapter": "rules:rls", "tool_version": "1.0.0", "invocation_id": inv_id, "ok": True,
+                                    "results": 0, "format": "sarif-2.1.0", "sarif_results": []})]
+        note_anchor(record, writer.anchor_after(invocation, ts=_step(7), node="W1", zone="Z2", reason="w1_tool_results",
+                                                countersigner=countersigner))
         record["tool_versions"].append({"adapter": "rules:rls", "version": "1.0.0", "image_digest": None})
-        record["audit_anchors"].append(writer.anchor(ts=_step(7), node="W1", zone="Z2", reason="w1_tool_results",
-                                                     countersigner=countersigner))
     clustered_refs = {ref for k in clusters for ref in k.get("tool_report_refs") or []}
     unclustered = [r for r in w1_results if r.sarif_ref not in clustered_refs]
     for cluster in clusters:
