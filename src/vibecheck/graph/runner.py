@@ -488,6 +488,21 @@ def _halted(state: RunState) -> bool:
     return state.status in TERMINAL_STATUSES or state.status == "SUSPENDED" or state.pending_close is not None
 
 
+def _decided_in_log(ledger: RunLedger, ref: dict[str, Any]) -> bool:
+    """The gate reference `ref` (of the run's record) stands for a decision of the run's audit log: its gate_decision,
+    with the same gate, gate record id and outcome, followed by the anchor over it (gates.writer). A checkpoint is not
+    an authority for a gate (N-15 / LG-05): someone who can write the store can put a reference in it."""
+    events = ledger.read_audit_events()
+    for at, event in enumerate(events):
+        payload = event.get("payload") or {}
+        if event.get("event_type") == "gate_decision" and (payload.get("gate"), payload.get("gate_record_id"),
+                                                            payload.get("outcome")) == (
+                ref.get("gate"), ref.get("gate_record_id"), ref.get("outcome")):
+            after = events[at + 1] if at + 1 < len(events) else {}
+            return after.get("event_type") == "audit_anchor" and (after.get("payload") or {}).get("reason") == "gate_decision"
+    return False
+
+
 def _gate_record_id(record: dict[str, Any], gate: str) -> str:
     """The id of the next round of `gate` in the run: the run's and the round's, so a node that runs again opens and
     decides the same gate record."""
@@ -767,10 +782,13 @@ def build_m1_graph(
         if _halted(state):
             return state
         held = [g for g in state.gate_refs if g["gate"] == "G1"]
+        ledger = _ledger_of(state_dir, state)
         if held and held[-1]["outcome"] == "APPROVED":
+            if not _decided_in_log(ledger, held[-1]):
+                raise IntegrityError(f"run {state.run_id}: the checkpoint says G1 {held[-1].get('gate_record_id')} is "
+                                     "APPROVED, and the audit log has no anchored decision of it: the run cannot go on")
             return state        # a run that was SUSPENDED and resumed verifies G0a and G0b again; its G1 stands
         approval = resume_val if isinstance(resume_val, dict) else {}
-        ledger = _ledger_of(state_dir, state)
         if not approval.get("approvers") or not approval.get("invariants"):
             # G1 opens when the run stops at it: its timeout is measured from this gate_opened (gates.writer.open_gate),
             # which is after the G0a decision (E-GATE-ORDER), also when both fall within the same second
