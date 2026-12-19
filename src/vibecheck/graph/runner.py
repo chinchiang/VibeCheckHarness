@@ -723,7 +723,6 @@ def build_m1_graph(
     checkpointer: Checkpointer,
     allow_test_keys: bool = False,
     at: str | None = None,
-    require_gate_interrupt: bool = False,
     on_m1_finish: Callable[[RunState], None] | None = None,
     cas_root: Path | None = None,
     kek_provider: KekProvider | None = None,
@@ -840,7 +839,7 @@ def build_m1_graph(
         )
         return updated
 
-    def node_g0a_engagement_check(state: RunState, resume_val: Any) -> RunState:
+    def node_g0a_engagement_check(state: RunState, _resume: Any) -> RunState:
         ledger = _ledger_of(state_dir, state)
         # Always verify engagement offline (G0a).
         res = verify_engagement(
@@ -859,25 +858,10 @@ def build_m1_graph(
         eng_doc = _load_yaml_file(engagement_path)
         eng_hash = content_hash(eng_doc)
 
-        # N-15: If gate interrupt is required (or a gate_record_id was supplied via resume/state),
-        # ALWAYS verify the external signed GateRecord; NEVER trust checkpoint state alone.
-        gate_record_id: str | None = None
-        if isinstance(resume_val, str) and resume_val.strip():
-            gate_record_id = resume_val.strip()
-        elif isinstance(resume_val, dict) and isinstance(resume_val.get("gate_record_id"), str):
-            gate_record_id = str(resume_val["gate_record_id"]).strip()
-        elif "G0a" in state.gate_records:
-            gate_record_id = state.gate_records["G0a"]
-
-        if require_gate_interrupt and gate_record_id is None:
-            interrupt(
-                {
-                    "kind": "gate",
-                    "gate": "G0a",
-                    "subject_hash": eng_hash,
-                    "deadline": None,
-                }
-            )
+        # N-15: a G0a GateRecord a checkpoint names (one a run of the removed G0a interrupt was resumed with, #258)
+        # is verified against its signatures again; the checkpoint is never trusted alone. A run waits at a gate only
+        # at G1 now, whose decision is checked against the anchored audit log (node_b_g1, _decided_in_log).
+        gate_record_id: str | None = state.gate_records.get("G0a")
 
         rec: dict[str, Any] | None = None
         if gate_record_id is not None:
@@ -1045,7 +1029,6 @@ def start_run(
     at: str | None = None,
     checkpointer: Checkpointer | None = None,
     stop_after_node: str | None = None,
-    require_gate_interrupt: bool = False,
     on_m1_finish: Callable[[RunState], None] | None = None,
     cas_root: Path | None = None,
     kek_provider: KekProvider | None = None,
@@ -1142,7 +1125,6 @@ def start_run(
         checkpointer=cp,
         allow_test_keys=allow_test_keys,
         at=at,
-        require_gate_interrupt=require_gate_interrupt,
         on_m1_finish=on_m1_finish,
         cas_root=cas_root,
         kek_provider=kek_provider,
@@ -1331,12 +1313,10 @@ def resume_run(
     toolkit_path: Path,
     signer_id: str | None = None,
     signer_key_path: Path | None = None,
-    gate_record_id: str | None = None,
     allow_test_keys: bool = False,
     at: str | None = None,
     checkpointer: Checkpointer | None = None,
     stop_after_node: str | None = None,
-    require_gate_interrupt: bool = False,
     on_m1_finish: Callable[[RunState], None] | None = None,
     countersigner: AnchorCountersigner | None = None,
     root: Path | None = None,
@@ -1430,7 +1410,7 @@ def resume_run(
             f"resuming run {run_id} needs the anchor countersigner (--z3-key, --anchor-state): "
             "it ends with its countersigned run_end anchor"))
     b_stage = has_b_stage(snap.base_record)
-    command = Command(resume=gate_record_id)
+    command = Command(resume=None)
     if b_stage:
         if root is None:        # the countersigner is checked above, for every run
             return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3, message=(
@@ -1458,7 +1438,6 @@ def resume_run(
         checkpointer=cp,
         allow_test_keys=allow_test_keys,
         at=at,
-        require_gate_interrupt=require_gate_interrupt,
         on_m1_finish=on_m1_finish,
         defer_close=countersigner is not None,
         b_stage=b_stage,

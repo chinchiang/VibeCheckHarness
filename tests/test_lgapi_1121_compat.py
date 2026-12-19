@@ -14,8 +14,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from test_audit_log import bundle_copy
+from test_g0b_gate_writer import EVENING
+from test_g1_checkpoint_forgery import approved_g1
+from test_gate_writer import INVARIANTS, key
+from test_graph_g1_g0b import EVENING_G1
 
 from vibecheck.audit import LocalCountersigner
+from vibecheck.gates import Approver
 from vibecheck.errors import IntegrityError
 from vibecheck.graph import (
     END,
@@ -36,7 +42,6 @@ from vibecheck.graph import (
     interrupt,
     migrate_state_dict,
     new_run_state,
-    open_run_ledger,
     pg_advisory_lock_key,
     resume_run,
     start_run,
@@ -45,7 +50,6 @@ from vibecheck.graph import (
 from vibecheck.graph.state import checkpoint_payload, run_record_content_hash, run_state_to_run_record
 from vibecheck.runs.manifest import init_run
 from vibecheck.keys import crypto
-from vibecheck.keys.canonical import signing_payload
 
 
 def _sample_state(run_id: str = "run-lgapi-001", status: str = "RUNNING") -> RunState:
@@ -327,6 +331,12 @@ def start(state_dir: Path, run_id: str, **more: Any) -> Any:
                                      signer_key_path=ALICE_KEY, **more))
 
 
+def events_of(state_dir: Path, run_id: str) -> list[dict[str, Any]]:
+    path = state_dir / "runs" / run_id / "audit.jsonl"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    return [json.loads(line) for line in lines if line.strip()]
+
+
 def audit_types(state_dir: Path, run_id: str) -> list[str]:
     path = state_dir / "runs" / run_id / "audit.jsonl"
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
@@ -338,12 +348,22 @@ def record_hash(state_dir: Path, run_id: str) -> str | None:
     return run_record_content_hash(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else None
 
 
-def signed_gate_record(run_id: str, gate_record_id: str) -> dict[str, Any]:
-    private = crypto.load_private_pem(ALICE_KEY)
-    body = {"gate_record_id": gate_record_id, "run_id": run_id, "gate": "G0a", "decision": "APPROVED", "decided_at": AT}
-    return {**body, "signatures": [{
-        "alg": "ed25519", "signer": "alice", "key_fingerprint": crypto.fingerprint(crypto.raw_public(private)),
-        "value": crypto.sign_bytes(private, signing_payload(body)), "signed_at": AT}]}
+def stopped_at_g1(store: Any, tmp_path: Path, name: str, **more: Any) -> tuple[str, dict[str, Any]]:
+    """A black_box run on a bundle copy (its invariants drafted for this thread), waiting at G1 (#258: G1 is the gate a
+    run stops at; the G0a interrupt is gone). Returns the run id and what `resume_run` takes for it."""
+    run_id = store.thread(name)
+    root = bundle_copy(tmp_path)
+    invariants = root / INVARIANTS
+    invariants.write_text(invariants.read_text(encoding="utf-8").replace("run_id: run-2026-09-23-001", f"run_id: {run_id}"),
+                          encoding="utf-8")
+    examples = root / "docs" / "examples"
+    arguments = {**run_arguments(tmp_path, run_id, engagement_path=examples / "engagement.yaml",
+                                 key_registry_path=examples / "key-registry.yaml", toolkit_path=examples / "toolkit.yaml"),
+                 "root": root}
+    waiting = start_run(**{**arguments, "at": EVENING, "repo_path": tmp_path, "repo_commit": "a" * 40, "signer_id": "alice",
+                           "signer_key_path": ALICE_KEY, "plan": "black_box", **more})
+    assert (waiting.ok, waiting.status) == (True, "WAITING_GATE")
+    return run_id, {**arguments, "at": EVENING_G1}
 
 
 # ---------------------------------------------------------------- LG-04, LG-07, LG-09, LG-10, LG-11 on both stores
@@ -404,67 +424,58 @@ def test_an_encrypted_store_refuses_a_payload_written_in_the_clear(store):
 
 # ---------------------------------------------------------------- LG-05
 def test_lg05_a_checkpoint_forged_in_the_database_does_not_pass_the_gate(store, tmp_path):
-    """Someone who can write the checkpoint table puts a state in it that says G0a is approved, with a matching
+    """Someone who can write the checkpoint table puts a state in it that says G1 is approved, with a matching
     state_sha256 (the store is not encrypted, so nothing else stops the row from loading). The run still does not move:
-    the gate node reads the signed GateRecord from outside the checkpoint (N-15)."""
-    run_id = store.thread("run-lg05a")
+    G1 is passed on the anchored decision in the run's audit log, not on the checkpoint (N-15; #258 moved this from the
+    removed G0a interrupt to G1, tests/test_g1_checkpoint_forgery.py)."""
     finished: list[str] = []
     checkpointer = store.open(encrypted=False)
-    waiting = start(tmp_path, run_id, checkpointer=checkpointer, require_gate_interrupt=True)
-    assert waiting.status == "WAITING_GATE"
+    run_id, arguments = stopped_at_g1(store, tmp_path, "run-lg05a", checkpointer=checkpointer)
 
     latest = checkpointer.get_latest(run_id)
-    forged = RunState.model_validate(latest.state).model_copy(update={
-        "status": "RUNNING", "pending_interrupt": None, "gate_records": {"G0a": "GR-forged"}})
+    forged = approved_g1(RunState.model_validate(latest.state), "GR-G1-forged")
     store.execute("UPDATE vch_checkpoints SET payload_blob = %s, state_sha256 = %s WHERE checkpoint_id = %s",
                   (json.dumps(checkpoint_payload(forged), sort_keys=True).encode("utf-8"),
                    state_content_hash(forged), latest.checkpoint_id))
     reopened = store.open(encrypted=False)
-    assert reopened.get_latest(run_id).state["gate_records"] == {"G0a": "GR-forged"}  # the forgery does load
+    assert RunState.model_validate(reopened.get_latest(run_id).state).gate_refs == forged.gate_refs  # the forgery loads
+    log = audit_types(tmp_path, run_id)
 
-    result = resume_run(**run_arguments(tmp_path, run_id, checkpointer=reopened, require_gate_interrupt=True,
-                                        on_m1_finish=lambda state: finished.append(state.run_id)))
-    assert (result.ok, result.exit_code) == (False, 4)
+    result = resume_run(**{**arguments, "checkpointer": reopened, "on_m1_finish": lambda state: finished.append(state.run_id)})
+    assert (result.ok, result.exit_code) == (False, 8)
     assert finished == []
     assert "m1_finish" not in store.open(encrypted=False).get_latest(run_id).state["completed_nodes"]
-    assert "signature_invalid" in audit_types(tmp_path, run_id)
+    assert audit_types(tmp_path, run_id) == log                 # no G0b, no status change: nothing was written
 
 
-def test_lg05_a_missing_or_unsigned_gate_record_does_not_resume_the_run(store, tmp_path):
-    run_id = store.thread("run-lg05b")
+@pytest.mark.parametrize("approver", [("frank", "app_owner", "alice"), ("frank", "security_reviewer", "frank"),
+                                      ("mallory", "app_owner", "frank")],
+                         ids=["another person's key", "a role G1 does not take", "a person G1 does not name"])
+def test_lg05_an_approval_that_is_not_signed_by_a_g1_approver_does_not_resume_the_run(store, tmp_path, approver):
     finished: list[str] = []
-
-    def resume(gate_record_id: str) -> Any:
-        return resume_run(**run_arguments(tmp_path, run_id, checkpointer=store.open(), require_gate_interrupt=True,
-                                          gate_record_id=gate_record_id,
-                                          on_m1_finish=lambda state: finished.append(state.run_id)))
-
-    assert start(tmp_path, run_id, checkpointer=store.open(), require_gate_interrupt=True).status == "WAITING_GATE"
+    run_id, arguments = stopped_at_g1(store, tmp_path, "run-lg05b", checkpointer=store.open())
     before = len(store.open().list_checkpoints(run_id))
+    log = audit_types(tmp_path, run_id)
 
-    missing = resume("GR-does-not-exist")
-    assert (missing.ok, missing.exit_code) == (False, 4)
+    def resume(person: str, role: str, signer: str) -> Any:
+        return resume_run(**{**arguments, "checkpointer": store.open(), "invariants": INVARIANTS,
+                             "approvers": [Approver(person, role, key(signer))],
+                             "on_m1_finish": lambda state: finished.append(state.run_id)})
 
-    ledger = open_run_ledger(tmp_path, run_id)
-    ledger.store_gate_record("GR-unsigned", {"gate_record_id": "GR-unsigned", "run_id": run_id, "gate": "G0a",
-                                             "decision": "APPROVED", "decided_at": AT, "signatures": []})
-    unsigned = resume("GR-unsigned")
-    assert (unsigned.ok, unsigned.exit_code) == (False, 4)
-
-    other_run = signed_gate_record("run-somebody-else", "GR-other-run")
-    ledger.store_gate_record("GR-other-run", other_run)
-    assert resume("GR-other-run").exit_code == 4
-
-    # nothing after the gate ran, no checkpoint was added, and the run is where it was
+    refused = resume(*approver)
+    assert (refused.ok, refused.exit_code) == (False, 5)
+    # nothing after the gate ran, no checkpoint was added, nothing was written, and the run is where it was
     assert finished == []
     assert len(store.open().list_checkpoints(run_id)) == before
+    assert audit_types(tmp_path, run_id) == log
     assert get_run_status(state_dir=tmp_path, run_id=run_id, checkpointer=store.open()).status == "WAITING_GATE"
-    assert audit_types(tmp_path, run_id).count("signature_invalid") == 3
 
-    # the control: the signed record of this run resumes it, once
-    ledger.store_gate_record("GR-good", signed_gate_record(run_id, "GR-good"))
-    done = resume("GR-good")
+    # the control: G1's approver, with their own key, resumes it, once
+    done = resume("frank", "app_owner", "frank")
     assert (done.ok, done.status, finished) == (True, "COMPLETED", [run_id])
+    assert [(event["event_type"], event["payload"].get("gate")) for event in events_of(tmp_path, run_id)
+            if event["event_type"] == "gate_decision"] == [("gate_decision", "G0a"), ("gate_decision", "G1"),
+                                                           ("gate_decision", "G0b")]
 
 
 # ---------------------------------------------------------------- LG-07, LG-15: a process that is really killed

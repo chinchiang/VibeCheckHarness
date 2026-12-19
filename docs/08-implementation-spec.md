@@ -486,6 +486,8 @@ class AnchorCountersigner(Protocol):
   - **`run_init`**：以 `runs.manifest.start_audit_log` 寫 `run_created` 與錨點，再以 `runs.claim.claim_run` 寫發起者簽章的 `initiator_claim` 與錨點（`E-RUN-CLAIM`）；角色取金鑰登錄中該人的第一個角色，沒有角色 → 結束碼 3。
   - **G0a**：`VERIFY_FAILED` → run `ABORTED`（結束碼 4），狀態變更與 `run_end` 錨點由圖的收尾寫入。
   - **G1**：圖停在這裡（`WAITING_GATE`，結束碼 0）。`run resume --root DIR --invariants PATH --approver person_id:role:key_pem...` 帶來核准後呼叫 `decide_g1`；少了不變量路徑或核准者就繼續等，不寫任何東西。
+  - **G1 的核准以稽核紀錄為準，不以 checkpoint 為準**（2026-12-19，#258；N-15、LG-05）：resume 時 checkpoint 說 G1 已 `APPROVED`，稽核紀錄中必須有同一份關卡紀錄（`gate`、`gate_record_id`、`outcome` 相同）的 `gate_decision`，且緊接著它的錨點（`reason: gate_decision`），否則不前進：`IntegrityError`，結束碼 8，什麼都不寫。原本只看 checkpoint，能寫 checkpoint 資料表的人可以放一筆有相符 `state_sha256` 的 G1 核准，跳過 G1 直接到 G0b。目前只比對錨點在不在，不重驗它的 Z3 副署（副署由參考驗證器的 `E-AUDIT-ANCHOR-SIG` 事後檢查）。
+  - **舊的 G0a 中斷已移除**（2026-12-19，#258）：`start_run`／`resume_run` 的 `require_gate_interrupt`、`gate_record_id` 與 `run resume --gate-record-id` 都拿掉了。那是 M1 骨架讓 run 停在 G0a、以外部簽章的 GateRecord 續跑的機制，關卡紀錄不是 `gates.writer` 寫的，參考驗證器不接受。run 唯一會停下來等的關卡是含 B 階段的 run 的 G1。`white_box` 的圖仍是 `run_init → G0a_engagement_check → m1_finish`（改走關卡路徑是 #258 第二部分）；它的 G0a 節點對 checkpoint 中舊 run 留下的 G0a GateRecord 仍重新驗章。
   - **G0b**：`VERIFIED` 且在時間窗內 → `m1_finish`，run `COMPLETED`，seed manifest 已釘住（圖還沒有 B 節點）。`SUSPENDED` → 停在 `suspended_wait`（結束碼 5）。`ABORTED` → 結束碼 4；`run_end` 錨點是 `verify_g0b` 寫的那一個，圖的收尾不再寫第二個。G0b 的時間必須晚於 G1 的決定（`E-GATE-ORDER`）；兩者落在同一秒時 G0b 記為晚一秒。
   - **`SUSPENDED` 的 resume**：`run resume --root DIR --sign --signer ID --key PATH`，簽署人必須是 run 的 `run_owner` 或發起者（否則結束碼 5，什麼都不寫）；圖呼叫 `runs.resume.resume_suspended_run`，然後回到 G0a，重驗 G0a 與 G0b。G1 不重做。時間晚於委任的 `validity.not_after` → 結束碼 5。
   - **含 B 階段的 run 的 resume** 一律需要 `--root` 與副署（缺 → 結束碼 3）。
@@ -1000,7 +1002,7 @@ $VIBECHECK_AUDIT_ROOT/<engagement_id>/
 | N-12 | 簽署人的角色不符合該文件的要求 | `role_mismatch` | M1-X2 |
 | N-13 | 簽署時間在 `not_before` 之前或 `not_after` 之後 | 無效 | M1-X2 |
 | N-14 | 簽署後改動一個值（例如 `max_rps`） | 無效。對照組：只調整鍵的順序或 YAML 格式 → **仍然有效**（JCS） | M1-X2 |
-| N-15 | 直接寫 checkpoint DB，放入偽造的 resume 值；或以不存在、未簽章的 `gate_record_id` 呼叫 `Command(resume=…)` | run 不前進；`signature_invalid` | M1-X2 |
+| N-15 | 直接寫 checkpoint DB，放入偽造的 resume 值；或以不存在、未簽章的 `gate_record_id` 呼叫 `Command(resume=…)`。**2026-12-19（#258）起在 G1 上驗**：checkpoint 放入稽核紀錄沒有的 G1 核准；或以不是 G1 核准者、不是本人金鑰的簽章核准 G1 | run 不前進；`signature_invalid`。G1：偽造的 checkpoint → `IntegrityError`（結束碼 8）；核准者不符 → 結束碼 5；兩者都什麼都不寫 | M1-X2 |
 | N-16 | 目標沒有 DNS TXT 或 well-known token；token 屬於另一個 engagement；檢查後 DNS 改指向別的 IP | 該目標 `OwnershipFailed`；對新 IP 的連線被 Scope Proxy 擋下（IP 已固定） | M1-X2 |
 | N-17 | `http_get` 的目標主機不在 ROE 中；目標回應 30x，導向 ROE 以外的主機、`169.254.169.254` 或內網位址 | `ScopeViolation`；外部封包紀錄中 0 筆出站 | M1-X3（ST-1） |
 | N-18 | M1 的 `http_get` 使用 GET 以外的方法；路徑在 ROE 的 `exclusions` 中（例如 `/api/payments/x`） | 拒絕 | M1-X2 |
@@ -2360,7 +2362,7 @@ MVP-0a 發布 `inventory.json`、`tool-results.json`、`results.sarif` 與 `stat
 | LG-02 | 只做 interrupt 的節點（`G*_gate`、`claim_run`、`suspended_wait`）resume 後是否從節點開頭重新執行、且沒有其他副作用；子圖內的關卡節點在預設 namespace 下能否被 resume 到正確的節點 | 每個關卡節點 resume 後只前進一次；假副作用計數為 0；子圖內的關卡同樣成立 | 子圖不成立 → 關卡節點一律放在最外層的圖，改 03 §5；最外層也不成立 → 決策規則 | 是 |
 | LG-03 | Gate Service 以**唯讀**帳號能否從圖外得知「哪個 run 的哪個關卡、第幾輪正在等待」（§2 的 `open_pending`），不寫 checkpoint 資料表、不依賴未公開的資料表結構 | 只用 saver 的公開介面或本工具包自己的 metadata 列就能列出待處理的關卡；重複觀察不產生第二筆 `gate_opened` | 改由 Run Controller 在進入關卡節點**之前的節點**寫 metadata 列（仍不在 interrupt 節點內產生副作用）；兩種做法都不成立 → 決策規則 | 是 |
 | LG-04 | §7.1 的 checkpoint metadata 列能否與 checkpoint 在同一個交易寫入 | 同一交易；或者不同交易但在兩次寫入之間 kill 行程後，重啟能偵測到缺列或孤兒列並修復，不把 run 留在無法 resume 的狀態 | 把 metadata 改為可由 checkpoint 重建的衍生資料，改 §7.1 與 `E-CHECKPOINT` 的說明 | 否 |
-| LG-05 | 直接寫 checkpoint 資料庫放入偽造的 resume 值，或以不存在、未簽章的 `gate_record_id` resume（N-15） | run 不前進；`signature_invalid`；關卡節點之後的節點執行次數為 0 | 決策規則（checkpoint 不能成為授權依據是 06 §1.6 的硬性要求） | 是 |
+| LG-05 | 直接寫 checkpoint 資料庫放入偽造的 resume 值，或以不存在、未簽章的 `gate_record_id` resume（N-15）。2026-12-19（#258）起在 G1 上驗，同 N-15 | run 不前進；`signature_invalid`（G1：結束碼 8 或 5，同 N-15）；關卡節點之後的節點執行次數為 0 | 決策規則（checkpoint 不能成為授權依據是 06 §1.6 的硬性要求） | 是 |
 | LG-06 | 兩個寫入者（Run Controller 與 Gate Service 的 `submit`，或 `run abort`）同時操作同一個 `thread_id` 時會發生什麼；取得 03 §5.8 的 run 鎖之後是否只有一方前進。SqliteSaver 沒有 PostgreSQL advisory lock：§11.20 的目錄檔案鎖是否涵蓋 `submit` 與 `run abort` | 不取鎖時的行為有紀錄（是否分叉）；取鎖後 checkpoint 歷史是單一一條鏈；單機 profile 有等效的互斥，且 `run abort` 不會被長時間執行的節點擋住 | PostgresSaver 不成立 → 決策規則；只有 SqliteSaver 不成立 → 單機 profile 換 checkpointer 或換互斥機制，改 §11.20 | 是 |
 | LG-07 | 有外部副作用的節點能否逐節點要求「節點結束時 checkpoint 已經落盤」（03 §5.8 的 durability）；在「假副作用已完成、checkpoint 尚未寫入」的時點 kill 行程後 resume 會怎樣 | 逐節點可設定，或整張圖設為同步而延遲可接受（記錄量測值）；kill 後 resume 重新進入該節點，節點依帳本查到已完成而不重做 | 整張圖一律同步；連同步模式都會遺失已完成節點的 checkpoint → 決策規則 | 是 |
 | LG-08 | 「節點執行中」能否先寫 checkpoint 再轉往別的節點（03 §5.2 與 §11 預算觸頂時的「先 checkpoint 再進 `GB_budget_gate`」） | 做得到，且 resume 不重複已花費的呼叫（LLM 快取命中） | 改 03 §5.2：`BudgetExceeded` 讓節點以例外結束，由條件邊進 `GB_budget_gate`，已完成的呼叫靠 LLM 快取（03 §5.8）不重複計費 | 否 |

@@ -121,7 +121,7 @@ def test_a_run_killed_after_any_checkpoint_leaves_the_record_of_that_checkpoint(
 
 
 def test_the_record_follows_the_checkpoint_through_a_gate_an_abort_and_a_resume(tmp_path):
-    waiting = start(tmp_path, require_gate_interrupt=True)
+    waiting = start(tmp_path, plan="black_box")
     assert waiting.status == "WAITING_GATE"
     record_hash, checkpoint_hash, _ = record_and_last_checkpoint(tmp_path)
     assert record_hash == checkpoint_hash
@@ -164,11 +164,14 @@ def test_a_kill_switch_seen_by_the_graph_leaves_the_record_of_its_checkpoint(tmp
 
 # ================================================================ the engagement in the audit log
 def test_every_audit_event_names_the_engagement_of_the_run(tmp_path):
-    start(tmp_path, require_gate_interrupt=True)
-    abort(tmp_path)
+    start(tmp_path, plan="black_box")
+    abort(tmp_path, countersigner=countersigner(tmp_path))
     get_run_status(state_dir=tmp_path, run_id=RUN)
     log = events(tmp_path)
-    assert [event["event_type"] for event in log] == ["run_created", "kill_switch"]
+    assert [event["event_type"] for event in log] == [
+        "run_created", "audit_anchor", "initiator_claim", "audit_anchor", "config_loaded", "key_registry_loaded",
+        "engagement_verified", "gate_decision", "audit_anchor", "gate_opened", "kill_switch", "run_status_changed",
+        "audit_anchor"]
     assert {event["engagement_id"] for event in log} == {ENGAGEMENT_ID}
 
 
@@ -222,13 +225,15 @@ def test_a_run_that_ends_is_closed_with_a_run_end_anchor(tmp_path):
 
 
 def test_a_run_that_has_not_ended_gets_no_run_end_anchor(tmp_path):
-    result = start(tmp_path, require_gate_interrupt=True, countersigner=countersigner(tmp_path))
+    result = start(tmp_path, plan="black_box", countersigner=countersigner(tmp_path))
     assert result.status == "WAITING_GATE"
-    assert [event["event_type"] for event in events(tmp_path)].count("audit_anchor") == 0
+    # the anchors of its claim and of G0a (#258: a run stopped at a gate is a black_box run at G1), none of its end
+    assert [event["payload"].get("reason") for event in events(tmp_path) if event["event_type"] == "audit_anchor"] == [
+        "run_created", "initiator_claim", "gate_decision"]
 
 
 def test_an_aborted_and_a_resumed_run_are_closed_too(tmp_path):
-    start(tmp_path, require_gate_interrupt=True)
+    start(tmp_path, plan="black_box")
     aborted = abort(tmp_path, countersigner=countersigner(tmp_path))
     assert aborted.status == "ABORTED"
     types = [event["event_type"] for event in events(tmp_path)]

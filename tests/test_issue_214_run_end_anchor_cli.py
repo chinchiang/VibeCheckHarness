@@ -28,6 +28,7 @@ KEYS = ROOT / "tests" / "fixtures" / "TEST_ONLY_private_keys"
 ALICE_KEY = KEYS / "alice.TEST_ONLY.pem"
 Z3_KEY = KEYS / "z3_executor.TEST_ONLY.pem"
 AT = "2026-10-15T12:00:00Z"
+LATER = "2026-10-15T12:05:00Z"        # after G1 is opened at AT: what a resume at it is refused for is its approver
 RUN = "run-214-anchor-cli"
 CONFIG = ["--engagement", str(EXAMPLES / "engagement.yaml"), "--key-registry", str(EXAMPLES / "key-registry.yaml"),
           "--toolkit", str(EXAMPLES / "toolkit.yaml")]
@@ -83,7 +84,10 @@ def the_run_is_closed_with_its_anchor(state_dir: Path) -> None:
         validate_record("run", record)
     except RecordInvalid as exc:
         pytest.fail(f"run.json is not a run record: {exc}")
-    assert [entry.get("seq") for entry in record["audit_anchors"]] == [log[-1]["seq"]]
+    # every anchor of the log, the run_end anchor last (a black_box run has the anchors of its claim and gates too)
+    assert [entry.get("seq") for entry in record["audit_anchors"]] == [
+        event["seq"] for event in log if event["event_type"] == "audit_anchor"]
+    assert record["audit_anchors"][-1].get("seq") == log[-1]["seq"]
     assert run_record_content_hash(record) == default_sqlite_checkpointer(state_dir).get_latest(RUN).state_sha256
 
 
@@ -129,7 +133,7 @@ def test_run_resume_closes_the_run_with_its_anchor(tmp_path, capsys):
 
 
 def test_run_abort_closes_the_run_with_its_anchor(tmp_path, capsys):
-    assert started(tmp_path, require_gate_interrupt=True).status == "WAITING_GATE"
+    assert started(tmp_path, plan="black_box").status == "WAITING_GATE"
     code, printed = command(["run", "abort", RUN, "--state-dir", str(tmp_path), "--reason", "operator stop", "--sign",
                              "--signer", "alice", "--key", str(ALICE_KEY), "--key-registry", str(EXAMPLES / "key-registry.yaml"),
                              "--allow-test-keys", "--json", *anchor_options(tmp_path)], capsys)
@@ -139,14 +143,18 @@ def test_run_abort_closes_the_run_with_its_anchor(tmp_path, capsys):
 
 
 def test_a_run_the_command_does_not_end_gets_no_anchor(tmp_path, capsys):
-    """A resume that is refused (the gate record it names does not exist) leaves the run where it was, unanchored."""
-    assert started(tmp_path, require_gate_interrupt=True).status == "WAITING_GATE"
-    code, printed = command(["run", "resume", RUN, "--state-dir", str(tmp_path), *CONFIG, "--at", AT, "--allow-test-keys",
-                             "--gate-record-id", "GR-does-not-exist", "--json", *anchor_options(tmp_path)], capsys)
-    assert (code, printed.get("ok")) == (4, False)
+    """A resume that is refused (its G1 approver signs with a key that is not theirs) leaves the run where it was, with
+    no anchor of its end: nothing is countersigned (#258: the gate a run waits at is G1 of a black_box run)."""
+    assert started(tmp_path, plan="black_box").status == "WAITING_GATE"
+    log, countersigned = events(tmp_path), (tmp_path / "z3-anchors.json").read_bytes()
+    code, printed = command(["run", "resume", RUN, "--state-dir", str(tmp_path), *CONFIG, "--at", LATER, "--allow-test-keys",
+                             "--root", str(ROOT), "--invariants", "docs/examples/invariants.yaml",
+                             "--approver", f"frank:app_owner:{ALICE_KEY}", "--json", *anchor_options(tmp_path)], capsys)
+    assert (code, printed.get("ok")) == (5, False)
+    assert "signs with a key the key registry does not hold" in str(printed.get("message"))
     assert get_run_status(state_dir=tmp_path, run_id=RUN).status == "WAITING_GATE"
     assert run_end_anchors(tmp_path) == []
-    assert not (tmp_path / "z3-anchors.json").exists()
+    assert (events(tmp_path), (tmp_path / "z3-anchors.json").read_bytes()) == (log, countersigned)
 
 
 # ================================================================ without the options, and with half of them
@@ -208,7 +216,7 @@ def test_a_countersigner_that_cannot_be_reached_suspends_the_run(tmp_path):
 
 
 def test_an_abort_and_a_resume_are_suspended_the_same_way_and_keep_the_reason_of_the_abort(tmp_path):
-    assert started(tmp_path, require_gate_interrupt=True).status == "WAITING_GATE"
+    assert started(tmp_path, plan="black_box").status == "WAITING_GATE"
     try:
         aborted = abort_run(state_dir=tmp_path, run_id=RUN, reason="operator stop", signer_id="alice",
                             signer_key_path=ALICE_KEY, key_registry_path=EXAMPLES / "key-registry.yaml",

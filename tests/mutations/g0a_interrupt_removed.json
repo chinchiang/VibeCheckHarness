@@ -1,0 +1,33 @@
+{
+ "tests": "tests/test_g0a_interrupt_removed.py",
+ "mutations": [
+  {
+   "name": "start_run takes the G0a interrupt again",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    stop_after_node: str | None = None,\n    on_m1_finish: Callable[[RunState], None] | None = None,\n    cas_root: Path | None = None,",
+   "new": "    stop_after_node: str | None = None,\n    require_gate_interrupt: bool = False,\n    on_m1_finish: Callable[[RunState], None] | None = None,\n    cas_root: Path | None = None,",
+   "k": "take_no_g0a_interrupt"
+  },
+  {
+   "name": "resume_run takes a gate record id again",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    stop_after_node: str | None = None,\n    on_m1_finish: Callable[[RunState], None] | None = None,\n    countersigner: AnchorCountersigner | None = None,\n    root: Path | None = None,",
+   "new": "    stop_after_node: str | None = None,\n    gate_record_id: str | None = None,\n    on_m1_finish: Callable[[RunState], None] | None = None,\n    countersigner: AnchorCountersigner | None = None,\n    root: Path | None = None,",
+   "k": "take_no_g0a_interrupt"
+  },
+  {
+   "name": "run resume takes --gate-record-id again",
+   "file": "src/vibecheck/__main__.py",
+   "old": "    r_resume.add_argument(\"--root\", type=Path, default=None,",
+   "new": "    r_resume.add_argument(\"--gate-record-id\", default=None)\n    r_resume.add_argument(\"--root\", type=Path, default=None,",
+   "k": "takes_no_gate_record_id"
+  },
+  {
+   "name": "the G0a record a checkpoint names is not verified",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        gate_record_id: str | None = state.gate_records.get(\"G0a\")",
+   "new": "        gate_record_id: str | None = None",
+   "k": "verified_again"
+  }
+ ]
+}
