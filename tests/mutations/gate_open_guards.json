@@ -1,0 +1,89 @@
+{
+ "tests": "tests/test_gate_open_guards.py",
+ "mutations": [
+  {
+   "name": "F2 any status opens",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "if record[\"status\"] not in (\"RUNNING\", \"WAITING_GATE\"):",
+   "new": "if False:",
+   "k": "finished or aborted"
+  },
+  {
+   "name": "F1 an opening before the last event",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "if opened is not None and last is not None and opened < last:",
+   "new": "if False:",
+   "k": "before_the_last or within_the_second"
+  },
+  {
+   "name": "F1 last event compared loosely",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "and opened < last:",
+   "new": "and opened < last - dt.timedelta(days=30):",
+   "k": "before_the_last"
+  },
+  {
+   "name": "F1 G0a within the same second",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "and g0a_at is not None and g0a_at < opened):",
+   "new": "and g0a_at is not None and g0a_at <= opened):",
+   "k": "within_the_second"
+  },
+  {
+   "name": "F1 no G0a check",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if opened is not None and not (g0a and (g0a[-1].get(\"payload\") or {}).get(\"outcome\") == \"VERIFIED\"",
+   "new": "    if False and not (g0a and (g0a[-1].get(\"payload\") or {}).get(\"outcome\") == \"VERIFIED\"",
+   "k": "within_the_second"
+  },
+  {
+   "name": "F3 a second round opens",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if pending:\n        problems.append(",
+   "new": "    if False:\n        problems.append(",
+   "k": "second_round"
+  },
+  {
+   "name": "F3 decided rounds still count",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "and str(e[\"idempotency_key\"])[len(marker):] not in decided | {gate_record_id})",
+   "new": "and str(e[\"idempotency_key\"])[len(marker):] not in {gate_record_id})",
+   "k": "next_round"
+  },
+  {
+   "name": "F3 other gates count",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "marker = f\"{record['run_id']}:{gate}:gate_opened:\"",
+   "new": "marker = f\"{record['run_id']}:\"",
+   "k": "beside"
+  },
+  {
+   "name": "open_gate ignores the problems",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if problems:\n        raise ValueError(f\"{gate} cannot be opened: \" + \"; \".join(problems))",
+   "new": "    if False:\n        raise ValueError(f\"{gate} cannot be opened: \" + \"; \".join(problems))",
+   "k": "refused or answers_3 or second_round"
+  },
+  {
+   "name": "decide_g1 does not check its own opening",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "opening = _opening_problems(writer, record, \"G1\", gate_record_id, opened_at) if recorded is None else []",
+   "new": "opening = []",
+   "k": "decision_that_opens"
+  },
+  {
+   "name": "decide_gate does not check its own opening",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "opening = _opening_problems(writer, record, gate, gate_record_id, opened_at) if recorded is None else []",
+   "new": "opening = []",
+   "k": "second_round"
+  },
+  {
+   "name": "the opening problems are dropped",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "problems = list(opening or []) + approver_problems(root, record, gate, approvers, at)",
+   "new": "problems = approver_problems(root, record, gate, approvers, at)",
+   "k": "decision_that_opens or second_round"
+  }
+ ]
+}

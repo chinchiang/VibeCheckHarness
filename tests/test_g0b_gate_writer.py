@@ -101,9 +101,13 @@ class Run:
         if g0a is not None and g1:
             opened, decided = G1_AT[start]
             approver = Approver(g1, "app_owner", key(g1))                               # engagement.yaml gate_approvers.G1
-            self.store(decide_g1(root, self.writer, self.record, invariants=INVARIANTS, approvers=[approver],
-                                 gate_record_id="GR-G1-newg0b", opened_at=opened, at=decided, countersigner=z3(root),
-                                 allow_test_keys=True))
+            try:
+                g1_record = decide_g1(root, self.writer, self.record, invariants=INVARIANTS, approvers=[approver],
+                                      gate_record_id="GR-G1-newg0b", opened_at=opened, at=decided, countersigner=z3(root),
+                                      allow_test_keys=True)
+            except Exception as error:  # a crash must not read as "the mutation was caught by an assertion"
+                pytest.fail(f"decide_g1 raised {error!r}")
+            self.store(g1_record)
 
     def g0a_again(self, at, gate_record_id="GR-G0a-again"):
         return self.store(verify_g0a(self.root, self.writer, self.record, gate_record_id=gate_record_id, opened_at=at, at=at,

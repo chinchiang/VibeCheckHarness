@@ -4,15 +4,15 @@
   {
    "name": "decide_g1 ignores the recorded opening",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "opened_at = recorded_opening(writer, rid, \"G1\", gate_record_id) or opened_at",
-   "new": "opened_at = opened_at",
+   "old": "    recorded = recorded_opening(writer, rid, \"G1\", gate_record_id)          # open_gate's time, if it opened\n",
+   "new": "    recorded = None\n",
    "k": "decide_g1 or gate_open_then"
   },
   {
    "name": "decide_gate ignores the recorded opening",
    "file": "src/vibecheck/gates/decide.py",
-   "old": "opened_at = recorded_opening(writer, rid, gate, gate_record_id) or opened_at",
-   "new": "opened_at = opened_at",
+   "old": "    recorded = recorded_opening(writer, rid, gate, gate_record_id)          # open_gate's time, if it opened\n",
+   "new": "    recorded = None\n",
    "k": "decide_gate"
   },
   {
@@ -25,8 +25,8 @@
   {
    "name": "open_gate rewrites an opened gate",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    if opened is not None:\n        return opened\n    writer.append(\"gate_opened\"",
-   "new": "    if opened is not None and False:\n        return opened\n    writer.append(\"gate_opened\"",
+   "old": "    if opened is not None:\n        return opened\n    problems = _opening_problems(",
+   "new": "    if opened is not None and False:\n        return opened\n    problems = _opening_problems(",
    "k": "opened_once"
   },
   {

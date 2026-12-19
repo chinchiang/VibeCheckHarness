@@ -57,9 +57,9 @@ class Gates(Run):
     def problems(self, gate, *specs, at=T3):
         return problems_of(self.root, self.record, gate, people(*specs), at)
 
-    def decide(self, gate, *specs, at=T3, gate_record_id=None):
+    def decide(self, gate, *specs, at=T3, gate_record_id=None, opened_at=T2):
         """The gate record, or the ValueError the writer refused with."""
-        common = {"approvers": people(*specs), "gate_record_id": gate_record_id or f"GR-{gate}-gates", "opened_at": T2,
+        common = {"approvers": people(*specs), "gate_record_id": gate_record_id or f"GR-{gate}-gates", "opened_at": opened_at,
                   "at": at, "countersigner": self.z3(), "allow_test_keys": True}
         try:
             if gate == "G1":
@@ -86,7 +86,8 @@ def test_the_named_approvers_have_no_problem(tmp_path):
 
 def test_g1_and_g2_are_decided_by_them_and_the_bundle_is_valid(tmp_path):
     run = Gates(tmp_path)
-    g1, g2 = run.decide("G1", FRANK), run.decide("G2", ERIN, at="2026-10-21T12:00:00+08:00")
+    # G2 opens after the G1 decision: an opening before the last event of the log is refused (E-AUDIT-TS)
+    g1, g2 = run.decide("G1", FRANK), run.decide("G2", ERIN, at="2026-10-21T12:00:00+08:00", opened_at=T3)
     assert not isinstance(g1, ValueError) and not isinstance(g2, ValueError), f"refused: {g1}, {g2}"
     assert (g1["gate"], g1["outcome"], g2["gate"], g2["outcome"]) == ("G1", "APPROVED", "G2", "APPROVED")
     run.save()

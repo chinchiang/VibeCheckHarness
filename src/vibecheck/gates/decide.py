@@ -11,8 +11,8 @@ from ..audit import AnchorCountersigner, AuditWriter
 from ..keys import crypto, yamlstrict
 from ..keys.canonical import content_hash
 from ..models import validate_record
-from .writer import (GATE_SERVICE, Approver, _decide, _initiator, _local_key, _opening_key, _refuse_test_keys,
-                     recorded_opening, refuse_unauthorised_approvers)
+from .writer import (GATE_SERVICE, Approver, _decide, _initiator, _local_key, _opening_key, _opening_problems,
+                     _refuse_test_keys, recorded_opening, refuse_unauthorised_approvers)
 
 _GATE_ARTIFACT_KIND: dict[str, str] = {
     "G2": "disputed_clusters",
@@ -52,8 +52,10 @@ def decide_gate(
         if not job_id or not g4_gate_record_id:
             raise ValueError("G5 requires --job-id and --g4-gate-record-id")
     rid = record["run_id"]
-    opened_at = recorded_opening(writer, rid, gate, gate_record_id) or opened_at       # open_gate's time, if it opened
-    refuse_unauthorised_approvers(root, record, gate, approvers, at, opened_at)
+    recorded = recorded_opening(writer, rid, gate, gate_record_id)          # open_gate's time, if it opened
+    opening = _opening_problems(writer, record, gate, gate_record_id, opened_at) if recorded is None else []
+    opened_at = recorded or opened_at
+    refuse_unauthorised_approvers(root, record, gate, approvers, at, opened_at, opening)
 
     target_path = (root / subject).resolve()
     if Path(subject).is_absolute() or not target_path.is_relative_to(root.resolve()):

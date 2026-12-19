@@ -4,29 +4,29 @@
   {
    "name": "G1 is not checked",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at, opened_at)\n",
+   "old": "    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at, opened_at, opening)\n",
    "new": "",
    "k": "refuses or waits or answers_3 or every_reason or right_approver"
   },
   {
    "name": "G2 is not checked",
    "file": "src/vibecheck/gates/decide.py",
-   "old": "    refuse_unauthorised_approvers(root, record, gate, approvers, at, opened_at)\n",
+   "old": "    refuse_unauthorised_approvers(root, record, gate, approvers, at, opened_at, opening)\n",
    "new": "",
    "k": "refuses"
   },
   {
    "name": "G1 is checked as G2",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "refuse_unauthorised_approvers(root, record, \"G1\", approvers, at, opened_at)",
-   "new": "refuse_unauthorised_approvers(root, record, \"G2\", approvers, at, opened_at)",
+   "old": "refuse_unauthorised_approvers(root, record, \"G1\", approvers, at, opened_at, opening)",
+   "new": "refuse_unauthorised_approvers(root, record, \"G2\", approvers, at, opened_at, opening)",
    "k": "refuses or right_approver or decided_by_them"
   },
   {
    "name": "the check comes after the gate is opened",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    opened_at = recorded_opening(writer, rid, \"G1\", gate_record_id) or opened_at     # open_gate's time, if it opened\n    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at, opened_at)\n",
-   "new": "    opened_at = recorded_opening(writer, rid, \"G1\", gate_record_id) or opened_at     # open_gate's time, if it opened\n    writer.append(\"gate_opened\", ts=opened_at, actor=GATE_SERVICE, node=\"G1\", zone=\"Z1\",\n                  idempotency_key=f\"{rid}:G1:gate_opened:early\", payload={\"gate\": \"G1\"})\n    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at, opened_at)\n",
+   "old": "    opened_at = recorded or opened_at\n    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at, opened_at, opening)\n",
+   "new": "    opened_at = recorded or opened_at\n    writer.append(\"gate_opened\", ts=opened_at, actor=GATE_SERVICE, node=\"G1\", zone=\"Z1\",\n                  idempotency_key=f\"{rid}:G1:gate_opened:early\", payload={\"gate\": \"G1\"})\n    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at, opened_at, opening)\n",
    "k": "refuses or waits or answers_3"
   },
   {
@@ -39,8 +39,8 @@
   {
    "name": "only the first reason is reported",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "\"; \".join(problems))",
-   "new": "\"; \".join(problems[:1]))",
+   "old": "cannot be decided by these approvers: \" + \"; \".join(problems))",
+   "new": "cannot be decided by these approvers: \" + \"; \".join(problems[:1]))",
    "k": "every_reason"
   },
   {
