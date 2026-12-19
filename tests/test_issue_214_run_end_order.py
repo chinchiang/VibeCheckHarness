@@ -173,7 +173,7 @@ def test_the_terminal_status_and_the_run_end_anchor_are_the_last_two_lines(tmp_p
 
 
 def test_an_abort_ends_with_its_status_change_and_the_anchor(tmp_path):
-    assert start(tmp_path, require_gate_interrupt=True).status == "WAITING_GATE"
+    assert start(tmp_path, plan="black_box").status == "WAITING_GATE"
     aborted = abort(tmp_path, countersigner=z3(tmp_path))
     assert (aborted.ok, aborted.status, aborted.exit_code) == (True, "ABORTED", 0)
     assert tail(tmp_path, 3) == ["kill_switch", "run_status_changed", "audit_anchor"]
@@ -209,7 +209,7 @@ def test_a_run_that_cannot_be_anchored_never_gets_its_terminal_status_in_the_log
 
 
 def test_an_abort_that_cannot_be_anchored_keeps_the_kill_switch_and_not_the_terminal_status(tmp_path):
-    assert start(tmp_path, require_gate_interrupt=True).status == "WAITING_GATE"
+    assert start(tmp_path, plan="black_box").status == "WAITING_GATE"
     aborted = abort(tmp_path, countersigner=Unavailable())
     assert (aborted.ok, aborted.status, aborted.exit_code) == (False, "SUSPENDED", 9)
     assert (tmp_path / "runs" / RUN / "kill_switch.json").exists()
@@ -250,7 +250,7 @@ def test_a_signed_resume_ends_the_suspended_run_without_running_a_node_again(tmp
 
 
 def test_a_suspended_abort_is_ended_as_aborted_with_its_reason(tmp_path):
-    start(tmp_path, require_gate_interrupt=True)
+    start(tmp_path, plan="black_box")
     abort(tmp_path, countersigner=Unavailable())
     resumed = resume(tmp_path, countersigner=z3(tmp_path), **SIGNED)
     assert (resumed.ok, resumed.status) == (True, "ABORTED")

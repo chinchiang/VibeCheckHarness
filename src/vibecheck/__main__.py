@@ -210,7 +210,6 @@ def main(argv: list[str] | None = None) -> int:
     r_resume.add_argument("--sign", action="store_true")
     r_resume.add_argument("--signer", dest="signer_id", default=None)
     r_resume.add_argument("--key", dest="signer_key_path", type=Path, default=None)
-    r_resume.add_argument("--gate-record-id", default=None)
     r_resume.add_argument("--root", type=Path, default=None,
                           help="directory the run's configuration paths are relative to; required for a run with a B stage")
     r_resume.add_argument("--invariants", default=None,
@@ -894,7 +893,6 @@ def main(argv: list[str] | None = None) -> int:
             toolkit_path=args.toolkit,
             signer_id=args.signer_id if args.sign else None,
             signer_key_path=args.signer_key_path if args.sign else None,
-            gate_record_id=args.gate_record_id,
             allow_test_keys=args.allow_test_keys,
             root=args.root,
             invariants=args.invariants,

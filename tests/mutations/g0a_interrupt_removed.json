@@ -1,0 +1,82 @@
+{
+ "tests": "tests/test_g0a_interrupt_removed.py",
+ "mutations": [
+  {
+   "name": "start_run takes the G0a interrupt again",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    stop_after_node: str | None = None,\n    on_m1_finish: Callable[[RunState], None] | None = None,\n    cas_root: Path | None = None,",
+   "new": "    stop_after_node: str | None = None,\n    require_gate_interrupt: bool = False,\n    on_m1_finish: Callable[[RunState], None] | None = None,\n    cas_root: Path | None = None,",
+   "k": "take_no_g0a_interrupt"
+  },
+  {
+   "name": "resume_run takes a gate record id again",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    stop_after_node: str | None = None,\n    on_m1_finish: Callable[[RunState], None] | None = None,\n    countersigner: AnchorCountersigner | None = None,\n    root: Path | None = None,",
+   "new": "    stop_after_node: str | None = None,\n    gate_record_id: str | None = None,\n    on_m1_finish: Callable[[RunState], None] | None = None,\n    countersigner: AnchorCountersigner | None = None,\n    root: Path | None = None,",
+   "k": "take_no_g0a_interrupt"
+  },
+  {
+   "name": "run resume takes --gate-record-id again",
+   "file": "src/vibecheck/__main__.py",
+   "old": "    r_resume.add_argument(\"--root\", type=Path, default=None,",
+   "new": "    r_resume.add_argument(\"--gate-record-id\", default=None)\n    r_resume.add_argument(\"--root\", type=Path, default=None,",
+   "k": "takes_no_gate_record_id"
+  },
+  {
+   "name": "the G0a record a checkpoint names is not verified",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        gate_record_id: str | None = state.gate_records.get(\"G0a\")",
+   "new": "        gate_record_id: str | None = None",
+   "k": "verified_again"
+  },
+  {
+   "name": "#214 run schema: the verified gate record is not referenced",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "                \"gate_refs\": refs,\n",
+   "new": "                \"gate_refs\": list(state.gate_refs),\n",
+   "k": "gate_ref_of_the_run"
+  },
+  {
+   "name": "#214 run schema: the gate ref names another subject than the engagement",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "                \"subject_hash\": eng_hash, \"job_id\": None,",
+   "new": "                \"subject_hash\": \"sha256:\" + \"0\" * 64, \"job_id\": None,",
+   "k": "gate_ref_of_the_run"
+  },
+  {
+   "name": "#214 C: a gate record of another run is accepted",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if gate_record.get(\"run_id\") != expected_run_id:",
+   "new": "    if False:",
+   "k": "verified_again and another"
+  },
+  {
+   "name": "#214 C: a missing gate record is accepted",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if not isinstance(gate_record, dict):\n        raise SignatureInvalid(\"signature_invalid: external gate record missing\")",
+   "new": "    if not isinstance(gate_record, dict):\n        return",
+   "k": "verified_again and missing"
+  },
+  {
+   "name": "#214 C: a gate id found in the checkpoint is trusted without its record",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if gate_record_id is not None:\n            rec = ledger.load_gate_record(gate_record_id)",
+   "new": "        if gate_record_id is not None and gate_record_id not in state.gate_records.values():\n            rec = ledger.load_gate_record(gate_record_id)",
+   "k": "verified_again"
+  },
+  {
+   "name": "a G0a record with no signatures is accepted",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if not isinstance(sigs, list) or not sigs:",
+   "new": "    if not isinstance(sigs, list):",
+   "k": "verified_again and unsigned"
+  },
+  {
+   "name": "a G0a record whose signature does not verify is accepted",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if not signature_ok(registry, raw_payload, sig, sig_at):",
+   "new": "        if False:",
+   "k": "verified_again and changed"
+  }
+ ]
+}

@@ -32,8 +32,8 @@
   {
    "name": "the forged resume case loses its expected result",
    "file": "docs/08-implementation-spec.md",
-   "old": "run 不前進；`signature_invalid`；關卡節點之後的節點執行次數為 0",
-   "new": "run 不前進；關卡節點之後的節點執行次數為 0",
+   "old": "run 不前進；`signature_invalid`（G1：結束碼 8 或 5，同 N-15）；關卡節點之後的節點執行次數為 0",
+   "new": "run 不前進；（G1：結束碼 8 或 5，同 N-15）；關卡節點之後的節點執行次數為 0",
    "k": "three_questions_of_bl79"
   },
   {

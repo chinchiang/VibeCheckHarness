@@ -30,13 +30,6 @@
    "k": "n24_rejects_unsigned_and_automation_run_start"
   },
   {
-   "name": "N-15: G0a_engagement_check skips external gate record signature verification",
-   "file": "src/vibecheck/graph/runner.py",
-   "old": "        if gate_record_id is not None:\n            rec = ledger.load_gate_record(gate_record_id)",
-   "new": "        if False:\n            rec = ledger.load_gate_record(gate_record_id)",
-   "k": "n15_rejects_forged_or_unsigned_gate_record_on_resume"
-  },
-  {
    "name": "M1-X4: RunLedger skips audit idempotency deduplication",
    "file": "src/vibecheck/graph/runner.py",
    "old": "        if idempotency_key in existing:\n            return False",

@@ -4,6 +4,16 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：G1 的核准以稽核紀錄為準，舊的 G0a 中斷移除（2026-12-19，#258 第二部分之一）
+
+- **問題 1（漏洞）**：含 B 階段的圖在 resume 時，只要 checkpoint 的 `gate_refs` 有 G1 `APPROVED` 就跳過 G1。以實驗重現：在未加密的 checkpoint 資料表放一筆 G1 核准（`state_sha256` 重算相符），`run resume` 不帶不變量、不帶核准者，run 直接到 G0b。checkpoint 不能是關卡的授權依據（N-15、LG-05；06 §1.6）。
+- **問題 2**：`start_run`／`resume_run` 的 `require_gate_interrupt`、`gate_record_id`（`run resume --gate-record-id`）讓 `white_box` run 停在 G0a、以外部簽章的 GateRecord 續跑。這種 GateRecord 不是 `gates.writer` 寫的，沒有錨點，參考驗證器不接受；需要「停在關卡的 run」的測試都建立在它上面。
+- **修正**：`node_b_g1` 跳過 G1 之前，確認稽核紀錄中有同一份關卡紀錄的 `gate_decision`（`gate`、`gate_record_id`、`outcome` 相同），且緊接著它的是 `reason: gate_decision` 的錨點；沒有就 `IntegrityError`（結束碼 8），什麼都不寫。移除 `require_gate_interrupt`、`gate_record_id` 與 `run resume --gate-record-id`；`G0a_engagement_check` 不再 interrupt，對 checkpoint 中舊 run 留下的 G0a GateRecord 仍重新驗章。
+- **行為變更**：`run resume --gate-record-id` 不再存在（argparse 結束碼 2）。run 唯一會停下來等的關卡是含 B 階段的 run 的 G1。
+- **不做**：錨點只檢查存在與位置，不在執行期重驗 Z3 副署（參考驗證器的 `E-AUDIT-ANCHOR-SIG` 事後檢查）。`white_box` 改走關卡路徑是 #258 第二部分之二。
+- **文件**：08 §3（「`run start` 的圖」兩項）、08 N-15 與 LG-05 兩列（改在 G1 上驗，保留原文）。08 指令表的 `run resume` 原本就沒有列出 `--gate-record-id`，不需修改。
+- **測試**：新增 `tests/test_g1_checkpoint_forgery.py`（5 項；修正前 4 項失敗）與 `tests/mutations/g1_checkpoint_forgery.json`（5 個突變）。用 `require_gate_interrupt=True` 讓 run 停在關卡的測試改為 `plan="black_box"`、停在 G1：稽核行數、錨點清單依 black_box 的發起人聲明與 G0a 錨點更新為完整的精確清單（不放寬）；`run_end` 錨點測試改比對 run 紀錄的錨點與稽核紀錄的全部錨點一致。N-15（`test_m1_graph.py`）與 LG-05（`test_lgapi_1121_compat.py`，SQLite 與 PostgreSQL 兩種 store）改在 G1 上驗：偽造的 checkpoint → 結束碼 8；別人的金鑰、G1 不收的角色、委任沒有指定的人 → 結束碼 5；之後由正確的核准者續跑，只完成一次。原本「resume 指定不存在的 GateRecord」的 CLI 測試改為以別人的金鑰核准 G1（結束碼 5，稽核紀錄與 Z3 錨點狀態檔都不變）。`graph_g1_g0b.json` 的「resume 後再問一次 G1」突變依新的程式碼更新錨點。新增 `tests/test_g0a_interrupt_removed.py`（9 項：`start_run`／`resume_run` 不再有這兩個參數、`run resume --gate-record-id` 被 argparse 拒絕、`white_box` run 不停在 G0a；checkpoint 指名的 G0a GateRecord 不存在、未簽章、屬於別的 run、簽章後被改 → 結束碼 4、`signature_invalid`；本 run 已簽章的 → 完成一次，run 紀錄的 gate ref 指向它、subject 是委任；修正前 3 項失敗）與 `tests/mutations/g0a_interrupt_removed.json`（11 個突變）。原本靠 `--gate-record-id` 測這條驗章路徑的 6 個突變（`issue_214_run_schema.json` 2 個、`lgapi_1121_compat.json` 3 個、`m1_graph.json` 1 個）移到新清單、改由新測試抓（`m1_graph.json` 那一個與新清單的「checkpoint 指名的 G0a 紀錄不驗」相同，不重複列）；另補「沒有簽章」「簽章不符」兩個突變。`langgraph_spike.json` 的 LG-05 突變依 08 改後的文字更新錨點。
+
 ## 執行期：每個 run 都必須有副署（2026-12-19，#258 第一部分）
 
 - **問題**：不帶 countersigner 啟動的 run（`run start` 沒有 `--z3-key`）沒有 `run_end` 錨點，參考驗證器報 `E-AUDIT-TAIL`；錨點又必須有 Z3 副署（`E-AUDIT-ANCHOR-SIG`），所以這種 run 永遠無法通過驗證。最後一個節點寫的 `run_status_changed` 沒有 `from`（`E-RUN-STATUS`）；M2 的圖即使停在 GB 也寫 `to: COMPLETED`。以實驗重現：不帶 countersigner 的 `white_box` run 有 7 筆驗證器錯誤。

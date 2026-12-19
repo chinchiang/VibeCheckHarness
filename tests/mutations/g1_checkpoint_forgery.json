@@ -1,0 +1,40 @@
+{
+ "tests": "tests/test_g1_checkpoint_forgery.py",
+ "mutations": [
+  {
+   "name": "G1 is passed on the checkpoint's word",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            if not _decided_in_log(ledger, held[-1]):",
+   "new": "            if False:",
+   "k": "forgery or real_round"
+  },
+  {
+   "name": "an unanchored decision is enough",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            return after.get(\"event_type\") == \"audit_anchor\" and (after.get(\"payload\") or {}).get(\"reason\") == \"gate_decision\"",
+   "new": "            return True",
+   "k": "without_its_anchor"
+  },
+  {
+   "name": "the outcome is not compared",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "                ref.get(\"gate\"), ref.get(\"gate_record_id\"), ref.get(\"outcome\")):",
+   "new": "                ref.get(\"gate\"), ref.get(\"gate_record_id\"), payload.get(\"outcome\")):",
+   "k": "did_not_approve"
+  },
+  {
+   "name": "any decision of the log passes the gate",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if event.get(\"event_type\") == \"gate_decision\" and (payload.get(\"gate\"), payload.get(\"gate_record_id\"),",
+   "new": "        if event.get(\"event_type\") == \"gate_decision\" and True or (payload.get(\"gate\"), payload.get(\"gate_record_id\"),",
+   "k": "only_the_checkpoint or real_round"
+  },
+  {
+   "name": "a real G1 is decided again on resume",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            return state        # a run that was SUSPENDED and resumed verifies G0a and G0b again; its G1 stands",
+   "new": "            pass",
+   "k": "decided_is_passed"
+  }
+ ]
+}

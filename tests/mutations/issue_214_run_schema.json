@@ -114,20 +114,6 @@
    "k": "finished_run"
   },
   {
-   "name": "#214 run schema: the verified gate record is not referenced",
-   "file": "src/vibecheck/graph/runner.py",
-   "old": "                \"gate_refs\": refs,\n",
-   "new": "                \"gate_refs\": list(state.gate_refs),\n",
-   "k": "gate_ref"
-  },
-  {
-   "name": "#214 run schema: the gate ref names another subject than the engagement",
-   "file": "src/vibecheck/graph/runner.py",
-   "old": "                \"subject_hash\": eng_hash, \"job_id\": None,",
-   "new": "                \"subject_hash\": \"sha256:\" + \"0\" * 64, \"job_id\": None,",
-   "k": "gate_ref"
-  },
-  {
    "name": "#214 run schema: start_run ignores the run kind when it makes the record",
    "file": "src/vibecheck/graph/runner.py",
    "old": "config_dir=config_dir, run_kind=run_kind, pr_origin=pr_origin)\n        if initiator_claim",

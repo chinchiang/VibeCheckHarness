@@ -38,7 +38,7 @@ from vibecheck.graph.state import (
     state_of_checkpoint_payload,
 )
 from vibecheck.keys import crypto, yamlstrict
-from vibecheck.keys.canonical import content_hash, signing_payload
+from vibecheck.keys.canonical import content_hash
 from vibecheck.models import RecordInvalid, validate_record
 from vibecheck.runs.manifest import init_run
 
@@ -114,14 +114,6 @@ def the_record_is_a_run_record(state_dir: Path, run_id: str = RUN, checkpointer:
     return record
 
 
-def signed_gate_record(gate_record_id: str) -> dict[str, Any]:
-    private = crypto.load_private_pem(ALICE_KEY)
-    body = {"gate_record_id": gate_record_id, "run_id": RUN, "gate": "G0a", "decision": "APPROVED", "decided_at": AT}
-    return {**body, "signatures": [{
-        "alg": "ed25519", "signer": "alice", "key_fingerprint": crypto.fingerprint(crypto.raw_public(private)),
-        "value": crypto.sign_bytes(private, signing_payload(body)), "signed_at": AT}]}
-
-
 # ================================================================ run.json is a run record, at every step
 def test_the_record_of_a_finished_run_is_the_one_run_init_makes_for_its_configuration(tmp_path):
     """The reproduction in the issue: `run start` wrote a RunState dump that the schema refuses."""
@@ -165,7 +157,7 @@ def test_a_run_stopped_after_a_node_has_a_run_record_and_its_progress_in_the_che
 
 
 def test_a_gate_an_abort_and_a_resume_each_leave_a_run_record(tmp_path):
-    waiting = start(tmp_path, require_gate_interrupt=True)
+    waiting = start(tmp_path, plan="black_box")
     assert waiting.status == "WAITING_GATE"
     assert the_record_is_a_run_record(tmp_path)["status"] == "WAITING_GATE"
     assert default_sqlite_checkpointer(tmp_path).get_latest(RUN).state["pending_interrupt"] is not None
@@ -198,16 +190,15 @@ def test_resume_and_abort_start_from_the_checkpoint_not_from_run_json(tmp_path):
 
 
 def test_a_verified_gate_record_is_in_the_record_as_a_gate_ref(tmp_path):
-    assert start(tmp_path, require_gate_interrupt=True).status == "WAITING_GATE"
-    assert record_of(tmp_path)["gate_records"] == []
-    open_run_ledger(tmp_path, RUN).store_gate_record("GR-214-g0a", signed_gate_record("GR-214-g0a"))
-    done = resume(tmp_path, require_gate_interrupt=True, gate_record_id="GR-214-g0a")
-    assert (done.ok, done.status) == (True, "COMPLETED")
-
+    """The G0a the run verifies (gates.writer, #258: the G0a a resume named, `--gate-record-id`, is gone) is in the
+    record as a reference to its stored GateRecord, the run waiting at G1."""
+    assert start(tmp_path, plan="black_box").status == "WAITING_GATE"
     record = the_record_is_a_run_record(tmp_path)
     assert [(ref.get("gate"), ref.get("gate_record_id"), ref.get("outcome")) for ref in record["gate_records"]] == [
-        ("G0a", "GR-214-g0a", "VERIFIED")]
+        ("G0a", f"GR-G0a-{RUN}-1", "VERIFIED")]
     assert record["gate_records"][0].get("subject_hash") == record["engagement_ref"]
+    stored = json.loads((tmp_path / "runs" / RUN / "gates" / f"GR-G0a-{RUN}-1.json").read_text(encoding="utf-8"))
+    assert (stored["gate"], stored["outcome"]) == ("G0a", "VERIFIED")
 
 
 def test_the_run_end_anchor_is_in_the_record(tmp_path):
@@ -324,7 +315,7 @@ def test_a_checkpoint_holds_the_record_and_the_runtime_state_apart(tmp_path):
 def test_a_changed_runtime_state_is_refused_though_state_sha256_still_matches(tmp_path):
     """state_sha256 covers the record only (08 7.1), so the runtime half has a hash of its own: without it, someone who
     can write the table could mark the gate node as done and the row would load."""
-    start(tmp_path, checkpointer=clear_store(tmp_path), require_gate_interrupt=True)
+    start(tmp_path, checkpointer=clear_store(tmp_path), plan="black_box")
 
     def skip_the_gate(payload: dict[str, Any]) -> dict[str, Any]:
         runtime = {**payload["runtime"], "completed_nodes": ["run_init", "G0a_engagement_check"], "pending_interrupt": None}
@@ -339,7 +330,7 @@ def test_a_changed_runtime_state_is_refused_though_state_sha256_still_matches(tm
 
 
 def test_a_changed_record_is_refused_by_state_sha256(tmp_path):
-    start(tmp_path, checkpointer=clear_store(tmp_path), require_gate_interrupt=True)
+    start(tmp_path, checkpointer=clear_store(tmp_path), plan="black_box")
     rewrite_last_payload(tmp_path, lambda payload: {**payload, "record": {**payload["record"], "status": "RUNNING"}})
     with pytest.raises(IntegrityError, match="state_sha256"):
         clear_store(tmp_path).get_latest(RUN)

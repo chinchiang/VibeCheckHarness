@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from test_gate_writer import INVARIANTS, key
+from test_graph_g1_g0b import EVENING_G1, Graph, outcome
 
 from vibecheck import __main__ as cli
 from vibecheck.audit import LocalCountersigner
@@ -30,7 +32,7 @@ from vibecheck.graph import (
     start_run,
 )
 from vibecheck.keys import crypto
-from vibecheck.keys.canonical import signing_payload
+from vibecheck.gates import Approver
 from vibecheck.models import validate_record
 from vibecheck.runs.manifest import init_run
 
@@ -56,32 +58,6 @@ def _state(run_id: str, *, repo_path: str, repo_commit: str) -> RunState:
     return new_run_state(record, repo_path=repo_path, at=VALID_AT)
 
 
-def _make_signed_gate_record(run_id: str, gate_record_id: str, key_path: Path, signer: str) -> dict[str, Any]:
-    priv = crypto.load_private_pem(key_path)
-    fp = crypto.fingerprint(crypto.raw_public(priv))
-    body: dict[str, Any] = {
-        "gate_record_id": gate_record_id,
-        "run_id": run_id,
-        "gate": "G0a",
-        "decision": "APPROVED",
-        "decided_at": VALID_AT,
-    }
-    sig_b64 = crypto.sign_bytes(priv, signing_payload(body))
-    return {
-        **body,
-        "signatures": [
-            {
-                "alg": "ed25519",
-                "signer": signer,
-                "key_fingerprint": fp,
-                "value": sig_b64,
-                "signed_at": VALID_AT,
-            }
-        ],
-    }
-
-
-# ================================================================ 1. Sole lgapi seam
 def test_only_lgapi_imports_langgraph() -> None:
     src_root = ROOT / "src" / "vibecheck"
     importers: list[str] = []
@@ -226,89 +202,33 @@ def test_n24_rejects_unsigned_and_automation_run_start(tmp_path: Path) -> None:
     assert res_lane_a.ok and res_lane_a.exit_code == 0 and res_lane_a.status == "COMPLETED"
 
 
-# ================================================================ 5. N-15 (LG-05): forged gate_record_id
-def test_n15_rejects_forged_or_unsigned_gate_record_on_resume(tmp_path: Path) -> None:
-    state_dir = tmp_path / "n15"
+# ================================================================ 5. N-15 (LG-05): a forged approval at the gate
+def test_n15_rejects_a_forged_or_unsigned_approval_on_resume(tmp_path: Path) -> None:
+    """The gate a run waits at is G1 of a black_box run (#258 removed the G0a interrupt and `--gate-record-id`). What
+    passes it is the signature of a G1 approver of the engagement, with their own key: a resume with anything else is
+    refused (exit 5), writes nothing and does not reach m1_finish. A G1 approval only the checkpoint has is refused in
+    tests/test_g1_checkpoint_forgery.py and, on both stores, in tests/test_lgapi_1121_compat.py (LG-05)."""
+    graph = Graph(tmp_path)
     finish_calls: list[str] = []
-
-    res = start_run(
-        state_dir=state_dir,
-        countersigner=_countersigner(state_dir),
-        run_id="run-n15-001",
-        engagement_path=ENGAGEMENT,
-        key_registry_path=KEY_REGISTRY,
-        toolkit_path=TOOLKIT,
-        root=ROOT,
-        repo_path=tmp_path,
-        repo_commit="d" * 40,
-        run_kind="initial",
-        signer_id="alice",
-        signer_key_path=ALICE_KEY,
-        allow_test_keys=True,
-        at=VALID_AT,
-        require_gate_interrupt=True,
-        on_m1_finish=lambda st: finish_calls.append(st.run_id),
-    )
-    assert res.ok and res.status == "WAITING_GATE"
+    assert outcome(graph.start(on_m1_finish=lambda st: finish_calls.append(st.run_id))) == (True, "WAITING_GATE", 0)
     assert finish_calls == []
+    lines = graph.events()
 
-    # Case A: nonexistent gate_record_id -> exit 4, signature_invalid audit, m1_finish not executed
-    bad_missing = resume_run(
-        state_dir=state_dir,
-        countersigner=_countersigner(state_dir),
-        run_id="run-n15-001",
-        engagement_path=ENGAGEMENT,
-        key_registry_path=KEY_REGISTRY,
-        toolkit_path=TOOLKIT,
-        gate_record_id="GR-does-not-exist",
-        allow_test_keys=True,
-        at=VALID_AT,
-        require_gate_interrupt=True,
-        on_m1_finish=lambda st: finish_calls.append(st.run_id),
-    )
-    assert not bad_missing.ok and bad_missing.exit_code == 4
-    assert "signature_invalid" in bad_missing.message
-    assert finish_calls == []
+    for forged in (Approver("frank", "app_owner", key("alice")),       # signed with a key that is not frank's
+                   Approver("mallory", "app_owner", key("frank"))):    # a person who is no G1 approver
+        refused = graph.resume(EVENING_G1, invariants=INVARIANTS, approvers=[forged],
+                               on_m1_finish=lambda st: finish_calls.append(st.run_id))
+        assert outcome(refused) == (False, "WAITING_GATE", 5)
+        assert (graph.events(), finish_calls) == (lines, [])
+    refused = graph.resume(EVENING_G1, invariants=INVARIANTS, on_m1_finish=lambda st: finish_calls.append(st.run_id))
+    assert outcome(refused) == (True, "WAITING_GATE", 0)           # no approver: the run waits on
+    assert (graph.events(), finish_calls) == (lines, [])
 
-    # Case B: unsigned/forged gate record placed in external store -> still exit 4, m1_finish not executed
-    ledger = open_run_ledger(state_dir, "run-n15-001")
-    ledger.store_gate_record("GR-forged", {"gate_record_id": "GR-forged", "run_id": "run-n15-001", "signatures": []})
-    bad_forged = resume_run(
-        state_dir=state_dir,
-        countersigner=_countersigner(state_dir),
-        run_id="run-n15-001",
-        engagement_path=ENGAGEMENT,
-        key_registry_path=KEY_REGISTRY,
-        toolkit_path=TOOLKIT,
-        gate_record_id="GR-forged",
-        allow_test_keys=True,
-        at=VALID_AT,
-        require_gate_interrupt=True,
-        on_m1_finish=lambda st: finish_calls.append(st.run_id),
-    )
-    assert not bad_forged.ok and bad_forged.exit_code == 4
-    assert finish_calls == []
-    events = ledger.read_audit_events()
-    assert any(e["event_type"] == "signature_invalid" for e in events)
-
-    # Case C: properly signed external GateRecord -> advances and completes once
-    valid_rec = _make_signed_gate_record("run-n15-001", "GR-valid-001", ALICE_KEY, "alice")
-    ledger.store_gate_record("GR-valid-001", valid_rec)
-    ok_res = resume_run(
-        state_dir=state_dir,
-        countersigner=_countersigner(state_dir),
-        run_id="run-n15-001",
-        engagement_path=ENGAGEMENT,
-        key_registry_path=KEY_REGISTRY,
-        toolkit_path=TOOLKIT,
-        gate_record_id="GR-valid-001",
-        allow_test_keys=True,
-        at=VALID_AT,
-        require_gate_interrupt=True,
-        on_m1_finish=lambda st: finish_calls.append(st.run_id),
-    )
-    assert ok_res.ok and ok_res.status == "COMPLETED"
-    assert finish_calls == ["run-n15-001"]
+    # a properly signed approval: the run goes on and completes, once
+    done = graph.approve(on_m1_finish=lambda st: finish_calls.append(st.run_id))
+    assert outcome(done) == (True, "COMPLETED", 0)
+    assert finish_calls == [graph.common["run_id"]]
+    assert graph.gates() == [("G0a", "VERIFIED"), ("G1", "APPROVED"), ("G0b", "VERIFIED")]
 
 
 # ================================================================ 6. M1-X4: node-boundary kill & resume

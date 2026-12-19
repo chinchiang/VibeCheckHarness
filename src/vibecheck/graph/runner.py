@@ -488,6 +488,21 @@ def _halted(state: RunState) -> bool:
     return state.status in TERMINAL_STATUSES or state.status == "SUSPENDED" or state.pending_close is not None
 
 
+def _decided_in_log(ledger: RunLedger, ref: dict[str, Any]) -> bool:
+    """The gate reference `ref` (of the run's record) stands for a decision of the run's audit log: its gate_decision,
+    with the same gate, gate record id and outcome, followed by the anchor over it (gates.writer). A checkpoint is not
+    an authority for a gate (N-15 / LG-05): someone who can write the store can put a reference in it."""
+    events = ledger.read_audit_events()
+    for at, event in enumerate(events):
+        payload = event.get("payload") or {}
+        if event.get("event_type") == "gate_decision" and (payload.get("gate"), payload.get("gate_record_id"),
+                                                            payload.get("outcome")) == (
+                ref.get("gate"), ref.get("gate_record_id"), ref.get("outcome")):
+            after = events[at + 1] if at + 1 < len(events) else {}
+            return after.get("event_type") == "audit_anchor" and (after.get("payload") or {}).get("reason") == "gate_decision"
+    return False
+
+
 def _gate_record_id(record: dict[str, Any], gate: str) -> str:
     """The id of the next round of `gate` in the run: the run's and the round's, so a node that runs again opens and
     decides the same gate record."""
@@ -708,7 +723,6 @@ def build_m1_graph(
     checkpointer: Checkpointer,
     allow_test_keys: bool = False,
     at: str | None = None,
-    require_gate_interrupt: bool = False,
     on_m1_finish: Callable[[RunState], None] | None = None,
     cas_root: Path | None = None,
     kek_provider: KekProvider | None = None,
@@ -767,10 +781,13 @@ def build_m1_graph(
         if _halted(state):
             return state
         held = [g for g in state.gate_refs if g["gate"] == "G1"]
+        ledger = _ledger_of(state_dir, state)
         if held and held[-1]["outcome"] == "APPROVED":
+            if not _decided_in_log(ledger, held[-1]):
+                raise IntegrityError(f"run {state.run_id}: the checkpoint says G1 {held[-1].get('gate_record_id')} is "
+                                     "APPROVED, and the audit log has no anchored decision of it: the run cannot go on")
             return state        # a run that was SUSPENDED and resumed verifies G0a and G0b again; its G1 stands
         approval = resume_val if isinstance(resume_val, dict) else {}
-        ledger = _ledger_of(state_dir, state)
         if not approval.get("approvers") or not approval.get("invariants"):
             # G1 opens when the run stops at it: its timeout is measured from this gate_opened (gates.writer.open_gate),
             # which is after the G0a decision (E-GATE-ORDER), also when both fall within the same second
@@ -822,7 +839,7 @@ def build_m1_graph(
         )
         return updated
 
-    def node_g0a_engagement_check(state: RunState, resume_val: Any) -> RunState:
+    def node_g0a_engagement_check(state: RunState, _resume: Any) -> RunState:
         ledger = _ledger_of(state_dir, state)
         # Always verify engagement offline (G0a).
         res = verify_engagement(
@@ -841,25 +858,10 @@ def build_m1_graph(
         eng_doc = _load_yaml_file(engagement_path)
         eng_hash = content_hash(eng_doc)
 
-        # N-15: If gate interrupt is required (or a gate_record_id was supplied via resume/state),
-        # ALWAYS verify the external signed GateRecord; NEVER trust checkpoint state alone.
-        gate_record_id: str | None = None
-        if isinstance(resume_val, str) and resume_val.strip():
-            gate_record_id = resume_val.strip()
-        elif isinstance(resume_val, dict) and isinstance(resume_val.get("gate_record_id"), str):
-            gate_record_id = str(resume_val["gate_record_id"]).strip()
-        elif "G0a" in state.gate_records:
-            gate_record_id = state.gate_records["G0a"]
-
-        if require_gate_interrupt and gate_record_id is None:
-            interrupt(
-                {
-                    "kind": "gate",
-                    "gate": "G0a",
-                    "subject_hash": eng_hash,
-                    "deadline": None,
-                }
-            )
+        # N-15: a G0a GateRecord a checkpoint names (one a run of the removed G0a interrupt was resumed with, #258)
+        # is verified against its signatures again; the checkpoint is never trusted alone. A run waits at a gate only
+        # at G1 now, whose decision is checked against the anchored audit log (node_b_g1, _decided_in_log).
+        gate_record_id: str | None = state.gate_records.get("G0a")
 
         rec: dict[str, Any] | None = None
         if gate_record_id is not None:
@@ -1027,7 +1029,6 @@ def start_run(
     at: str | None = None,
     checkpointer: Checkpointer | None = None,
     stop_after_node: str | None = None,
-    require_gate_interrupt: bool = False,
     on_m1_finish: Callable[[RunState], None] | None = None,
     cas_root: Path | None = None,
     kek_provider: KekProvider | None = None,
@@ -1124,7 +1125,6 @@ def start_run(
         checkpointer=cp,
         allow_test_keys=allow_test_keys,
         at=at,
-        require_gate_interrupt=require_gate_interrupt,
         on_m1_finish=on_m1_finish,
         cas_root=cas_root,
         kek_provider=kek_provider,
@@ -1313,12 +1313,10 @@ def resume_run(
     toolkit_path: Path,
     signer_id: str | None = None,
     signer_key_path: Path | None = None,
-    gate_record_id: str | None = None,
     allow_test_keys: bool = False,
     at: str | None = None,
     checkpointer: Checkpointer | None = None,
     stop_after_node: str | None = None,
-    require_gate_interrupt: bool = False,
     on_m1_finish: Callable[[RunState], None] | None = None,
     countersigner: AnchorCountersigner | None = None,
     root: Path | None = None,
@@ -1412,7 +1410,7 @@ def resume_run(
             f"resuming run {run_id} needs the anchor countersigner (--z3-key, --anchor-state): "
             "it ends with its countersigned run_end anchor"))
     b_stage = has_b_stage(snap.base_record)
-    command = Command(resume=gate_record_id)
+    command = Command(resume=None)
     if b_stage:
         if root is None:        # the countersigner is checked above, for every run
             return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3, message=(
@@ -1440,7 +1438,6 @@ def resume_run(
         checkpointer=cp,
         allow_test_keys=allow_test_keys,
         at=at,
-        require_gate_interrupt=require_gate_interrupt,
         on_m1_finish=on_m1_finish,
         defer_close=countersigner is not None,
         b_stage=b_stage,

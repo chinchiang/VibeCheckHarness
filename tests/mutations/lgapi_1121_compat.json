@@ -42,27 +42,6 @@
    "old": "        if executed and on_m1_finish is not None:",
    "new": "        if on_m1_finish is not None:",
    "k": "killed_at_any_checkpoint and sqlite"
-  },
-  {
-   "name": "#214 C: a gate record of another run is accepted",
-   "file": "src/vibecheck/graph/runner.py",
-   "old": "    if gate_record.get(\"run_id\") != expected_run_id:",
-   "new": "    if False:",
-   "k": "missing_or_unsigned and sqlite"
-  },
-  {
-   "name": "#214 C: a missing gate record is accepted",
-   "file": "src/vibecheck/graph/runner.py",
-   "old": "    if not isinstance(gate_record, dict):\n        raise SignatureInvalid(\"signature_invalid: external gate record missing\")",
-   "new": "    if not isinstance(gate_record, dict):\n        return",
-   "k": "missing_or_unsigned and sqlite"
-  },
-  {
-   "name": "#214 C: a gate id found in the checkpoint is trusted without its record",
-   "file": "src/vibecheck/graph/runner.py",
-   "old": "        if gate_record_id is not None:\n            rec = ledger.load_gate_record(gate_record_id)",
-   "new": "        if gate_record_id is not None and gate_record_id not in state.gate_records.values():\n            rec = ledger.load_gate_record(gate_record_id)",
-   "k": "forged_in_the_database and sqlite"
   }
  ]
 }
