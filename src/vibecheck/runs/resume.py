@@ -22,18 +22,22 @@ from ..audit import AnchorCountersigner, AuditWriter
 from ..audit.writer import PendingEvent
 from ..keys import crypto, yamlstrict
 from ..keys.registry import parse_dt, signature_ok, test_only_private_name
-from .manifest import config_dir_of, config_path
+from .manifest import config_dir_of, config_path, note_anchor
 
 RUN_CONTROLLER = {"kind": "system", "id": "run-controller"}
 
 
 def resume_suspended_run(root: Path, writer: AuditWriter, record: dict[str, Any], *, person_id: str, key: Ed25519PrivateKey,
-                         at: str, countersigner: AnchorCountersigner, allow_test_keys: bool = False) -> None:
+                         at: str, countersigner: AnchorCountersigner, allow_test_keys: bool = False,
+                         node: str = "resume") -> None:
     """Write the signed run_resume of `person_id`, the change SUSPENDED -> RUNNING and their anchor; update `record`.
 
     ValueError, and nothing written: the run is not SUSPENDED; the person is neither its run_owner nor an initiator;
     `at` is after the engagement's validity (that run is closed with `run expire`); the key is not the person's valid
-    key in the key registry, or is a published TEST ONLY key (unless allow_test_keys)."""
+    key in the key registry, or is a published TEST ONLY key (unless allow_test_keys).
+
+    `node`: where the lines are; the graph resumes a run that was SUSPENDED before its first VERIFIED G0a at G0a, the
+    node it goes on at (nothing but G0a happens before it verified, E-GATE-ORDER; #264)."""
     rid = record["run_id"]
     z3_key = getattr(countersigner, "key", None)
     for label, priv in ((f"the key of {person_id}", key), ("z3_key", z3_key)):
@@ -58,11 +62,11 @@ def resume_suspended_run(root: Path, writer: AuditWriter, record: dict[str, Any]
     # each suspension is left once: a resume that is written again (the command ran twice) repeats its keys
     nth = sum(1 for e in writer.events() if e["event_type"] == "run_status_changed" and e["payload"].get("to") == "SUSPENDED")
     events = [
-        PendingEvent("run_resume", at, {"kind": "human", "id": person_id}, "resume", "Z1", f"{rid}:resume:run_resume:{nth}",
+        PendingEvent("run_resume", at, {"kind": "human", "id": person_id}, node, "Z1", f"{rid}:{node}:run_resume:{nth}",
                      {"from_status": "SUSPENDED"}, key),
-        PendingEvent("run_status_changed", at, RUN_CONTROLLER, "resume", "Z1", f"{rid}:resume:run_status_changed:{nth}",
+        PendingEvent("run_status_changed", at, RUN_CONTROLLER, node, "Z1", f"{rid}:{node}:run_status_changed:{nth}",
                      {"from": "SUSPENDED", "to": "RUNNING"}),
     ]
-    record["audit_anchors"].append(writer.anchor_after(events, ts=at, node="resume", zone="Z1", reason="run_resume",
-                                                       countersigner=countersigner, anchor_id=f"run_resume:{nth}"))
+    note_anchor(record, writer.anchor_after(events, ts=at, node=node, zone="Z1", reason="run_resume",
+                                            countersigner=countersigner, anchor_id=f"run_resume:{nth}"))
     record["status"], record["status_reason"] = "RUNNING", None

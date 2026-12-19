@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """claim_run: a person claims a run and becomes its initiator (docs/02 section 1.5, D7; issue #111).
 
-The claim is an initiator_claim event at node claim_run, signed with the person's own key, and an anchor follows it:
+The claim is an initiator_claim event at node claim_run, signed with the person's own key, written together with the
+anchor that follows it, or not at all (#264):
 run.initiators may only list people with an anchored, signed claim, and a Lane B run makes no G1 decision before one
 (E-RUN-CLAIM). The keys are injected by the caller until the Lite key store exists.
 """
@@ -12,8 +13,9 @@ from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from ..audit import AnchorCountersigner, AuditWriter
+from ..audit import AnchorCountersigner, AuditWriter, PendingEvent
 from ..keys.registry import test_only_private_name
+from .manifest import note_anchor
 
 
 def _refuse_test_keys(allow_test_keys: bool, countersigner: AnchorCountersigner, key: Ed25519PrivateKey, person_id: str) -> None:
@@ -33,9 +35,9 @@ def claim_run(writer: AuditWriter, record: dict[str, Any], *, person_id: str, ro
               countersigner: AnchorCountersigner, allow_test_keys: bool = False) -> None:
     _refuse_test_keys(allow_test_keys, countersigner, key, person_id)
     rid = record["run_id"]
-    writer.append("initiator_claim", ts=at, actor={"kind": "human", "id": person_id}, node="claim_run", zone="Z1",
-                  idempotency_key=f"{rid}:claim_run:claim:{person_id}", payload={"person_id": person_id, "role": role},
-                  signer_key=key)
-    record["audit_anchors"].append(writer.anchor(ts=at, node="claim_run", zone="Z1", reason="initiator_claim",
-                                                 countersigner=countersigner))
-    record["initiators"].append(person_id)
+    claim = PendingEvent("initiator_claim", at, {"kind": "human", "id": person_id}, "claim_run", "Z1",
+                         f"{rid}:claim_run:claim:{person_id}", {"person_id": person_id, "role": role}, signer_key=key)
+    note_anchor(record, writer.anchor_after([claim], ts=at, node="claim_run", zone="Z1", reason="initiator_claim",
+                                            countersigner=countersigner))
+    if person_id not in record["initiators"]:
+        record["initiators"].append(person_id)

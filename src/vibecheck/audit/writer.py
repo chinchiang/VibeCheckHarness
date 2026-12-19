@@ -115,6 +115,7 @@ class PendingEvent:
     idempotency_key: str
     payload: dict[str, Any]
     signer_key: Ed25519PrivateKey | None = None
+    payload_refs: tuple[str, ...] = ()
 
 
 class AuditWriter:
@@ -164,7 +165,7 @@ class AuditWriter:
             new: list[dict[str, Any]] = []
             for pending in () if key in written else events:
                 built = self._event(seq + 1, prev, pending.event_type, pending.ts, pending.actor, pending.node,
-                                    pending.zone, pending.idempotency_key, pending.payload, ())
+                                    pending.zone, pending.idempotency_key, pending.payload, pending.payload_refs)
                 if pending.idempotency_key in written:
                     self._earlier(written, built)
                     continue

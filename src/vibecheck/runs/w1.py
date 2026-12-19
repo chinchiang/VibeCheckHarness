@@ -17,10 +17,11 @@ from typing import Any, Protocol
 
 
 from ..aggregator.rules import base_severity, cluster_fingerprint, rubric_severity
-from ..audit import AnchorCountersigner, AuditWriter
+from ..audit import AnchorCountersigner, AuditWriter, PendingEvent
 from ..keys.canonical import jcs, sha256_ref
 from ..keys.registry import test_only_private_name
 from ..models import validate_record
+from .manifest import note_anchor
 
 W1_ACTOR = {"kind": "system", "id": "run-controller"}
 SARIF_FORMAT = "sarif-2.1.0"
@@ -128,27 +129,29 @@ def record_w1(writer: AuditWriter, record: dict[str, Any], results: Sequence[Too
                 raise ValueError(f"z3_key is the published TEST ONLY key {name!r}: it proves nothing (allow_test_keys is for tests)")
     rid = record["run_id"]
     groups = _by_adapter(results)
+    events: list[PendingEvent] = []
+    versions_used: list[dict[str, Any]] = []
     for adapter, group in groups.items():
         versions = {r.tool_version for r in group}
         if len(versions) != 1:
             raise ValueError(f"{adapter}: one invocation ran as several versions {sorted(versions)}")
         version = versions.pop()
         invocation = f"inv-w1-{adapter.replace(':', '-').replace('_', '-')}"
-        writer.append("tool_invocation_start", ts=at, actor=W1_ACTOR, node="W1", zone="Z2",
-                      idempotency_key=f"{rid}:W1:{invocation}:start",
-                      payload={"adapter": adapter, "tool_version": version, "invocation_id": invocation})
-        writer.append("tool_invocation_end", ts=at, actor=W1_ACTOR, node="W1", zone="Z2",
-                      idempotency_key=f"{rid}:W1:{invocation}:end",
-                      payload={"adapter": adapter, "tool_version": version, "invocation_id": invocation, "ok": True,
-                               "results": len(group), "format": SARIF_FORMAT,
-                               "sarif_results": [_sarif_result(r) for r in group]},
-                      payload_refs=[_ref(r) for r in group])
+        events.append(PendingEvent("tool_invocation_start", at, W1_ACTOR, "W1", "Z2", f"{rid}:W1:{invocation}:start",
+                                   {"adapter": adapter, "tool_version": version, "invocation_id": invocation}))
+        events.append(PendingEvent("tool_invocation_end", at, W1_ACTOR, "W1", "Z2", f"{rid}:W1:{invocation}:end",
+                                   {"adapter": adapter, "tool_version": version, "invocation_id": invocation, "ok": True,
+                                    "results": len(group), "format": SARIF_FORMAT,
+                                    "sarif_results": [_sarif_result(r) for r in group]},
+                                   payload_refs=tuple(_ref(r) for r in group)))
         # the toolkit's own W1 checks run in process, not from a container image
-        record["tool_versions"].append({"adapter": adapter, "version": version, "image_digest": None})
+        versions_used.append({"adapter": adapter, "version": version, "image_digest": None})
     if not groups:
         return []
-    record["audit_anchors"].append(writer.anchor(ts=at, node="W1", zone="Z2", reason="w1_tool_results",
-                                                 countersigner=countersigner))
+    # the invocations and their anchor are written together or not at all, and only then does the record name them (#264)
+    note_anchor(record, writer.anchor_after(events, ts=at, node="W1", zone="Z2", reason="w1_tool_results",
+                                            countersigner=countersigner))
+    record["tool_versions"].extend(v for v in versions_used if v not in record["tool_versions"])
     refs = sorted({_ref(r) for group in groups.values() for r in group})
     record["tool_results_ref"] = sha256_ref(jcs(refs))
     clusters = [_cluster(record, result, next_cluster_number + i, inventory=inventory, merged_dfd=merged_dfd, invariants=invariants)

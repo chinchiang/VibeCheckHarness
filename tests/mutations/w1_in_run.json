@@ -1,75 +1,75 @@
 {
-  "tests": "tests/test_w1_in_run.py",
-  "mutations": [
-    {
-      "name": "the run does not record the tool versions",
-      "file": "src/vibecheck/runs/w1.py",
-      "old": "        record[\"tool_versions\"].append({\"adapter\": adapter, \"version\": version, \"image_digest\": None})\n",
-      "new": "",
-      "k": "passes_the_validator"
-    },
-    {
-      "name": "W1's tool results are not anchored",
-      "file": "src/vibecheck/runs/w1.py",
-      "old": "    record[\"audit_anchors\"].append(writer.anchor(ts=at, node=\"W1\", zone=\"Z2\", reason=\"w1_tool_results\",\n                                                 countersigner=countersigner))\n",
-      "new": "",
-      "k": "passes_the_validator"
-    },
-    {
-      "name": "the run does not derive tool_results_ref",
-      "file": "src/vibecheck/runs/w1.py",
-      "old": "    record[\"tool_results_ref\"] = sha256_ref(jcs(refs))\n",
-      "new": "",
-      "k": "passes_the_validator"
-    },
-    {
-      "name": "a cluster's own report counts as its corroboration",
-      "file": "src/vibecheck/runs/w1.py",
-      "old": "        \"sarif_refs\": [],\n",
-      "new": "        \"sarif_refs\": [_ref(result)],\n",
-      "k": "passes_the_validator"
-    },
-    {
-      "name": "the event does not record where a result is",
-      "file": "src/vibecheck/runs/w1.py",
-      "old": "(\"symbol\", loc.symbol if loc else None),",
-      "new": "(\"symbol\", None),",
-      "k": "passes_the_validator"
-    },
-    {
-      "name": "a cluster is rated without the rubric",
-      "file": "src/vibecheck/runs/w1.py",
-      "old": "    cluster[\"severity\"] = base_severity(result.cwe_bucket)\n",
-      "new": "    cluster[\"severity\"] = \"critical\"\n",
-      "k": "passes_the_validator"
-    },
-    {
-      "name": "results without a location are not logged",
-      "file": "src/vibecheck/runs/w1.py",
-      "old": "                      payload_refs=[_ref(r) for r in group])",
-      "new": "                      payload_refs=[_ref(r) for r in group if _clusterable(r)])",
-      "k": "traceable"
-    },
-    {
-      "name": "W1 reports a table without RLS without its CWE",
-      "file": "tools/vchlib/w1_toolresults.py",
-      "old": "_RLS_CWE = (\"CWE-862\",)",
-      "new": "_RLS_CWE: tuple[str, ...] = ()",
-      "k": "passes_the_validator"
-    },
-    {
-      "name": "#216: W1 reports a table without RLS under another CWE",
-      "file": "tools/vchlib/w1_toolresults.py",
-      "old": "_RLS_CWE = (\"CWE-862\",)",
-      "new": "_RLS_CWE = (\"CWE-79\",)",
-      "k": "passes_the_validator"
-    },
-    {
-      "name": "#118: W1 reports a secret without its CWE",
-      "file": "tools/vchlib/w1_toolresults.py",
-      "old": "_SECRET_CWE = (\"CWE-798\",)",
-      "new": "_SECRET_CWE: tuple[str, ...] = ()",
-      "k": "hard_coded_credential"
-    }
-  ]
+ "tests": "tests/test_w1_in_run.py",
+ "mutations": [
+  {
+   "name": "the run does not record the tool versions",
+   "file": "src/vibecheck/runs/w1.py",
+   "old": "    record[\"tool_versions\"].extend(v for v in versions_used if v not in record[\"tool_versions\"])\n",
+   "new": "",
+   "k": "passes_the_validator"
+  },
+  {
+   "name": "W1's tool results are not anchored",
+   "file": "src/vibecheck/runs/w1.py",
+   "old": "    note_anchor(record, writer.anchor_after(events, ts=at, node=\"W1\", zone=\"Z2\", reason=\"w1_tool_results\",\n                                            countersigner=countersigner))\n",
+   "new": "    [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in events]\n",
+   "k": "passes_the_validator"
+  },
+  {
+   "name": "the run does not derive tool_results_ref",
+   "file": "src/vibecheck/runs/w1.py",
+   "old": "    record[\"tool_results_ref\"] = sha256_ref(jcs(refs))\n",
+   "new": "",
+   "k": "passes_the_validator"
+  },
+  {
+   "name": "a cluster's own report counts as its corroboration",
+   "file": "src/vibecheck/runs/w1.py",
+   "old": "        \"sarif_refs\": [],\n",
+   "new": "        \"sarif_refs\": [_ref(result)],\n",
+   "k": "passes_the_validator"
+  },
+  {
+   "name": "the event does not record where a result is",
+   "file": "src/vibecheck/runs/w1.py",
+   "old": "(\"symbol\", loc.symbol if loc else None),",
+   "new": "(\"symbol\", None),",
+   "k": "passes_the_validator"
+  },
+  {
+   "name": "a cluster is rated without the rubric",
+   "file": "src/vibecheck/runs/w1.py",
+   "old": "    cluster[\"severity\"] = base_severity(result.cwe_bucket)\n",
+   "new": "    cluster[\"severity\"] = \"critical\"\n",
+   "k": "passes_the_validator"
+  },
+  {
+   "name": "results without a location are not logged",
+   "file": "src/vibecheck/runs/w1.py",
+   "old": "payload_refs=tuple(_ref(r) for r in group)))",
+   "new": "payload_refs=tuple(_ref(r) for r in group if _clusterable(r))))",
+   "k": "traceable"
+  },
+  {
+   "name": "W1 reports a table without RLS without its CWE",
+   "file": "tools/vchlib/w1_toolresults.py",
+   "old": "_RLS_CWE = (\"CWE-862\",)",
+   "new": "_RLS_CWE: tuple[str, ...] = ()",
+   "k": "passes_the_validator"
+  },
+  {
+   "name": "#216: W1 reports a table without RLS under another CWE",
+   "file": "tools/vchlib/w1_toolresults.py",
+   "old": "_RLS_CWE = (\"CWE-862\",)",
+   "new": "_RLS_CWE = (\"CWE-79\",)",
+   "k": "passes_the_validator"
+  },
+  {
+   "name": "#118: W1 reports a secret without its CWE",
+   "file": "tools/vchlib/w1_toolresults.py",
+   "old": "_SECRET_CWE = (\"CWE-798\",)",
+   "new": "_SECRET_CWE: tuple[str, ...] = ()",
+   "k": "hard_coded_credential"
+  }
+ ]
 }

@@ -185,8 +185,13 @@ def test_the_next_event_continues_from_the_last_line_on_disk(tmp_path):
 
     root = bundle_copy(tmp_path)
     _, log_path, writer = open_log(root)
+    from vibecheck.audit.writer import AuditUnavailable
+
     last = log_path.read_text(encoding="utf-8").splitlines()[-1]
-    event = note(writer(), 1)
+    try:
+        event = note(writer(), 1)
+    except AuditUnavailable as error:           # the log run_init wrote must read back as a whole chain
+        pytest.fail(f"the writer cannot continue the log run_init wrote: {error}")
     assert (event["seq"], event["prev_hash"]) == (3, "sha256:" + hashlib.sha256(last.encode("utf-8")).hexdigest())
 
 

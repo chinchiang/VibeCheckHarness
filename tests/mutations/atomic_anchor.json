@@ -1,0 +1,173 @@
+{
+ "tests": "tests/test_atomic_anchor.py",
+ "mutations": [
+  {
+   "name": "run_created is appended before Z3 is asked",
+   "file": "src/vibecheck/runs/manifest.py",
+   "old": "    note_anchor(record, writer.anchor_after([created], ts=at, node=\"START\", zone=\"Z1\", reason=\"run_created\",",
+   "new": "    [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in [created]]\n    note_anchor(record, writer.anchor(ts=at, node=\"START\", zone=\"Z1\", reason=\"run_created\",",
+   "k": "run_created_is_written"
+  },
+  {
+   "name": "the claim is appended before Z3 is asked",
+   "file": "src/vibecheck/runs/claim.py",
+   "old": "    note_anchor(record, writer.anchor_after([claim], ts=at, node=\"claim_run\", zone=\"Z1\", reason=\"initiator_claim\",",
+   "new": "    [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in [claim]]\n    note_anchor(record, writer.anchor(ts=at, node=\"claim_run\", zone=\"Z1\", reason=\"initiator_claim\",",
+   "k": "a_claim_is_written"
+  },
+  {
+   "name": "a gate decision is appended before Z3 is asked",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    note_anchor(record, writer.anchor_after([*before, decision], ts=at, node=node, zone=\"Z1\", reason=\"gate_decision\",",
+   "new": "    [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in [*before, decision]]\n    note_anchor(record, writer.anchor(ts=at, node=node, zone=\"Z1\", reason=\"gate_decision\",",
+   "k": "g0a_is_written or g1_keeps or g2_keeps or g0b_is_written"
+  },
+  {
+   "name": "the end G0b gives is appended before Z3 is asked",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    note_anchor(record, writer.anchor_after(\n        [changed], ts=at,",
+   "new": "    [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in [changed]]\n    note_anchor(record, writer.anchor(\n        ts=at,",
+   "k": "end_g0b"
+  },
+  {
+   "name": "W0 is appended before Z3 is asked",
+   "file": "src/vibecheck/runs/w0.py",
+   "old": "    note_anchor(record, writer.anchor_after(events, ts=at, node=\"W0\", zone=\"Z1\", reason=\"w0_artifacts\",",
+   "new": "    [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in events]\n    note_anchor(record, writer.anchor(ts=at, node=\"W0\", zone=\"Z1\", reason=\"w0_artifacts\",",
+   "k": "whitebox_step and w0"
+  },
+  {
+   "name": "W1 is appended before Z3 is asked",
+   "file": "src/vibecheck/runs/w1.py",
+   "old": "    note_anchor(record, writer.anchor_after(events, ts=at, node=\"W1\", zone=\"Z2\", reason=\"w1_tool_results\",",
+   "new": "    [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in events]\n    note_anchor(record, writer.anchor(ts=at, node=\"W1\", zone=\"Z2\", reason=\"w1_tool_results\",",
+   "k": "whitebox_step and w1"
+  },
+  {
+   "name": "W3 is appended before Z3 is asked",
+   "file": "src/vibecheck/runs/w3.py",
+   "old": "    note_anchor(record, writer.anchor_after(events, ts=at, node=\"W3\", zone=\"Z1\", reason=\"w3_verdicts\",",
+   "new": "    [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in events]\n    note_anchor(record, writer.anchor(ts=at, node=\"W3\", zone=\"Z1\", reason=\"w3_verdicts\",",
+   "k": "w3_is_written"
+  },
+  {
+   "name": "W5 is appended before Z3 is asked",
+   "file": "src/vibecheck/runs/w5.py",
+   "old": "    note_anchor(record, writer.anchor_after(events, ts=at, node=\"END\", zone=\"Z1\", reason=\"run_end\",",
+   "new": "    [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in events]\n    note_anchor(record, writer.anchor(ts=at, node=\"END\", zone=\"Z1\", reason=\"run_end\",",
+   "k": "whitebox_step and run_end"
+  },
+  {
+   "name": "W1 with no result is appended before Z3 is asked",
+   "file": "src/vibecheck/runs/whitebox.py",
+   "old": "        note_anchor(record, writer.anchor_after(invocation, ts=_step(7), node=\"W1\", zone=\"Z2\", reason=\"w1_tool_results\",",
+   "new": "        [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in invocation]\n        note_anchor(record, writer.anchor(ts=_step(7), node=\"W1\", zone=\"Z2\", reason=\"w1_tool_results\",",
+   "k": "whitebox_step and w1"
+  },
+  {
+   "name": "run expire is appended before Z3 is asked",
+   "file": "src/vibecheck/ops.py",
+   "old": "    anchor = writer.anchor_after(ending, ts=at,",
+   "new": "    [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in ending]\n    anchor = writer.anchor(ts=at,",
+   "k": "expire"
+  },
+  {
+   "name": "anchor_after drops payload_refs",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "pending.zone, pending.idempotency_key, pending.payload, pending.payload_refs)",
+   "new": "pending.zone, pending.idempotency_key, pending.payload, ())",
+   "k": "w3_is_written"
+  },
+  {
+   "name": "an anchor written before is named twice in the record",
+   "file": "src/vibecheck/runs/manifest.py",
+   "old": "    if anchor not in record[\"audit_anchors\"]:",
+   "new": "    if True:",
+   "k": "run_created_is_written or a_claim_is_written"
+  },
+  {
+   "name": "a claim made again names its person twice",
+   "file": "src/vibecheck/runs/claim.py",
+   "old": "    if person_id not in record[\"initiators\"]:",
+   "new": "    if True:",
+   "k": "a_claim_is_written"
+  },
+  {
+   "name": "run_init goes on with any log",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        return f\"its audit log has {kind}",
+   "new": "        continue\n        return f\"its audit log has {kind}",
+   "k": "more_than_run_init"
+  },
+  {
+   "name": "run_init goes on with another person's claim",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if kind == \"initiator_claim\" and claimant is not None and (event.get(\"actor\") or {}).get(\"id\") == claimant.person_id:",
+   "new": "        if kind == \"initiator_claim\":",
+   "k": "own_lines"
+  },
+  {
+   "name": "a run with a checkpoint is started again",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "\"it has a checkpoint\" if cp.get_latest(run_id) is not None or existing is None",
+   "new": "\"it has a checkpoint\" if existing is None",
+   "k": "past_its_first_checkpoint"
+  },
+  {
+   "name": "a run_init Z3 did not anchor is suspended",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if cp.get_latest(run_id) is None:\n            # run_init's anchor",
+   "new": "        if False:\n            # run_init's anchor",
+   "k": "did_not_start or claim_z3"
+  },
+  {
+   "name": "a node's failed anchor does not suspend the run in its log",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    _log_refusal(ledger, exc, at)\n    _logged_suspended(ledger, at)\n    return suspended\n\n\ndef _run_init_problem",
+   "new": "    _log_refusal(ledger, exc, at)\n    return suspended\n\n\ndef _run_init_problem",
+   "k": "suspended_and_goes_on"
+  },
+  {
+   "name": "a refusal is not in the log",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if isinstance(exc, AnchorRejected):\n        refusals = sum(1 for e in ledger.read_audit_events() if e.get(\"event_type\") == \"anchor_rejected\")\n        ledger.append_audit(\"anchor_rejected\", f\"{ledger.run_id}",
+   "new": "    if False:\n        refusals = sum(1 for e in ledger.read_audit_events() if e.get(\"event_type\") == \"anchor_rejected\")\n        ledger.append_audit(\"anchor_rejected\", f\"{ledger.run_id}",
+   "k": "g0a_z3 and refuses"
+  },
+  {
+   "name": "the controller's lines before G0a are at END",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    return None if verified else \"G0a\"",
+   "new": "    return None",
+   "k": "g0a_z3"
+  },
+  {
+   "name": "a run SUSPENDED by a node's anchor is resumed unsigned",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if snap.status == \"SUSPENDED\" or (snap.pending_interrupt is not None",
+   "new": "    if (snap.pending_interrupt is not None",
+   "k": "g0a_z3"
+  },
+  {
+   "name": "Z3Unavailable at a resume leaves resume_run with the exception",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        except (AnchorRejected, Z3Unavailable) as exc:\n            # nothing of the resume is written",
+   "new": "        except AnchorRejected as exc:\n            # nothing of the resume is written",
+   "k": "resume_z3"
+  },
+  {
+   "name": "gates are listed in the order they were decided",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    record[\"gate_records\"].insert(later[0] if later else len(record[\"gate_records\"]), entry)",
+   "new": "    record[\"gate_records\"].append(entry)",
+   "k": "g1_z3"
+  },
+  {
+   "name": "a status change at G0a keeps the key of END",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "f\"{self.run_id}:{node}:{name}\", payload)",
+   "new": "f\"{self.run_id}:END:{name}\", payload)",
+   "k": "g0a_z3"
+  }
+ ]
+}

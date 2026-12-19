@@ -7,11 +7,11 @@ import datetime as dt
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from ..audit import AnchorCountersigner, AuditWriter
+from ..audit import AnchorCountersigner, AuditWriter, PendingEvent
 from ..keys import crypto, yamlstrict
 from ..keys.canonical import approval_hash, content_hash, invariants_approval_hash, signing_payload
 from ..keys.registry import (MAX_CLOCK_SKEW, by_fingerprint, parse_dt, registry_problems, signatory_problems, signature_ok, test_only_keys,
@@ -20,7 +20,7 @@ from .. import policy, timeutil
 from ..models import validate_record
 from ..runs.artifacts import ArtifactBlocked, require
 from ..runs.atomic import write_text_atomic
-from ..runs.manifest import config_dir_of, config_path
+from ..runs.manifest import config_dir_of, config_path, note_anchor
 from .decisions import validate_decisions
 
 RUN_CONTROLLER = {"kind": "system", "id": "run-controller"}
@@ -50,18 +50,25 @@ def _local_key(countersigner: AnchorCountersigner) -> dict[str, Ed25519PrivateKe
 
 
 def _decide(writer: AuditWriter, record: dict[str, Any], gate_record: dict[str, Any], *, node: str, at: str,
-            countersigner: AnchorCountersigner) -> None:
+            countersigner: AnchorCountersigner, before: Sequence[PendingEvent] = ()) -> None:
+    """Write the events `before` the decision, the gate_decision and its anchor together, or nothing (#264): a
+    countersigner that fails leaves the log and the run record as they were, so the gate is decided again."""
     rid, gid = record["run_id"], gate_record["gate_record_id"]
-    writer.append("gate_decision", ts=at, actor=GATE_SERVICE, node=node, zone="Z1", idempotency_key=f"{rid}:{node}:{gid}",
-                  payload={"gate": gate_record["gate"], "gate_record_id": gid, "outcome": gate_record["outcome"],
-                           "gate_record_sha256": content_hash(gate_record)})
-    record["audit_anchors"].append(writer.anchor(ts=at, node=node, zone="Z1", reason="gate_decision",
-                                                 countersigner=countersigner, anchor_id=gid))
-    record["gate_records"].append({
+    decision = PendingEvent("gate_decision", at, GATE_SERVICE, node, "Z1", f"{rid}:{node}:{gid}",
+                            {"gate": gate_record["gate"], "gate_record_id": gid, "outcome": gate_record["outcome"],
+                             "gate_record_sha256": content_hash(gate_record)})
+    note_anchor(record, writer.anchor_after([*before, decision], ts=at, node=node, zone="Z1", reason="gate_decision",
+                                            countersigner=countersigner, anchor_id=gid))
+    entry = {
         "gate": gate_record["gate"], "gate_record_id": gid, "outcome": gate_record["outcome"], "round": gate_record["round"],
         "subject_hash": gate_record["artifact"]["sha256"], "job_id": None, "opened_at": gate_record["opened_at"],
         "decided_at": gate_record["timestamp"],
-    })
+    }
+    # the run record lists its gates in the order they were opened (E-RUN-GATES): a gate that was open when the run was
+    # SUSPENDED is decided after the G0a the resume verified again, and stands before it (#264)
+    opened = timeutil.parse_dt(entry["opened_at"])
+    later = [at for at, g in enumerate(record["gate_records"]) if timeutil.parse_dt(g["opened_at"]) > opened]
+    record["gate_records"].insert(later[0] if later else len(record["gate_records"]), entry)
 
 
 def _refuse_test_keys(allow_test_keys: bool, **keys: Ed25519PrivateKey) -> None:
@@ -122,13 +129,12 @@ def verify_g0a(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
     # G0a is verified again at every start and resume (docs/02 section 1.6): each verification of the run has its own
     # number, so its events are new ones, while the same verification run again (a restarted node) repeats its keys.
     nth = 1 + sum(1 for g in record["gate_records"] if g["gate"] == "G0a")
-    writer.append("config_loaded", ts=opened_at, actor=RUN_CONTROLLER, node="G0a", zone="Z1",
-                  idempotency_key=f"{rid}:G0a:config_loaded:{nth}", payload={"file": "toolkit.yaml"})
-    writer.append("key_registry_loaded", ts=opened_at, actor=RUN_CONTROLLER, node="G0a", zone="Z1",
-                  idempotency_key=f"{rid}:G0a:key_registry_loaded:{nth}", payload={"version": registry["version"]})
-    writer.append("engagement_verified", ts=at, actor=GATE_SERVICE, node="G0a", zone="Z1",
-                  idempotency_key=f"{rid}:G0a:engagement_verified:{nth}",
-                  payload={"engagement_id": engagement["engagement_id"], "signers": trusted})
+    before = [PendingEvent("config_loaded", opened_at, RUN_CONTROLLER, "G0a", "Z1", f"{rid}:G0a:config_loaded:{nth}",
+                           {"file": "toolkit.yaml"}),
+              PendingEvent("key_registry_loaded", opened_at, RUN_CONTROLLER, "G0a", "Z1",
+                           f"{rid}:G0a:key_registry_loaded:{nth}", {"version": registry["version"]}),
+              PendingEvent("engagement_verified", at, GATE_SERVICE, "G0a", "Z1", f"{rid}:G0a:engagement_verified:{nth}",
+                           {"engagement_id": engagement["engagement_id"], "signers": trusted})]
     gate_record = {
         "gate_record_id": gate_record_id, "gate": "G0a", "engagement_id": engagement["engagement_id"], "run_id": rid,
         "round": 1, "artifact": {"kind": "engagement", "sha256": subject}, "job_id": None, "g4_gate_record_id": None,
@@ -145,7 +151,7 @@ def verify_g0a(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
         "opened_at": opened_at, "timestamp": at, "signatures": [],
     }
     validate_record("gate-record", gate_record)
-    _decide(writer, record, gate_record, node="G0a", at=at, countersigner=countersigner)
+    _decide(writer, record, gate_record, node="G0a", at=at, countersigner=countersigner, before=before)
     return gate_record
 
 
@@ -240,15 +246,14 @@ def verify_g0b(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
     results[0]["reason"] = "; ".join(problems) or None
     # G0b is verified again at every resume (docs/02 section 1.6): see verify_g0a for the numbering
     nth = 1 + sum(1 for g in record["gate_records"] if g["gate"] == "G0b")
-    writer.append("key_registry_loaded", ts=opened_at, actor=RUN_CONTROLLER, node="G0b", zone="Z1",
-                  idempotency_key=f"{rid}:G0b:key_registry_loaded:{nth}", payload={"version": registry["version"]})
+    before = [PendingEvent("key_registry_loaded", opened_at, RUN_CONTROLLER, "G0b", "Z1",
+                           f"{rid}:G0b:key_registry_loaded:{nth}", {"version": registry["version"]})]
     if outcome == "VERIFIED":
-        writer.append("roe_verified", ts=at, actor=GATE_SERVICE, node="G0b", zone="Z1",
-                      idempotency_key=f"{rid}:G0b:roe_verified:{nth}",
-                      payload={"roe": roe_id, "signers": [sig.get("signer") for sig in signatures]})
+        before.append(PendingEvent("roe_verified", at, GATE_SERVICE, "G0b", "Z1", f"{rid}:G0b:roe_verified:{nth}",
+                                   {"roe": roe_id, "signers": [sig.get("signer") for sig in signatures]}))
     else:
-        writer.append("roe_verify_failed", ts=at, actor=GATE_SERVICE, node="G0b", zone="Z1",
-                      idempotency_key=f"{rid}:G0b:roe_verify_failed:{nth}", payload={"roe": roe_id, "reason": "; ".join(problems)})
+        before.append(PendingEvent("roe_verify_failed", at, GATE_SERVICE, "G0b", "Z1", f"{rid}:G0b:roe_verify_failed:{nth}",
+                                   {"roe": roe_id, "reason": "; ".join(problems)}))
     gate_record = {
         "gate_record_id": gate_record_id, "gate": "G0b", "engagement_id": record["engagement_id"], "run_id": rid,
         "round": 1, "artifact": {"kind": "roe", "sha256": subject}, "job_id": None, "g4_gate_record_id": None,
@@ -263,7 +268,7 @@ def verify_g0b(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
         "opened_at": opened_at, "timestamp": at, "signatures": [],
     }
     validate_record("gate-record", gate_record)
-    _decide(writer, record, gate_record, node="G0b", at=at, countersigner=countersigner)
+    _decide(writer, record, gate_record, node="G0b", at=at, countersigner=countersigner, before=before)
     record["roe_ref"] = subject
     if outcome == "VERIFIED" and seed_sha is not None:
         record["config_refs"]["seed_manifest"] = {"path": f"{config_dir_of(record)}/{SEED_MANIFEST}", "sha256": seed_sha}
@@ -271,10 +276,11 @@ def verify_g0b(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
         return gate_record
     # the line after a failed verification is the status change (E-GATE-ORDER); an aborted run ends with its run_end anchor
     status = G0B_STATUS[disposition]
-    writer.append("run_status_changed", ts=at, actor=RUN_CONTROLLER, node="END", zone="Z1",
-                  idempotency_key=f"{rid}:END:run_status_changed:G0b:{nth}", payload={"from": record["status"], "to": status})
-    record["audit_anchors"].append(writer.anchor(
-        ts=at, node="END", zone="Z1", countersigner=countersigner, anchor_id=f"G0b:{nth}",
+    # a second write of its own: the decision is anchored already (docs/08 section 3 names what is left when this fails)
+    changed = PendingEvent("run_status_changed", at, RUN_CONTROLLER, "END", "Z1", f"{rid}:END:run_status_changed:G0b:{nth}",
+                           {"from": record["status"], "to": status})
+    note_anchor(record, writer.anchor_after(
+        [changed], ts=at, node="END", zone="Z1", countersigner=countersigner, anchor_id=f"G0b:{nth}",
         reason="run_end" if status == "ABORTED" else "run_suspended"))
     record["status"], record["status_reason"] = status, "; ".join(problems)
     if status == "ABORTED":
