@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import shutil
 from pathlib import Path
 from typing import Any
@@ -229,6 +230,12 @@ def whitebox(tmp_path: Path, monkeypatch, *, reason: str, broken: Any, findings:
     return code, out_dir / f"audit-event.{GATES_RUN}.example.jsonl"
 
 
+# W0 reads the project through POSIX descriptors (os.fwalk) and refuses to run without them, as on Windows; the tests
+# that run a whole white_box run (and so W0) are left out there, as tests/test_mvp0_whitebox_e2e.py is.
+needs_posix_w0 = pytest.mark.skipif(not hasattr(os, "fwalk"), reason="W0 snapshot reader requires POSIX descriptors")
+
+
+@needs_posix_w0
 @pytest.mark.parametrize("broken", BROKEN)
 @pytest.mark.parametrize(("reason", "findings", "absent"), [
     ("w0_artifacts", True, {"redaction_map_created", "artifact_stored"}),
@@ -244,6 +251,7 @@ def test_a_whitebox_step_is_written_with_its_anchor_or_not_at_all(tmp_path, monk
     assert not absent & {e["event_type"] for e in events}, [e["event_type"] for e in events]
 
 
+@needs_posix_w0
 def test_a_whitebox_run_whose_z3_signs_has_every_step(tmp_path, monkeypatch):
     """The control of the test above: with no anchor failing, every one of those events is in the log."""
     code, log = whitebox(tmp_path, monkeypatch, reason="no such reason", broken=Unavailable)
@@ -253,6 +261,7 @@ def test_a_whitebox_run_whose_z3_signs_has_every_step(tmp_path, monkeypatch):
     assert unanchored(lines(log)) == []
 
 
+@needs_posix_w0
 def test_w3_is_written_with_its_anchor_or_not_at_all_and_is_adjudicated_again(tmp_path, monkeypatch):
     """W3 of the run test_w3_tool_only builds (its sample has tool_only clusters): Z3 fails at the anchor of the
     verdicts once, then signs."""
