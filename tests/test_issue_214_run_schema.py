@@ -63,14 +63,19 @@ def config_files(directory: Path = EXAMPLES) -> dict[str, Path]:
             "toolkit_path": directory / "toolkit.yaml"}
 
 
+def countersigner(state_dir: Path) -> LocalCountersigner:
+    return LocalCountersigner(state_dir / "z3-anchors.json", crypto.load_private_pem(Z3_KEY))
+
+
 def start(state_dir: Path, **more: Any) -> Any:
-    return start_run(**{"state_dir": state_dir, "run_id": RUN, **config_files(), "root": ROOT, "repo_path": state_dir,
+    """Every run is started with the anchor countersigner (#258): it ends with its countersigned run_end anchor."""
+    return start_run(**{"countersigner": countersigner(state_dir), "state_dir": state_dir, "run_id": RUN, **config_files(), "root": ROOT, "repo_path": state_dir,
                         "repo_commit": COMMIT, "signer_id": "alice", "signer_key_path": ALICE_KEY,
                         "allow_test_keys": True, "at": AT, **more})
 
 
 def resume(state_dir: Path, **more: Any) -> Any:
-    return resume_run(**{"state_dir": state_dir, "run_id": RUN, **config_files(), "allow_test_keys": True, "at": AT,
+    return resume_run(**{"countersigner": countersigner(state_dir), "state_dir": state_dir, "run_id": RUN, **config_files(), "allow_test_keys": True, "at": AT,
                          **more})
 
 
@@ -217,9 +222,10 @@ def test_the_run_end_anchor_is_in_the_record(tmp_path):
     assert record["audit_anchors"] == open_run_ledger(tmp_path, RUN).audit_anchor_entries()
 
 
-def test_without_a_countersigner_the_record_has_no_anchor(tmp_path):
-    start(tmp_path)
-    assert record_of(tmp_path)["audit_anchors"] == []
+def test_without_a_countersigner_there_is_no_record(tmp_path):
+    """#258: a run without the countersigner had a record with no anchor, which the validator refuses (E-AUDIT-TAIL);
+    such a run is not started."""
+    assert (start(tmp_path, countersigner=None).exit_code, (tmp_path / "runs" / RUN).exists()) == (3, False)
 
 
 # ================================================================ lane_a
@@ -391,7 +397,8 @@ def test_the_command_takes_the_configuration_directory_and_writes_a_run_record(t
     arguments = ["run", "start", "--state-dir", str(tmp_path), "--run-id", RUN, "--root", str(ROOT),
                  "--engagement", str(EXAMPLES / "engagement.yaml"), "--key-registry", str(EXAMPLES / "key-registry.yaml"),
                  "--toolkit", str(EXAMPLES / "toolkit.yaml"), "--repo", str(tmp_path), "--commit", COMMIT,
-                 "--sign", "--signer", "alice", "--key", str(ALICE_KEY), "--at", AT, "--allow-test-keys", "--json"]
+                 "--sign", "--signer", "alice", "--key", str(ALICE_KEY), "--at", AT, "--allow-test-keys", "--json",
+                 "--z3-key", str(Z3_KEY), "--anchor-state", str(tmp_path / "z3-anchors.json")]
     assert cli.main(arguments) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "COMPLETED"
     record = the_record_is_a_run_record(tmp_path)
@@ -401,7 +408,8 @@ def test_the_command_takes_the_configuration_directory_and_writes_a_run_record(t
               "--config-dir", "docs/examples", "--engagement", str(EXAMPLES / "engagement.yaml"),
               "--key-registry", str(EXAMPLES / "key-registry.yaml"), "--toolkit", str(EXAMPLES / "toolkit.yaml"),
               "--repo", str(tmp_path), "--commit", COMMIT, "--kind", "lane_a", "--trigger", "pull_request",
-              "--pr-origin", "same_repo", "--at", AT, "--allow-test-keys", "--json"]
+              "--pr-origin", "same_repo", "--at", AT, "--allow-test-keys", "--json",
+              "--z3-key", str(Z3_KEY), "--anchor-state", str(tmp_path / "lane-a-anchors.json")]
     assert cli.main(lane_a) == 0
     capsys.readouterr()
     assert record_of(tmp_path / "lane-a")["pr_origin"] == "same_repo"

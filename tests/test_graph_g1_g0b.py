@@ -260,9 +260,9 @@ def test_resuming_a_run_with_a_b_stage_needs_the_root_and_the_countersigner(tmp_
     graph = Graph(tmp_path)
     graph.start()
     lines = len(graph.events())
-    for missing in ({"root": None}, {"countersigner": None}):
+    for missing, why in (({"root": None}, "B stage"), ({"countersigner": None}, "countersigner")):
         result = graph.approve(**missing)
-        assert outcome(result) == (False, "WAITING_GATE", 3) and "B stage" in result.message
+        assert outcome(result) == (False, "WAITING_GATE", 3) and why in result.message
     assert len(graph.events()) == lines
 
 
@@ -301,10 +301,14 @@ def test_a_white_box_run_is_what_it_was(tmp_path):
     assert not (graph.run_dir / "gates").exists() or not list((graph.run_dir / "gates").iterdir())
 
 
-def test_a_white_box_run_needs_no_countersigner(tmp_path):
+def test_a_white_box_run_needs_the_countersigner_too(tmp_path):
+    """#258: every run ends with its countersigned run_end anchor (E-AUDIT-TAIL); a white-box run had none."""
     graph = Graph(tmp_path)
-    assert outcome(graph.start(plan="white_box", countersigner=None)) == (True, "COMPLETED", 0)
-    assert outcome(graph.start(plan="white_box", countersigner=None, run_id="run-2026-12-18-default")) == (True, "COMPLETED", 0)
+    for run_id in (RUN_ID, "run-2026-12-18-default"):
+        result = graph.start(plan="white_box", countersigner=None, run_id=run_id)
+        assert outcome(result) == (False, None, 3) and "countersigner" in result.message
+        assert not (graph.state_dir / "runs" / run_id).exists()
+    assert outcome(graph.start(plan="white_box")) == (True, "COMPLETED", 0)          # the control
 
 
 # ------------------------------------------------------------------ the commands

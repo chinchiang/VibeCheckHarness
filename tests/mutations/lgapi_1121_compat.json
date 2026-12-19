@@ -20,7 +20,7 @@
    "file": "src/vibecheck/graph/runner.py",
    "old": "    if write and (record is None or run_record_content_hash(record) != latest.state_sha256):\n",
    "new": "    if write and record is None:\n",
-   "k": "killed_at_any_checkpoint and sqlite"
+   "k": "(killed_at_any_checkpoint or abort_sees) and sqlite"
   },
   {
    "name": "#214 C: the newer state is used but not written to run.json",

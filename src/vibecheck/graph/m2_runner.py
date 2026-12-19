@@ -130,7 +130,9 @@ def build_m2_graph(
         ledger = _ledger_of(state_dir, state)
         final_status = "WAITING_GATE" if state.status == "WAITING_GATE" else "COMPLETED"
         ev_key = f"{state.run_id}:m2_finish"
-        ledger.append_audit("run_status_changed", ev_key, {"final_artifact_hash": state.final_artifact_hash})
+        # from where the log stands (E-RUN-STATUS): m2_whitebox moves the state to WAITING_GATE without a log line
+        ledger.append_audit("run_status_changed", ev_key, {"from": ledger.audit_status(), "to": final_status,
+                                                           "final_artifact_hash": state.final_artifact_hash})
         audit_ids = list(state.audit_event_ids)
         if ev_key not in audit_ids:
             audit_ids.append(ev_key)

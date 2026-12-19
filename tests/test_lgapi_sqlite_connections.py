@@ -14,13 +14,16 @@ from typing import Any
 
 import pytest
 
+from vibecheck.audit import LocalCountersigner
 from vibecheck.errors import IntegrityError
 from vibecheck.graph import SqliteCheckpointer, generate_checkpoint_key, lgapi, new_run_state, start_run
+from vibecheck.keys import crypto
 from vibecheck.runs.manifest import init_run
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "docs" / "examples"
 ALICE_KEY = ROOT / "tests" / "fixtures" / "TEST_ONLY_private_keys" / "alice.TEST_ONLY.pem"
+Z3_KEY = ROOT / "tests" / "fixtures" / "TEST_ONLY_private_keys" / "z3_executor.TEST_ONLY.pem"
 RUN = "run-sqlite-connections"
 
 
@@ -89,7 +92,8 @@ def test_a_whole_run_leaves_no_connection_open(tmp_path, opened):
     result = start_run(state_dir=tmp_path, run_id=RUN, engagement_path=EXAMPLES / "engagement.yaml",
                        key_registry_path=EXAMPLES / "key-registry.yaml", toolkit_path=EXAMPLES / "toolkit.yaml",
                        root=ROOT, repo_path=tmp_path, repo_commit="a" * 40, signer_id="alice", signer_key_path=ALICE_KEY,
-                       allow_test_keys=True, at="2026-10-15T12:00:00Z")
+                       allow_test_keys=True, at="2026-10-15T12:00:00Z",
+                       countersigner=LocalCountersigner(tmp_path / "z3-anchors.json", crypto.load_private_pem(Z3_KEY)))
     assert result.status == "COMPLETED"
     assert len(opened) > 0
     assert still_open(opened) == 0

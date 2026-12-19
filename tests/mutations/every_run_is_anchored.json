@@ -1,0 +1,75 @@
+{
+ "tests": "tests/test_every_run_is_anchored.py",
+ "mutations": [
+  {
+   "name": "start_run refuses only a run with a B stage",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if countersigner is None:\n        # every run ends with its Z3-countersigned run_end anchor",
+   "new": "    if b_stage and countersigner is None:\n        # every run ends with its Z3-countersigned run_end anchor",
+   "k": "not_started or starts_nothing"
+  },
+  {
+   "name": "start_run never refuses",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if countersigner is None:\n        # every run ends with its Z3-countersigned run_end anchor",
+   "new": "    if False:\n        # every run ends with its Z3-countersigned run_end anchor",
+   "k": "not_started"
+  },
+  {
+   "name": "resume_run goes on without the countersigner",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if countersigner is None:\n        # the run would go on to its end",
+   "new": "    if False:\n        # the run would go on to its end",
+   "k": "not_resumed"
+  },
+  {
+   "name": "abort_run rewrites a decided end",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if snap.pending_close is not None:\n        # every node has run and the end of the run is decided",
+   "new": "    if False:\n        # every node has run and the end of the run is decided",
+   "k": "not_aborted"
+  },
+  {
+   "name": "the status change drops its from",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "                payload[\"from\"] = str(raw[\"from\"])",
+   "new": "                pass",
+   "k": "says_where or comes_from or not_written_completed"
+  },
+  {
+   "name": "the status change is always to COMPLETED",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            payload[\"to\"] = str(raw.get(\"to\") or \"COMPLETED\")",
+   "new": "            payload[\"to\"] = \"COMPLETED\"",
+   "k": "not_written_completed"
+  },
+  {
+   "name": "m1_finish writes no from",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "{\"from\": ledger.audit_status(), \"final_artifact_hash\": artifact_hash}",
+   "new": "{\"final_artifact_hash\": artifact_hash}",
+   "k": "deferred_close"
+  },
+  {
+   "name": "m2_finish writes no from",
+   "file": "src/vibecheck/graph/m2_runner.py",
+   "old": "{\"from\": ledger.audit_status(), \"to\": final_status,",
+   "new": "{\"to\": final_status,",
+   "k": "m2_run"
+  },
+  {
+   "name": "m2_finish writes the state's status as from",
+   "file": "src/vibecheck/graph/m2_runner.py",
+   "old": "{\"from\": ledger.audit_status(), \"to\": final_status,",
+   "new": "{\"from\": state.status, \"to\": final_status,",
+   "k": "m2_run"
+  },
+  {
+   "name": "m2_finish is always to COMPLETED",
+   "file": "src/vibecheck/graph/m2_runner.py",
+   "old": "{\"from\": ledger.audit_status(), \"to\": final_status,",
+   "new": "{\"from\": ledger.audit_status(), \"to\": \"COMPLETED\",",
+   "k": "m2_run"
+  }
+ ]
+}

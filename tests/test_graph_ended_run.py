@@ -8,6 +8,8 @@ the graph's loop (lgapi), the end of a run (runner._close_run) and `run abort` l
 checkpoint keeps the node the run ended at, and run.json is still the record the last checkpoint hashed (#214).
 """
 
+import pytest
+
 from test_graph_g1_g0b import AFTER_ENGAGEMENT, EVENING_G1, Graph, outcome, suspended
 from test_issue_214_run_record import RUN, last_state, open_run_ledger, record_and_last_checkpoint
 from test_issue_214_run_record import resume as resume_214
@@ -16,15 +18,12 @@ from test_issue_214_run_record import start as start_214
 from vibecheck.graph import abort_run, default_sqlite_checkpointer
 
 from test_audit_log import z3
+from test_issue_214_run_end_order import DiesBeforeAsking, Killed
 from test_g0b_gate_writer import KEYS, RUN_ID
 
-STATUS_OF_THE_RECORD = "docs/schemas/examples/run.graph.example.json"       # where Graph.errors() puts run.json
-
-
-def run_status_errors(graph, *, record_only=False):
-    """The validator's E-RUN-STATUS on this run: all of them, or only those on its run record (run.json)."""
-    return [(where, message) for code, where, message in graph.errors()
-            if code == "E-RUN-STATUS" and (not record_only or where == STATUS_OF_THE_RECORD)]
+def run_status_errors(graph):
+    """The validator's E-RUN-STATUS on this run."""
+    return [(where, message) for code, where, message in graph.errors() if code == "E-RUN-STATUS"]
 
 
 def ended_at_no_node(graph, node="m1_finish"):
@@ -59,12 +58,11 @@ def test_a_completed_white_box_run_is_at_no_node(tmp_path):
     assert run_status_errors(graph) == []
 
 
-def test_a_white_box_run_without_a_countersigner_is_at_no_node(tmp_path):
+def test_a_white_box_run_without_a_countersigner_is_not_started(tmp_path):
+    """#258: such a run ended COMPLETED with a status change that had no `from` (E-RUN-STATUS) and no run_end anchor."""
     graph = Graph(tmp_path)
-    assert outcome(graph.start(plan="white_box", countersigner=None)) == (True, "COMPLETED", 0)
-    ended_at_no_node(graph)
-    # its log has an E-RUN-STATUS of its own (a status change with no `from`): not this change's; its record has none
-    assert run_status_errors(graph, record_only=True) == []
+    assert outcome(graph.start(plan="white_box", countersigner=None)) == (False, None, 3)
+    assert not (graph.state_dir / "runs" / RUN_ID).exists()
 
 
 def test_a_run_g0a_ends_is_at_no_node(tmp_path):
@@ -104,14 +102,24 @@ def test_a_run_the_kill_switch_ends_is_at_no_node(tmp_path):
     assert resume_214(tmp_path).status == "ABORTED"
     assert last_state(tmp_path)["current_node"] is None
     record_hash, checkpoint_hash, count = record_and_last_checkpoint(tmp_path)
-    assert (record_hash == checkpoint_hash, count) == (True, 2)
+    # run_init, the kill, and the closed run that _close_run writes with the run_end anchor (#258: every run has it)
+    assert (record_hash == checkpoint_hash, count) == (True, 3)
+    # the kill's own checkpoint is at no node already, before the close (lgapi)
+    other = tmp_path / "killed"
+    other.mkdir()
+    start_214(other, stop_after_node="run_init")
+    open_run_ledger(other, RUN).write_kill_switch("operator stop", "alice")
+    with pytest.raises(Killed):
+        resume_214(other, countersigner=DiesBeforeAsking())
+    assert (last_state(other)["status"], last_state(other)["current_node"]) == ("ABORTED", None)
 
 
 def test_the_record_of_an_ended_run_is_the_one_its_last_checkpoint_hashed(tmp_path):
     assert start_214(tmp_path).status == "COMPLETED"
     assert last_state(tmp_path)["current_node"] is None
     record_hash, checkpoint_hash, count = record_and_last_checkpoint(tmp_path)
-    assert (record_hash == checkpoint_hash, count) == (True, 3)       # no checkpoint more than before
+    # one per node and the closed run (_close_run, #258): leaving the run at no node adds no checkpoint of its own
+    assert (record_hash == checkpoint_hash, count) == (True, 4)
 
 
 # ------------------------------------------------------------------ a run that has not ended keeps its node

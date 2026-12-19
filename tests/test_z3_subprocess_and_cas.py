@@ -12,7 +12,14 @@ from pathlib import Path
 
 import pytest
 
-from vibecheck.audit import AnchorRejected, AuditWriter, CountersignRequest, SubprocessCountersigner, Z3Unavailable
+from vibecheck.audit import (
+    AnchorRejected,
+    AuditWriter,
+    CountersignRequest,
+    LocalCountersigner,
+    SubprocessCountersigner,
+    Z3Unavailable,
+)
 from vibecheck.audit.subprocess_z3 import PASSPHRASE_ENV
 from vibecheck.keys import crypto
 from vibecheck.lite import generate_encrypted_key
@@ -532,6 +539,7 @@ def test_z1_runtime_wiring_cas_and_anchor_rejected_in_graph(tmp_path: Path) -> N
     cas_root = tmp_path / "cas-wired"
     res = start_run(
         state_dir=tmp_path / "state",
+        countersigner=LocalCountersigner(tmp_path / "state-z3.json", crypto.load_private_pem(TEST_Z3_KEY)),
         run_id="run-z1-cas",
         engagement_path=examples / "engagement.yaml",
         key_registry_path=examples / "key-registry.yaml",
@@ -555,6 +563,7 @@ def test_z1_runtime_wiring_cas_and_anchor_rejected_in_graph(tmp_path: Path) -> N
 
     res_susp = start_run(
         state_dir=tmp_path / "state2",
+        countersigner=LocalCountersigner(tmp_path / "state2-z3.json", crypto.load_private_pem(TEST_Z3_KEY)),
         run_id="run-s3-susp",
         engagement_path=examples / "engagement.yaml",
         key_registry_path=examples / "key-registry.yaml",

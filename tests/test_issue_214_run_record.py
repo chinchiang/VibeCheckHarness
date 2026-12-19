@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from test_issue_214_run_end_order import DiesBeforeAsking, Killed
+
 from vibecheck.audit import LocalCountersigner
 from vibecheck.audit.countersign import AnchorRejected
 from vibecheck.graph import (
@@ -37,8 +39,9 @@ RUN = "run-214-0001"
 
 
 def start(state_dir, **more):
+    """Every run is started with the anchor countersigner (#258): it ends with its countersigned run_end anchor."""
     return start_run(**{
-        "state_dir": state_dir, "run_id": RUN, "engagement_path": ENGAGEMENT,
+        "countersigner": countersigner(state_dir), "state_dir": state_dir, "run_id": RUN, "engagement_path": ENGAGEMENT,
         "key_registry_path": EXAMPLES / "key-registry.yaml", "toolkit_path": EXAMPLES / "toolkit.yaml",
         "root": ROOT, "repo_path": state_dir, "repo_commit": "a" * 40, "signer_id": "alice", "signer_key_path": ALICE_KEY,
         "allow_test_keys": True, "at": AT, **more,
@@ -47,7 +50,7 @@ def start(state_dir, **more):
 
 def resume(state_dir, **more):
     return resume_run(**{
-        "state_dir": state_dir, "run_id": RUN, "engagement_path": ENGAGEMENT,
+        "countersigner": countersigner(state_dir), "state_dir": state_dir, "run_id": RUN, "engagement_path": ENGAGEMENT,
         "key_registry_path": EXAMPLES / "key-registry.yaml", "toolkit_path": EXAMPLES / "toolkit.yaml",
         "allow_test_keys": True, "at": AT, **more,
     })
@@ -92,12 +95,20 @@ class Refuses:
 
 # ================================================================ the record and the last checkpoint
 def test_the_run_record_is_the_one_the_last_checkpoint_hashed(tmp_path):
-    """The reproduction in the issue: three checkpoints, and state_sha256 of the last one was not the hash of run.json."""
+    """The reproduction in the issue: state_sha256 of the last checkpoint was not the hash of run.json. Four checkpoints:
+    one per node, and the closed run that _close_run writes with its run_end anchor (#258: every run has it)."""
     result = start(tmp_path)
     assert (result.ok, result.status) == (True, "COMPLETED")
     record_hash, checkpoint_hash, count = record_and_last_checkpoint(tmp_path)
-    assert count == 3
+    assert count == 4
     assert record_hash == checkpoint_hash
+    # the close writes the record again: a process that dies before it leaves the record of the last node's checkpoint
+    killed = tmp_path / "killed"
+    killed.mkdir()
+    with pytest.raises(Killed):
+        start(killed, countersigner=DiesBeforeAsking())
+    record_hash, checkpoint_hash, count = record_and_last_checkpoint(killed)
+    assert (record_hash == checkpoint_hash, count) == (True, 3)
 
 
 @pytest.mark.parametrize("node", ["run_init", "G0a_engagement_check"])
@@ -123,10 +134,14 @@ def test_the_record_follows_the_checkpoint_through_a_gate_an_abort_and_a_resume(
     other = tmp_path / "resumed"
     other.mkdir()
     start(other, stop_after_node="run_init")
+    with pytest.raises(Killed):         # the record of the resume's last checkpoint, before the close writes it again
+        resume(other, countersigner=DiesBeforeAsking())
+    record_hash, checkpoint_hash, count = record_and_last_checkpoint(other)
+    assert (record_hash == checkpoint_hash, count) == (True, 3)
     resumed = resume(other)
     assert (resumed.ok, resumed.status) == (True, "COMPLETED")
     record_hash, checkpoint_hash, count = record_and_last_checkpoint(other)
-    assert (record_hash == checkpoint_hash, count) == (True, 3)
+    assert (record_hash == checkpoint_hash, count) == (True, 4)      # and the closed run (_close_run)
 
 
 def test_a_kill_switch_seen_by_the_graph_leaves_the_record_of_its_checkpoint(tmp_path):
@@ -135,6 +150,15 @@ def test_a_kill_switch_seen_by_the_graph_leaves_the_record_of_its_checkpoint(tmp
     killed = resume(tmp_path)
     assert killed.status == "ABORTED"
     record_hash, checkpoint_hash, count = record_and_last_checkpoint(tmp_path)
+    assert (record_hash == checkpoint_hash, count) == (True, 3)      # run_init, the kill, the closed run (_close_run)
+    # the record of the kill's own checkpoint, before the close writes it again
+    other = tmp_path / "killed"
+    other.mkdir()
+    start(other, stop_after_node="run_init")
+    open_run_ledger(other, RUN).write_kill_switch("operator stop", "alice")
+    with pytest.raises(Killed):
+        resume(other, countersigner=DiesBeforeAsking())
+    record_hash, checkpoint_hash, count = record_and_last_checkpoint(other)
     assert (record_hash == checkpoint_hash, count) == (True, 2)
 
 
@@ -222,10 +246,12 @@ def test_an_aborted_and_a_resumed_run_are_closed_too(tmp_path):
     assert (last["event_type"], last["payload"].get("reason")) == ("audit_anchor", "run_end")
 
 
-def test_without_a_countersigner_no_anchor_is_written(tmp_path):
-    result = start(tmp_path)
-    assert (result.ok, result.status) == (True, "COMPLETED")
-    assert [event["event_type"] for event in events(tmp_path)].count("audit_anchor") == 0
+def test_without_a_countersigner_the_run_is_not_started(tmp_path):
+    """#258: a run without the countersigner could never be closed with its run_end anchor; it was COMPLETED with no
+    anchor at all, a log the validator refuses (E-AUDIT-TAIL)."""
+    result = start(tmp_path, countersigner=None)
+    assert (result.ok, result.status, result.exit_code) == (False, None, 3)
+    assert not (tmp_path / "runs" / RUN).exists()
 
 
 def test_a_refused_run_end_anchor_suspends_the_run_in_the_checkpoint_and_in_the_record(tmp_path):

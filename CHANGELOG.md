@@ -4,6 +4,15 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：每個 run 都必須有副署（2026-12-19，#258 第一部分）
+
+- **問題**：不帶 countersigner 啟動的 run（`run start` 沒有 `--z3-key`）沒有 `run_end` 錨點，參考驗證器報 `E-AUDIT-TAIL`；錨點又必須有 Z3 副署（`E-AUDIT-ANCHOR-SIG`），所以這種 run 永遠無法通過驗證。最後一個節點寫的 `run_status_changed` 沒有 `from`（`E-RUN-STATUS`）；M2 的圖即使停在 GB 也寫 `to: COMPLETED`。以實驗重現：不帶 countersigner 的 `white_box` run 有 7 筆驗證器錯誤。
+- **修正**：`start_run` 對所有計畫要求副簽器（原只有含 B 階段的計畫）；`resume_run` 會讓 run 繼續跑的，沒有副簽器就拒絕；`RunLedger` 的 `run_status_changed` 帶入呼叫端給的 `from`／`to`，`m1_finish`（不延後收尾時）與 `m2_finish` 以稽核紀錄當下的狀態為 `from`，`m2_finish` 以實際的最終狀態為 `to`；`abort_run` 拒絕只差 `run_end` 錨點的 run（`pending_close`），不改寫已定的終止狀態。
+- **行為變更**：`run start` 沒有 `--z3-key`／`--anchor-state` → 結束碼 3（取代 2026-12-15「不拒絕、不寫錨點」的決定）；`run resume` 同上；只差錨點的 run 被 `run abort` → 結束碼 7。帶副簽器的 run 多一個收尾的 checkpoint（`_close_run`）。
+- **不做**：`white_box` 的圖走關卡路徑（G0a 關卡紀錄、已錨定的發起人聲明、不變量），其餘 6 筆驗證器錯誤屬於 #258 第二部分。不帶副簽器的 `run abort`（寫入沒有錨點的 `ABORTED`）維持原樣：kill switch 不能因 Z3 而失效。已寫入、沒有錨點的舊 run 不遷移（稽核紀錄只能附加）。參考驗證器、schema、範例 bundle 沒有變更。
+- **文件**：08 §3、08 指令表（`run start`、`run abort`）。
+- **測試**：`tests/test_every_run_is_anchored.py`（9 項）、`tests/mutations/every_run_is_anchored.json`（10 個突變）。不帶副簽器啟動 run 的既有測試改為帶副簽器；只為「沒有副簽器就不寫錨點」而寫的 6 項改為驗證拒絕；checkpoint 數量與稽核行數依多出的收尾 checkpoint 與錨點更新（逐項加註原因）。收尾會重寫 run.json，原本 6 個「節點的 checkpoint 沒寫 run 紀錄」的突變因此測不到：`test_issue_214_run_record.py`、`test_graph_ended_run.py` 加上程序在副簽前死掉的情境（收尾前 run.json 就是最後一個 checkpoint 的紀錄、kill switch 的 checkpoint 已不在任何節點），`test_lgapi_1121_compat.py` 在被拒絕的 `run abort` 之後即比對 run.json（收緊）。`graph_g1_g0b.json`：`resume_run` 先對所有 run 檢查副簽器，B 階段分支的 `or countersigner is None` 成為死碼而移除，原「resume 不帶 root」突變與新寫的重複而刪除。
+
 ## 執行期：結束的 run 不在任何節點（2026-12-19，#251）
 
 - **問題**：圖結束的 run（`COMPLETED`、G0a／G0b 或 `run abort`、kill switch 造成的 `ABORTED`）在 `run.json` 仍帶著最後一個節點的名稱（`current_node: m1_finish` 等），參考驗證器對終止狀態要求 `current_node` 為 null，報 `E-RUN-STATUS`（以實驗重現；08 §3 原記為已知落差）。

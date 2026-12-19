@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from vibecheck import __main__ as cli
+from vibecheck.audit import LocalCountersigner
 from vibecheck.errors import IntegrityError
 from vibecheck.graph import (
     EncryptedSerializer,
@@ -42,6 +43,11 @@ TOOLKIT = EXAMPLES / "toolkit.yaml"
 ALICE_KEY = KEYS / "alice.TEST_ONLY.pem"
 Z3_KEY = KEYS / "z3_executor.TEST_ONLY.pem"
 VALID_AT = "2026-10-15T12:00:00Z"
+
+
+def _countersigner(state_dir: Path) -> LocalCountersigner:
+    """Every run is started, and goes on, with the anchor countersigner (#258): it ends with its run_end anchor."""
+    return LocalCountersigner(Path(state_dir) / "z3-anchors.json", crypto.load_private_pem(Z3_KEY))
 
 
 def _state(run_id: str, *, repo_path: str, repo_commit: str) -> RunState:
@@ -167,6 +173,7 @@ def test_n24_rejects_unsigned_and_automation_run_start(tmp_path: Path) -> None:
     # Missing --sign on non-lane_a -> exit 5 (PolicyDenied)
     res_unsigned = start_run(
         state_dir=tmp_path / "s1",
+        countersigner=_countersigner(tmp_path / "s1"),
         run_id="run-n24-unsigned",
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
@@ -183,6 +190,7 @@ def test_n24_rejects_unsigned_and_automation_run_start(tmp_path: Path) -> None:
     # Automation/service account (z3_executor) cannot initiate a human run -> exit 5 (PolicyDenied)
     res_auto = start_run(
         state_dir=tmp_path / "s2",
+        countersigner=_countersigner(tmp_path / "s2"),
         run_id="run-n24-auto",
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
@@ -201,6 +209,7 @@ def test_n24_rejects_unsigned_and_automation_run_start(tmp_path: Path) -> None:
     # lane_a is exempt from --sign
     res_lane_a = start_run(
         state_dir=tmp_path / "s3",
+        countersigner=_countersigner(tmp_path / "s3"),
         run_id="run-n24-lane-a",
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
@@ -224,6 +233,7 @@ def test_n15_rejects_forged_or_unsigned_gate_record_on_resume(tmp_path: Path) ->
 
     res = start_run(
         state_dir=state_dir,
+        countersigner=_countersigner(state_dir),
         run_id="run-n15-001",
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
@@ -245,6 +255,7 @@ def test_n15_rejects_forged_or_unsigned_gate_record_on_resume(tmp_path: Path) ->
     # Case A: nonexistent gate_record_id -> exit 4, signature_invalid audit, m1_finish not executed
     bad_missing = resume_run(
         state_dir=state_dir,
+        countersigner=_countersigner(state_dir),
         run_id="run-n15-001",
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
@@ -264,6 +275,7 @@ def test_n15_rejects_forged_or_unsigned_gate_record_on_resume(tmp_path: Path) ->
     ledger.store_gate_record("GR-forged", {"gate_record_id": "GR-forged", "run_id": "run-n15-001", "signatures": []})
     bad_forged = resume_run(
         state_dir=state_dir,
+        countersigner=_countersigner(state_dir),
         run_id="run-n15-001",
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
@@ -284,6 +296,7 @@ def test_n15_rejects_forged_or_unsigned_gate_record_on_resume(tmp_path: Path) ->
     ledger.store_gate_record("GR-valid-001", valid_rec)
     ok_res = resume_run(
         state_dir=state_dir,
+        countersigner=_countersigner(state_dir),
         run_id="run-n15-001",
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
@@ -305,6 +318,7 @@ def test_m1_x4_kill_at_every_node_boundary_matches_baseline_with_zero_duplicates
     base_dir = tmp_path / "baseline"
     base_res = start_run(
         state_dir=base_dir,
+        countersigner=_countersigner(base_dir),
         run_id="run-m1x4-001",
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
@@ -328,6 +342,7 @@ def test_m1_x4_kill_at_every_node_boundary_matches_baseline_with_zero_duplicates
 
     step1 = start_run(
         state_dir=kill_dir,
+        countersigner=_countersigner(kill_dir),
         run_id="run-m1x4-001",
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
@@ -347,6 +362,7 @@ def test_m1_x4_kill_at_every_node_boundary_matches_baseline_with_zero_duplicates
 
     step2 = resume_run(
         state_dir=kill_dir,
+        countersigner=_countersigner(kill_dir),
         run_id="run-m1x4-001",
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
@@ -360,6 +376,7 @@ def test_m1_x4_kill_at_every_node_boundary_matches_baseline_with_zero_duplicates
 
     step3 = resume_run(
         state_dir=kill_dir,
+        countersigner=_countersigner(kill_dir),
         run_id="run-m1x4-001",
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
@@ -374,11 +391,13 @@ def test_m1_x4_kill_at_every_node_boundary_matches_baseline_with_zero_duplicates
 
     ledger = open_run_ledger(kill_dir, "run-m1x4-001")
     # Simulate in-node crash replay: re-emitting an already-recorded audit event & side effect must deduplicate (LG-07/LG-13).
-    assert ledger.append_audit("run_completed", "run-m1x4-001:m1_finish", {"final_artifact_hash": baseline_hash}) is False
+    # The status change to COMPLETED is the one _close_run wrote with the run_end anchor (#258: every run has it).
+    assert ledger.append_audit("run_completed", "run-m1x4-001:END:close:COMPLETED",
+                               {"from": "RUNNING", "final_artifact_hash": baseline_hash}) is False
     assert ledger.record_side_effect("run-m1x4-001:m1_finish:emit_artifact", {"artifact_hash": baseline_hash}) is False
     audit_events = ledger.read_audit_events()
     keys = [e["idempotency_key"] for e in audit_events]
-    assert len(keys) == len(set(keys)) == 3
+    assert len(keys) == len(set(keys)) == 4          # run_created, engagement_verified, the status change, the anchor
     assert len(ledger.read_side_effects()) == 1
 
 
@@ -439,6 +458,7 @@ def test_postgres_checkpointer_uses_pg_advisory_lock_and_roundtrips(tmp_path: Pa
     pg.setup()
     res = start_run(
         state_dir=tmp_path / "pg",
+        countersigner=_countersigner(tmp_path / "pg"),
         run_id="run-pg-001",
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,
@@ -479,6 +499,7 @@ def test_cli_run_start_status_abort_and_resume(tmp_path: Path, capsys: pytest.Ca
         "--at", VALID_AT,
         "--allow-test-keys",
         "--json",
+        "--z3-key", str(Z3_KEY), "--anchor-state", str(state_dir / "z3-anchors.json"),
     ])
     assert rc == 0
     assert json.loads(capsys.readouterr().out)["status"] == "COMPLETED"
@@ -495,6 +516,7 @@ def test_cli_run_start_status_abort_and_resume(tmp_path: Path, capsys: pytest.Ca
     # Start a run paused after run_init, then abort it via CLI
     start_run(
         state_dir=state_dir,
+        countersigner=_countersigner(state_dir),
         run_id="run-cli-abort",
         engagement_path=ENGAGEMENT,
         key_registry_path=KEY_REGISTRY,

@@ -4,8 +4,8 @@
   {
    "name": "B-stage run started without the countersigner",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "    if b_stage and countersigner is None:\n        # every gate",
-   "new": "    if False:\n        # every gate",
+   "old": "    if countersigner is None:\n        # every run ends",
+   "new": "    if False:\n        # every run ends",
    "k": "needs_the_countersigner"
   },
   {
@@ -198,17 +198,10 @@
    "k": "died_at_the_wait"
   },
   {
-   "name": "B-stage resume without root",
+   "name": "B-stage resume without the root",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "        if root is None or countersigner is None:\n            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3,",
-   "new": "        if countersigner is None:\n            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3,",
-   "k": "needs_the_root_and"
-  },
-  {
-   "name": "B-stage resume without countersigner",
-   "file": "src/vibecheck/graph/runner.py",
-   "old": "        if root is None or countersigner is None:\n            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3,",
-   "new": "        if root is None:\n            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3,",
+   "old": "        if root is None:        # the countersigner is checked above, for every run",
+   "new": "        if False:        # the countersigner is checked above, for every run",
    "k": "needs_the_root_and"
   },
   {
