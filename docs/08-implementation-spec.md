@@ -629,7 +629,7 @@ class ToolAdapter(ABC):
 - 共用選項：
   - `--toolkit PATH`：預設讀環境變數 `VIBECHECK_TOOLKIT`，再退到 `/etc/vibecheck/toolkit.yaml`；
   - `--json`：機器可讀的輸出；
-  - `--at ISO8601`：只給離線驗證使用，以指定時間判斷效期；
+  - `--at ISO8601`：只給離線驗證使用，以指定時間判斷效期。`run start`／`run resume`／`run abort` 的 `--at` 必須是帶時區的 RFC 3339 時間，且不得晚於機器時鐘，否則結束碼 3，什麼都不寫（#270）：關卡以 `--at` 決定，收尾、`run_aborted`、錨點與 resume 的行用機器時鐘，未來的 `--at` 會讓這些行排在比它們晚的決定之後（`E-AUDIT-TS`）；
   - `--config-dir DIR`（`run init`、`run whitebox`、`report withdraw`）：設定檔所在的目錄，必須是 `--root` 之內的相對路徑（解析符號連結後檢查），預設 `docs/examples`；run 紀錄的 `config_refs.*.path` 記錄它，之後的節點從 run 紀錄取得，不另外指定；
   - `-v`。
 - **CLI 不能放寬任何安全設定**。旗標只用來選擇輸入檔、輸出格式與動作 [H]。

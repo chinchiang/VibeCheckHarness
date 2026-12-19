@@ -4,6 +4,25 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：`run start`／`run resume`／`run abort` 拒絕晚於機器時鐘的 `--at`（2026-12-19，#270）
+
+- **問題**：圖的關卡以指令的 `--at` 決定（`build_m1_graph` 的 `when()`），其他的行用機器時鐘寫：
+  - 收尾（`pending_close`）；
+  - `run_aborted`、`run_completed`；
+  - 錨點、resume 的行。
+  
+  `--at` 晚於機器時鐘時，這些行排在比它們晚的決定之後。例如 G0a `VERIFY_FAILED` 的 run，`run_status_changed ABORTED` 與 `run_end` 早於決定的錨點（`E-AUDIT-TS`、`E-AUDIT-ANCHOR-GAP`）。
+- **修正**：三個指令（`runner.start_run`、`resume_run`、`abort_run`）在寫入任何東西之前（驗簽、kill switch 之前）檢查 `--at`。不是帶時區的 RFC 3339 時間，或晚於機器時鐘 → 結束碼 3，什麼都不寫；等於機器時鐘可用。08 §4.1 原本就規定 `--at` 只給離線驗證使用。
+- **不在範圍內**：
+  - 逐步的關卡指令（`gate verify`／`open`／`approve --at`）見 #269 一類的殘餘限制；`gate open` 已拒絕早於稽核紀錄最後一行的時間。
+  - `run_m2_graph` 的 `at` 只用於 `created_at`。
+- **測試**：
+  - 新增 `tests/test_issue_270_future_at.py`（7 個）：`run start`／`run resume`／`run abort` 的未來時間、非時間的 `--at`、等於機器時鐘的對照，以及 #270 的重現（G0a `VERIFY_FAILED`）。
+  - 先失敗：在 `5ae624c` 上 6 個失敗（指令照常執行），對照組通過。
+  - `test_atomic_anchor.py` 的 `a_clock` 改從 `LATER` 起算：它的時鐘原本早於測試給 resume 的 `--at`（22:00）。
+  - 新增突變清單 `tests/mutations/issue_270_future_at.json`（5 項）。
+- **文件**：08 §4.1 共用選項的 `--at`。
+
 ## 執行期：G0b 結束 run 時，決定之後才寫入結束（2026-12-19，#267）
 
 - **問題**：G0b 決定結束 run（`ABORTED`，或時間窗外、EXPIRED、L-5 的 `SUSPENDED`）時，`gates.writer.verify_g0b` 在節點內寫兩次：先寫決定與錨點，再寫狀態變更與 `run_end`／`run_suspended` 錨點。

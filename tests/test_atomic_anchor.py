@@ -470,9 +470,11 @@ def test_a_black_box_run_whose_g0b_z3_did_not_anchor_is_suspended_and_goes_on_wi
 # decision only; the end of the run is written after the checkpoint (ABORTED by _close_run, as for G0a; SUSPENDED by
 # suspended_wait), and the resume finds the decision in the checkpoint.
 
-def a_clock(monkeypatch, start: str = "2026-10-12T21:00:00+08:00") -> None:
+def a_clock(monkeypatch, start: str = LATER) -> None:
     """The graph's own clock (the end it fixes, the resume that writes it) goes on a minute at each call, from `start`:
-    the sample engagement is valid then, and two times the graph takes are never within the same second."""
+    the sample engagement is valid then, and two times the graph takes are never within the same second. It is not
+    earlier than the times the test gives the commands (up to LATER): a command refuses an `--at` later than the
+    clock (#270)."""
     import datetime as dt
 
     from vibecheck.graph import runner
