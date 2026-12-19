@@ -89,9 +89,9 @@ def test_what_an_operation_wrote_is_committed_before_its_connection_closes(tmp_p
 
 
 def test_a_whole_run_leaves_no_connection_open(tmp_path, opened):
-    result = start_run(state_dir=tmp_path, run_id=RUN, engagement_path=EXAMPLES / "engagement.yaml",
+    result = start_run(state_dir=tmp_path, run_id=RUN, engagement_path=EXAMPLES / "engagement.yaml",  # Lane A: no G1 (#258)
                        key_registry_path=EXAMPLES / "key-registry.yaml", toolkit_path=EXAMPLES / "toolkit.yaml",
-                       root=ROOT, repo_path=tmp_path, repo_commit="a" * 40, signer_id="alice", signer_key_path=ALICE_KEY,
+                       root=ROOT, repo_path=tmp_path, repo_commit="a" * 40, run_kind="lane_a", trigger="pull_request", pr_origin="same_repo",
                        allow_test_keys=True, at="2026-10-15T12:00:00Z",
                        countersigner=LocalCountersigner(tmp_path / "z3-anchors.json", crypto.load_private_pem(Z3_KEY)))
     assert result.status == "COMPLETED"

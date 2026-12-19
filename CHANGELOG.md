@@ -4,6 +4,54 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：white_box 與 lane_a 走關卡路徑（2026-12-19，#258 第二部分之二）
+
+- **問題**：`run start` 的 `white_box`（預設）與 `lane_a` run 仍走 M1 骨架 `run_init → G0a_engagement_check → m1_finish`：`run_created` 沒有錨點、沒有已錨定的發起人聲明、G0a 沒有 `gates.writer` 的關卡紀錄、沒有 G1 與不變量。參考驗證器對每個這樣的 run 都報 `E-GATE-ORDER`、`E-RUN-CLAIM`、`E-RUN-COMMIT`、`E-DERIVED`、`E-RUN-CONFIG`。
+- **修正**：`build_m1_graph` 只剩關卡路徑：
+  - `white_box`：`run_init`（`run_created` 與發起人聲明各有錨點）→ G0a → G1 → `m1_finish`。停在 G1（`WAITING_GATE`），以 `run resume --invariants --approver` 核准，與 `black_box` 相同（使用者決定：一律停在 G1）。
+  - `lane_a`：`run_init`（只有 `run_created` 與錨點，沒有聲明）→ G0a → `m1_finish`。沒有 G1（02 §1.5）；G0a 關卡紀錄的 `initiator` 為 `null`，同 bundle 範例。
+  - `black_box` 不變。
+  - 移除舊節點 `node_run_init`、`node_g0a_engagement_check` 與 `verify_external_gate_record`（`vibecheck.graph` 不再匯出）。
+  - `build_m1_graph` 一律需要 `root` 與 `countersigner`。
+  - `run_init` 拒絕沒有發起者的非 `lane_a` run，以及帶發起者的 `lane_a` run（`IntegrityError`，寫入任何東西之前）。
+- **行為變更**：
+  - `white_box` run 的 `run start` 回傳 `WAITING_GATE`，不再是 `COMPLETED`。
+  - 同一個 run id 只能 `run start` 一次（原本只限含 B 階段的 run）。
+  - 每個 run 的 `run resume` 都需要 `--root`（缺 → 結束碼 3）。
+  - 在本變更之前開始的 run（稽核紀錄沒有 `reason: run_created` 的錨點）不續跑：結束碼 3，什麼都不寫，以 `run abort` 結束（使用者決定：拒絕續跑）。
+  - 程序在 G0a 決定之後、checkpoint 寫成之前被終止，resume 結束碼 8，不重新決定（`_hold_gate`，與 G0b 相同）。原本 `white_box` 的 G0a 以冪等鍵重寫 `engagement_verified` 後繼續。
+- **一併修正**：節點內的錨點寫不成時，run 改為 `SUSPENDED`，結束碼 9（08 §6.1）。
+  - 原因：每個 run 的 `run_init` 與 G0a 都要錨點。原本 `Z3Unavailable` 會讓 `start_run`（以及 `run start`）帶著例外結束；`resume_run` 對 `AnchorRejected` 與 `Z3Unavailable` 都是如此。
+  - `Z3Unavailable` 不寫 `anchor_rejected`。
+  - `run_init` 沒走完的 run（`run_created` 寫了、錨點沒有）在 resume 時被拒（結束碼 3），訊息說明原因，不誤報成舊圖的 run。
+- **已知限制（不在本變更處理）**：`start_audit_log` 與 `gates.writer` 先寫事件、再要錨點，Z3 在錨點時失敗會留下沒有錨點的事件；這樣的 run 只能 `run abort`。
+- **文件**：
+  - 08 §3「`run start` 的圖」：三種圖、舊 run 不續跑、節點內錨點寫不成、resume 需要 `--root`、當機；刪去「`white_box` 仍有驗證器錯誤」。
+  - 08 指令表 `run start`、`run resume`。
+  - `run start --plan`、`run resume --root`／`--invariants`／`--approver` 的說明。
+- **測試**：
+  - **新增 `tests/test_white_box_gate_path.py`（11 項；修正前 10 項失敗）**：
+    - `white_box`：停在 G1；核准後 `COMPLETED`，參考驗證器 0 錯誤；沒有核准者時繼續等；偽造的核准者 → 結束碼 5；沒有簽署人 → 結束碼 5；只能開始一次；resume 沒有 `--root` → 結束碼 3。
+    - `lane_a`：沒有聲明、沒有 G1，`initiator` 為 `null`，驗證器 0 錯誤。
+    - 舊圖的 run 不續跑。
+    - `run_created` 有錨點，並釘住 commit。
+    - 圖本身拒絕沒有發起者的白箱 run 與帶發起者的 Lane A run。
+    - Z3 錨定不了 `run_created` → `SUSPENDED` 9，之後 resume 結束碼 3。
+  - **既有測試的遷移**：
+    - 只需要「一路跑完」的 run 改用 `lane_a`。
+    - 需要發起者或 G1 的，改用 bundle 副本並核准（`test_every_run_is_anchored`、`test_graph_ended_run`、`test_issue_214_run_schema`、`test_issue_214_run_end_anchor_cli`）。
+    - 稽核行數、錨點清單、`anchor_counter` 都改為新路徑的精確值，逐項加註，不放寬。
+    - 只在 `run_end` 錨點故障的副簽器以 `AtRunEnd` 包裝，讓「run 結束時錨定不了」仍是被測的情境。
+  - **M1-X4、LG-15**：
+    - M1-X4 改在 Lane A 的節點上驗，稽核紀錄為 9 行的精確清單。
+    - 新增白箱版本：在 `run_init`、G0a 之後各終止一次，續跑到 G1 後核准；產物與未中斷的 run 相同，每個關卡只決定一次，驗證器 0 錯誤。
+    - LG-15 的「每個 checkpoint 終止」把 (G0a, before) 改為獨立測試，預期結束碼 8。
+  - **突變清單**：
+    - 新增 `tests/mutations/white_box_gate_path.json`（13 個突變）。
+    - `issue_214_run_end_anchor_cli.json` 補 2 個（`start_run`／`resume_run` 不接 `Z3Unavailable`）。
+    - `g0a_interrupt_removed.json` 刪去 8 個針對已移除程式（`verify_external_gate_record` 與舊 G0a 節點）的突變，補「checkpoint 指名的關卡紀錄 id 被採用」。
+    - `graph_g1_g0b.json`（8 個）與 `issue_214_run_schema.json`（2 個）依新程式更新錨點；「white_box 走 B 圖」改為「white_box 跳過 G1」。
+
 ## 執行期：G1 的核准以稽核紀錄為準，舊的 G0a 中斷移除（2026-12-19，#258 第二部分之一）
 
 - **問題 1（漏洞）**：含 B 階段的圖在 resume 時，只要 checkpoint 的 `gate_refs` 有 G1 `APPROVED` 就跳過 G1。以實驗重現：在未加密的 checkpoint 資料表放一筆 G1 核准（`state_sha256` 重算相符），`run resume` 不帶不變量、不帶核准者，run 直接到 G0b。checkpoint 不能是關卡的授權依據（N-15、LG-05；06 §1.6）。

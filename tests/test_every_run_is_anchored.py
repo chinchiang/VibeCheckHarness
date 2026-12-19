@@ -17,7 +17,8 @@ from typing import Any
 import pytest
 
 from test_graph_g1_g0b import Graph, outcome
-from test_issue_214_run_end_order import RUN, Unavailable, abort, events, log_path, resume, start, state_of, z3
+from test_issue_214_run_end_order import (LANE_A, RUN, AtRunEnd, Unavailable, abort, events, log_path, resume, start,
+                                         state_of, z3)
 
 from vibecheck import __main__ as cli
 from vibecheck.gateway import BudgetTracker, ModelGateway, RecordedTransport, TransportResponse
@@ -64,10 +65,13 @@ def test_the_command_without_the_countersigner_starts_nothing(tmp_path, capsys):
 def test_a_run_is_not_resumed_without_the_countersigner(tmp_path):
     """The resume would run m1_finish and end the run with no anchor: it is refused before any node runs."""
     finished: list[str] = []
-    assert start(tmp_path, stop_after_node="run_init").status == "RUNNING"
+    assert start(tmp_path, **LANE_A, stop_after_node="run_init").status == "RUNNING"
     lines = events(tmp_path)
     checkpoints = len(default_sqlite_checkpointer(tmp_path).list_checkpoints(RUN))
-    result = resume(tmp_path, on_m1_finish=lambda state: finished.append(state.run_id))
+    try:
+        result = resume(tmp_path, on_m1_finish=lambda state: finished.append(state.run_id))
+    except ValueError as exc:       # build_m1_graph refuses a graph without the countersigner; resume_run must say so
+        pytest.fail(f"resume_run raised {exc!r}")
     assert (result.ok, result.status, result.exit_code) == (False, "RUNNING", 3)
     assert "countersigner" in result.message
     assert (events(tmp_path), finished) == (lines, [])
@@ -83,7 +87,7 @@ def test_a_run_is_not_resumed_without_the_countersigner(tmp_path):
 def test_a_run_that_waits_for_its_run_end_anchor_is_not_aborted(tmp_path):
     """Every node ran; Z3 could not be reached, so the run is SUSPENDED with COMPLETED pending. An abort would rewrite
     that end: it is refused, nothing is written, and the resume ends the run COMPLETED."""
-    assert start(tmp_path, countersigner=Unavailable()).status == "SUSPENDED"
+    assert start(tmp_path, **LANE_A, countersigner=AtRunEnd(Unavailable(), z3(tmp_path))).status == "SUSPENDED"
     lines = events(tmp_path)
     refused = abort(tmp_path, countersigner=z3(tmp_path))
     assert (refused.ok, refused.status, refused.exit_code) == (False, "SUSPENDED", 7)
@@ -98,24 +102,33 @@ def test_a_run_that_waits_for_its_run_end_anchor_is_not_aborted(tmp_path):
 # ------------------------------------------------------------------ what the validator says
 
 def test_a_white_box_run_has_its_anchor_and_every_change_names_where_it_comes_from(tmp_path):
-    """The rest of what the validator reports on a white-box run (no G0a decision, no anchored claim, no invariants)
-    is #258's second part; what a run without the countersigner could never pass is gone."""
+    """What a run without the countersigner could never pass is gone; and since #258's second part (its G0a decision,
+    its anchored claim, its invariants pinned at G1) the validator reports nothing at all on a white-box run."""
     graph = Graph(tmp_path)
-    assert outcome(graph.start(plan="white_box")) == (True, "COMPLETED", 0)
+    assert outcome(graph.start(plan="white_box")) == (True, "WAITING_GATE", 0)
+    assert outcome(graph.approve()) == (True, "COMPLETED", 0)
     changes = status_changes(graph.events())
     assert [(change.get("from"), change.get("to")) for change in changes] == [("RUNNING", "COMPLETED")]
     assert [(code, where, message) for code, where, message in graph.errors() if code in ANCHORED] == []
+    assert graph.errors() == []
 
 
 # ------------------------------------------------------------------ the graph called directly
 
 def test_the_last_node_without_a_deferred_close_writes_where_the_run_comes_from(tmp_path):
-    """build_m1_graph can still be called with no countersigner (the LangGraph compatibility tests do): the status
-    change its last node writes names the status it leaves."""
-    record = init_run(ROOT, run_id=RUN, repo_commit=COMMIT, trigger="manual", plan="white_box")
-    graph = build_m1_graph(state_dir=tmp_path, engagement_path=EXAMPLES / "engagement.yaml",
-                           key_registry_path=EXAMPLES / "key-registry.yaml", toolkit_path=EXAMPLES / "toolkit.yaml",
-                           checkpointer=default_sqlite_checkpointer(tmp_path), allow_test_keys=True, at=AT)
+    """build_m1_graph can still be called without `defer_close`: the status change its last node writes names the
+    status it leaves. #258, second part: it needs the root and the countersigner (its gates are anchored); a Lane A run
+    gets to its last node without a gate to approve."""
+    record = init_run(ROOT, run_id=RUN, repo_commit=COMMIT, trigger="pull_request", plan="white_box", run_kind="lane_a",
+                      pr_origin="same_repo")
+    arguments: dict[str, Any] = {
+        "state_dir": tmp_path, "engagement_path": EXAMPLES / "engagement.yaml",
+        "key_registry_path": EXAMPLES / "key-registry.yaml", "toolkit_path": EXAMPLES / "toolkit.yaml",
+        "checkpointer": default_sqlite_checkpointer(tmp_path), "allow_test_keys": True, "at": AT}
+    for missing in ({"root": ROOT}, {"countersigner": z3(tmp_path)}):
+        with pytest.raises(ValueError, match="root and the countersigner"):
+            build_m1_graph(**arguments, lane_a=True, **missing)
+    graph = build_m1_graph(**arguments, lane_a=True, root=ROOT, countersigner=z3(tmp_path))
     state = new_run_state(record, repo_path=str(tmp_path), at=AT)
     final = graph.invoke(state, thread_id=RUN, durability="sync")
     assert final.status == "COMPLETED"

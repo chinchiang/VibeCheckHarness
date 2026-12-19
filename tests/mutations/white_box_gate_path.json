@@ -1,0 +1,96 @@
+{
+ "tests": "tests/test_white_box_gate_path.py",
+ "mutations": [
+  {
+   "name": "a white_box run skips G1",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if not lane_a:\n        order.append((\"G1_invariant_gate\", node_b_g1))",
+   "new": "    if not lane_a and b_stage:\n        order.append((\"G1_invariant_gate\", node_b_g1))",
+   "k": "waits_at_g1"
+  },
+  {
+   "name": "a Lane A run gets G1",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if not lane_a:\n        order.append((\"G1_invariant_gate\", node_b_g1))",
+   "new": "    if True:\n        order.append((\"G1_invariant_gate\", node_b_g1))",
+   "k": "lane_a_run_verifies"
+  },
+  {
+   "name": "a Lane A run is claimed by the signer of `run start`",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        claimant: Approver | None = None\n        if not lane_a:",
+   "new": "        claimant: Approver | None = None\n        if True:",
+   "k": "lane_a_run_verifies"
+  },
+  {
+   "name": "run_init takes a white_box run nobody claims",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "if ledger.read_audit_events() or (claimant is None) is not lane_a:",
+   "new": "if ledger.read_audit_events() or (claimant is not None and lane_a):",
+   "k": "nobody_claims"
+  },
+  {
+   "name": "run_init takes a claimed Lane A run",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "if ledger.read_audit_events() or (claimant is None) is not lane_a:",
+   "new": "if ledger.read_audit_events() or (claimant is None and not lane_a):",
+   "k": "nobody_claims"
+  },
+  {
+   "name": "the G0a record of a Lane A run names an initiator",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "\"initiator\": None if record[\"run_kind\"] == \"lane_a\" else _initiator(record),",
+   "new": "\"initiator\": _initiator(record),",
+   "k": "lane_a_run_verifies"
+  },
+  {
+   "name": "a run is started twice",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if (Path(state_dir) / \"runs\" / run_id).exists():",
+   "new": "    if False:",
+   "k": "started_once"
+  },
+  {
+   "name": "a resume without the root is not refused",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if root is None:            # the countersigner is checked above, for every run",
+   "new": "    if False:            # the countersigner is checked above, for every run",
+   "k": "needs_the_root"
+  },
+  {
+   "name": "a run started on the graph before is resumed",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if events and not any(e.get(\"event_type\") == \"audit_anchor\"",
+   "new": "    if False and not any(e.get(\"event_type\") == \"audit_anchor\"",
+   "k": "graph_before"
+  },
+  {
+   "name": "a run that did not get past run_init is taken for one of the graph before",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "why = (\"was started on the graph before #258 (its run_created has no anchor)\" if \"run_init\" in snap.completed_nodes",
+   "new": "why = (\"was started on the graph before #258 (its run_created has no anchor)\" if True",
+   "k": "did_not_anchor"
+  },
+  {
+   "name": "Z3Unavailable in a node leaves start_run with the exception",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    except (AnchorRejected, Z3Unavailable) as exc:\n        # from the last checkpoint, not from the initial state",
+   "new": "    except AnchorRejected as exc:\n        # from the last checkpoint, not from the initial state",
+   "k": "did_not_anchor"
+  },
+  {
+   "name": "the G1 approval does not reach the graph",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    command = Command(resume={\"invariants\": invariants, \"approvers\": list(approvers or [])})",
+   "new": "    command = Command(resume=None)",
+   "k": "approved_at_g1"
+  },
+  {
+   "name": "run_created is not anchored",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            start_audit_log(ledger.writer, record, at=when(), countersigner=b_z3, allow_test_keys=allow_test_keys)",
+   "new": "            ledger.append_audit(\"run_created\", f\"{state.run_id}:run_init\", {\"run_kind\": state.run_kind, \"repo_commit\": state.repo_commit})",
+   "k": "pinned_by_its_anchored"
+  }
+ ]
+}

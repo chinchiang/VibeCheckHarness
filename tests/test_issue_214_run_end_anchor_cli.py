@@ -14,6 +14,8 @@ from typing import Any
 
 import pytest
 
+from test_issue_214_run_end_order import LANE_A, AtRunEnd
+
 from vibecheck import __main__ as cli
 from vibecheck.audit import LocalCountersigner, verify_audit_log
 from vibecheck.errors import Z3Unavailable
@@ -38,6 +40,13 @@ def start_command(state_dir: Path, *more: str) -> list[str]:
     return ["run", "start", "--state-dir", str(state_dir), "--run-id", RUN, "--root", str(ROOT), *CONFIG,
             "--repo", str(state_dir), "--commit", "a" * 40, "--sign", "--signer", "alice", "--key", str(ALICE_KEY),
             "--at", AT, "--json", *more]
+
+
+def lane_a_command(state_dir: Path, *more: str) -> list[str]:
+    """A run that ends without a gate (#258, second part: a white_box run waits at G1): Lane A, which nobody claims."""
+    return ["run", "start", "--state-dir", str(state_dir), "--run-id", RUN, "--root", str(ROOT), *CONFIG,
+            "--repo", str(state_dir), "--commit", "a" * 40, "--kind", "lane_a", "--trigger", "pull_request",
+            "--pr-origin", "same_repo", "--at", AT, "--json", *more]
 
 
 def anchor_options(state_dir: Path, key: Path = Z3_KEY) -> list[str]:
@@ -99,35 +108,35 @@ class Unavailable:
 def run_arguments(state_dir: Path) -> dict[str, Any]:
     return {"state_dir": state_dir, "run_id": RUN, "engagement_path": EXAMPLES / "engagement.yaml",
             "key_registry_path": EXAMPLES / "key-registry.yaml", "toolkit_path": EXAMPLES / "toolkit.yaml",
-            "allow_test_keys": True, "at": AT}
+            "allow_test_keys": True, "at": AT, "root": ROOT}
 
 
 def started(state_dir: Path, **more: Any) -> Any:
     """Started with the anchor countersigner of `anchor_options` (#258: every run has one)."""
     signer = LocalCountersigner(state_dir / "z3-anchors.json", crypto.load_private_pem(Z3_KEY))
-    return start_run(**{**run_arguments(state_dir), "root": ROOT, "repo_path": state_dir, "repo_commit": "a" * 40,
+    return start_run(**{**run_arguments(state_dir), "repo_path": state_dir, "repo_commit": "a" * 40,
                         "signer_id": "alice", "signer_key_path": ALICE_KEY, "countersigner": signer, **more})
 
 
 # ================================================================ the three commands
 def test_run_start_closes_the_run_with_its_anchor(tmp_path, capsys):
     """The reproduction in the issue, from the command: the audit log of a finished run had no anchor."""
-    code, printed = command(start_command(tmp_path, "--allow-test-keys", *anchor_options(tmp_path)), capsys)
+    code, printed = command(lane_a_command(tmp_path, "--allow-test-keys", *anchor_options(tmp_path)), capsys)
     assert (code, printed.get("status")) == (0, "COMPLETED")
     the_run_is_closed_with_its_anchor(tmp_path)
 
 
 def test_run_start_with_the_key_in_a_child_process_closes_the_run_too(tmp_path, capsys):
-    code, printed = command(start_command(tmp_path, "--allow-test-keys", "--z3-subprocess", *anchor_options(tmp_path)), capsys)
+    code, printed = command(lane_a_command(tmp_path, "--allow-test-keys", "--z3-subprocess", *anchor_options(tmp_path)), capsys)
     assert (code, printed.get("status")) == (0, "COMPLETED")
     the_run_is_closed_with_its_anchor(tmp_path)
 
 
 def test_run_resume_closes_the_run_with_its_anchor(tmp_path, capsys):
-    assert started(tmp_path, stop_after_node="run_init").status == "RUNNING"
+    assert started(tmp_path, **LANE_A, stop_after_node="run_init").status == "RUNNING"
     assert run_end_anchors(tmp_path) == []
     code, printed = command(["run", "resume", RUN, "--state-dir", str(tmp_path), *CONFIG, "--at", AT, "--allow-test-keys",
-                             "--json", *anchor_options(tmp_path)], capsys)
+                             "--root", str(ROOT), "--json", *anchor_options(tmp_path)], capsys)
     assert (code, printed.get("status")) == (0, "COMPLETED")
     the_run_is_closed_with_its_anchor(tmp_path)
 
@@ -187,9 +196,9 @@ def test_a_published_test_only_key_is_refused_without_allow_test_keys(tmp_path, 
     code, _ = command(start_command(tmp_path, *anchor_options(tmp_path)), capsys)
     assert code == 2
     assert not (tmp_path / "runs").exists()
-    # the control: the same command with --allow-test-keys runs
+    # the control: the same command with --allow-test-keys runs, to G1 (#258, second part)
     code, printed = command(start_command(tmp_path, "--allow-test-keys", *anchor_options(tmp_path)), capsys)
-    assert (code, printed.get("status")) == (0, "COMPLETED")
+    assert (code, printed.get("status")) == (0, "WAITING_GATE")
 
 
 def test_a_key_file_that_cannot_be_read_is_refused_before_the_run_starts(tmp_path, capsys):
@@ -202,14 +211,18 @@ def test_a_key_file_that_cannot_be_read_is_refused_before_the_run_starts(tmp_pat
 def test_a_countersigner_that_cannot_be_reached_suspends_the_run(tmp_path):
     """08 section 6.1: Z3Unavailable -> SUSPENDED, exit 9. It used to leave start_run with the exception, the run
     COMPLETED with no anchor."""
+    real = LocalCountersigner(tmp_path / "z3-anchors.json", crypto.load_private_pem(Z3_KEY))
     try:
-        result = started(tmp_path, countersigner=Unavailable())
+        result = started(tmp_path, **LANE_A, countersigner=AtRunEnd(Unavailable(), real))
     except Z3Unavailable:
         pytest.fail("start_run raised Z3Unavailable")
     assert (result.ok, result.status, result.exit_code) == (False, "SUSPENDED", 9)
     assert get_run_status(state_dir=tmp_path, run_id=RUN).status == "SUSPENDED"
     record = record_of(tmp_path)
-    assert (record["status"], record["audit_anchors"]) == ("SUSPENDED", [])
+    # the anchors of run_created and of G0a (#258, second part), and none of the run's end
+    assert (record["status"], [entry.get("seq") for entry in record["audit_anchors"]]) == (
+        "SUSPENDED", [event["seq"] for event in events(tmp_path) if event["event_type"] == "audit_anchor"])
+    assert run_end_anchors(tmp_path) == [] and len(record["audit_anchors"]) == 2
     assert "Z3Unavailable" in (record["status_reason"] or "")
     assert run_record_content_hash(record) == default_sqlite_checkpointer(tmp_path).get_latest(RUN).state_sha256
     assert "anchor_rejected" not in [event["event_type"] for event in events(tmp_path)]      # nothing was refused
@@ -229,8 +242,8 @@ def test_an_abort_and_a_resume_are_suspended_the_same_way_and_keep_the_reason_of
 
     other = tmp_path / "resumed"
     other.mkdir()
-    assert started(other, stop_after_node="run_init").status == "RUNNING"
-    try:
+    assert started(other, **LANE_A, stop_after_node="run_init").status == "RUNNING"
+    try:        # G0a's anchor is the first one the resume asks for (#258, second part)
         resumed = resume_run(**run_arguments(other), countersigner=Unavailable())
     except Z3Unavailable:
         pytest.fail("resume_run raised Z3Unavailable")
@@ -241,6 +254,12 @@ def test_a_state_file_signed_with_another_key_suspends_the_run_started_from_the_
     """A real cause of Z3Unavailable: the state file of the countersigner is not one this key signed (S3)."""
     other = crypto.load_private_pem(KEYS / "alice.TEST_ONLY.pem")
     LocalCountersigner(tmp_path / "z3-anchors.json", other).seed({"eng-acme-invoices-2026q4": 3})
-    code, printed = command(start_command(tmp_path, "--allow-test-keys", *anchor_options(tmp_path)), capsys)
+    try:
+        code, printed = command(start_command(tmp_path, "--allow-test-keys", *anchor_options(tmp_path)), capsys)
+    except Z3Unavailable:
+        pytest.fail("run start raised Z3Unavailable")
+    # #258, second part: the first anchor the run asks for is that of its run_created, in run_init; Z3Unavailable there
+    # left start_run with the exception (the command with a traceback)
     assert (code, printed.get("status")) == (9, "SUSPENDED")
+    assert [event["event_type"] for event in events(tmp_path)] == ["run_created"]      # nothing was anchored
     assert run_end_anchors(tmp_path) == []

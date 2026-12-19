@@ -535,7 +535,6 @@ def test_z1_runtime_wiring_cas_and_anchor_rejected_in_graph(tmp_path: Path) -> N
     from vibecheck.graph import open_run_ledger, start_run
 
     examples = ROOT / "docs" / "examples"
-    alice_key = ROOT / "tests" / "fixtures" / "TEST_ONLY_private_keys" / "alice.TEST_ONLY.pem"
     cas_root = tmp_path / "cas-wired"
     res = start_run(
         state_dir=tmp_path / "state",
@@ -547,9 +546,9 @@ def test_z1_runtime_wiring_cas_and_anchor_rejected_in_graph(tmp_path: Path) -> N
         root=ROOT,
         repo_path=tmp_path,
         repo_commit="a" * 40,
-        run_kind="initial",
-        signer_id="alice",
-        signer_key_path=alice_key,
+        run_kind="lane_a",                  # to m1_finish without a gate to approve (#258, second part)
+        trigger="pull_request",
+        pr_origin="same_repo",
         allow_test_keys=True,
         at="2026-10-15T12:00:00Z",
         cas_root=cas_root,
@@ -571,9 +570,9 @@ def test_z1_runtime_wiring_cas_and_anchor_rejected_in_graph(tmp_path: Path) -> N
         root=ROOT,
         repo_path=tmp_path,
         repo_commit="b" * 40,
-        run_kind="initial",
-        signer_id="alice",
-        signer_key_path=alice_key,
+        run_kind="lane_a",                  # to m1_finish without a gate to approve (#258, second part)
+        trigger="pull_request",
+        pr_origin="same_repo",
         allow_test_keys=True,
         at="2026-10-15T12:00:00Z",
         on_m1_finish=_raise_anchor,

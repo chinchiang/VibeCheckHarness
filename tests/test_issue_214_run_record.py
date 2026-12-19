@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from test_issue_214_run_end_order import DiesBeforeAsking, Killed
+from test_issue_214_run_end_order import LANE_A, AtRunEnd, DiesBeforeAsking, Killed
 
 from vibecheck.audit import LocalCountersigner
 from vibecheck.audit.countersign import AnchorRejected
@@ -52,7 +52,7 @@ def resume(state_dir, **more):
     return resume_run(**{
         "countersigner": countersigner(state_dir), "state_dir": state_dir, "run_id": RUN, "engagement_path": ENGAGEMENT,
         "key_registry_path": EXAMPLES / "key-registry.yaml", "toolkit_path": EXAMPLES / "toolkit.yaml",
-        "allow_test_keys": True, "at": AT, **more,
+        "allow_test_keys": True, "at": AT, "root": ROOT, **more,
     })
 
 
@@ -97,7 +97,7 @@ class Refuses:
 def test_the_run_record_is_the_one_the_last_checkpoint_hashed(tmp_path):
     """The reproduction in the issue: state_sha256 of the last checkpoint was not the hash of run.json. Four checkpoints:
     one per node, and the closed run that _close_run writes with its run_end anchor (#258: every run has it)."""
-    result = start(tmp_path)
+    result = start(tmp_path, **LANE_A)
     assert (result.ok, result.status) == (True, "COMPLETED")
     record_hash, checkpoint_hash, count = record_and_last_checkpoint(tmp_path)
     assert count == 4
@@ -106,14 +106,14 @@ def test_the_run_record_is_the_one_the_last_checkpoint_hashed(tmp_path):
     killed = tmp_path / "killed"
     killed.mkdir()
     with pytest.raises(Killed):
-        start(killed, countersigner=DiesBeforeAsking())
+        start(killed, **LANE_A, countersigner=AtRunEnd(DiesBeforeAsking(), countersigner(killed)))
     record_hash, checkpoint_hash, count = record_and_last_checkpoint(killed)
     assert (record_hash == checkpoint_hash, count) == (True, 3)
 
 
 @pytest.mark.parametrize("node", ["run_init", "G0a_engagement_check"])
 def test_a_run_killed_after_any_checkpoint_leaves_the_record_of_that_checkpoint(tmp_path, node):
-    start(tmp_path, stop_after_node=node)
+    start(tmp_path, **LANE_A, stop_after_node=node)
     record_hash, checkpoint_hash, _ = record_and_last_checkpoint(tmp_path)
     assert record_hash == checkpoint_hash
     record = json.loads((tmp_path / "runs" / RUN / "run.json").read_text(encoding="utf-8"))
@@ -133,9 +133,9 @@ def test_the_record_follows_the_checkpoint_through_a_gate_an_abort_and_a_resume(
 
     other = tmp_path / "resumed"
     other.mkdir()
-    start(other, stop_after_node="run_init")
+    start(other, **LANE_A, stop_after_node="run_init")
     with pytest.raises(Killed):         # the record of the resume's last checkpoint, before the close writes it again
-        resume(other, countersigner=DiesBeforeAsking())
+        resume(other, countersigner=AtRunEnd(DiesBeforeAsking(), countersigner(other)))
     record_hash, checkpoint_hash, count = record_and_last_checkpoint(other)
     assert (record_hash == checkpoint_hash, count) == (True, 3)
     resumed = resume(other)
@@ -145,7 +145,7 @@ def test_the_record_follows_the_checkpoint_through_a_gate_an_abort_and_a_resume(
 
 
 def test_a_kill_switch_seen_by_the_graph_leaves_the_record_of_its_checkpoint(tmp_path):
-    start(tmp_path, stop_after_node="run_init")
+    start(tmp_path, **LANE_A, stop_after_node="run_init")
     open_run_ledger(tmp_path, RUN).write_kill_switch("operator stop", "alice")
     killed = resume(tmp_path)
     assert killed.status == "ABORTED"
@@ -154,10 +154,10 @@ def test_a_kill_switch_seen_by_the_graph_leaves_the_record_of_its_checkpoint(tmp
     # the record of the kill's own checkpoint, before the close writes it again
     other = tmp_path / "killed"
     other.mkdir()
-    start(other, stop_after_node="run_init")
+    start(other, **LANE_A, stop_after_node="run_init")
     open_run_ledger(other, RUN).write_kill_switch("operator stop", "alice")
     with pytest.raises(Killed):
-        resume(other, countersigner=DiesBeforeAsking())
+        resume(other, countersigner=AtRunEnd(DiesBeforeAsking(), countersigner(other)))
     record_hash, checkpoint_hash, count = record_and_last_checkpoint(other)
     assert (record_hash == checkpoint_hash, count) == (True, 2)
 
@@ -176,7 +176,7 @@ def test_every_audit_event_names_the_engagement_of_the_run(tmp_path):
 
 
 def test_a_resumed_run_keeps_writing_under_its_engagement(tmp_path):
-    start(tmp_path, stop_after_node="run_init")
+    start(tmp_path, **LANE_A, stop_after_node="run_init")
     before = len(events(tmp_path))
     resume(tmp_path)
     log = events(tmp_path)
@@ -215,7 +215,7 @@ def test_asking_for_a_run_that_does_not_exist_creates_nothing(tmp_path):
 
 # ================================================================ the run_end anchor
 def test_a_run_that_ends_is_closed_with_a_run_end_anchor(tmp_path):
-    result = start(tmp_path, countersigner=countersigner(tmp_path))
+    result = start(tmp_path, **LANE_A, countersigner=countersigner(tmp_path))
     assert (result.ok, result.status) == (True, "COMPLETED")
     last = events(tmp_path)[-1]
     assert (last["event_type"], last["payload"].get("reason")) == ("audit_anchor", "run_end")
@@ -244,7 +244,7 @@ def test_an_aborted_and_a_resumed_run_are_closed_too(tmp_path):
 
     other = tmp_path / "resumed"
     other.mkdir()
-    start(other, stop_after_node="run_init")
+    start(other, **LANE_A, stop_after_node="run_init")
     resumed = resume(other, countersigner=countersigner(other))
     assert resumed.status == "COMPLETED"
     last = events(other)[-1]
@@ -260,7 +260,7 @@ def test_without_a_countersigner_the_run_is_not_started(tmp_path):
 
 
 def test_a_refused_run_end_anchor_suspends_the_run_in_the_checkpoint_and_in_the_record(tmp_path):
-    result = start(tmp_path, countersigner=Refuses())
+    result = start(tmp_path, **LANE_A, countersigner=AtRunEnd(Refuses(), countersigner(tmp_path)))
     assert (result.ok, result.status, result.exit_code) == (False, "SUSPENDED", 9)
     record = json.loads((tmp_path / "runs" / RUN / "run.json").read_text(encoding="utf-8"))
     assert (record["status"], last_state(tmp_path)["completed_nodes"]) == (
@@ -276,7 +276,7 @@ def test_an_anchor_refused_inside_a_node_keeps_what_the_run_had_reached(tmp_path
     def refuse(_state):
         raise AnchorRejected("chain_mismatch", "refused by the test")
 
-    result = start(tmp_path, on_m1_finish=refuse)
+    result = start(tmp_path, **LANE_A, on_m1_finish=refuse)
     assert (result.status, result.exit_code) == ("SUSPENDED", 9)
     record = json.loads((tmp_path / "runs" / RUN / "run.json").read_text(encoding="utf-8"))
     assert (record["status"], last_state(tmp_path)["completed_nodes"], last_state(tmp_path)["engagement_hash"] is not None) == (

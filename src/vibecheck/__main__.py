@@ -173,8 +173,9 @@ def main(argv: list[str] | None = None) -> int:
     r_start.add_argument("--commit", dest="repo_commit", required=True)
     r_start.add_argument("--kind", dest="run_kind", choices=["initial", "followup", "regression", "lane_a"], default="initial")
     r_start.add_argument("--plan", choices=["white_box", "black_box"], default="white_box",
-                         help="black_box: the run has a B stage; G0a, G1 and G0b are held and anchored (needs --z3-key and "
-                              "--anchor-state), and the run waits at G1 for `run resume --invariants --approver`")
+                         help="every run's gates are held and anchored (needs --z3-key and --anchor-state; #258). white_box: "
+                              "G0a, then the run waits at G1 for `run resume --invariants --approver`; black_box: G0b "
+                              "follows G1. A --kind lane_a run has no G1 and nobody claims it")
     r_start.add_argument("--sign", action="store_true", help="sign initiator_claim with --signer and --key (required except lane_a)")
     r_start.add_argument("--signer", dest="signer_id", default=None)
     r_start.add_argument("--key", dest="signer_key_path", type=Path, default=None)
@@ -211,11 +212,12 @@ def main(argv: list[str] | None = None) -> int:
     r_resume.add_argument("--signer", dest="signer_id", default=None)
     r_resume.add_argument("--key", dest="signer_key_path", type=Path, default=None)
     r_resume.add_argument("--root", type=Path, default=None,
-                          help="directory the run's configuration paths are relative to; required for a run with a B stage")
+                          help="directory the run's configuration paths are relative to; every run needs it (exit 3 without "
+                               "it): its gates are held by gates.writer")
     r_resume.add_argument("--invariants", default=None,
-                          help="G1 of a run with a B stage: the invariants to approve, a path relative to --root")
+                          help="G1 of a white_box or black_box run: the invariants to approve, a path relative to --root")
     r_resume.add_argument("--approver", action="append", default=[],
-                          help="G1 of a run with a B stage: person_id:role:key_pem of an approver (repeatable)")
+                          help="G1 of a white_box or black_box run: person_id:role:key_pem of an approver (repeatable)")
     r_resume.add_argument("--at", default=None)
     r_resume.add_argument("--allow-test-keys", action="store_true")
     r_resume.add_argument("--json", dest="as_json", action="store_true")

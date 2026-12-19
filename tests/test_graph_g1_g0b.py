@@ -260,7 +260,7 @@ def test_resuming_a_run_with_a_b_stage_needs_the_root_and_the_countersigner(tmp_
     graph = Graph(tmp_path)
     graph.start()
     lines = len(graph.events())
-    for missing, why in (({"root": None}, "B stage"), ({"countersigner": None}, "countersigner")):
+    for missing, why in (({"root": None}, "--root"), ({"countersigner": None}, "countersigner")):
         result = graph.approve(**missing)
         assert outcome(result) == (False, "WAITING_GATE", 3) and why in result.message
     assert len(graph.events()) == lines
@@ -288,17 +288,20 @@ def test_a_run_with_a_b_stage_is_started_once(tmp_path):
     assert (graph.record(), graph.events()) == before
 
 
-# ------------------------------------------------------------------ a white_box run is what it was
+# ------------------------------------------------------------------ a white_box run
 
-def test_a_white_box_run_is_what_it_was(tmp_path):
+def test_a_white_box_run_goes_through_g0a_and_g1_and_has_no_b_stage(tmp_path):
+    """#258 (second part): a white_box run is no longer the M1 skeleton (run_created with no anchor, an unclaimed run,
+    no gate record): it is claimed, G0a and G1 are held as in a black_box run, and it has no G0b
+    (tests/test_white_box_gate_path.py)."""
     graph = Graph(tmp_path)
-    assert outcome(graph.start(plan="white_box")) == (True, "COMPLETED", 0)
+    assert outcome(graph.start(plan="white_box")) == (True, "WAITING_GATE", 0)
+    assert outcome(graph.approve()) == (True, "COMPLETED", 0)
     record = graph.record()
-    assert record["config_refs"]["seed_manifest"]["state"] == "not_applicable" and record["gate_records"] == []
-    assert [(e["event_type"], e["node"]) for e in graph.events()] == [
-        ("run_created", "START"), ("engagement_verified", "G0a"), ("run_status_changed", "END"), ("audit_anchor", "END")]
+    assert record["config_refs"]["seed_manifest"]["state"] == "not_applicable"
+    assert graph.gates() == [("G0a", "VERIFIED"), ("G1", "APPROVED")]
     assert record["current_node"] is None                             # ended: at no node (#251)
-    assert not (graph.run_dir / "gates").exists() or not list((graph.run_dir / "gates").iterdir())
+    assert graph.count("gate_decision", gate="G0b") == 0
 
 
 def test_a_white_box_run_needs_the_countersigner_too(tmp_path):
@@ -308,7 +311,7 @@ def test_a_white_box_run_needs_the_countersigner_too(tmp_path):
         result = graph.start(plan="white_box", countersigner=None, run_id=run_id)
         assert outcome(result) == (False, None, 3) and "countersigner" in result.message
         assert not (graph.state_dir / "runs" / run_id).exists()
-    assert outcome(graph.start(plan="white_box")) == (True, "COMPLETED", 0)          # the control
+    assert outcome(graph.start(plan="white_box")) == (True, "WAITING_GATE", 0)       # the control: it starts
 
 
 # ------------------------------------------------------------------ the commands

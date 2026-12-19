@@ -11,14 +11,14 @@ checkpoint keeps the node the run ended at, and run.json is still the record the
 import pytest
 
 from test_graph_g1_g0b import AFTER_ENGAGEMENT, EVENING_G1, Graph, outcome, suspended
-from test_issue_214_run_record import RUN, last_state, open_run_ledger, record_and_last_checkpoint
+from test_issue_214_run_record import RUN, countersigner, last_state, open_run_ledger, record_and_last_checkpoint
 from test_issue_214_run_record import resume as resume_214
 from test_issue_214_run_record import start as start_214
 
 from vibecheck.graph import abort_run, default_sqlite_checkpointer
 
 from test_audit_log import z3
-from test_issue_214_run_end_order import DiesBeforeAsking, Killed
+from test_issue_214_run_end_order import LANE_A, AtRunEnd, DiesBeforeAsking, Killed
 from test_g0b_gate_writer import KEYS, RUN_ID
 
 def run_status_errors(graph):
@@ -53,7 +53,8 @@ def test_a_completed_black_box_run_is_at_no_node(tmp_path):
 
 def test_a_completed_white_box_run_is_at_no_node(tmp_path):
     graph = Graph(tmp_path)
-    assert outcome(graph.start(plan="white_box")) == (True, "COMPLETED", 0)
+    assert outcome(graph.start(plan="white_box")) == (True, "WAITING_GATE", 0)        # at G1 (#258, second part)
+    assert outcome(graph.approve()) == (True, "COMPLETED", 0)
     ended_at_no_node(graph)
     assert run_status_errors(graph) == []
 
@@ -97,7 +98,7 @@ def test_a_run_aborted_without_a_countersigner_is_at_no_node(tmp_path):
 
 
 def test_a_run_the_kill_switch_ends_is_at_no_node(tmp_path):
-    start_214(tmp_path, stop_after_node="run_init")
+    start_214(tmp_path, **LANE_A, stop_after_node="run_init")
     open_run_ledger(tmp_path, RUN).write_kill_switch("operator stop", "alice")
     assert resume_214(tmp_path).status == "ABORTED"
     assert last_state(tmp_path)["current_node"] is None
@@ -107,15 +108,15 @@ def test_a_run_the_kill_switch_ends_is_at_no_node(tmp_path):
     # the kill's own checkpoint is at no node already, before the close (lgapi)
     other = tmp_path / "killed"
     other.mkdir()
-    start_214(other, stop_after_node="run_init")
+    start_214(other, **LANE_A, stop_after_node="run_init")
     open_run_ledger(other, RUN).write_kill_switch("operator stop", "alice")
     with pytest.raises(Killed):
-        resume_214(other, countersigner=DiesBeforeAsking())
+        resume_214(other, countersigner=AtRunEnd(DiesBeforeAsking(), countersigner(other)))
     assert (last_state(other)["status"], last_state(other)["current_node"]) == ("ABORTED", None)
 
 
 def test_the_record_of_an_ended_run_is_the_one_its_last_checkpoint_hashed(tmp_path):
-    assert start_214(tmp_path).status == "COMPLETED"
+    assert start_214(tmp_path, **LANE_A).status == "COMPLETED"
     assert last_state(tmp_path)["current_node"] is None
     record_hash, checkpoint_hash, count = record_and_last_checkpoint(tmp_path)
     # one per node and the closed run (_close_run, #258): leaving the run at no node adds no checkpoint of its own

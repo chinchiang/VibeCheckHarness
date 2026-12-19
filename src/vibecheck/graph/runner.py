@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""M1 Orchestration Skeleton: run_init -> G0a_engagement_check -> m1_finish (docs/08 §4.2, §7.1, T-09; #151).
+"""M1 orchestration (docs/08 §4.2, §7.1, T-09; #151): every run goes along its gates, held by gates.writer (#258):
+run_init -> G0a_engagement_check [-> G1_invariant_gate [-> G0b_roe_check -> suspended_wait]] -> m1_finish (build_m1_graph).
 
 Notice: this module NEVER imports `langgraph`; it imports exclusively from `.lgapi`.
 """
@@ -29,7 +30,6 @@ from ..keys.registry import (
     test_only_private_name,
 )
 from ..models import RecordInvalid, validate_record
-from ..policy import verify_engagement
 from ..runs.claim import claim_run
 from ..runs.manifest import CONFIG_DIR, config_path, init_run, start_audit_log
 from ..runs.resume import resume_suspended_run
@@ -149,40 +149,6 @@ def _verify_human_signature(
         "signed_at": at_str,
         "signature": sig_obj,
     }
-
-
-def verify_external_gate_record(
-    *,
-    gate_record: dict[str, Any] | None,
-    key_registry_path: Path,
-    expected_run_id: str,
-    at: str | None = None,
-) -> None:
-    """Verify an externally stored GateRecord against key-registry (N-15 / LG-05).
-
-    Checkpoint DB is NEVER trusted as an authorization source.
-    """
-    if not isinstance(gate_record, dict):
-        raise SignatureInvalid("signature_invalid: external gate record missing")
-    if gate_record.get("run_id") != expected_run_id:
-        raise SignatureInvalid("signature_invalid: gate record run_id mismatch")
-    sigs = gate_record.get("signatures")
-    if not isinstance(sigs, list) or not sigs:
-        raise SignatureInvalid("signature_invalid: gate record has no signatures")
-
-    registry = _load_yaml_file(key_registry_path)
-    if not isinstance(registry, dict):
-        raise SignatureInvalid("signature_invalid: key-registry invalid")
-
-    body = {k: v for k, v in gate_record.items() if k != "signatures"}
-    raw_payload = signing_payload(body)
-    at_dt = parse_dt(at) if at else dt.datetime.now(dt.timezone.utc)
-    for sig in sigs:
-        if not isinstance(sig, dict):
-            raise SignatureInvalid("signature_invalid: malformed signature entry")
-        sig_at = parse_dt(sig.get("signed_at")) or at_dt
-        if not signature_ok(registry, raw_payload, sig, sig_at):
-            raise SignatureInvalid(f"signature_invalid: Ed25519 verification failed for {sig.get('key_fingerprint')!r}")
 
 
 _AUDIT_EVENT_MAP: dict[str, tuple[str, str]] = {
@@ -545,7 +511,7 @@ def _settle_suspended_wait(ledger: RunLedger, cp: Checkpointer, state: RunState)
 def _b_stage_result(run_id: str, state: RunState, verb: str) -> RunOperationResult | None:
     """What `run start` and `run resume` say of a run a gate ended or suspended; None: nothing of the kind."""
     code = {"ABORTED": 4, "SUSPENDED": 5}.get(state.status)
-    if code is None or not has_b_stage(state.base_record):
+    if code is None:
         return None
     return RunOperationResult(ok=False, run_id=run_id, status=state.status, exit_code=code,
                               message=f"run {run_id} {verb} -> {state.status}: {state.abort_reason}",
@@ -665,12 +631,17 @@ def _checkpoint_again(ledger: RunLedger, cp: Checkpointer, state: RunState) -> R
     return state
 
 
-def _suspend_on_rejected_anchor(ledger: RunLedger, cp: Checkpointer, state: RunState, exc: AnchorRejected) -> RunState:
-    """Z3 refused an anchor: the run is SUSPENDED (03 section 13), in a checkpoint and in the run record alike."""
+def _suspend_on_rejected_anchor(ledger: RunLedger, cp: Checkpointer, state: RunState,
+                                exc: AnchorRejected | Z3Unavailable) -> RunState:
+    """Z3 refused an anchor a node asked for (03 section 13), or could not be reached (08 section 6.1): the run is
+    SUSPENDED, in a checkpoint and in the run record alike. A refusal is in the log too; nothing was signed when Z3
+    could not be reached. #258, second part: every run anchors its run_created and its gates, so this is no longer
+    only a run with a B stage."""
     suspended = _checkpoint_again(ledger, cp, state.model_copy(update={"status": "SUSPENDED", "updated_at": _now_iso()}))
-    ledger.append_audit(
-        "anchor_rejected", f"{state.run_id}:anchor_rejected:{exc.reason}", {"reason": exc.reason, "detail": exc.detail}
-    )
+    if isinstance(exc, AnchorRejected):
+        ledger.append_audit(
+            "anchor_rejected", f"{state.run_id}:anchor_rejected:{exc.reason}", {"reason": exc.reason, "detail": exc.detail}
+        )
     return suspended
 
 
@@ -728,24 +699,31 @@ def build_m1_graph(
     kek_provider: KekProvider | None = None,
     defer_close: bool = False,
     b_stage: bool = False,
+    lane_a: bool = False,
     root: Path | None = None,
     countersigner: AnchorCountersigner | None = None,
     claimant: Approver | None = None,
 ) -> Any:
-    """Assemble the M1 skeleton StateGraph: START -> run_init -> G0a_engagement_check -> m1_finish -> END.
+    """Assemble the M1 StateGraph of a run. Its gates are held by gates.writer, as the step-by-step commands hold them
+    (docs/08 section 3), each with its anchor, so `root` and `countersigner` are required (#258):
 
-    `b_stage` (the run's plan has a B stage; `root` and `countersigner` are then required): the graph is START ->
-    run_init -> G0a_engagement_check -> G1_invariant_gate -> G0b_roe_check -> suspended_wait -> m1_finish -> END, and
-    its gates are held by gates.writer, as the step-by-step commands hold them (docs/08 section 3). There is no B node
-    yet: a run whose G0b verified ends at m1_finish with its seed manifest pinned. `claimant` is the person who
-    started the run, in a role the key registry gives them: run_init writes their signed, anchored initiator_claim
-    (runs.claim.claim_run; no G1 is decided before one, E-RUN-CLAIM).
+    - white_box: START -> run_init -> G0a_engagement_check -> G1_invariant_gate -> m1_finish -> END;
+    - `b_stage` (the plan has a B stage): ... -> G1_invariant_gate -> G0b_roe_check -> suspended_wait -> m1_finish. There
+      is no B node yet: a run whose G0b verified ends at m1_finish with its seed manifest pinned;
+    - `lane_a`: START -> run_init -> G0a_engagement_check -> m1_finish -> END: a Lane A run has no G1 (docs/02 section
+      1.5) and nobody claims it.
+
+    `claimant` (every run but a Lane A one) is the person who started the run, in a role the key registry gives them:
+    run_init writes their signed, anchored initiator_claim (runs.claim.claim_run; no G1 is decided before one,
+    E-RUN-CLAIM).
 
     `defer_close`: the run's log is anchored, so m1_finish does not write the status change that ends the run and
     leaves the run RUNNING with `pending_close`; `_close_run` writes that line with the run_end anchor."""
 
-    if b_stage and (root is None or countersigner is None):
-        raise ValueError("a graph with a B stage needs the root and the countersigner")
+    if root is None or countersigner is None:
+        raise ValueError("the graph of a run needs the root and the countersigner: its gates are anchored")
+    if lane_a and b_stage:
+        raise ValueError("a Lane A run has no B stage")
     b_root, b_z3 = Path(root or "."), countersigner
 
     def when() -> str:
@@ -755,13 +733,16 @@ def build_m1_graph(
         """run_created with its anchor, as `run init` writes it (runs.manifest.start_audit_log): the gates' anchors follow."""
         ledger = _ledger_of(state_dir, state)
         record = run_state_to_run_record(state)
-        if ledger.read_audit_events() or claimant is None:
-            # the node runs once (start_run): a log that is there already is another run's, or a process died here
-            raise IntegrityError(f"run {state.run_id} has an audit log before its run_init: start a new run")
+        if ledger.read_audit_events() or (claimant is None) is not lane_a:
+            # the node runs once (start_run): a log that is there already is another run's, or a process died here.
+            # Every run but a Lane A one is claimed by the person who started it; nobody claims a Lane A run
+            raise IntegrityError(f"run {state.run_id} has an audit log before its run_init, or is claimed by "
+                                 f"{claimant.person_id if claimant else 'nobody'}: start a new run")
         try:
-            start_audit_log(ledger.writer, record, at=when(), countersigner=b_z3, allow_test_keys=allow_test_keys)  # type: ignore[arg-type]
-            claim_run(ledger.writer, record, person_id=claimant.person_id, role=claimant.role, key=claimant.key, at=when(),
-                      countersigner=b_z3, allow_test_keys=allow_test_keys)  # type: ignore[arg-type]
+            start_audit_log(ledger.writer, record, at=when(), countersigner=b_z3, allow_test_keys=allow_test_keys)
+            if claimant is not None:
+                claim_run(ledger.writer, record, person_id=claimant.person_id, role=claimant.role, key=claimant.key,
+                          at=when(), countersigner=b_z3, allow_test_keys=allow_test_keys)
         except ValueError as exc:
             raise PolicyDenied(str(exc)) from exc
         return _with_record(state, record)
@@ -769,7 +750,7 @@ def build_m1_graph(
     def node_b_g0a(state: RunState, _resume: Any) -> RunState:
         ledger = _ledger_of(state_dir, state)
         state, gate_record = _hold_gate(ledger, state, "G0a", lambda record, gid: verify_g0a(
-            b_root, ledger.writer, record, gate_record_id=gid, opened_at=when(), at=when(), countersigner=b_z3,  # type: ignore[arg-type]
+            b_root, ledger.writer, record, gate_record_id=gid, opened_at=when(), at=when(), countersigner=b_z3,
             allow_test_keys=allow_test_keys))
         if gate_record["outcome"] != "VERIFIED":
             # 02 section 1.4: the run is ABORTED; the status change and the run_end anchor are _close_run's
@@ -803,7 +784,7 @@ def build_m1_graph(
         decided = opened = when()           # decide_g1 measures from the time G1 was opened, which is in the log
         state, gate_record = _hold_gate(ledger, state, "G1", lambda record, gid: decide_g1(
             b_root, ledger.writer, record, invariants=str(approval["invariants"]), approvers=list(approval["approvers"]),
-            gate_record_id=gid, opened_at=opened, at=decided, countersigner=b_z3, allow_test_keys=allow_test_keys))  # type: ignore[arg-type]
+            gate_record_id=gid, opened_at=opened, at=decided, countersigner=b_z3, allow_test_keys=allow_test_keys))
         if gate_record["outcome"] != "APPROVED":
             return state.model_copy(update={"pending_close": _pending_close("ABORTED", f"G1 {gate_record['outcome']}")})
         return state
@@ -818,7 +799,7 @@ def build_m1_graph(
         if g1 and g1[-1] is not None and (parse_dt(held) or g1[-1]) <= g1[-1]:
             held = (g1[-1] + dt.timedelta(seconds=1)).isoformat(timespec="seconds")
         state, _gate_record = _hold_gate(ledger, state, "G0b", lambda record, gid: verify_g0b(
-            b_root, ledger.writer, record, gate_record_id=gid, opened_at=held, at=held, countersigner=b_z3,  # type: ignore[arg-type]
+            b_root, ledger.writer, record, gate_record_id=gid, opened_at=held, at=held, countersigner=b_z3,
             allow_test_keys=allow_test_keys))
         return state            # RUNNING, or what verify_g0b made of the run: SUSPENDED, or ABORTED with its run_end anchor
 
@@ -827,94 +808,8 @@ def build_m1_graph(
             interrupt({"kind": "suspended_wait", "gate": "G0b", "subject_hash": None, "deadline": None})
         return state
 
-    def node_run_init(state: RunState, _resume: Any) -> RunState:
-        ledger = _ledger_of(state_dir, state)
-        ev_key = f"{state.run_id}:run_init"
-        ledger.append_audit("run_created", ev_key, {"run_kind": state.run_kind, "repo_commit": state.repo_commit})
-        audit_ids = list(state.audit_event_ids)
-        if ev_key not in audit_ids:
-            audit_ids.append(ev_key)
-        updated = state.model_copy(
-            update={"status": "RUNNING", "audit_event_ids": audit_ids, "updated_at": _now_iso()}
-        )
-        return updated
-
-    def node_g0a_engagement_check(state: RunState, _resume: Any) -> RunState:
-        ledger = _ledger_of(state_dir, state)
-        # Always verify engagement offline (G0a).
-        res = verify_engagement(
-            engagement_path,
-            registry_path=key_registry_path,
-            toolkit_path=toolkit_path,
-            at=at,
-            allow_test_keys=allow_test_keys,
-        )
-        if not res.ok:
-            ledger.append_audit("engagement_verify_failed", f"{state.run_id}:g0a_failed", {"problems": list(res.problems)})
-            if res.exit_code == 4:
-                raise SignatureInvalid("; ".join(res.problems))
-            raise PolicyDenied("; ".join(res.problems))
-
-        eng_doc = _load_yaml_file(engagement_path)
-        eng_hash = content_hash(eng_doc)
-
-        # N-15: a G0a GateRecord a checkpoint names (one a run of the removed G0a interrupt was resumed with, #258)
-        # is verified against its signatures again; the checkpoint is never trusted alone. A run waits at a gate only
-        # at G1 now, whose decision is checked against the anchored audit log (node_b_g1, _decided_in_log).
-        gate_record_id: str | None = state.gate_records.get("G0a")
-
-        rec: dict[str, Any] | None = None
-        if gate_record_id is not None:
-            rec = ledger.load_gate_record(gate_record_id)
-            try:
-                verify_external_gate_record(
-                    gate_record=rec,
-                    key_registry_path=key_registry_path,
-                    expected_run_id=state.run_id,
-                    at=at,
-                )
-            except SignatureInvalid as exc:
-                ledger.append_audit(
-                    "signature_invalid",
-                    f"{state.run_id}:g0a_sig_invalid:{gate_record_id}",
-                    {"gate_record_id": gate_record_id, "error": str(exc)},
-                )
-                raise
-
-        ev_key = f"{state.run_id}:G0a_engagement_check"
-        ledger.append_audit("g0a_verified", ev_key, {"engagement_hash": eng_hash})
-        audit_ids = list(state.audit_event_ids)
-        if ev_key not in audit_ids:
-            audit_ids.append(ev_key)
-        gates = dict(state.gate_records)
-        refs = list(state.gate_refs)
-        if gate_record_id is not None and rec is not None:
-            gates["G0a"] = gate_record_id
-            # the run record's reference to the signed record that was just verified (run.schema.json gate_ref). The
-            # gate was opened when the run stopped at it, if it did; a record decided before that was opened then
-            decided = rec.get("decided_at") if isinstance(rec.get("decided_at"), str) else _now_iso()
-            opened = state.updated_at if state.pending_interrupt is not None else decided
-            if (parse_dt(opened) or parse_dt(decided)) > parse_dt(decided):  # type: ignore[operator]
-                opened = decided
-            refs = [r for r in refs if r["gate"] != "G0a"] + [{
-                "gate": "G0a", "gate_record_id": gate_record_id, "outcome": "VERIFIED", "round": 1,
-                "subject_hash": eng_hash, "job_id": None, "opened_at": opened, "decided_at": decided,
-            }]
-        updated = state.model_copy(
-            update={
-                "status": "RUNNING",
-                "engagement_hash": eng_hash,
-                "gate_records": gates,
-                "gate_refs": refs,
-                "pending_interrupt": None,
-                "audit_event_ids": audit_ids,
-                "updated_at": _now_iso(),
-            }
-        )
-        return updated
-
     def node_m1_finish(state: RunState, _resume: Any) -> RunState:
-        if b_stage and _halted(state):
+        if _halted(state):
             return state        # a gate ended or suspended the run: there is nothing to finish
         ledger = _ledger_of(state_dir, state)
         artifact_payload = {
@@ -975,25 +870,18 @@ def build_m1_graph(
         )
         return updated
 
+    order: list[tuple[str, Any]] = [("run_init", node_b_run_init), ("G0a_engagement_check", node_b_g0a)]
+    if not lane_a:
+        order.append(("G1_invariant_gate", node_b_g1))
     if b_stage:
-        bg = StateGraph(RunState)
-        order = [("run_init", node_b_run_init), ("G0a_engagement_check", node_b_g0a), ("G1_invariant_gate", node_b_g1),
-                 ("G0b_roe_check", node_b_g0b), ("suspended_wait", node_suspended_wait), ("m1_finish", node_m1_finish)]
-        for name, node in order:
-            bg.add_node(name, node)
-        for before, after in zip([START, *(name for name, _ in order)], [*(name for name, _ in order), END]):
-            bg.add_edge(before, after)
-        return bg.compile(checkpointer=checkpointer)
-
-    sg = StateGraph(RunState)
-    sg.add_node("run_init", node_run_init)
-    sg.add_node("G0a_engagement_check", node_g0a_engagement_check)
-    sg.add_node("m1_finish", node_m1_finish)
-    sg.add_edge(START, "run_init")
-    sg.add_edge("run_init", "G0a_engagement_check")
-    sg.add_edge("G0a_engagement_check", "m1_finish")
-    sg.add_edge("m1_finish", END)
-    return sg.compile(checkpointer=checkpointer)
+        order += [("G0b_roe_check", node_b_g0b), ("suspended_wait", node_suspended_wait)]
+    order.append(("m1_finish", node_m1_finish))
+    graph = StateGraph(RunState)
+    for name, node in order:
+        graph.add_node(name, node)
+    for before, after in zip([START, *(name for name, _ in order)], [*(name for name, _ in order), END]):
+        graph.add_edge(before, after)
+    return graph.compile(checkpointer=checkpointer)
 
 
 @dataclass(frozen=True)
@@ -1078,14 +966,15 @@ def start_run(
         return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=3, message=message)
 
     b_stage = plan != "white_box"           # a plan init_run does not know is refused there
+    lane_a = run_kind == "lane_a"
     if countersigner is None:
         # every run ends with its Z3-countersigned run_end anchor (E-AUDIT-TAIL, E-AUDIT-ANCHOR-SIG; #258), and every gate
         # decision of a run with a B stage is anchored (gates.writer): without Z3 the run could never be verified
         return refused(f"a run (plan {plan!r}) needs the anchor countersigner (--z3-key, --anchor-state): "
                        "it ends with its countersigned run_end anchor")
-    if b_stage and (Path(state_dir) / "runs" / run_id).exists():
-        # its log begins with the anchored run_created and the claim, written once (node run_init)
-        return refused(f"run {run_id} exists: a run with a B stage is started once (`run resume` goes on with it)")
+    if (Path(state_dir) / "runs" / run_id).exists():
+        # its log begins with the anchored run_created (and the claim), written once (node run_init; #258)
+        return refused(f"run {run_id} exists: a run is started once (`run resume` goes on with it)")
     eng_doc = _load_yaml_file(engagement_path)
     if not isinstance(eng_doc, dict):
         return refused("engagement must be a YAML mapping")
@@ -1101,16 +990,14 @@ def start_run(
                 return refused(f"{given} is not {name} of the configuration directory {config_dir!r} under {root}")
         record = init_run(Path(root), run_id=run_id, repo_commit=repo_commit, trigger=trigger, plan=plan,
                           config_dir=config_dir, run_kind=run_kind, pr_origin=pr_origin)
-        if initiator_claim is not None and not b_stage:
-            record["initiators"] = [str(signer_id)]      # the person whose signed initiator_claim was just verified
-            validate_record("run", record)
         claimant: Approver | None = None
-        if b_stage:
-            # the same person, by the signed and anchored initiator_claim that run_init writes (E-RUN-CLAIM)
+        if not lane_a:
+            # the same person, by the signed and anchored initiator_claim that run_init writes (E-RUN-CLAIM; #258: every
+            # run but a Lane A one, whose initiators stay empty)
             person = _find_person(_load_yaml_file(key_registry_path), str(signer_id)) or {}
             roles = [str(r) for r in person.get("roles") or [] if isinstance(r, str)]
             if not roles or signer_key_path is None:
-                return refused(f"{signer_id} has no role in the key registry: they cannot claim a run with a B stage")
+                return refused(f"{signer_id} has no role in the key registry: they cannot claim run {run_id}")
             claimant = Approver(str(signer_id), roles[0], crypto.load_private_pem(signer_key_path))
     except (ValueError, KeyError, OSError, RecordInvalid) as exc:
         return refused(f"the run record cannot be made: {exc}")
@@ -1129,6 +1016,7 @@ def start_run(
         cas_root=cas_root,
         kek_provider=kek_provider,
         b_stage=b_stage,
+        lane_a=lane_a,
         root=Path(root),
         countersigner=countersigner,
         claimant=claimant,
@@ -1146,7 +1034,7 @@ def start_run(
             kill_check=ledger.read_kill_switch,
             on_checkpoint=ledger.write_snapshot,
         )
-    except AnchorRejected as exc:
+    except (AnchorRejected, Z3Unavailable) as exc:
         # from the last checkpoint, not from the initial state: the record keeps what the run had reached (#214)
         suspended = _suspend_on_rejected_anchor(ledger, cp, _state_of_run(ledger, cp) or initial, exc)
         return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(exc), state=suspended.model_dump(mode="json"))
@@ -1409,13 +1297,23 @@ def resume_run(
         return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3, message=(
             f"resuming run {run_id} needs the anchor countersigner (--z3-key, --anchor-state): "
             "it ends with its countersigned run_end anchor"))
+    if root is None:            # the countersigner is checked above, for every run
+        return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3, message=(
+            f"resuming run {run_id} needs --root (what its configuration paths are relative to): its gates are held "
+            "by gates.writer"))
+    events = ledger.read_audit_events()
+    if events and not any(e.get("event_type") == "audit_anchor" and (e.get("payload") or {}).get("reason") == "run_created"
+                          for e in events):
+        # started on the graph before #258 (run_init wrote run_created with no anchor, nobody claimed the run, G0a had
+        # no gate record): that graph is gone and the run's log can never be verified. Or run_init did not finish: Z3
+        # did not anchor the run_created it had written, and run_init is not run twice. `run abort` ends either
+        why = ("was started on the graph before #258 (its run_created has no anchor)" if "run_init" in snap.completed_nodes
+               else "did not get past run_init (its run_created has no anchor)")
+        return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3, message=(
+            f"run {run_id} {why}: it is not resumed; `run abort` ends it, and a new run starts on the gate path"))
     b_stage = has_b_stage(snap.base_record)
-    command = Command(resume=None)
+    command = Command(resume={"invariants": invariants, "approvers": list(approvers or [])})
     if b_stage:
-        if root is None:        # the countersigner is checked above, for every run
-            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3, message=(
-                f"run {run_id} has a B stage: resuming it needs --root (what its configuration paths are relative to)"))
-        command = Command(resume={"invariants": invariants, "approvers": list(approvers or [])})
         if snap.pending_interrupt is not None and snap.pending_interrupt.kind == "suspended_wait":
             resumer = _resumer_of(snap, signer_id, signer_key_path)
             if resumer is None:
@@ -1441,6 +1339,7 @@ def resume_run(
         on_m1_finish=on_m1_finish,
         defer_close=countersigner is not None,
         b_stage=b_stage,
+        lane_a=snap.run_kind == "lane_a",
         root=root,
         countersigner=countersigner,
     )
@@ -1453,6 +1352,11 @@ def resume_run(
             kill_check=ledger.read_kill_switch,
             on_checkpoint=ledger.write_snapshot,
         )
+    except (AnchorRejected, Z3Unavailable) as exc:
+        # a node's anchor (G0a and G1 of every run, #258): as in start_run, from the last checkpoint
+        suspended = _suspend_on_rejected_anchor(ledger, cp, _state_of_run(ledger, cp) or snap, exc)
+        return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(exc),
+                                  state=suspended.model_dump(mode="json"))
     except SignatureInvalid as exc:
         return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=4, message=str(exc))
     except PolicyDenied as exc:
