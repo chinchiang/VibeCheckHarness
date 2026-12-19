@@ -27,8 +27,7 @@ def _step_at(given: str | None, writer: Any) -> str:
 
     if given:
         return given
-    flight = writer.in_flight()
-    return str(flight["ts"]) if flight is not None else datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return writer.in_flight_time() or datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 def load_key(path: Path, parser: argparse.ArgumentParser) -> tuple[Any, bool]:
     """Load a private key PEM; the second value says whether the file was encrypted. An encrypted one takes its passphrase from the terminal, or from VIBECHECK_KEY_PASSPHRASE

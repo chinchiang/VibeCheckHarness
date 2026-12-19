@@ -563,7 +563,7 @@ def _pending_close(status: str, reason: str | None, artifact_sha256: str | None 
 def _close_run(
     ledger: RunLedger, cp: Checkpointer, state: RunState, countersigner: AnchorCountersigner | None,
     resumer: _Resumer | None = None,
-) -> tuple[RunState, AnchorRejected | Z3Unavailable | None]:
+) -> tuple[RunState, AuditUnavailable | AnchorRejected | Z3Unavailable | None]:
     """End a run: the status change to its terminal status and the `run_end` anchor over it, written together once the
     countersigner has signed (03 section 13: the anchor is the last line; 08 section 11.19: what must be anchored is
     not written before its anchor). Without a countersigner nothing is written: the caller decides whether one is
@@ -607,6 +607,8 @@ def _close_run(
         ledger.close_audit(events, ts=closed_at, countersigner=countersigner)
     except (AnchorRejected, Z3Unavailable) as exc:
         return _suspend_unclosed(ledger, cp, state, pending, exc), exc
+    except AuditUnavailable as exc:
+        return state, exc       # nothing is written; a run_end Z3 signed is in flight and written when resumed (#266)
     # the run record names every anchor of its log (run.schema.json audit_anchors) and now has its terminal status:
     # one more checkpoint, so that run.json is still what the last state_sha256 was computed from
     return _checkpoint_again(ledger, cp, state.model_copy(update={
@@ -631,6 +633,8 @@ def _suspend_unclosed(ledger: RunLedger, cp: Checkpointer, state: RunState, pend
                       exc: AnchorRejected | Z3Unavailable) -> RunState:
     """The run could not be ended: SUSPENDED (08 section 6.1), in the log, the checkpoint and the record. A run that is
     SUSPENDED in the log already (a resume that failed again) gets no second line."""
+    if ledger.writer.in_flight() is not None:
+        return state        # an anchor Z3 may have signed is not in the log, and nothing is written before it (#266)
     why = f"run_end anchor: {type(exc).__name__}: {exc}"
     kept = {key: value for key, value in pending.items() if key != "resume"}      # the next resume is another request
     suspended = _checkpoint_again(ledger, cp, state.model_copy(update={
@@ -714,6 +718,8 @@ def _suspend_on_rejected_anchor(ledger: RunLedger, cp: Checkpointer, state: RunS
     first checkpoint: the run is SUSPENDED, in the checkpoint, the run record and the log alike (E-RUN-STATUS; #264).
     The node wrote nothing: its events are written with their anchor or not at all. A signed `run resume` lets the run
     go on, from G0a (resume_run)."""
+    if ledger.writer.in_flight() is not None:
+        return state        # an anchor Z3 may have signed is not in the log, and nothing is written before it (#266)
     why = f"anchor: {type(exc).__name__}: {exc}"
     suspended = _checkpoint_again(ledger, cp, state.model_copy(update={
         "status": "SUSPENDED", "abort_reason": why, "pending_interrupt": None, "updated_at": _now_iso()}))
@@ -841,7 +847,7 @@ def build_m1_graph(
         if at is not None and at != flight["ts"]:
             raise AnchorInFlight(f"--at {at!r}: the anchor {flight['key']!r} was sent to Z3 at {flight['ts']} and is not "
                                  f"in the log; its step is held again at {flight['ts']} (with that --at, or with none)")
-        return str(flight["ts"])
+        return at or str(ledger.writer.in_flight_time())
 
     def node_b_run_init(state: RunState, _resume: Any) -> RunState:
         """run_created with its anchor, as `run init` writes it (runs.manifest.start_audit_log), and the claim with its
@@ -1192,7 +1198,7 @@ def start_run(
                 "once the countersigner signs"))
         # from the last checkpoint, not from the initial state: the record keeps what the run had reached (#214)
         suspended = _suspend_on_rejected_anchor(ledger, cp, _state_of_run(ledger, cp) or initial, exc, at)
-        return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(exc), state=suspended.model_dump(mode="json"))
+        return RunOperationResult(ok=False, run_id=run_id, status=suspended.status, exit_code=9, message=str(exc), state=suspended.model_dump(mode="json"))
     except SignatureInvalid as exc:
         return RunOperationResult(ok=False, run_id=run_id, status="ABORTED", exit_code=4, message=str(exc))
     except PolicyDenied as exc:
@@ -1203,7 +1209,7 @@ def start_run(
     final_state = _settle_suspended_wait(ledger, cp, final_state)
     final_state, rejected = _close_run(ledger, cp, final_state, countersigner)
     if rejected is not None:
-        return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(rejected),
+        return RunOperationResult(ok=False, run_id=run_id, status=final_state.status, exit_code=9, message=str(rejected),
                                   state=final_state.model_dump(mode="json"))
     stopped = _b_stage_result(run_id, final_state, "started")
     if stopped is not None:
@@ -1331,7 +1337,7 @@ def abort_run(
             return RunOperationResult(ok=False, run_id=run_id, status=waiting.status, exit_code=5, message=str(exc),
                                       state=waiting.model_dump(mode="json"))
         if rejected is not None:
-            return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(rejected),
+            return RunOperationResult(ok=False, run_id=run_id, status=updated.status, exit_code=9, message=str(rejected),
                                       state=updated.model_dump(mode="json"))
         return RunOperationResult(ok=True, run_id=run_id, status="ABORTED", exit_code=0,
                                   message=f"run {run_id} aborted: {reason}", state=updated.model_dump(mode="json"))
@@ -1456,7 +1462,7 @@ def resume_run(
         except PolicyDenied as exc:
             return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=5, message=str(exc))
         if rejected is not None:
-            return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(rejected),
+            return RunOperationResult(ok=False, run_id=run_id, status=closed.status, exit_code=9, message=str(rejected),
                                       state=closed.model_dump(mode="json"))
         return RunOperationResult(ok=True, run_id=run_id, status=closed.status, exit_code=0,
                                   message=f"run {run_id} resumed -> {closed.status}", state=closed.model_dump(mode="json"))
@@ -1491,9 +1497,9 @@ def resume_run(
         record["status"] = "SUSPENDED"          # what the log says; a process that died at the wait left WAITING_GATE
         try:
             _logged_suspended(ledger, at)   # a process that died between the checkpoint and the log line of its suspension
-            flight = ledger.writer.in_flight()          # a resume Z3 signed and the log did not take: its time (#266)
+            flight = None if at is not None else ledger.writer.in_flight_time()   # a resume Z3 signed, not written (#266)
             resume_suspended_run(Path(root), ledger.writer, record, person_id=resumer.signer_id, key=resumer.key,
-                                 at=(flight["ts"] if flight is not None and at is None else at) or _now_iso(),
+                                 at=at or flight or _now_iso(),
                                  countersigner=countersigner,
                                  allow_test_keys=allow_test_keys, node=_controller_node(ledger) or "resume")
         except AuditUnavailable as exc:
@@ -1502,7 +1508,8 @@ def resume_run(
             return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=5, message=str(exc))
         except (AnchorRejected, Z3Unavailable) as exc:
             # nothing of the resume is written (its lines go with their anchor): the run is SUSPENDED as it was
-            _log_refusal(ledger, exc, at)
+            if ledger.writer.in_flight() is None:       # nothing is written before an anchor in flight (#266)
+                _log_refusal(ledger, exc, at)
             return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(exc),
                                       state=snap.model_dump(mode="json"))
         snap = _checkpoint_again(ledger, cp, _with_record(snap, record).model_copy(update={"pending_interrupt": None}))
@@ -1536,7 +1543,7 @@ def resume_run(
     except (AnchorRejected, Z3Unavailable) as exc:
         # a node's anchor (G0a and G1 of every run, #258): as in start_run, from the last checkpoint
         suspended = _suspend_on_rejected_anchor(ledger, cp, _state_of_run(ledger, cp) or snap, exc, at)
-        return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(exc),
+        return RunOperationResult(ok=False, run_id=run_id, status=suspended.status, exit_code=9, message=str(exc),
                                   state=suspended.model_dump(mode="json"))
     except SignatureInvalid as exc:
         return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=4, message=str(exc))
@@ -1548,7 +1555,7 @@ def resume_run(
     final_state = _settle_suspended_wait(ledger, cp, final_state)
     final_state, rejected = _close_run(ledger, cp, final_state, countersigner)
     if rejected is not None:
-        return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=9, message=str(rejected),
+        return RunOperationResult(ok=False, run_id=run_id, status=final_state.status, exit_code=9, message=str(rejected),
                                   state=final_state.model_dump(mode="json"))
     stopped = _b_stage_result(run_id, final_state, "resumed")
     if stopped is not None:

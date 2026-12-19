@@ -18,8 +18,8 @@
   {
    "name": "a request Z3 refused or did not answer stays noted (#266)",
    "file": "src/vibecheck/audit/writer.py",
-   "old": "                    self._forget_in_flight()        # Z3 refused",
-   "new": "                    pass        # Z3 refused",
+   "old": "                        self._forget_in_flight()\n                    raise",
+   "new": "                        pass\n                    raise",
    "k": "did_not_sign"
   },
   {
@@ -49,13 +49,6 @@
    "old": "        if flight is None:\n            return at or _now_iso()\n",
    "new": "        if True:\n            return at or _now_iso()\n",
    "k": "g0a_z3_signed or g1_z3_signed or started_again"
-  },
-  {
-   "name": "the graph takes an --at that is not the time of the signed anchor (#266)",
-   "file": "src/vibecheck/graph/runner.py",
-   "old": "        if at is not None and at != flight[\"ts\"]:",
-   "new": "        if False:",
-   "k": "not_the_time_of"
   },
   {
    "name": "run start lets AuditUnavailable out (#266)",
@@ -88,14 +81,14 @@
   {
    "name": "the signed resume takes a new time (#266)",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "at=(flight[\"ts\"] if flight is not None and at is None else at) or _now_iso(),",
+   "old": "at=at or flight or _now_iso(),",
    "new": "at=at or _now_iso(),",
    "k": "signed_resume_z3_signed"
   },
   {
    "name": "a command holds its step at a new time (#266)",
    "file": "src/vibecheck/__main__.py",
-   "old": "return str(flight[\"ts\"]) if flight is not None else datetime.now",
+   "old": "return writer.in_flight_time() or datetime.now",
    "new": "return datetime.now",
    "k": "claim_command"
   },
@@ -105,6 +98,41 @@
    "old": "        if at is None or at > dt.datetime.now(dt.timezone.utc):",
    "new": "        if at is None:",
    "k": "later_than_the_clock"
+  },
+  {
+   "name": "a resend Z3 did not answer forgets the anchor it signed (#266)",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "                    if not sent_before:",
+   "new": "                    if True:",
+   "k": "resend"
+  },
+  {
+   "name": "a node's suspension is written before the anchor Z3 signed (#266)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "go on, from G0a (resume_run).\"\"\"\n    if ledger.writer.in_flight() is not None:",
+   "new": "go on, from G0a (resume_run).\"\"\"\n    if False:",
+   "k": "resend"
+  },
+  {
+   "name": "the run_end suspension is written before the anchor Z3 signed (#266)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "SUSPENDED in the log already (a resume that failed again) gets no second line.\"\"\"\n    if ledger.writer.in_flight() is not None:",
+   "new": "SUSPENDED in the log already (a resume that failed again) gets no second line.\"\"\"\n    if False:",
+   "k": "run_end"
+  },
+  {
+   "name": "a resume's refusal is written before the anchor Z3 signed (#266)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            if ledger.writer.in_flight() is None:       # nothing is written before an anchor in flight (#266)",
+   "new": "            if True:",
+   "k": "signed_resume"
+  },
+  {
+   "name": "a run_end Z3 signed and the log did not take lets AuditUnavailable out (#266)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    except AuditUnavailable as exc:\n        return state, exc",
+   "new": "    except AuditConflict as exc:\n        return state, exc",
+   "k": "run_end"
   }
  ]
 }

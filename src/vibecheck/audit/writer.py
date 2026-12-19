@@ -192,13 +192,15 @@ class AuditWriter:
                 # #266: the request is noted before it is sent. Z3 may sign it and the lines not be written (the write
                 # fails, the process ends): the note stays, and the step held again at its time is the same request
                 self._refuse_in_flight(tail, key, draft)
+                sent_before = self._in_flight(tail) is not None     # an earlier send of this request, which Z3 may have signed
                 self._note_in_flight(tail, key, draft)
                 try:
                     response = countersigner.countersign(
                         CountersignRequest(self._engagement_id, self._run_id, seq + 1, draft, [*since, *map(_line, new)]),
                         timeout_s)
                 except (AnchorRejected, Z3Unavailable):
-                    self._forget_in_flight()        # Z3 refused, or did not answer: the run is suspended in the log (#264)
+                    if not sent_before:     # Z3 refused this send, or did not answer it: the run is suspended in the log (#264)
+                        self._forget_in_flight()
                     raise
                 event = complete(draft, response)
                 line = self._write_all([*new, event]) if new else self._write(event)
@@ -210,6 +212,20 @@ class AuditWriter:
         prev, ts, request}. `ts` is the time to hold its step at again (#266). None: there is none."""
         with _locked(self._lock_path, self._lock_timeout):
             return self._in_flight(self._tail()[1])
+
+    def in_flight_time(self) -> str | None:
+        """The time a step whose anchor is in flight is held again at when no time is given (#266), or None. A noted
+        time later than the machine's clock is not taken (#270), whoever wrote the note: the step takes an explicit
+        time then, and the request with that time is still the one in flight."""
+        noted = self.in_flight()
+        if noted is None:
+            return None
+        at = parse_dt(noted["ts"])
+        if at is None or at > dt.datetime.now(dt.timezone.utc):
+            raise AnchorInFlight(f"{self._in_flight_path()}: the anchor request in flight has the time {noted['ts']!r}, "
+                                 "which is not an RFC 3339 time with an offset no later than the machine's clock: hold "
+                                 "its step again with that --at")
+        return str(noted["ts"])
 
     def _in_flight_path(self) -> Path:
         return self._path.with_suffix(".anchoring")
@@ -225,11 +241,6 @@ class AuditWriter:
             return None
         if not all(isinstance(noted.get(field), str) for field in ("key", "ts", "request")):
             raise AuditUnavailable(f"{path}: not a note of an anchor request")
-        at = parse_dt(noted["ts"])
-        if at is None or at > dt.datetime.now(dt.timezone.utc):
-            # the steps held again take this time: not one later than the clock (#270), whoever wrote the note
-            raise AuditUnavailable(f"{path}: the anchor request in flight has the time {noted['ts']!r}, which is not an "
-                                   "RFC 3339 time with an offset no later than the machine's clock")
         return noted
 
     def _refuse_in_flight(self, tail: str, key: str | None, draft: dict[str, Any] | None) -> None:

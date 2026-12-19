@@ -12,24 +12,28 @@
   - 只有 `run_end` 以 `pending_close` 固定了時間。
 - **修正**：
   - **寫入端**（`audit/writer.py`）：
-    - 送副簽之前把請求記在 `<log>.anchoring`；寫入成功、Z3 拒簽或無法使用時刪除。
+    - 送副簽之前把請求記在 `<log>.anchoring`；寫入成功時刪除。第一次送出 Z3 就拒簽或無法使用時也刪除；重送同一個請求時保留（前一次 Z3 可能已簽，程式碼審查）。
     - 這份記錄是下一件要寫的事時，不寫其他任何行或錨點（新例外 `AnchorInFlight`，`AuditUnavailable` 的子類別）。
-    - `AuditWriter.in_flight()` 回傳這份記錄；記錄的時間不是 RFC 3339 時間、或晚於機器時鐘時不採用（`AuditUnavailable`，同 #270）。
+    - `AuditWriter.in_flight()` 回傳這份記錄。`in_flight_time()` 回傳要沿用的時間；記錄的時間不是 RFC 3339 時間、或晚於機器時鐘時不沿用（`AnchorInFlight`，同 #270），但守門與帶同一個 `--at` 的重送照常（程式碼審查：原本整個稽核紀錄會卡到機器時鐘趕上為止）。
   - **圖**（`graph/runner.py`）：
     - `when()` 有記錄時用記錄的時間，帶了不同的 `--at` 則拒絕。用在 `run_init`、G0a、G1、G0b；簽章 resume 也一樣。
     - `start_run`／`resume_run` 攔下 `AuditUnavailable`：結束碼 9（`AnchorInFlight` 為 3），不寫任何東西。
     - 記錄還在時，`abort_run` 結束碼 3，不寫 kill switch。
+    - 記錄還在時，不寫暫停的行或 Z3 的拒簽（`_suspend_on_rejected_anchor`、`_suspend_unclosed`、簽章 resume 的 `_log_refusal`）：結束碼 9（程式碼審查）。
+    - `run_end` 的錨點寫不成（`AuditUnavailable`）時，`_close_run` 不再讓例外往外丟：結束碼 9，之後以 `run resume` 補寫。
+    - 結果的 `status` 用 run 實際的狀態，不再寫死 `SUSPENDED`。
   - **逐步指令**（`__main__.py`）：`run init`、`run claim`、`run resume`、`run expire`、`gate verify`／`approve` 沒帶 `--at` 時，用記錄的時間（`_step_at`）。
 - **剩下的限制**（08 §3）：
   - 副簽器的每次重送都逾時，Z3 卻其實簽了：圖照 #264 寫入暫停的行，Z3 的鏈與稽核紀錄分岔。要解決得改 Z3 協定。
   - `run whitebox` 重下指令時請帶原本的 `--at`。
 - **測試**：
-  - 新增 `tests/test_issue_266_in_flight_anchor.py`（13 個），涵蓋：
-    - 寫入端：補寫、守門、Z3 沒簽時不記、過期的記錄、晚於機器時鐘的記錄；
-    - 圖：G0a、G1、`run_init` 的聲明、簽章 resume，不同的 `--at`，`run abort`；
-    - 逐步指令：`run claim`。
-  - 先失敗：在 `b93e293` 上 13 個全部失敗。
-  - 新增突變清單 `tests/mutations/issue_266_in_flight.json`（15 項）。
+  - 新增 `tests/test_issue_266_in_flight_anchor.py`（17 個），涵蓋：
+    - 寫入端：補寫、守門、Z3 沒簽時不記、過期的記錄、晚於機器時鐘的記錄（不沿用，但同一個時間的重送可寫）；
+    - 圖：G0a、G1、`run_init` 的聲明、簽章 resume、`run_end`，不同的 `--at`，`run abort`，重送時 Z3 無法使用或拒簽；
+    - 逐步指令：`run claim`（沒帶 `--at`，與帶了晚於機器時鐘的 `--at`）。
+  - 先失敗：在 `b93e293` 上前 13 個全部失敗；程式碼審查後新增或改寫的 5 個在 `a3e3dc7` 上全部失敗。
+  - 新增突變清單 `tests/mutations/issue_266_in_flight.json`（19 項）。「`--at` 與記錄時間不同」那一項已移除：寫入端的守門同樣擋下，兩者等價。
+  - `issue_214_run_record.json` 的兩個錨點隨 `status` 更新。
   - `test_anchor_countersigner.py`：模擬狀態檔寫不成的 `os.replace` 只擋副簽器的狀態檔；寫入端記下請求也用 `os.replace`。
   - `graph_g1_g0b.json`、`white_box_gate_path.json` 的錨點隨 `when(ledger)` 更新。
 - **文件**：08 §3「節點內的錨點寫不成」。

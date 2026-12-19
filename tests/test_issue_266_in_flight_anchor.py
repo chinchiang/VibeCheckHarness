@@ -123,17 +123,41 @@ def test_a_noted_request_the_log_has_gone_past_is_not_in_flight(tmp_path, monkey
     assert run.g0a()["outcome"] == "VERIFIED"
 
 
-def test_a_note_whose_time_is_later_than_the_clock_is_not_taken(tmp_path, monkeypatch):
-    """The steps held again take the noted time, and a command refuses a time later than the clock (#270): so does the
-    note, whoever wrote it."""
-    import json
+def a_clock_before(monkeypatch, now: str) -> None:
+    """The writer's clock stands at `now`: a step given a later --at (gate verify, run claim take one) is in its future."""
+    import datetime as dt
+    import types
 
+    from vibecheck.audit import writer
+    from vibecheck.keys.registry import parse_dt
+
+    class Clock(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return parse_dt(now)
+
+    monkeypatch.setattr(writer, "dt", types.SimpleNamespace(datetime=Clock, timezone=dt.timezone))
+
+
+def test_a_noted_time_later_than_the_clock_is_not_taken_and_the_request_is_still_sent_again_at_it(tmp_path, monkeypatch):
+    """The steps held again with no time take the noted one, and a command refuses a time later than the clock (#270):
+    not the noted one either. The request with that time given is still the one in flight, and the log is not stuck
+    until the clock gets there."""
     run = Run(fresh_engagement(tmp_path))
+    a_clock_before(monkeypatch, "2026-10-20T09:00:00+08:00")      # T0 is an hour ahead of it
     the_write_fails_once(monkeypatch, "initiator_claim")
     failing(run.claim, AuditUnavailable)
-    note = json.loads(noted(run.log).read_text(encoding="utf-8"))
-    noted(run.log).write_text(json.dumps({**note, "ts": "2999-01-01T00:00:00+00:00"}), encoding="utf-8")
-    assert "machine's clock" in str(failing(run.writer.in_flight, AuditUnavailable))
+    before = run.log.read_bytes()
+
+    flight = run.writer.in_flight()
+    assert flight is not None and flight["ts"] == T0
+    later = failing(run.writer.in_flight_time, AuditUnavailable)
+    assert isinstance(later, in_flight_error()) and "machine's clock" in str(later) and "--at" in str(later)
+    assert run.log.read_bytes() == before
+    run.claim()                                                  # the same request, at the time it was given
+    anchors = [e for e in lines(run.log) if e["event_type"] == "audit_anchor"]
+    assert [(e["ts"], e["payload"]["anchor_counter"]) for e in anchors] == [(T0, 1), (T0, 2)]
+    assert not noted(run.log).exists() and run.writer.in_flight() is None
 
 
 # ------------------------------------------------------------------ the graph
@@ -151,6 +175,30 @@ def test_a_g0a_z3_signed_and_the_log_did_not_take_is_written_on_resume(tmp_path,
     assert graph.record()["gate_records"][0]["decided_at"] == EVENING and graph.gates() == [("G0a", "VERIFIED")]
     clock[0] = LATER_STILL
     assert outcome(graph.approve()) == (True, "COMPLETED", 0)
+    in_time(graph)
+    assert graph.errors() == []
+
+
+def test_a_signed_anchor_whose_resend_z3_does_not_answer_is_still_in_flight(tmp_path, monkeypatch):
+    """Z3 signed G0a and the log did not take it; the resume that sends it again gets no answer (Z3Unavailable). The
+    note stays (Z3 holds the anchor it signed), and nothing is written before it: no suspension at its seq."""
+    graph = Graph(tmp_path)
+    clock = a_frozen_clock(monkeypatch, EVENING)
+    the_write_fails_once(monkeypatch, "gate_decision", "G0a")
+    assert outcome(graph.start(at=None))[2] == 9
+    before, note = graph.events(), noted(graph.run_dir / "audit.jsonl")
+    assert note.exists()
+
+    clock[0] = EVENING_G1
+    result = graph.resume(None, countersigner=FailsAt(z3(graph.root), Unavailable(), "gate_decision", "G0a"))
+    assert outcome(result)[2] == 9 and outcome(result)[1] != "SUSPENDED"
+    assert graph.events() == before and note.exists()
+
+    clock[0] = LATER_STILL                              # Z3 answers again: the anchor it signed
+    assert outcome(graph.resume(None)) == (True, "WAITING_GATE", 0)
+    assert graph.record()["gate_records"][0]["decided_at"] == EVENING and not note.exists()
+    clock[0] = "2026-10-12T21:40:00+08:00"
+    assert outcome(graph.approve("2026-10-12T21:35:00+08:00")) == (True, "COMPLETED", 0)
     in_time(graph)
     assert graph.errors() == []
 
@@ -202,6 +250,46 @@ def test_a_signed_resume_z3_signed_and_the_log_did_not_take_is_written_when_resu
     assert [e["ts"] for e in graph.events() if e["event_type"] == "run_resume"] == [EVENING_G1]
     clock[0] = "2026-10-12T21:40:00+08:00"
     assert outcome(graph.approve(at=None)) == (True, "COMPLETED", 0)
+    in_time(graph)
+    assert graph.errors() == []
+
+
+def test_a_signed_resume_whose_resend_z3_refuses_writes_no_refusal_before_it(tmp_path, monkeypatch):
+    """The refusal of a resend is a line of the log (03 section 13), and nothing is written before the anchor Z3
+    signed: the resume ends with exit 9, the log as it was and the request still in flight."""
+    graph = Graph(tmp_path)
+    clock = a_frozen_clock(monkeypatch, EVENING)
+    graph.start(at=None, plan="white_box", countersigner=FailsAt(z3(graph.root), Unavailable(), "gate_decision", "G0a"))
+    clock[0] = EVENING_G1
+    the_write_fails_once(monkeypatch, "run_resume")
+    assert outcome(graph.signed(None))[2] == 9
+    before, note = graph.events(), noted(graph.run_dir / "audit.jsonl")
+
+    clock[0] = LATER_STILL
+    assert outcome(graph.signed(None, countersigner=FailsAt(z3(graph.root), Refuses(), "run_resume")))[2] == 9
+    assert graph.events() == before and note.exists()
+    assert outcome(graph.signed(None)) == (True, "WAITING_GATE", 0)
+    assert [e["ts"] for e in graph.events() if e["event_type"] == "run_resume"] == [EVENING_G1]
+
+
+def test_a_run_end_z3_signed_and_the_log_did_not_take_is_written_on_resume(tmp_path, monkeypatch):
+    """The run_end anchor Z3 signed and the log did not take (the write failed): exit 9, nothing written, and a resend
+    Z3 does not answer suspends nothing before it. The resume writes it, at its time."""
+    graph = Graph(tmp_path)
+    clock = a_frozen_clock(monkeypatch, LATER_STILL)
+    assert outcome(graph.start(at=EVENING)) == (True, "WAITING_GATE", 0)
+    the_write_fails_once(monkeypatch, "run_end")
+    ended = graph.approve()
+    assert outcome(ended)[2] == 9 and outcome(ended)[1] != "SUSPENDED"
+    before, note = graph.events(), noted(graph.run_dir / "audit.jsonl")
+    assert note.exists() and graph.count("run_status_changed", to="COMPLETED") == 0
+
+    clock[0] = "2026-10-12T21:40:00+08:00"
+    resent = graph.resume(None, countersigner=FailsAt(z3(graph.root), Unavailable(), "run_end"))
+    assert outcome(resent)[2] == 9 and outcome(resent)[1] != "SUSPENDED"
+    assert graph.events() == before and note.exists()
+    assert outcome(graph.resume(None)) == (True, "COMPLETED", 0)
+    assert not note.exists()
     in_time(graph)
     assert graph.errors() == []
 
@@ -263,4 +351,33 @@ def test_a_claim_command_z3_signed_and_the_log_did_not_take_is_written_when_run_
     assert cli.main(claim) == 0                                      # no --at: the time it was sent at
     events = lines(audit_path)
     assert [(e["event_type"], e["ts"]) for e in events[-2:]] == [("initiator_claim", T0), ("audit_anchor", T0)]
+    assert [e["payload"]["anchor_counter"] for e in events if e["event_type"] == "audit_anchor"] == [1, 2]
+
+
+def test_a_claim_command_given_a_time_later_than_the_clock_is_written_when_run_again_with_it(tmp_path, monkeypatch):
+    """`run claim --at` later than the clock, and the write fails after Z3 signed: the same command again is written,
+    and the command with no --at is refused (exit 3) rather than take the noted time, nothing written."""
+    from test_gate_cli_and_decisions import COMMIT, KEYS_DIR
+
+    from vibecheck import __main__ as cli
+
+    root = fresh_engagement(tmp_path)
+    examples = root / "docs" / "schemas" / "examples"
+    run_path, audit_path = examples / "run.gates.example.json", examples / f"audit-event.{RUN_ID_GATES}.example.jsonl"
+    z3_args = ["--z3-key", str(KEYS_DIR / "z3_executor.TEST_ONLY.pem"), "--anchor-state", str(tmp_path / "z3-state.json")]
+    assert cli.main(["run", "init", "--root", str(root), "--run-id", RUN_ID_GATES, "--repo-commit", COMMIT, "--trigger",
+                     "manual", "--out", str(run_path), "--audit-log", str(audit_path), *z3_args, "--at", T0,
+                     "--allow-test-keys"]) == 0
+    a_clock_before(monkeypatch, "2026-10-20T09:00:00+08:00")      # T1 is ahead of it
+    claim = ["run", "claim", "--run", str(run_path), "--audit-log", str(audit_path), *z3_args,
+             "--claimant", f"alice:test_lead:{KEYS_DIR / 'alice.TEST_ONLY.pem'}", "--allow-test-keys"]
+    the_write_fails_once(monkeypatch, "initiator_claim")
+    assert cli.main([*claim, "--at", T1]) != 0
+    before = audit_path.read_bytes()
+
+    assert cli.main(claim) != 0                                      # the noted time is ahead of the clock: not taken
+    assert audit_path.read_bytes() == before and noted(audit_path).exists()
+    assert cli.main([*claim, "--at", T1]) == 0                       # the same command
+    events = lines(audit_path)
+    assert [(e["event_type"], e["ts"]) for e in events[-2:]] == [("initiator_claim", T1), ("audit_anchor", T1)]
     assert [e["payload"]["anchor_counter"] for e in events if e["event_type"] == "audit_anchor"] == [1, 2]
