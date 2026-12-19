@@ -88,7 +88,7 @@
   {
    "name": "G0b not held",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "        state, _gate_record = _hold_gate(ledger, state, \"G0b\", lambda record, gid: verify_g0b(\n            b_root, ledger.writer, record, gate_record_id=gid, opened_at=held, at=held, countersigner=b_z3,\n            allow_test_keys=allow_test_keys))\n",
+   "old": "        state, _gate_record = _hold_gate(ledger, state, \"G0b\", decide)\n",
    "new": "",
    "k": "pins_the_seed_manifest"
   },
@@ -130,8 +130,8 @@
   {
    "name": "suspended run finishes",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "        if state.status == \"SUSPENDED\" and state.pending_close is None:\n            interrupt(",
-   "new": "        if False:\n            interrupt(",
+   "old": "        if state.status == \"SUSPENDED\" and state.pending_close is None:\n            ledger = _ledger_of(state_dir, state)",
+   "new": "        if False:\n            ledger = _ledger_of(state_dir, state)",
    "k": "outside_the_testing_window"
   },
   {

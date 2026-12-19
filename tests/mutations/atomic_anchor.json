@@ -25,8 +25,8 @@
   {
    "name": "the end G0b gives is appended before Z3 is asked",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    note_anchor(record, writer.anchor_after(\n        [changed], ts=at,",
-   "new": "    [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in [changed]]\n    note_anchor(record, writer.anchor(\n        ts=at,",
+   "old": "    note_anchor(record, writer.anchor_after(\n        [changed], ts=ending.at,",
+   "new": "    [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in [changed]]\n    note_anchor(record, writer.anchor(\n        ts=ending.at,",
    "k": "end_g0b"
   },
   {
@@ -123,8 +123,8 @@
   {
    "name": "a node's failed anchor does not suspend the run in its log",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "    _log_refusal(ledger, exc, at)\n    _logged_suspended(ledger, at)\n    return suspended\n\n\ndef _run_init_problem",
-   "new": "    _log_refusal(ledger, exc, at)\n    return suspended\n\n\ndef _run_init_problem",
+   "old": "    _log_suspension(ledger, exc, at)\n    return suspended",
+   "new": "    _log_refusal(ledger, exc, at)\n    return suspended",
    "k": "suspended_and_goes_on"
   },
   {

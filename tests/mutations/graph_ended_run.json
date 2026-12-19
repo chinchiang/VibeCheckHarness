@@ -6,7 +6,7 @@
    "file": "src/vibecheck/graph/lgapi.py",
    "old": "\"current_node\": None if state.status in TERMINAL_STATUSES else current,",
    "new": "\"current_node\": current,",
-   "k": "white_box or g0a_ends or g0b_ends or record_of_an_ended"
+   "k": "white_box or g0a_ends or g0b_ends or record_of_an_ended or without_a_deferred_close"
   },
   {
    "name": "lgapi clears the node of every run",

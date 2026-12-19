@@ -19,7 +19,7 @@ from typing import Any, Callable, Literal
 from ..audit.countersign import AnchorCountersigner, AnchorRejected, sha256_text
 from ..audit.writer import AuditConflict, AuditWriter, PendingEvent
 from ..errors import IntegrityError, PolicyDenied, SignatureInvalid, Z3Unavailable
-from ..gates.writer import Approver, decide_g1, open_gate, verify_g0a, verify_g0b
+from ..gates.writer import Approver, G0bEnding, decide_g0b, decide_g1, end_run_after_g0b, open_gate, verify_g0a
 from ..keys import crypto, yamlstrict
 from ..keys.canonical import content_hash, signing_payload
 from ..keys.registry import (
@@ -503,10 +503,12 @@ def _hold_gate(ledger: RunLedger, state: RunState, gate: str,
 
 def _settle_suspended_wait(ledger: RunLedger, cp: Checkpointer, state: RunState) -> RunState:
     """A run that stopped at suspended_wait is SUSPENDED: the interrupt that stops a graph leaves WAITING_GATE in the
-    checkpoint, and the audit log (the gate's run_status_changed) says SUSPENDED."""
+    checkpoint, and the audit log (the status change suspended_wait wrote) says SUSPENDED. The run record names the
+    anchor over that status change too: it was written after the last state a node returned."""
     waiting = state.pending_interrupt is not None and state.pending_interrupt.kind == "suspended_wait"
     if waiting and state.status != "SUSPENDED":
-        return _checkpoint_again(ledger, cp, state.model_copy(update={"status": "SUSPENDED", "updated_at": _now_iso()}))
+        return _checkpoint_again(ledger, cp, state.model_copy(update={
+            "status": "SUSPENDED", "audit_anchors": ledger.audit_anchor_entries(), "updated_at": _now_iso()}))
     return state
 
 
@@ -550,7 +552,7 @@ def _close_run(
     resume are written with the anchor too, so a resume that fails again leaves the log as it was."""
     pending = state.pending_close
     if pending is None and state.status in TERMINAL_STATUSES and ledger.audit_status() == state.status:
-        return state, None      # a gate ended the run and wrote its run_end anchor itself (gates.writer.verify_g0b)
+        return state, None      # the end of the run is in its log already: there is nothing to write
     if pending is None and state.status in TERMINAL_STATUSES:
         # a terminal status a node or the kill switch gave the run inside the graph: its status change is not written yet
         pending = _pending_close(state.status, state.abort_reason)
@@ -558,6 +560,7 @@ def _close_run(
         return state, None
     events: list[PendingEvent] = []
     logged = ledger.audit_status()
+    closed_at = pending["ts"]
     if logged in ("SUSPENDED", "STOPPED"):
         if resumer is None:
             raise PolicyDenied(f"run {state.run_id} is {logged}: ending it takes a signed run_resume")
@@ -571,10 +574,14 @@ def _close_run(
                                    f"{state.run_id}:END:run_resume:{turn}", {"from_status": logged}, resumer.key))
         events.append(ledger.status_change("RUNNING", ts=resume["ts"], name=f"resumed:{turn}", source=logged))
         logged = "RUNNING"
-    events.append(ledger.status_change(pending["status"], ts=pending["ts"], name=f"close:{pending['status']}",
+        # the end follows the resume (E-AUDIT-TS): both times are in the checkpoint, so a request sent again is the same
+        if (parse_dt(resume["ts"]) or dt.datetime.min.replace(tzinfo=dt.timezone.utc)) > (
+                parse_dt(closed_at) or dt.datetime.min.replace(tzinfo=dt.timezone.utc)):
+            closed_at = resume["ts"]
+    events.append(ledger.status_change(pending["status"], ts=closed_at, name=f"close:{pending['status']}",
                                        source=logged, artifact_sha256=pending.get("artifact_sha256")))
     try:
-        ledger.close_audit(events, ts=pending["ts"], countersigner=countersigner)
+        ledger.close_audit(events, ts=closed_at, countersigner=countersigner)
     except (AnchorRejected, Z3Unavailable) as exc:
         return _suspend_unclosed(ledger, cp, state, pending, exc), exc
     # the run record names every anchor of its log (run.schema.json audit_anchors) and now has its terminal status:
@@ -606,8 +613,7 @@ def _suspend_unclosed(ledger: RunLedger, cp: Checkpointer, state: RunState, pend
     suspended = _checkpoint_again(ledger, cp, state.model_copy(update={
         "status": "SUSPENDED", "pending_close": kept, "updated_at": _now_iso(),
         "abort_reason": f"{pending['reason']}; {why}" if pending.get("reason") else why}))
-    _log_refusal(ledger, exc)
-    _logged_suspended(ledger)
+    _log_suspension(ledger, exc, _not_before_the_log(ledger, _now_iso()))       # after the line before them (E-AUDIT-TS)
     return suspended
 
 
@@ -655,6 +661,30 @@ def _logged_suspended(ledger: RunLedger, at: str | None = None) -> None:
                                                   node=_controller_node(ledger) or "END")])
 
 
+def _log_suspension(ledger: RunLedger, exc: AnchorRejected | Z3Unavailable, at: str | None = None) -> None:
+    """The lines of a run Z3 suspended: the refusal (when Z3 refused), then the status change, the log's last line. After
+    a failed verification (a G0a or G0b VERIFY_FAILED, whose end Z3 did not anchor) the status change comes first: it
+    is the line after that decision (E-GATE-ORDER; #267)."""
+    after = [e for e in ledger.read_audit_events() if e.get("event_type") != "audit_anchor"]
+    last = (after[-1].get("payload") or {}) if after and after[-1].get("event_type") == "gate_decision" else {}
+    if last.get("gate") in ("G0a", "G0b") and last.get("outcome") == "VERIFY_FAILED":
+        _logged_suspended(ledger, at)
+        _log_refusal(ledger, exc, at)
+    else:
+        _log_refusal(ledger, exc, at)
+        _logged_suspended(ledger, at)
+
+
+def _not_before_the_log(ledger: RunLedger, at: str) -> str:
+    """`at`, or the time of the log's last line when that is later: the lines of a suspension follow the line before
+    them (E-AUDIT-TS). A gate a node held later than the command's time (G0b one second after G1, when both fall within
+    the same second) wrote its decision after `at`, and the status change G0b decided failed after it (#267)."""
+    events = ledger.read_audit_events()
+    last = events[-1].get("ts") if events else None
+    last_dt, at_dt = parse_dt(last) if isinstance(last, str) else None, parse_dt(at)
+    return last if last_dt is not None and at_dt is not None and last_dt > at_dt else at  # type: ignore[return-value]
+
+
 def _suspend_on_rejected_anchor(ledger: RunLedger, cp: Checkpointer, state: RunState,
                                 exc: AnchorRejected | Z3Unavailable, at: str | None = None) -> RunState:
     """Z3 refused an anchor a node asked for (03 section 13), or could not be reached (08 section 6.1), after the run's
@@ -664,8 +694,8 @@ def _suspend_on_rejected_anchor(ledger: RunLedger, cp: Checkpointer, state: RunS
     why = f"anchor: {type(exc).__name__}: {exc}"
     suspended = _checkpoint_again(ledger, cp, state.model_copy(update={
         "status": "SUSPENDED", "abort_reason": why, "pending_interrupt": None, "updated_at": _now_iso()}))
-    _log_refusal(ledger, exc, at)
-    _logged_suspended(ledger, at)
+    at = _not_before_the_log(ledger, at or _now_iso())
+    _log_suspension(ledger, exc, at)
     return suspended
 
 
@@ -842,13 +872,37 @@ def build_m1_graph(
         g1 = [parse_dt(g["decided_at"]) for g in state.gate_refs if g["gate"] == "G1"]
         if g1 and g1[-1] is not None and (parse_dt(held) or g1[-1]) <= g1[-1]:
             held = (g1[-1] + dt.timedelta(seconds=1)).isoformat(timespec="seconds")
-        state, _gate_record = _hold_gate(ledger, state, "G0b", lambda record, gid: verify_g0b(
-            b_root, ledger.writer, record, gate_record_id=gid, opened_at=held, at=held, countersigner=b_z3,
-            allow_test_keys=allow_test_keys))
-        return state            # RUNNING, or what verify_g0b made of the run: SUSPENDED, or ABORTED with its run_end anchor
+        endings: list[G0bEnding] = []
+
+        def decide(record: dict[str, Any], gid: str) -> dict[str, Any]:
+            gate_record, ending = decide_g0b(b_root, ledger.writer, record, gate_record_id=gid, opened_at=held, at=held,
+                                             countersigner=b_z3, allow_test_keys=allow_test_keys)
+            endings.extend([ending] if ending is not None else [])
+            return gate_record
+
+        state, _gate_record = _hold_gate(ledger, state, "G0b", decide)
+        # The node writes the decision only: the end G0b gives the run is written after this node's checkpoint, which
+        # knows the decision (#267). Written here, a Z3 that failed at it left a decision the checkpoint did not know,
+        # and the resume ran G0b again into "decided in the audit log" (exit 8).
+        if not endings:
+            return state                                    # RUNNING: the run goes on
+        if endings[0].status == "ABORTED":                  # 02 section 1.4: as for G0a, the run is closed by _close_run
+            pending = _pending_close("ABORTED", f"G0b VERIFY_FAILED: {endings[0].reason}")
+            # the end follows the decision (E-AUDIT-TS), which is a second after G1 when both fall within the same second
+            pending["ts"] = _not_before_the_log(ledger, pending["ts"])
+            return state.model_copy(update={"pending_close": pending})
+        return state.model_copy(update={"status": "SUSPENDED", "abort_reason": endings[0].reason})
 
     def node_suspended_wait(state: RunState, _resume: Any) -> RunState:
         if state.status == "SUSPENDED" and state.pending_close is None:
+            ledger = _ledger_of(state_dir, state)
+            # the status change G0b decided (gates.writer.end_run_after_g0b), now that the checkpoint knows the decision;
+            # when Z3 fails at it, the run is SUSPENDED all the same (_suspend_on_rejected_anchor). A run SUSPENDED in its
+            # log does not come here: resume_run sends a SUSPENDED run to G0a
+            g0b = [g for g in state.gate_refs if g["gate"] == "G0b"]
+            ending = G0bEnding("SUSPENDED", state.abort_reason or "", len(g0b), g0b[-1]["decided_at"])
+            record = {**run_state_to_run_record(state), "status": ledger.audit_status()}  # the change starts from the log's
+            end_run_after_g0b(ledger.writer, record, ending, countersigner=b_z3)
             interrupt({"kind": "suspended_wait", "gate": "G0b", "subject_hash": None, "deadline": None})
         return state
 

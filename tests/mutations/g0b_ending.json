@@ -1,0 +1,75 @@
+{
+ "tests": "tests/test_atomic_anchor.py",
+ "mutations": [
+  {
+   "name": "G0b's ABORTED is not closed by _close_run",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            return state.model_copy(update={\"pending_close\": pending})",
+   "new": "            return state",
+   "k": "g0b_that_ends_the_run"
+  },
+  {
+   "name": "G0b's SUSPENDED is not given to the checkpoint",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        return state.model_copy(update={\"status\": \"SUSPENDED\", \"abort_reason\": endings[0].reason})",
+   "new": "        return state",
+   "k": "g0b_that_suspends_the_run"
+  },
+  {
+   "name": "suspended_wait does not write the status change G0b decided",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            end_run_after_g0b(ledger.writer, record, ending, countersigner=b_z3)",
+   "new": "            pass",
+   "k": "g0b_that_suspends_the_run"
+  },
+  {
+   "name": "suspended_wait writes the status change from the checkpoint's status",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "record = {**run_state_to_run_record(state), \"status\": ledger.audit_status()}",
+   "new": "record = run_state_to_run_record(state)",
+   "k": "g0b_that_suspends_the_run or a_g0b_that_suspends_the_run_with_z3"
+  },
+  {
+   "name": "the run record does not name the anchor suspended_wait wrote",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "\"status\": \"SUSPENDED\", \"audit_anchors\": ledger.audit_anchor_entries(), \"updated_at\": _now_iso()}))",
+   "new": "\"status\": \"SUSPENDED\", \"updated_at\": _now_iso()}))",
+   "k": "a_g0b_that_suspends_the_run_with_z3"
+  },
+  {
+   "name": "after a failed verification the refusal comes before the status change",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if last.get(\"gate\") in (\"G0a\", \"G0b\") and last.get(\"outcome\") == \"VERIFY_FAILED\":",
+   "new": "    if False:",
+   "k": "g0b_that_ends_the_run"
+  },
+  {
+   "name": "a suspension is written at the command's time, before the log's last line",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    return last if last_dt is not None and at_dt is not None and last_dt > at_dt else at",
+   "new": "    return at",
+   "k": "g0b_that_suspends_the_run"
+  },
+  {
+   "name": "the end a resume writes keeps the time fixed before the resume",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            closed_at = resume[\"ts\"]\n",
+   "new": "            pass\n",
+   "k": "g0b_that_ends_the_run"
+  },
+  {
+   "name": "the end of the run G0b aborted is before its decision (review of #267: E-AUDIT-TS)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            pending[\"ts\"] = _not_before_the_log(ledger, pending[\"ts\"])\n",
+   "new": "            pass\n",
+   "k": "within_the_second"
+  },
+  {
+   "name": "the suspension of an unclosed run is at the graph's clock (review of #267: E-AUDIT-TS)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    _log_suspension(ledger, exc, _not_before_the_log(ledger, _now_iso()))       # after the line before them (E-AUDIT-TS)",
+   "new": "    _log_suspension(ledger, exc)",
+   "k": "within_the_second_of_g1_whose_end"
+  }
+ ]
+}

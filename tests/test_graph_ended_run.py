@@ -15,11 +15,14 @@ from test_issue_214_run_record import RUN, countersigner, last_state, open_run_l
 from test_issue_214_run_record import resume as resume_214
 from test_issue_214_run_record import start as start_214
 
-from vibecheck.graph import abort_run, default_sqlite_checkpointer
+from vibecheck.graph import abort_run, build_m1_graph, default_sqlite_checkpointer, new_run_state
+from vibecheck.runs.manifest import init_run
 
 from test_audit_log import z3
 from test_issue_214_run_end_order import LANE_A, AtRunEnd, DiesBeforeAsking, Killed
 from test_g0b_gate_writer import KEYS, RUN_ID
+from test_every_run_is_anchored import AT, COMMIT, EXAMPLES, ROOT
+from test_every_run_is_anchored import RUN as LANE_A_RUN
 
 def run_status_errors(graph):
     """The validator's E-RUN-STATUS on this run."""
@@ -64,6 +67,22 @@ def test_a_white_box_run_without_a_countersigner_is_not_started(tmp_path):
     graph = Graph(tmp_path)
     assert outcome(graph.start(plan="white_box", countersigner=None)) == (False, None, 3)
     assert not (graph.state_dir / "runs" / RUN_ID).exists()
+
+
+def test_a_run_its_last_node_ends_without_a_deferred_close_is_at_no_node(tmp_path):
+    """The graph's loop (lgapi) leaves a run a node ended at no node: the last node of a graph called without
+    `defer_close` gives the run its terminal status itself (#267: the gates leave the end to _close_run)."""
+    record = init_run(ROOT, run_id=LANE_A_RUN, repo_commit=COMMIT, trigger="pull_request", plan="white_box",
+                      run_kind="lane_a", pr_origin="same_repo")
+    graph = build_m1_graph(state_dir=tmp_path, engagement_path=EXAMPLES / "engagement.yaml",
+                           key_registry_path=EXAMPLES / "key-registry.yaml", toolkit_path=EXAMPLES / "toolkit.yaml",
+                           checkpointer=default_sqlite_checkpointer(tmp_path), allow_test_keys=True, at=AT,
+                           lane_a=True, root=ROOT, countersigner=z3(tmp_path))
+    final = graph.invoke(new_run_state(record, repo_path=str(tmp_path), at=AT), thread_id=LANE_A_RUN,
+                         durability="sync")
+    assert (final.status, final.current_node) == ("COMPLETED", None)
+    latest = default_sqlite_checkpointer(tmp_path).get_latest(LANE_A_RUN)
+    assert latest is not None and latest.node == "m1_finish" and latest.state["current_node"] is None
 
 
 def test_a_run_g0a_ends_is_at_no_node(tmp_path):

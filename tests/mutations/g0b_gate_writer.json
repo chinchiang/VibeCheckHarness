@@ -186,50 +186,50 @@
   {
    "name": "suspended run keeps running in the record",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    record[\"status\"], record[\"status_reason\"] = status, \"; \".join(problems)",
-   "new": "    record[\"status_reason\"] = \"; \".join(problems)",
+   "old": "    record[\"status\"], record[\"status_reason\"] = ending.status, ending.reason",
+   "new": "    record[\"status_reason\"] = ending.reason",
    "k": "outside_the_testing_window or rule_violation"
   },
   {
    "name": "status reason dropped",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    record[\"status\"], record[\"status_reason\"] = status, \"; \".join(problems)",
-   "new": "    record[\"status\"], record[\"status_reason\"] = status, None",
+   "old": "    record[\"status\"], record[\"status_reason\"] = ending.status, ending.reason",
+   "new": "    record[\"status\"], record[\"status_reason\"] = ending.status, None",
    "k": "outside_the_testing_window or rule_violation"
   },
   {
    "name": "aborted run keeps its node",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    if status == \"ABORTED\":\n        record[\"current_node\"] = None",
+   "old": "    if ending.status == \"ABORTED\":\n        record[\"current_node\"] = None",
    "new": "    if False:\n        record[\"current_node\"] = None",
    "k": "rule_violation"
   },
   {
    "name": "suspended run loses its node",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    if status == \"ABORTED\":\n        record[\"current_node\"] = None",
+   "old": "    if ending.status == \"ABORTED\":\n        record[\"current_node\"] = None",
    "new": "    if True:\n        record[\"current_node\"] = None",
    "k": "outside_the_testing_window or l5"
   },
   {
    "name": "suspension anchored as run_end",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "reason=\"run_end\" if status == \"ABORTED\" else \"run_suspended\"))",
+   "old": "reason=\"run_end\" if ending.status == \"ABORTED\" else \"run_suspended\"))",
    "new": "reason=\"run_end\"))",
    "k": "outside_the_testing_window"
   },
   {
    "name": "abort anchored as run_suspended",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "reason=\"run_end\" if status == \"ABORTED\" else \"run_suspended\"))",
+   "old": "reason=\"run_end\" if ending.status == \"ABORTED\" else \"run_suspended\"))",
    "new": "reason=\"run_suspended\"))",
    "k": "rule_violation"
   },
   {
    "name": "status change from a fixed status",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "{\"from\": record[\"status\"], \"to\": status})",
-   "new": "{\"from\": \"WAITING_GATE\", \"to\": status})",
+   "old": "{\"from\": record[\"status\"], \"to\": ending.status})",
+   "new": "{\"from\": \"WAITING_GATE\", \"to\": ending.status})",
    "k": "outside_the_testing_window or rule_violation"
   },
   {
@@ -378,6 +378,13 @@
    "old": "    if outcome == \"VERIFIED\" and seed_sha is not None:",
    "new": "    if outcome == \"VERIFIED\" and seed_sha is not None and \"sha256\" not in seed_ref:",
    "k": "pinned_anew"
+  },
+  {
+   "name": "verify_g0b does not end the run its G0b ended (#267: decide_g0b, then end_run_after_g0b)",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if ending is not None:\n        end_run_after_g0b(",
+   "new": "    if False:\n        end_run_after_g0b(",
+   "k": "aborts_the_run or suspends_the_run"
   }
  ]
 }

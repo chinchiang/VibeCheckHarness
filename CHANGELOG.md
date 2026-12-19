@@ -4,6 +4,33 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：G0b 結束 run 時，決定之後才寫入結束（2026-12-19，#267）
+
+- **問題**：G0b 決定結束 run（`ABORTED`，或時間窗外、EXPIRED、L-5 的 `SUSPENDED`）時，`gates.writer.verify_g0b` 在節點內寫兩次：先寫決定與錨點，再寫狀態變更與 `run_end`／`run_suspended` 錨點。
+  - Z3 在第二次寫入時失效，決定已在稽核紀錄，checkpoint 卻不知道。
+  - 簽章的 `run resume` 重跑 G0b 時，結束碼 8（「decided in the audit log, and the run's last checkpoint does not know it」），只能 `run abort`。
+- **修正**：
+  - `verify_g0b` 拆成 `decide_g0b`（驗證、寫決定，回傳 G0b 給 run 的結局 `G0bEnding`）與 `end_run_after_g0b`（狀態變更與錨點）。`verify_g0b` 依序呼叫兩者，逐步指令寫出的行不變。
+  - 圖的 G0b 只寫決定，節點的 checkpoint 記下它之後才結束 run：
+    - `ABORTED` 與 G0a 相同，由圖的收尾寫入（`pending_close`，`_close_run`）；
+    - `SUSPENDED` 由 `suspended_wait` 寫入。
+  - Z3 在結束時失效，run `SUSPENDED`，簽章 resume：`ABORTED` 只補收尾；`SUSPENDED` 回到 G0a，G0b 以第二輪重驗。
+- **一併修正**（修 #267 時，新測試暴露的既有問題）：
+  - **暫停的行跟在決定之後**：Z3 拒簽而暫停時，原本先寫 `anchor_rejected` 再寫狀態變更。G0a／G0b `VERIFY_FAILED` 之後的下一行必須是狀態變更（`E-GATE-ORDER`），所以這時改為先寫狀態變更；其他情況不變，狀態變更仍是最後一行。
+  - **暫停的時間不早於紀錄的最後一行**：G0b 與 G1 落在同一秒時，G0b 記為晚一秒。原本暫停的行用指令的時間，比 G0b 的決定早（`E-AUDIT-TS`）。
+  - **G0b 的收尾不早於它的決定**（PR #268 審查）：G0b 以 `ABORTED` 結束時，收尾時間原本取圖的時鐘；G0b 與 G1 落在同一秒時，G0b 記為晚一秒，狀態變更與 `run_end` 錨點因此排在比它晚的決定之後（`E-AUDIT-TS`、`E-AUDIT-ANCHOR-GAP`）。收尾時間改為不早於稽核紀錄的最後一行；Z3 在收尾時失效而暫停的行也一樣。
+  - **補收尾的 resume 時間**：收尾的時間在第一次嘗試前就固定，之後的 resume 行卻用當時的時間，兩者不在同一秒時，終止狀態排在比它晚的 resume 之後（`E-AUDIT-TS`）。帶 resume 的收尾改用兩者中較晚的時間；兩個時間都在 checkpoint，重送仍是同一個請求。#214 的測試在一秒內跑完，所以沒有暴露。
+- **剩下的限制**：逐步指令 `vibecheck gate verify --gate G0b` 仍在一次指令中寫兩次。第二次失敗後重下指令，時間不同時會 `AuditConflict`。
+- **測試**：
+  - `tests/test_atomic_anchor.py` 新增 8 個測試：
+    - ABORTED 與 SUSPENDED 兩種結局，Z3 在結束時失效，各分無法使用與拒簽兩種（共 4 個）；
+    - Z3 正常的 SUSPENDED 對照（1 個）。
+    - G1 與 G0b 落在同一秒時，`ABORTED` 的收尾與暫停的行不早於 G0b 的決定（3 個，PR #268 審查）。
+  - `tests/test_graph_g1_g0b.py`、`tests/test_graph_ended_run.py`：G0b 改走 `pending_close` 後，原本守住 `m1_finish` 不做事、`_close_run` 不重寫結束、lgapi 讓結束的 run 不在任何節點的測試不再走到這些行，各補上斷言或測試。
+  - 先失敗：在 `b6878db` 上，新的失效測試 4 個失敗，原有的 40 個通過；同一秒的 3 個測試在 `488b366` 上失敗（時間倒退）。
+  - 新增突變清單 `tests/mutations/g0b_ending.json`；`g0b_gate_writer.json` 加上 `verify_g0b` 不收尾的突變；更新受影響清單的錨點。
+- **文件**：08 §3「`run start` 的圖」。
+
 ## 執行期：事件與它的 Z3 錨點一起寫入（2026-12-19，#264）
 
 - **問題**：好幾處先 `append` 事件、再請 Z3 副署錨點，兩步不是原子的：
@@ -21,8 +48,8 @@
   - **調整二**：關卡紀錄依開啟時間插入 `gate_records`（`E-RUN-GATES`）。
   - 續跑的錨點寫不成時，結束碼 9，什麼都不寫（原本帶著例外結束）。
 - **剩下的限制**（08 §3）：
-  - Z3 簽了但回應遺失：重送時以 `counter_regression` 被拒。
-  - G0b 結束 run 時，決定與狀態變更是兩次寫入。
+  - Z3 簽了但回應遺失：重送時以 `counter_regression` 被拒（#266）。
+  - G0b 結束 run 時，決定與狀態變更是兩次寫入（#267，已修正，見上一節）。
 - **測試**：
   - 新增 `tests/test_atomic_anchor.py`（40）。
   - 更新 `test_white_box_gate_path`、`test_lgapi_1121_compat`（第一個 checkpoint 之前被終止的 run 可再 `run start`）、`test_issue_214_run_end_anchor_cli`、`test_gate_writer`、`test_atomic_write`。
