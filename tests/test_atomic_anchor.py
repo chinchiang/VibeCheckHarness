@@ -508,6 +508,62 @@ def test_a_g0b_that_ends_the_run_whose_end_z3_did_not_anchor_ends_it_on_a_signed
     assert [code for code, *_ in graph.errors()] == ["E-ROE-STOP"]
 
 
+def a_frozen_clock(monkeypatch, now: str = EVENING_G1) -> list[str]:
+    """The graph's own clock stands at `now` (the time `approve` gives G1, as `run approve` does with no --at) until the
+    test moves it: G1 and G0b are within the same second, and G0b is recorded one second after G1."""
+    from vibecheck.graph import runner
+
+    clock = [now]
+    monkeypatch.setattr(runner, "_now_iso", lambda: clock[0])
+    return clock
+
+
+def loose_roe(graph) -> None:
+    """A signed ROE whose stop condition is looser than the toolkit's: G0b VERIFY_FAILED (E-ROE-STOP), the run ABORTED."""
+    rewrite(graph.root / "docs" / "examples" / "roe.yaml", set_in("stop_conditions", "max_5xx_ratio", value=0.06),
+            ("alice", "carol", "dave", "grace"))
+
+
+def in_time(graph) -> None:
+    """No line of the log is earlier than the line before it (E-AUDIT-TS)."""
+    from vibecheck.graph.runner import parse_dt
+
+    times = [(e["seq"], e["ts"], e["event_type"]) for e in graph.events()]
+    back = [(a, b) for a, b in zip(times, times[1:]) if parse_dt(b[1]) < parse_dt(a[1])]
+    assert back == []
+
+
+def test_a_g0b_that_ends_the_run_within_the_second_of_g1_ends_it_after_its_decision(tmp_path, monkeypatch):
+    """Review of #267: the end of the run G0b aborted was fixed at the time of the graph's clock, and G0b, recorded a
+    second after G1 when both fall within the same second, was later than it: run_status_changed and run_end went back
+    in time (E-AUDIT-TS, E-AUDIT-ANCHOR-GAP). The end is not before the log's last line."""
+    graph = Graph(tmp_path)
+    graph.start()
+    loose_roe(graph)
+    a_frozen_clock(monkeypatch)
+    assert outcome(graph.approve()) == (False, "ABORTED", 4)
+    in_time(graph)
+    assert [code for code, *_ in graph.errors()] == ["E-ROE-STOP"]
+
+
+@pytest.mark.parametrize("broken", BROKEN)
+def test_a_g0b_that_ends_the_run_within_the_second_of_g1_whose_end_z3_did_not_anchor_is_suspended_after_it(
+        tmp_path, monkeypatch, broken):
+    """Review of #267: the lines of the suspension (_suspend_unclosed) took the graph's clock too, a second before the
+    G0b decision they follow (E-AUDIT-TS)."""
+    graph = Graph(tmp_path)
+    graph.start()
+    loose_roe(graph)
+    clock = a_frozen_clock(monkeypatch)
+    assert outcome(graph.approve(countersigner=FailsAt(z3(graph.root), broken(), "run_end"))) == (False, "SUSPENDED", 9)
+    in_time(graph)
+    clock[0] = LATER                                   # the resume comes later
+    done = graph.signed(LATER)
+    assert outcome(done) == (True, "ABORTED", 0), done.message
+    in_time(graph)
+    assert [code for code, *_ in graph.errors()] == ["E-ROE-STOP"]
+
+
 def test_a_g0b_that_suspends_the_run_with_z3_signing_has_its_status_change_after_the_checkpoint(tmp_path):
     """The control of the test below: suspended_wait writes the status change G0b decided, anchored, from the log's
     RUNNING, right after the decision, and the run record names that anchor."""

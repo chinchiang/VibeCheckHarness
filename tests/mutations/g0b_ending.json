@@ -4,7 +4,7 @@
   {
    "name": "G0b's ABORTED is not closed by _close_run",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "            return state.model_copy(update={\"pending_close\": _pending_close(\"ABORTED\", f\"G0b VERIFY_FAILED: {endings[0].reason}\")})",
+   "old": "            return state.model_copy(update={\"pending_close\": pending})",
    "new": "            return state",
    "k": "g0b_that_ends_the_run"
   },
@@ -56,6 +56,20 @@
    "old": "            closed_at = resume[\"ts\"]\n",
    "new": "            pass\n",
    "k": "g0b_that_ends_the_run"
+  },
+  {
+   "name": "the end of the run G0b aborted is before its decision (review of #267: E-AUDIT-TS)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            pending[\"ts\"] = _not_before_the_log(ledger, pending[\"ts\"])\n",
+   "new": "            pass\n",
+   "k": "within_the_second"
+  },
+  {
+   "name": "the suspension of an unclosed run is at the graph's clock (review of #267: E-AUDIT-TS)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    _log_suspension(ledger, exc, _not_before_the_log(ledger, _now_iso()))       # after the line before them (E-AUDIT-TS)",
+   "new": "    _log_suspension(ledger, exc)",
+   "k": "within_the_second_of_g1_whose_end"
   }
  ]
 }

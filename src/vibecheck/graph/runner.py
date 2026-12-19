@@ -613,7 +613,7 @@ def _suspend_unclosed(ledger: RunLedger, cp: Checkpointer, state: RunState, pend
     suspended = _checkpoint_again(ledger, cp, state.model_copy(update={
         "status": "SUSPENDED", "pending_close": kept, "updated_at": _now_iso(),
         "abort_reason": f"{pending['reason']}; {why}" if pending.get("reason") else why}))
-    _log_suspension(ledger, exc)
+    _log_suspension(ledger, exc, _not_before_the_log(ledger, _now_iso()))       # after the line before them (E-AUDIT-TS)
     return suspended
 
 
@@ -887,7 +887,10 @@ def build_m1_graph(
         if not endings:
             return state                                    # RUNNING: the run goes on
         if endings[0].status == "ABORTED":                  # 02 section 1.4: as for G0a, the run is closed by _close_run
-            return state.model_copy(update={"pending_close": _pending_close("ABORTED", f"G0b VERIFY_FAILED: {endings[0].reason}")})
+            pending = _pending_close("ABORTED", f"G0b VERIFY_FAILED: {endings[0].reason}")
+            # the end follows the decision (E-AUDIT-TS), which is a second after G1 when both fall within the same second
+            pending["ts"] = _not_before_the_log(ledger, pending["ts"])
+            return state.model_copy(update={"pending_close": pending})
         return state.model_copy(update={"status": "SUSPENDED", "abort_reason": endings[0].reason})
 
     def node_suspended_wait(state: RunState, _resume: Any) -> RunState:
