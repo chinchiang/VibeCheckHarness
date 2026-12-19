@@ -4,6 +4,36 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：Z3 簽了、稽核紀錄沒寫成的錨點，重做那一步時照原樣寫入（2026-12-19，#266）
+
+- **問題**：Z3 簽下錨點後，Z1 沒把它寫進稽核紀錄。例如寫入失敗（`AuditUnavailable`），或程序在兩者之間結束。
+  - 重做那一步時用新的時間。每一行的時間都在下一行的 `prev_hash` 裡，所以 Z3 視為同一個 seq 上的另一個請求，以 `counter_regression` 拒簽，run 無法繼續。
+  - 圖的 `run start`／`run resume` 遇到寫入失敗時，例外直接往外丟。
+  - 只有 `run_end` 以 `pending_close` 固定了時間。
+- **修正**：
+  - **寫入端**（`audit/writer.py`）：
+    - 送副簽之前把請求記在 `<log>.anchoring`；寫入成功、Z3 拒簽或無法使用時刪除。
+    - 這份記錄是下一件要寫的事時，不寫其他任何行或錨點（新例外 `AnchorInFlight`，`AuditUnavailable` 的子類別）。
+    - `AuditWriter.in_flight()` 回傳這份記錄；記錄的時間不是 RFC 3339 時間、或晚於機器時鐘時不採用（`AuditUnavailable`，同 #270）。
+  - **圖**（`graph/runner.py`）：
+    - `when()` 有記錄時用記錄的時間，帶了不同的 `--at` 則拒絕。用在 `run_init`、G0a、G1、G0b；簽章 resume 也一樣。
+    - `start_run`／`resume_run` 攔下 `AuditUnavailable`：結束碼 9（`AnchorInFlight` 為 3），不寫任何東西。
+    - 記錄還在時，`abort_run` 結束碼 3，不寫 kill switch。
+  - **逐步指令**（`__main__.py`）：`run init`、`run claim`、`run resume`、`run expire`、`gate verify`／`approve` 沒帶 `--at` 時，用記錄的時間（`_step_at`）。
+- **剩下的限制**（08 §3）：
+  - 副簽器的每次重送都逾時，Z3 卻其實簽了：圖照 #264 寫入暫停的行，Z3 的鏈與稽核紀錄分岔。要解決得改 Z3 協定。
+  - `run whitebox` 重下指令時請帶原本的 `--at`。
+- **測試**：
+  - 新增 `tests/test_issue_266_in_flight_anchor.py`（13 個），涵蓋：
+    - 寫入端：補寫、守門、Z3 沒簽時不記、過期的記錄、晚於機器時鐘的記錄；
+    - 圖：G0a、G1、`run_init` 的聲明、簽章 resume，不同的 `--at`，`run abort`；
+    - 逐步指令：`run claim`。
+  - 先失敗：在 `b93e293` 上 13 個全部失敗。
+  - 新增突變清單 `tests/mutations/issue_266_in_flight.json`（15 項）。
+  - `test_anchor_countersigner.py`：模擬狀態檔寫不成的 `os.replace` 只擋副簽器的狀態檔；寫入端記下請求也用 `os.replace`。
+  - `graph_g1_g0b.json`、`white_box_gate_path.json` 的錨點隨 `when(ledger)` 更新。
+- **文件**：08 §3「節點內的錨點寫不成」。
+
 ## 執行期：`run start`／`run resume`／`run abort` 拒絕晚於機器時鐘的 `--at`（2026-12-19，#270）
 
 - **問題**：圖的關卡以指令的 `--at` 決定（`build_m1_graph` 的 `when()`），其他的行用機器時鐘寫：
@@ -67,7 +97,7 @@
   - **調整二**：關卡紀錄依開啟時間插入 `gate_records`（`E-RUN-GATES`）。
   - 續跑的錨點寫不成時，結束碼 9，什麼都不寫（原本帶著例外結束）。
 - **剩下的限制**（08 §3）：
-  - Z3 簽了但回應遺失：重送時以 `counter_regression` 被拒（#266）。
+  - Z3 簽了但回應遺失：重送時以 `counter_regression` 被拒（#266；寫入端記下送出中的請求後已修正，見上方）。
   - G0b 結束 run 時，決定與狀態變更是兩次寫入（#267，已修正，見上一節）。
 - **測試**：
   - 新增 `tests/test_atomic_anchor.py`（40）。

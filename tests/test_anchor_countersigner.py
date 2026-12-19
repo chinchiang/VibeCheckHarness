@@ -191,7 +191,7 @@ def test_a_writer_that_died_gets_the_same_number_when_it_runs_again_later(tmp_pa
     try:
         writer(tmp_path).anchor(ts=LATER, node="G0a", zone="Z1", reason="config_loaded", countersigner=countersigner(tmp_path),
                                 anchor_id="one")
-    except AnchorRejected as refused:
+    except (AnchorRejected, AuditUnavailable) as refused:   # refused by Z3, or by the writer before it is sent (#266)
         pytest.fail(f"the retry of an answered anchor was refused: {refused}")
     note(log, "two"), must_anchor(log, z3, "two")
     assert counters(tmp_path) == [1, 2]
@@ -223,7 +223,7 @@ def test_the_written_anchor_line_is_the_one_the_countersigner_recorded(tmp_path,
     try:
         entry = writer(tmp_path).anchor(ts=LATER, node="G0a", zone="Z1", reason="config_loaded",
                                         countersigner=countersigner(tmp_path), anchor_id="one")
-    except AnchorRejected as refused:
+    except (AnchorRejected, AuditUnavailable) as refused:   # refused by Z3, or by the writer before it is sent (#266)
         pytest.fail(f"the retry of an answered anchor was refused: {refused}")
     state = json.loads((tmp_path / "z3-state.json").read_text(encoding="utf-8"))
     assert events(tmp_path)[-1]["ts"] == AT and entry["line_sha256"] == state["runs"]["run-a"]["line_sha256"]
@@ -357,7 +357,12 @@ def test_the_state_is_on_disk_before_the_answer(tmp_path, monkeypatch):
     """A number that could not be stored is not given out: after a crash it would be given out a second time."""
     import os
 
+    real = os.replace
+
     def fails(source, target):
+        # the countersigner's state file only: the writer notes the request it sends with a replace of its own (#266)
+        if pathlib.Path(target).name.endswith(".anchoring"):
+            return real(source, target)
         raise OSError("disk full")
 
     log = writer(tmp_path)

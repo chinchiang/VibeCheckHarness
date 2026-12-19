@@ -492,7 +492,16 @@ class AnchorCountersigner(Protocol):
     - **在第一個 checkpoint 之前**（`run_init` 的 `run_created` 或聲明的錨點）：run 沒有開始，`status` 為 `null`，不寫 checkpoint，也不寫 `anchor_rejected`（run 還不存在）。稽核紀錄是空的，或只有已錨定的 `run_created`。Z3 恢復後以**同一個 run id** 再 `run start`：`run_init` 重跑，已錨定的那一段不再寫。程序在第一個 checkpoint 之前被終止的 run 也是這樣接回（`run resume` 沒有 checkpoint 可接，結束碼 8）。
     - **之後**（G0a、G1、G0b 的錨點，`run start` 或 `run resume` 中）：run `SUSPENDED`，checkpoint、`run.json` 與稽核紀錄一致：寫 `run_status_changed`（`RUNNING → SUSPENDED`；拒簽另有 `anchor_rejected`）。原本只改 checkpoint，稽核紀錄仍是 `RUNNING`。以簽章的 `run resume` 繼續（見下方「`SUSPENDED` 的 resume」）：寫 `run_resume`，回到 G0a 重驗，已核准的 G1 保留，沒寫成的那個關卡重做。run 第一個 `VERIFIED` 的 G0a 之前，暫停、拒簽與續跑的這幾行記在節點 `G0a`，因為 G0a 驗證委任之前只允許 `START`、`claim_run` 與 `G0a` 的事件（`E-GATE-ORDER`）。G1 在暫停前已開啟、續跑後才決定時，run 紀錄的 `gate_records` 依開啟時間排列（`E-RUN-GATES`），所以它排在續跑後重驗的 G0a 之前。續跑本身的錨點寫不成：什麼都不寫，run 仍 `SUSPENDED`，結束碼 9。
     - **剩下的限制**：
-      - Z3 簽了但回應沒有送回（逾時、程序在收到回應前結束）：Z3 已記下這個編號；重送時草稿的 `ts` 不同，會被拒為 `counter_regression`。`run_end` 以 checkpoint 固定 `ts` 避開這個問題（`pending_close`），其他錨點尚未這樣做。
+      - Z3 簽了但回應沒有送回，而副簽器的每次重送都逾時（`Z3Unavailable`）：圖照上面的規則寫入暫停的行，Z3 記下的鏈與稽核紀錄從此分岔，之後的錨點都會被拒（`chain_mismatch`）。要解決，得讓 Z3 能回答「某個 seq 簽了沒有」，或延後寫暫停的行；兩者都要改協定。Z3 簽了而 Z1 沒寫成的其他情況見下一項（#266）。
+    - **Z3 簽了、稽核紀錄沒寫成**（2026-12-19，#266）：例如寫入失敗（`AuditUnavailable`），或程序在送出之後、寫入之前結束。
+      - **送出前先記下**：寫入端（`AuditWriter.anchor_after`）在送副簽之前，把請求記在稽核紀錄旁的 `<log>.anchoring`。內容是錨點的 key、seq、送出時的鏈尾 hash、時間與請求的冪等鍵。各行寫入後刪除這份記錄；Z3 拒簽（`AnchorRejected`）或無法使用（`Z3Unavailable`）時也刪除。
+      - **它是下一件要寫的事時**：記錄的鏈尾等於稽核紀錄目前的鏈尾。這時寫入端不寫其他任何行或錨點（`AnchorInFlight`，`AuditUnavailable` 的子類別），以免把 Z3 記下的鏈弄斷。稽核紀錄已經往前走的記錄不再有效。記錄的時間不是帶時區的 RFC 3339 時間、或晚於機器時鐘時，寫入端不採用（`AuditUnavailable`），理由同 §4.1 的 `--at`（#270）。
+      - **以同一個時間重做那一步**：圖的節點（`run_init`、G0a、G1、G0b、簽章 resume）與逐步指令（`run init`、`run claim`、`run resume`、`run expire`、`gate verify`／`approve`）沒帶 `--at` 時，用記錄的時間。這樣組出的是同一個請求，Z3 回傳它簽過的錨點，各行照原樣寫入。
+      - **錯誤與結束碼**：
+        - 帶了不同的 `--at`：圖的指令結束碼 3；逐步指令與 `AuditUnavailable` 相同。都不寫任何東西。
+        - 稽核紀錄寫不成：`run start`／`run resume` 結束碼 9，不寫任何東西，run 停在最後一個 checkpoint。之後以 `run resume` 接回；在第一個 checkpoint 之前，則以同一個 run id 再 `run start`。
+        - 記錄還在時 `run abort`：結束碼 3，不寫 kill switch，先以 `run resume` 補寫。
+      - **不涵蓋**：`run whitebox` 一次指令跑完各步、每步時間由 `--at` 推算，重下指令時請帶原本的 `--at`。
       - 逐步指令 `gate verify --gate G0b` 結束 run（`ABORTED`／`SUSPENDED`）時，決定與其後的狀態變更仍是一次指令中的兩次寫入：Z3 在兩者之間失效，決定已錨定、狀態變更沒寫；重下指令時，時間不同就 `AuditConflict`。圖的 run 沒有這個問題（#267，見下方 G0b）。
     - **暫停的行**：Z3 拒簽的 `anchor_rejected` 在狀態變更之前，狀態變更是最後一行；但 G0a／G0b `VERIFY_FAILED` 之後，下一行必須是狀態變更（`E-GATE-ORDER`），這時狀態變更在前。暫停的行不早於稽核紀錄的最後一行（`E-AUDIT-TS`）；G0b 以 `ABORTED` 結束時，收尾時間也不早於它的決定（G0b 與 G1 落在同一秒時記為晚一秒）。帶 resume 補收尾時，終止狀態與 `run_end` 錨點用收尾時間與 resume 時間中較晚的那個，兩者都在 checkpoint（#267）。
   - **必須有副署**：計畫含 B 階段而沒有 `--z3-key`／`--anchor-state` → 結束碼 3，什麼都不寫。同一個 run id 只能 `run start` 一次（已存在 → 結束碼 3）。例外（#264）：run 還沒有 checkpoint，且稽核紀錄只有 `run_init` 自己寫的行（同一個 commit 的 `run_created`、同一個發起人的聲明，各自連同錨點）。這時 `run_init` 重跑；稽核紀錄有其他事件，或有別人的聲明 → 結束碼 3，什麼都不寫。

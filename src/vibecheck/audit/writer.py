@@ -21,6 +21,8 @@ the old line would let the caller go on with content the log does not hold.
 
 from __future__ import annotations
 
+import datetime as dt
+import json
 import os
 import sys
 import time
@@ -33,8 +35,10 @@ from typing import Any
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ..keys import crypto, jsonstrict
+from ..keys.registry import parse_dt
 from ..models import validate_record
-from .countersign import AnchorCountersigner, CountersignRequest, complete
+from ..runs.atomic import write_text_atomic
+from .countersign import AnchorCountersigner, AnchorRejected, CountersignRequest, Z3Unavailable, complete, request_key
 from .countersign import event_line as _line
 from .countersign import sha256_text as _sha256
 
@@ -43,6 +47,11 @@ Z3_ACTOR = {"kind": "system", "id": crypto.ANCHOR_SIGNER}
 
 class AuditUnavailable(Exception):
     """The audit log cannot be written (lock held, log damaged or I/O error); the node fails rather than go on unaudited."""
+
+
+class AnchorInFlight(AuditUnavailable):
+    """An anchor Z3 was sent (and may have signed) is not in the log, and is the next thing to write: the writer writes
+    nothing else, and that anchor only as it was sent (#266). Holding the step again at its time writes it."""
 
 
 class AuditConflict(Exception):
@@ -162,6 +171,7 @@ class AuditWriter:
         key = f"{self._run_id}:{node}:audit_anchor:{anchor_id or reason}"
         with _locked(self._lock_path, self._lock_timeout):
             seq, prev, written, since = self._tail()
+            tail = prev
             new: list[dict[str, Any]] = []
             for pending in () if key in written else events:
                 built = self._event(seq + 1, prev, pending.event_type, pending.ts, pending.actor, pending.node,
@@ -179,11 +189,72 @@ class AuditWriter:
             if key in written:
                 event, line = self._earlier(written, draft)
             else:
-                response = countersigner.countersign(
-                    CountersignRequest(self._engagement_id, self._run_id, seq + 1, draft, [*since, *map(_line, new)]), timeout_s)
+                # #266: the request is noted before it is sent. Z3 may sign it and the lines not be written (the write
+                # fails, the process ends): the note stays, and the step held again at its time is the same request
+                self._refuse_in_flight(tail, key, draft)
+                self._note_in_flight(tail, key, draft)
+                try:
+                    response = countersigner.countersign(
+                        CountersignRequest(self._engagement_id, self._run_id, seq + 1, draft, [*since, *map(_line, new)]),
+                        timeout_s)
+                except (AnchorRejected, Z3Unavailable):
+                    self._forget_in_flight()        # Z3 refused, or did not answer: the run is suspended in the log (#264)
+                    raise
                 event = complete(draft, response)
                 line = self._write_all([*new, event]) if new else self._write(event)
+                self._forget_in_flight()
         return {"seq": event["seq"], "line_sha256": _sha256(line)}
+
+    def in_flight(self) -> dict[str, Any] | None:
+        """The anchor request Z3 was sent and the log does not hold, while it is the next thing to write: {key, seq,
+        prev, ts, request}. `ts` is the time to hold its step at again (#266). None: there is none."""
+        with _locked(self._lock_path, self._lock_timeout):
+            return self._in_flight(self._tail()[1])
+
+    def _in_flight_path(self) -> Path:
+        return self._path.with_suffix(".anchoring")
+
+    def _in_flight(self, tail: str) -> dict[str, Any] | None:
+        """The note of the request sent at `tail`, the hash the log ends with; one the log has gone past is no more."""
+        path = self._in_flight_path()
+        try:
+            noted = jsonstrict.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+        except (OSError, UnicodeDecodeError, ValueError) as error:
+            raise AuditUnavailable(f"{path}: cannot read the anchor request in flight: {error}") from error
+        if not (isinstance(noted, dict) and noted.get("prev") == tail):
+            return None
+        if not all(isinstance(noted.get(field), str) for field in ("key", "ts", "request")):
+            raise AuditUnavailable(f"{path}: not a note of an anchor request")
+        at = parse_dt(noted["ts"])
+        if at is None or at > dt.datetime.now(dt.timezone.utc):
+            # the steps held again take this time: not one later than the clock (#270), whoever wrote the note
+            raise AuditUnavailable(f"{path}: the anchor request in flight has the time {noted['ts']!r}, which is not an "
+                                   "RFC 3339 time with an offset no later than the machine's clock")
+        return noted
+
+    def _refuse_in_flight(self, tail: str, key: str | None, draft: dict[str, Any] | None) -> None:
+        """Nothing but the request in flight is written while there is one (AnchorInFlight): another line or another
+        anchor at its place would break the chain Z3 holds (counter_regression, chain_mismatch)."""
+        noted = self._in_flight(tail)
+        if noted is None or (draft is not None and noted["key"] == key and noted["request"] == request_key(draft)):
+            return
+        raise AnchorInFlight(
+            f"{self._path}: the anchor {noted['key']!r} (seq {noted.get('seq')}) was sent to Z3 at {noted['ts']} and is "
+            f"not in the log: nothing else is written before it. Hold that step again at {noted['ts']} (run resume, or "
+            "the same command with that --at)")
+
+    def _note_in_flight(self, tail: str, key: str, draft: dict[str, Any]) -> None:
+        note = {"key": key, "seq": draft["seq"], "prev": tail, "ts": draft["ts"], "request": request_key(draft)}
+        try:
+            write_text_atomic(self._in_flight_path(), json.dumps(note, ensure_ascii=False, sort_keys=True) + "\n")
+        except OSError as error:
+            raise AuditUnavailable(f"{self._in_flight_path()}: cannot note the anchor request: {error}") from error
+
+    def _forget_in_flight(self) -> None:
+        try:
+            self._in_flight_path().unlink(missing_ok=True)
+        except OSError:
+            pass                # a note the log has gone past is no more (_in_flight)
 
     def events(self) -> list[dict[str, Any]]:
         """The events in the log, in order, after checking its numbering and chain as every write does (read-only)."""
@@ -210,6 +281,7 @@ class AuditWriter:
             event = build(seq + 1, prev)
             if event["idempotency_key"] in written:
                 return self._earlier(written, event)
+            self._refuse_in_flight(prev, None, None)
             return event, self._write(event)
 
     def _earlier(self, written: dict[str, tuple[dict[str, Any], str]], event: dict[str, Any]) -> tuple[dict[str, Any], str]:

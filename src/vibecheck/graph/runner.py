@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 
 from ..audit.countersign import AnchorCountersigner, AnchorRejected, sha256_text
-from ..audit.writer import AuditConflict, AuditWriter, PendingEvent
+from ..audit.writer import AnchorInFlight, AuditConflict, AuditUnavailable, AuditWriter, PendingEvent
 from ..errors import IntegrityError, PolicyDenied, SignatureInvalid, Z3Unavailable
 from ..gates.writer import Approver, G0bEnding, decide_g0b, decide_g1, end_run_after_g0b, open_gate, verify_g0a
 from ..keys import crypto, yamlstrict
@@ -722,6 +722,17 @@ def _suspend_on_rejected_anchor(ledger: RunLedger, cp: Checkpointer, state: RunS
     return suspended
 
 
+def _log_not_written(run_id: str, ledger: RunLedger, cp: Checkpointer, exc: AuditUnavailable) -> RunOperationResult:
+    """The log could not be written (AuditUnavailable), or an anchor Z3 was sent is not in it and comes first
+    (AnchorInFlight, exit 3; #266): nothing is written, and the run is where its last checkpoint left it. Held again, the
+    step is held at the time its anchor was sent, and Z3 answers with the anchor it signed."""
+    latest = _state_of_run(ledger, cp, write=False) if cp.get_latest(run_id) is not None else None
+    how = "`run resume` it" if latest is not None else "`run start` it again, with the same run id"
+    return RunOperationResult(ok=False, run_id=run_id, status=latest.status if latest is not None else None,
+                              exit_code=3 if isinstance(exc, AnchorInFlight) else 9,
+                              message=f"run {run_id}: the audit log was not written: {exc}; {how}")
+
+
 def _run_init_problem(events: list[dict[str, Any]], record: dict[str, Any], claimant: Approver | None) -> str | None:
     """Why the audit log `events` is not one that run_init can go on with, or None: it is empty, or holds only what
     run_init writes, each with its anchor (its run_created, for this commit and baseline, and the claim of `claimant`),
@@ -820,8 +831,17 @@ def build_m1_graph(
         raise ValueError("a Lane A run has no B stage")
     b_root, b_z3 = Path(root or "."), countersigner
 
-    def when() -> str:
-        return at or _now_iso()
+    def when(ledger: RunLedger) -> str:
+        """The time of a step: `at`, or the machine's clock. A step whose anchor Z3 was sent and the log does not hold
+        (the write failed, the process ended) is held again at the time it was sent: the same request, which Z3 answers
+        with the anchor it signed (#266). An `at` that is not that time is refused (AnchorInFlight)."""
+        flight = ledger.writer.in_flight()
+        if flight is None:
+            return at or _now_iso()
+        if at is not None and at != flight["ts"]:
+            raise AnchorInFlight(f"--at {at!r}: the anchor {flight['key']!r} was sent to Z3 at {flight['ts']} and is not "
+                                 f"in the log; its step is held again at {flight['ts']} (with that --at, or with none)")
+        return str(flight["ts"])
 
     def node_b_run_init(state: RunState, _resume: Any) -> RunState:
         """run_created with its anchor, as `run init` writes it (runs.manifest.start_audit_log), and the claim with its
@@ -836,10 +856,10 @@ def build_m1_graph(
             raise IntegrityError(f"run {state.run_id}: {problem or 'it is claimed by ' + (claimant.person_id if claimant else 'nobody')}"
                                  ": start a new run")
         try:
-            start_audit_log(ledger.writer, record, at=when(), countersigner=b_z3, allow_test_keys=allow_test_keys)
+            start_audit_log(ledger.writer, record, at=when(ledger), countersigner=b_z3, allow_test_keys=allow_test_keys)
             if claimant is not None:
                 claim_run(ledger.writer, record, person_id=claimant.person_id, role=claimant.role, key=claimant.key,
-                          at=when(), countersigner=b_z3, allow_test_keys=allow_test_keys)
+                          at=when(ledger), countersigner=b_z3, allow_test_keys=allow_test_keys)
         except ValueError as exc:
             raise PolicyDenied(str(exc)) from exc
         return _with_record(state, record)
@@ -847,7 +867,7 @@ def build_m1_graph(
     def node_b_g0a(state: RunState, _resume: Any) -> RunState:
         ledger = _ledger_of(state_dir, state)
         state, gate_record = _hold_gate(ledger, state, "G0a", lambda record, gid: verify_g0a(
-            b_root, ledger.writer, record, gate_record_id=gid, opened_at=when(), at=when(), countersigner=b_z3,
+            b_root, ledger.writer, record, gate_record_id=gid, opened_at=when(ledger), at=when(ledger), countersigner=b_z3,
             allow_test_keys=allow_test_keys))
         if gate_record["outcome"] != "VERIFIED":
             # 02 section 1.4: the run is ABORTED; the status change and the run_end anchor are _close_run's
@@ -869,7 +889,7 @@ def build_m1_graph(
         if not approval.get("approvers") or not approval.get("invariants"):
             # G1 opens when the run stops at it: its timeout is measured from this gate_opened (gates.writer.open_gate),
             # which is after the G0a decision (E-GATE-ORDER), also when both fall within the same second
-            record, opened = run_state_to_run_record(state), when()
+            record, opened = run_state_to_run_record(state), when(ledger)
             g0a = [parse_dt(g["decided_at"]) for g in state.gate_refs if g["gate"] == "G0a"]
             if g0a and g0a[-1] is not None and (parse_dt(opened) or g0a[-1]) <= g0a[-1]:
                 opened = (g0a[-1] + dt.timedelta(seconds=1)).isoformat(timespec="seconds")
@@ -878,7 +898,7 @@ def build_m1_graph(
             except ValueError as exc:
                 raise PolicyDenied(f"G1 cannot be opened: {exc}") from exc
             interrupt({"kind": "gate", "gate": "G1", "subject_hash": None, "deadline": None})
-        decided = opened = when()           # decide_g1 measures from the time G1 was opened, which is in the log
+        decided = opened = when(ledger)           # decide_g1 measures from the time G1 was opened, which is in the log
         state, gate_record = _hold_gate(ledger, state, "G1", lambda record, gid: decide_g1(
             b_root, ledger.writer, record, invariants=str(approval["invariants"]), approvers=list(approval["approvers"]),
             gate_record_id=gid, opened_at=opened, at=decided, countersigner=b_z3, allow_test_keys=allow_test_keys))
@@ -891,7 +911,7 @@ def build_m1_graph(
             return state
         ledger = _ledger_of(state_dir, state)
         # the first G0b is decided after the first G1 (E-GATE-ORDER), also when both are decided within the same second
-        held = when()
+        held = when(ledger)
         g1 = [parse_dt(g["decided_at"]) for g in state.gate_refs if g["gate"] == "G1"]
         if g1 and g1[-1] is not None and (parse_dt(held) or g1[-1]) <= g1[-1]:
             held = (g1[-1] + dt.timedelta(seconds=1)).isoformat(timespec="seconds")
@@ -1162,6 +1182,8 @@ def start_run(
             kill_check=ledger.read_kill_switch,
             on_checkpoint=ledger.write_snapshot,
         )
+    except AuditUnavailable as exc:
+        return _log_not_written(run_id, ledger, cp, exc)
     except (AnchorRejected, Z3Unavailable) as exc:
         if cp.get_latest(run_id) is None:
             # run_init's anchor: the run has not started, and its log holds what was anchored, no more (#264)
@@ -1285,6 +1307,15 @@ def abort_run(
     except PolicyDenied as exc:
         return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=5, message=str(exc))
 
+    try:
+        flight = ledger.writer.in_flight()
+    except AuditUnavailable as exc:
+        return _log_not_written(run_id, ledger, cp, exc)
+    if flight is not None:
+        # an anchor Z3 signed is not in the log, and nothing is written before it (#266): `run resume` writes it
+        return _log_not_written(run_id, ledger, cp, AnchorInFlight(
+            f"the anchor {flight['key']!r} was sent to Z3 at {flight['ts']} and is not in the log: `run resume` holds "
+            "its step again before the run is aborted"))
     # Write kill switch BEFORE acquiring checkpoint lock so long-running nodes see it immediately (LG-06).
     ledger.write_kill_switch(reason, signer_id)
     if countersigner is not None:
@@ -1456,13 +1487,17 @@ def resume_run(
         if resumer is None:
             return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=5, message=(
                 f"resuming SUSPENDED run {run_id} requires the signature of its run_owner or an initiator (03 section 5.6)"))
-        _logged_suspended(ledger, at)   # a process that died between the checkpoint and the log line of its suspension
         record = run_state_to_run_record(snap)
         record["status"] = "SUSPENDED"          # what the log says; a process that died at the wait left WAITING_GATE
         try:
+            _logged_suspended(ledger, at)   # a process that died between the checkpoint and the log line of its suspension
+            flight = ledger.writer.in_flight()          # a resume Z3 signed and the log did not take: its time (#266)
             resume_suspended_run(Path(root), ledger.writer, record, person_id=resumer.signer_id, key=resumer.key,
-                                 at=at or _now_iso(), countersigner=countersigner,
+                                 at=(flight["ts"] if flight is not None and at is None else at) or _now_iso(),
+                                 countersigner=countersigner,
                                  allow_test_keys=allow_test_keys, node=_controller_node(ledger) or "resume")
+        except AuditUnavailable as exc:
+            return _log_not_written(run_id, ledger, cp, exc)
         except ValueError as exc:
             return RunOperationResult(ok=False, run_id=run_id, status="SUSPENDED", exit_code=5, message=str(exc))
         except (AnchorRejected, Z3Unavailable) as exc:
@@ -1496,6 +1531,8 @@ def resume_run(
             kill_check=ledger.read_kill_switch,
             on_checkpoint=ledger.write_snapshot,
         )
+    except AuditUnavailable as exc:
+        return _log_not_written(run_id, ledger, cp, exc)
     except (AnchorRejected, Z3Unavailable) as exc:
         # a node's anchor (G0a and G1 of every run, #258): as in start_run, from the last checkpoint
         suspended = _suspend_on_rejected_anchor(ledger, cp, _state_of_run(ledger, cp) or snap, exc, at)
