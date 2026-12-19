@@ -86,7 +86,8 @@ class RunState(BaseModel):
     repo_path: str
     repo_commit: str
     status: RunStatus = "RUNNING"
-    current_node: str = "run_init"
+    # None once the run has ended: a run record in a terminal status names no node (E-RUN-STATUS, #251)
+    current_node: str | None = "run_init"
     completed_nodes: list[str] = Field(default_factory=list)
     initiator_claim: dict[str, Any] | None = None
     engagement_hash: str | None = None

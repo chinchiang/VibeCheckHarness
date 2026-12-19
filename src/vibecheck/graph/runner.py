@@ -594,7 +594,7 @@ def _close_run(
     # the run record names every anchor of its log (run.schema.json audit_anchors) and now has its terminal status:
     # one more checkpoint, so that run.json is still what the last state_sha256 was computed from
     return _checkpoint_again(ledger, cp, state.model_copy(update={
-        "status": pending["status"], "abort_reason": pending.get("reason"), "pending_close": None,
+        "status": pending["status"], "abort_reason": pending.get("reason"), "pending_close": None, "current_node": None,
         "audit_anchors": ledger.audit_anchor_entries(), "updated_at": _now_iso()})), None
 
 
@@ -632,12 +632,13 @@ def _suspend_unclosed(ledger: RunLedger, cp: Checkpointer, state: RunState, pend
 
 
 def _checkpoint_again(ledger: RunLedger, cp: Checkpointer, state: RunState) -> RunState:
-    """One more checkpoint of the node the run is at, with `state`, and the run record of it."""
+    """One more checkpoint of the node the run is at, with `state`, and the run record of it. A run that has ended is
+    at no node (current_node None): the checkpoint keeps the node of the one before it."""
     with cp.run_lock(state.run_id):
         latest = cp.get_latest(state.run_id)
         cp.put(
             thread_id=state.run_id,
-            node=state.current_node,
+            node=state.current_node or (latest.node if latest else END),
             next_node=latest.next_node if latest else END,
             state=state,
             parent_checkpoint_id=latest.checkpoint_id if latest else None,
@@ -1271,11 +1272,11 @@ def abort_run(
                                   message=f"run {run_id} aborted: {reason}", state=updated.model_dump(mode="json"))
     with cp.run_lock(run_id):
         updated = snap.model_copy(update={"status": "ABORTED", "abort_reason": reason, "pending_close": None,
-                                          "updated_at": _now_iso()})
+                                          "current_node": None, "updated_at": _now_iso()})
         latest = cp.get_latest(run_id)
         cp.put(
             thread_id=run_id,
-            node=snap.current_node,
+            node=snap.current_node or (latest.node if latest else END),
             next_node=END,
             state=updated,
             parent_checkpoint_id=latest.checkpoint_id if latest else None,

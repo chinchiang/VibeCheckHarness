@@ -126,7 +126,7 @@ def test_the_record_of_a_finished_run_is_the_one_run_init_makes_for_its_configur
     fresh = init_run(ROOT, run_id=RUN, repo_commit=COMMIT, trigger="manual", plan="white_box")
     assert pinned(record) == pinned(fresh)
     assert (record["status"], record["current_node"], record["status_reason"], record["errors"]) == (
-        "COMPLETED", "m1_finish", None, [])
+        "COMPLETED", None, None, [])             # an ended run is at no node (E-RUN-STATUS, #251)
     assert record["initiators"] == ["alice"]          # the person whose initiator_claim start_run verified (N-24)
 
 
