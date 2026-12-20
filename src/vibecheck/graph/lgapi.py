@@ -771,9 +771,14 @@ class CompiledGraph:
         stop_after_node: str | None = None,
         kill_check: Callable[[], str | None] | None = None,
         on_checkpoint: Callable[[RunState], None] | None = None,
+        on_kill: Callable[[RunState, str], RunState] | None = None,
     ) -> RunState:
         """`on_checkpoint` is called with the state of every checkpoint right after it is committed, so that the run
-        record on disk is the one the last checkpoint's state_sha256 was computed from (08 section 7.1; #214)."""
+        record on disk is the one the last checkpoint's state_sha256 was computed from (08 section 7.1; #214).
+
+        `on_kill`: the state of a run the kill switch stopped, from its state and the kill switch's reason, which is
+        checkpointed as the run's last (#260: a run whose end is anchored keeps its status, with the end pending, as a
+        gate's end is). Without it the run is ABORTED in the checkpoint."""
         if durability != "sync":
             raise ValueError("VibeCheck requires durability='sync'")
         with self._checkpointer.run_lock(thread_id):
@@ -796,7 +801,7 @@ class CompiledGraph:
                 if kill_check is not None:
                     reason = kill_check()
                     if reason is not None:
-                        state = state.model_copy(
+                        state = on_kill(state, reason) if on_kill is not None else state.model_copy(
                             update={"status": "ABORTED", "abort_reason": reason, "current_node": None,
                                     "updated_at": _now_iso()}
                         )

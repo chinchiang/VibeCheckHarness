@@ -124,14 +124,35 @@ def test_a_run_the_kill_switch_ends_is_at_no_node(tmp_path):
     record_hash, checkpoint_hash, count = record_and_last_checkpoint(tmp_path)
     # run_init, the kill, and the closed run that _close_run writes with the run_end anchor (#258: every run has it)
     assert (record_hash == checkpoint_hash, count) == (True, 3)
-    # the kill's own checkpoint is at no node already, before the close (lgapi)
+    # the kill's own checkpoint is at no node already, before the close (lgapi); its end is pending, with the run still
+    # RUNNING until the status change is written with the run_end anchor (#260)
     other = tmp_path / "killed"
     other.mkdir()
     start_214(other, **LANE_A, stop_after_node="run_init")
     open_run_ledger(other, RUN).write_kill_switch("operator stop", "alice")
     with pytest.raises(Killed):
         resume_214(other, countersigner=AtRunEnd(DiesBeforeAsking(), countersigner(other)))
-    assert (last_state(other)["status"], last_state(other)["current_node"]) == ("ABORTED", None)
+    assert (last_state(other)["status"], last_state(other)["current_node"]) == ("RUNNING", None)
+    assert (last_state(other)["pending_close"] or {}).get("status") == "ABORTED"
+
+
+def test_lgapi_without_on_kill_the_kill_switch_ends_a_run_at_no_node(tmp_path):
+    """The graph's loop on its own (no on_kill, #260): the kill switch ends the run ABORTED, at no node, in the state
+    it returns and in its last checkpoint, which keeps the node the run was stopped at."""
+    from test_lgapi_1121_compat import _sample_state
+
+    from vibecheck.graph import END, START, RunState, SqliteCheckpointer, StateGraph
+
+    store = SqliteCheckpointer(tmp_path / "cp.sqlite")
+    graph = StateGraph(RunState)
+    graph.add_node("A", lambda state, _resume: state.model_copy(update={"current_node": "A"}))
+    graph.add_edge(START, "A")
+    graph.add_edge("A", END)
+    state = _sample_state()
+    ended = graph.compile(checkpointer=store).invoke(state, thread_id=state.run_id, kill_check=lambda: "operator stop")
+    assert (ended.status, ended.abort_reason, ended.current_node) == ("ABORTED", "operator stop", None)
+    latest = store.get_latest(state.run_id)
+    assert latest is not None and latest.node == "A" and latest.state["current_node"] is None
 
 
 def test_the_record_of_an_ended_run_is_the_one_its_last_checkpoint_hashed(tmp_path):

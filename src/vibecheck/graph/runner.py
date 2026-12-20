@@ -434,6 +434,13 @@ class RunLedger:
         data = json.loads(self.kill_switch_path.read_text(encoding="utf-8"))
         return str(data.get("reason", "aborted"))
 
+    def read_kill_switch_record(self) -> dict[str, Any]:
+        """The kill switch as `run abort` wrote it (its reason and signer), or {} when there is none."""
+        if not self.kill_switch_path.exists():
+            return {}
+        data = json.loads(self.kill_switch_path.read_text(encoding="utf-8"))
+        return dict(data) if isinstance(data, dict) else {}
+
     def store_gate_record(self, gate_record_id: str, record: dict[str, Any]) -> Path:
         p = self.gates_dir / f"{gate_record_id}.json"
         p.write_text(json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2), encoding="utf-8")
@@ -582,13 +589,33 @@ class _Resumer:
 
 
 def _pending_close(ledger: RunLedger, status: str, reason: str | None,
-                   artifact_sha256: str | None = None) -> dict[str, Any]:
+                   artifact_sha256: str | None = None, ts: str | None = None) -> dict[str, Any]:
     """RunState.pending_close: the terminal status a run gets with its run_end anchor. `ts` is fixed here, before the
     countersigner is asked, so that a request that is sent again is the same request (08 section 11.19: Z3 answers a
     repeated request with the number it gave; another request at that seq is a counter_regression). It is not earlier
-    than the log's last line (E-AUDIT-TS): G0b is a second after G1 when both fall within the same second (#267, #273)."""
+    than the log's last line (E-AUDIT-TS): G0b is a second after G1 when both fall within the same second (#267, #273).
+    `ts`: the time of a run_end request sent already, which is taken as it is (#260)."""
     return {"status": status, "reason": reason, "artifact_sha256": artifact_sha256,
-            "ts": _not_before_the_log(ledger, _now_iso())}
+            "ts": ts or _not_before_the_log(ledger, _now_iso())}
+
+
+def _on_kill(ledger: RunLedger) -> Callable[[RunState, str], RunState]:
+    """The state of a run the kill switch stopped at a node boundary (graph.lgapi), checkpointed there (#260): its end,
+    ABORTED with the kill switch's reason, is pending as a gate's end is, with its time fixed before Z3 is asked, and
+    the run keeps its status until the status change is written with the run_end anchor (_close_run). A process that
+    dies before is resumed to that end. The kill_switch line is written once: with the key of `run abort`, which wrote
+    it already when the kill switch is its own (append_audit dedups the same line). An anchor Z3 was sent that is not
+    in the log is held before the graph runs (#266), and the writer writes nothing before it (AnchorInFlight)."""
+    def killed(state: RunState, reason: str) -> RunState:
+        if not any(event.get("event_type") == "kill_switch" for event in ledger.read_audit_events()):
+            # a kill_switch line in the log records the abort already, whatever reason kill_switch.json has now: it
+            # is not written again, which would be another line at its key (AuditConflict)
+            signer = ledger.read_kill_switch_record().get("signer")
+            ledger.append_audit("run_aborted", f"{ledger.run_id}:aborted", {"reason": reason, "signer": signer},
+                                ts=_not_before_the_log(ledger, _now_iso()))
+        return state.model_copy(update={"pending_close": _pending_close(ledger, "ABORTED", reason), "current_node": None,
+                                        "updated_at": _now_iso()})
+    return killed
 
 
 def _close_run(
@@ -1221,6 +1248,7 @@ def start_run(
             stop_after_node=stop_after_node,
             kill_check=ledger.read_kill_switch,
             on_checkpoint=ledger.write_snapshot,
+            on_kill=_on_kill(ledger) if countersigner is not None else None,
         )
     except AuditUnavailable as exc:
         return _log_not_written(run_id, ledger, cp, exc)
@@ -1320,12 +1348,14 @@ def abort_run(
     if snap is None:
         return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=6, message=f"run {run_id!r} not found")
     if snap.status in TERMINAL_STATUSES:
+        unended = "" if ledger.audit_status() in TERMINAL_STATUSES else (
+            f"; its log is still {ledger.audit_status()}: `run resume` with the countersigner writes its end (#260)")
         return RunOperationResult(
             ok=False,
             run_id=run_id,
             status=snap.status,
             exit_code=7,
-            message=f"cannot abort run {run_id!r} in terminal status {snap.status}",
+            message=f"cannot abort run {run_id!r} in terminal status {snap.status}{unended}",
         )
     if snap.pending_close is not None:
         # every node has run and the end of the run is decided (its status and time are fixed in pending_close): what
@@ -1436,14 +1466,34 @@ def resume_run(
         return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
     if snap is None:
         return RunOperationResult(ok=False, run_id=run_id, status=None, exit_code=6, message=f"run {run_id!r} not found")
-    if snap.status in TERMINAL_STATUSES:
+    if snap.status in TERMINAL_STATUSES and (countersigner is None or ledger.audit_status() in TERMINAL_STATUSES):
+        # a run ended without a countersigner has ended as its nodes left it (_close_run); with one, a run whose log has
+        # not ended is ended below (#260)
+        unended = "" if ledger.audit_status() in TERMINAL_STATUSES else (
+            f"; its log is still {ledger.audit_status()}: `run resume` with the countersigner writes its end (#260)")
         return RunOperationResult(
             ok=False,
             run_id=run_id,
             status=snap.status,
             exit_code=7,
-            message=f"cannot resume run {run_id!r} in terminal status {snap.status}",
+            message=f"cannot resume run {run_id!r} in terminal status {snap.status}{unended}",
         )
+    if snap.status in TERMINAL_STATUSES:
+        # the checkpoint has ended the run and its log has not (#260: the graph checkpointed the kill switch as ABORTED
+        # with no pending_close, and the process died before Z3 was asked): only its end is written, no node runs
+        if snap.pending_close is None:
+            # its end is checkpointed before Z3 is asked: a request sent again is the same request. The graph before
+            # #260 took the end's time when it asked Z3: a run_end Z3 was sent then is in flight at that time (#266),
+            # and is the request sent again
+            try:
+                noted = ledger.writer.in_flight()
+                sent = ledger.writer.in_flight_time() if noted is not None and str(noted["key"]).endswith(
+                    ":END:audit_anchor:run_end") else None
+            except AuditUnavailable as exc:
+                return _log_not_written(run_id, ledger, cp, exc)
+            snap = _checkpoint_again(ledger, cp, snap.model_copy(update={
+                "pending_close": _pending_close(ledger, snap.status, snap.abort_reason, ts=sent),
+                "updated_at": _now_iso()}))
     if snap.status == "STOPPED":
         if not signer_id or signer_key_path is None:
             return RunOperationResult(
@@ -1572,6 +1622,7 @@ def resume_run(
             stop_after_node=stop_after_node,
             kill_check=ledger.read_kill_switch,
             on_checkpoint=ledger.write_snapshot,
+            on_kill=_on_kill(ledger) if countersigner is not None else None,
         )
     except AuditUnavailable as exc:
         return _log_not_written(run_id, ledger, cp, exc)
