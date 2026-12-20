@@ -75,7 +75,7 @@ def countersignature_forged(graph: Graph) -> None:
     signature = anchor["payload"]["z3_countersignature"]
     signature["value"] = ("A" if signature["value"][0] != "A" else "B") + signature["value"][1:]
     lines[-1] = json.dumps(anchor, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
-    log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    log.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))      # LF on every platform: no CR in the log
 
 
 def aborted(graph: Graph, signer_key: Path, countersigner: Any) -> Any:
