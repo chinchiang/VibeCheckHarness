@@ -81,7 +81,7 @@
   {
    "name": "run_created is not anchored",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "            start_audit_log(ledger.writer, record, at=when(), countersigner=b_z3, allow_test_keys=allow_test_keys)",
+   "old": "            start_audit_log(ledger.writer, record, at=when(ledger), countersigner=b_z3, allow_test_keys=allow_test_keys)",
    "new": "            ledger.append_audit(\"run_created\", f\"{state.run_id}:run_init\", {\"run_kind\": state.run_kind, \"repo_commit\": state.repo_commit})",
    "k": "pinned_by_its_anchored"
   }

@@ -17,6 +17,18 @@ CONFIG_DIR = "docs/examples"
 PUBLISH_NOT_CONNECTED_EXIT = 9      # docs/08 exit codes: a service the command depends on is unavailable
 
 
+
+def _step_at(given: str | None, writer: Any) -> str:
+    """The time of a step a command holds: its --at, or the time of the anchor Z3 was sent for it and the log does not
+    hold (the write failed, the process ended): held again at that time, the step is the same request, and Z3 answers
+    with the anchor it signed (#266). With neither, the machine's clock. An --at that is not that time is refused by the
+    writer (AnchorInFlight)."""
+    from datetime import datetime, timezone
+
+    if given:
+        return given
+    return writer.in_flight_time() or datetime.now(timezone.utc).isoformat(timespec="seconds")
+
 def load_key(path: Path, parser: argparse.ArgumentParser) -> tuple[Any, bool]:
     """Load a private key PEM; the second value says whether the file was encrypted. An encrypted one takes its passphrase from the terminal, or from VIBECHECK_KEY_PASSPHRASE
     when nobody is there to type it; never from the command line, which other processes can read."""
@@ -547,9 +559,9 @@ def main(argv: list[str] | None = None) -> int:
                 from .keys.registry import test_only_private_name
                 from .runs.manifest import start_audit_log
 
-                at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
                 writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                      data_class=record["data_class"])
+                at = _step_at(args.at, writer)   # #266: a step Z3 signed is held again at its time
                 init_cs: AnchorCountersigner
                 if args.z3_subprocess:
                     init_cs = SubprocessCountersigner(args.anchor_state, args.z3_key, allow_test_keys=args.allow_test_keys)
@@ -699,9 +711,9 @@ def main(argv: list[str] | None = None) -> int:
             z3_key, _ = load_key(args.z3_key, parser)
             claim_key, _ = load_key(claim_key_path, parser)
             record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
-            at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])
+            at = _step_at(args.at, writer)   # #266: a step Z3 signed is held again at its time
             claim_run(writer, record, person_id=claim_id, role=claim_role, key=claim_key, at=at,
                       countersigner=LocalCountersigner(args.anchor_state, z3_key), allow_test_keys=args.allow_test_keys)
             write_run(args.run_path, record)
@@ -738,9 +750,9 @@ def main(argv: list[str] | None = None) -> int:
             z3_key, _ = load_key(args.z3_key, parser)
             signer_key, _ = load_key(Path(signer_key_path), parser)
             record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
-            at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])
+            at = _step_at(args.at, writer)   # #266: a step Z3 signed is held again at its time
             resume_suspended_run(args.root, writer, record, person_id=signer_id, key=signer_key, at=at,
                                  countersigner=LocalCountersigner(args.anchor_state, z3_key),
                                  allow_test_keys=args.allow_test_keys)
@@ -774,9 +786,9 @@ def main(argv: list[str] | None = None) -> int:
         try:
             z3_key, _ = load_key(args.z3_key, parser)
             record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
-            at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])
+            at = _step_at(args.at, writer)   # #266: a step Z3 signed is held again at its time
             expire_resumable_run(
                 args.root, writer, record, at=at, countersigner=LocalCountersigner(args.anchor_state, z3_key),
                 reason=args.reason, allow_test_keys=args.allow_test_keys,
@@ -991,9 +1003,9 @@ def main(argv: list[str] | None = None) -> int:
         try:
             z3_key, _ = load_key(args.z3_key, parser)
             record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
-            at = args.at or datetime.now(timezone.utc).isoformat(timespec="seconds")
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])
+            at = _step_at(args.at, writer)   # #266: a step Z3 signed is held again at its time
             z3 = LocalCountersigner(args.anchor_state, z3_key)
             if args.action == "verify":
                 verify = verify_g0b if args.gate_name == "G0b" else verify_g0a

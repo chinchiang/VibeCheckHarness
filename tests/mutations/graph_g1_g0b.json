@@ -25,7 +25,7 @@
   {
    "name": "no initiator_claim written",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "                claim_run(ledger.writer, record, person_id=claimant.person_id, role=claimant.role, key=claimant.key,\n                          at=when(), countersigner=b_z3, allow_test_keys=allow_test_keys)",
+   "old": "                claim_run(ledger.writer, record, person_id=claimant.person_id, role=claimant.role, key=claimant.key,\n                          at=when(ledger), countersigner=b_z3, allow_test_keys=allow_test_keys)",
    "new": "                record[\"initiators\"].append(claimant.person_id)",
    "k": "waits_at_g1"
   },
@@ -39,7 +39,7 @@
   {
    "name": "run_created not anchored",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "            start_audit_log(ledger.writer, record, at=when(), countersigner=b_z3, allow_test_keys=allow_test_keys)",
+   "old": "            start_audit_log(ledger.writer, record, at=when(ledger), countersigner=b_z3, allow_test_keys=allow_test_keys)",
    "new": "            ledger.append_audit(\"run_created\", f\"{state.run_id}:run_init\", {\"run_kind\": state.run_kind, \"repo_commit\": state.repo_commit})",
    "k": "waits_at_g1"
   },
@@ -172,8 +172,8 @@
   {
    "name": "suspended run resumed without a signature",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "        if resumer is None:\n            return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=5, message=(\n                f\"resuming SUSPENDED run {run_id} requires the signature of its run_owner or an initiator (03 section 5.6)\"))\n        _logged_suspended(",
-   "new": "        if resumer is None:\n            resumer = _Resumer(\"alice\", crypto.load_private_pem(Path(\"tests/fixtures/TEST_ONLY_private_keys/alice.TEST_ONLY.pem\")))\n        _logged_suspended(",
+   "old": "        if resumer is None:\n            return RunOperationResult(ok=False, run_id=run_id, status=\"SUSPENDED\", exit_code=5, message=(\n                f\"resuming SUSPENDED run {run_id} requires the signature of its run_owner or an initiator (03 section 5.6)\"))\n        record = run_state_to_run_record(snap)\n",
+   "new": "        if resumer is None:\n            resumer = _Resumer(\"alice\", crypto.load_private_pem(Path(\"tests/fixtures/TEST_ONLY_private_keys/alice.TEST_ONLY.pem\")))\n        record = run_state_to_run_record(snap)\n",
    "k": "with_a_signature_only"
   },
   {
