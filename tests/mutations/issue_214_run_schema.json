@@ -88,8 +88,8 @@
   {
    "name": "#214 run schema: the status in run.json is believed over the checkpoint",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "    state = RunState.model_validate(latest.state)\n    if write and (record",
-   "new": "    state = RunState.model_validate(latest.state)\n    if record is not None:\n        state = state.model_copy(update={\"status\": record[\"status\"]})\n    if write and (record",
+   "old": "        raise IntegrityError(f\"run {ledger.run_id}: its last checkpoint is of run {state.run_id!r}\")\n    if write and (record",
+   "new": "        raise IntegrityError(f\"run {ledger.run_id}: its last checkpoint is of run {state.run_id!r}\")\n    if record is not None:\n        state = state.model_copy(update={\"status\": record[\"status\"]})\n    if write and (record",
    "k": "not_from_run_json"
   },
   {

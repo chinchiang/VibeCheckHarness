@@ -1,0 +1,68 @@
+{
+ "tests": "tests/test_issue_262_verified_log.py",
+ "mutations": [
+  {
+   "name": "G1 is taken from an audit log that is not verified (#262)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            events = _verified_log(ledger, _load_yaml_file(key_registry_path), _load_yaml_file(toolkit_path),\n                                   allow_test_keys=allow_test_keys)\n            if not _decided_in_log(events, held[-1]):",
+   "new": "            if not _decided_in_log(open_run_ledger(state_dir, state.run_id).read_audit_events(), held[-1]):",
+   "k": "z3_did_not_countersign"
+  },
+  {
+   "name": "a log whose verification fails is taken (#262)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if not result.ok:\n        raise IntegrityError(f\"run {ledger.run_id}: the audit log does not verify",
+   "new": "    if False:\n        raise IntegrityError(f\"run {ledger.run_id}: the audit log does not verify",
+   "k": "z3_did_not_countersign"
+  },
+  {
+   "name": "the log is verified without the key registry (#262)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    result = verify_audit_log(ledger.audit_path, registry=registry,",
+   "new": "    result = verify_audit_log(ledger.audit_path, registry=None,",
+   "k": "z3_did_not_countersign"
+  },
+  {
+   "name": "a checkpoint of another run is taken (#262)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if state.run_id != ledger.run_id:\n",
+   "new": "    if False:\n",
+   "k": "writes_nothing_into_its_log"
+  },
+  {
+   "name": "run abort takes a checkpoint of another run (#262)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if state.run_id != ledger.run_id:\n",
+   "new": "    if state.run_id == \"\":\n",
+   "k": "not_aborted_into_that_run"
+  },
+  {
+   "name": "G1 is decided from the log read again after it was verified (#262)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            if not _decided_in_log(events, held[-1]):",
+   "new": "            if not _decided_in_log(ledger.read_audit_events(), held[-1]):",
+   "k": "bytes_that_were_verified"
+  },
+  {
+   "name": "the key registry is not verified before the log is (#262)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if untrusted:\n        raise IntegrityError(f\"run {ledger.run_id}: the key registry",
+   "new": "    if False:\n        raise IntegrityError(f\"run {ledger.run_id}: the key registry",
+   "k": "key_the_registry_was_given"
+  },
+  {
+   "name": "TEST ONLY keys are trusted without allow_test_keys (#262)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        [] if allow_test_keys else [f\"test_only_key:{name}\"",
+   "new": "        [] if True else [f\"test_only_key:{name}\"",
+   "k": "unless_they_are_allowed"
+  },
+  {
+   "name": "the verified events are not those of the bytes read (#262)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    return [json.loads(line) for line in data.decode(\"utf-8\").split(\"\\n\") if line.strip()]",
+   "new": "    return ledger.read_audit_events()",
+   "k": "bytes_that_were_verified"
+  }
+ ]
+}
