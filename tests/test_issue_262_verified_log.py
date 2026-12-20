@@ -104,6 +104,90 @@ def test_a_checkpoint_of_another_run_writes_nothing_into_its_log(tmp_path):
     assert theirs_log.read_bytes() == before and graph.events() == lines
 
 
+
+def test_the_g1_decision_is_taken_from_the_bytes_that_were_verified(tmp_path, monkeypatch):
+    """The log is read once: one that verifies, swapped for one with a forged approval right after it was verified, does
+    not pass the gate (a time of check / time of use window between the verification and the decision)."""
+    from vibecheck.graph import runner
+
+    graph = stopped_at_g1(tmp_path)
+    log = graph.run_dir / "audit.jsonl"
+    clean = log.read_bytes()
+    logged_g1(graph, "GR-G1-forged", "APPROVED", anchored=True)
+    countersignature_forged(graph)
+    forged = log.read_bytes()
+    log.write_bytes(clean)
+    forge_last_checkpoint(graph, lambda state: approved_g1(state, "GR-G1-forged"))
+    verify = runner.verify_audit_log
+
+    def swapped_after(path, **arguments):
+        result = verify(path, **arguments)
+        log.write_bytes(forged)                                     # the log a decision would be read from now
+        return result
+
+    monkeypatch.setattr(runner, "verify_audit_log", swapped_after)
+    result = graph.resume(EVENING_G1, checkpointer=plain_store(graph))
+    assert outcome(result)[2] == 8 and "GR-G1-forged" in result.message
+    assert "G0b" not in [gate for gate, _ in graph.gates()]
+
+
+def test_a_g1_approval_countersigned_by_a_key_the_registry_was_given_does_not_pass_the_gate(tmp_path):
+    """A Z3 key of one's own, put in the key registry (whose org_root signature then does not hold), countersigning a
+    forged approval: the registry is trusted as G0a trusts it, or no gate is taken from the log."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    from vibecheck.keys import crypto
+
+    graph = stopped_at_g1(tmp_path)
+    logged_g1(graph, "GR-G1-forged", "APPROVED", anchored=True)
+    mine = Ed25519PrivateKey.generate()
+    raw = mine.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    log = graph.run_dir / "audit.jsonl"
+    lines = log.read_text(encoding="utf-8").splitlines()
+    anchor = json.loads(lines[-1])
+    signature = anchor["payload"]["z3_countersignature"]
+    signature.update(key_fingerprint=crypto.fingerprint(raw), value=crypto.sign_bytes(mine, crypto.anchor_payload(anchor)))
+    lines[-1] = json.dumps(anchor, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    registry = graph.common["key_registry_path"]
+    text = registry.read_text(encoding="utf-8")
+    assert "\nsignatures:" in text
+    registry.write_text(text.replace("\nsignatures:", f"""
+  - person_id: {signature["signer"]}
+    display_name: "mine"
+    roles: [z3_executor]
+    public_key: "{crypto.b64(raw)}"
+    alg: ed25519
+    fingerprint: "{crypto.fingerprint(raw)}"
+    not_before: "2026-01-01T00:00:00+08:00"
+    not_after: "2026-12-31T23:59:59+08:00"
+    revoked_at: null
+    revocation_reason: null
+
+signatures:""", 1), encoding="utf-8")
+    forge_last_checkpoint(graph, lambda state: approved_g1(state, "GR-G1-forged"))
+    before = graph.events()
+
+    result = graph.resume(EVENING_G1, checkpointer=plain_store(graph))
+    assert outcome(result)[2] == 8 and "key registry" in result.message
+    assert graph.events() == before and "G0b" not in [gate for gate, _ in graph.gates()]
+
+
+
+def test_a_registry_of_test_only_keys_is_not_trusted_unless_they_are_allowed(tmp_path):
+    """The same as G0a: without allow_test_keys, a registry with a TEST ONLY key is not trusted, and no gate is taken
+    from a log its keys signed (here one that verifies, with an anchored G1 approval)."""
+    graph = stopped_at_g1(tmp_path)
+    logged_g1(graph, "GR-G1-logged", "APPROVED", anchored=True)
+    forge_last_checkpoint(graph, lambda state: approved_g1(state, "GR-G1-logged"))
+    before = graph.events()
+
+    result = graph.resume(EVENING_G1, checkpointer=plain_store(graph), allow_test_keys=False)
+    assert outcome(result)[2] == 8 and "test_only_key" in result.message
+    assert graph.events() == before
+
+
 # ------------------------------------------------------------------ the kill switch (LG-06) on such a run
 
 def aborted(graph: Graph, **more):

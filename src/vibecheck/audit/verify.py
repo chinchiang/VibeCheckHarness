@@ -41,8 +41,12 @@ def verify_audit_log(
     registry: dict[str, Any] | None = None,
     toolkit: dict[str, Any] | None = None,
     run_record: dict[str, Any] | None = None,
+    data: bytes | None = None,
 ) -> AuditVerifyResult:
-    """Verify an audit JSONL log's hash chain, schema validity, anchor counters, and (optionally) signatures."""
+    """Verify an audit JSONL log's hash chain, schema validity, anchor counters, and (optionally) signatures.
+
+    `data`: the log's bytes, read by the caller, which goes on with the very bytes that were verified (#262); the file
+    at `log_path` is then not read."""
     problems: list[str] = []
 
     if registry is not None and toolkit is not None:
@@ -51,7 +55,7 @@ def verify_audit_log(
             problems.append(f"untrusted key-registry: {', '.join(reg_probs)}")
 
     try:
-        raw_bytes = log_path.read_bytes()
+        raw_bytes = log_path.read_bytes() if data is None else data
     except OSError as exc:
         return AuditVerifyResult(False, 0, 0, (f"cannot read {log_path}: {exc}",), 6)
 

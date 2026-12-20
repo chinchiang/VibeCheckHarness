@@ -60,8 +60,8 @@
   {
    "name": "G1 asked again after a resume",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "        if held and held[-1][\"outcome\"] == \"APPROVED\":\n            _verified_log(ledger, _load_yaml_file(key_registry_path))\n            if not _decided_in_log(ledger, held[-1]):",
-   "new": "        if False:\n            _verified_log(ledger, _load_yaml_file(key_registry_path))\n            if not _decided_in_log(ledger, held[-1]):",
+   "old": "        if held and held[-1][\"outcome\"] == \"APPROVED\":\n            events = _verified_log(",
+   "new": "        if False:\n            events = _verified_log(",
    "k": "verifies_g0a_and_g0b_again"
   },
   {

@@ -4,7 +4,7 @@
   {
    "name": "G1 is passed on the checkpoint's word",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "            if not _decided_in_log(ledger, held[-1]):",
+   "old": "            if not _decided_in_log(events, held[-1]):",
    "new": "            if False:",
    "k": "forgery or real_round"
   },
