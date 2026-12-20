@@ -102,3 +102,77 @@ def test_a_checkpoint_of_another_run_writes_nothing_into_its_log(tmp_path):
     result = graph.approve(checkpointer=plain_store(graph))
     assert outcome(result)[2] == 8 and OTHER_RUN in result.message
     assert theirs_log.read_bytes() == before and graph.events() == lines
+
+
+# ------------------------------------------------------------------ the kill switch (LG-06) on such a run
+
+def aborted(graph: Graph, **more):
+    from test_audit_log import z3
+    from test_g0b_gate_writer import KEYS
+
+    from vibecheck.graph.runner import abort_run
+
+    import pytest
+
+    try:
+        return abort_run(state_dir=graph.state_dir, run_id=graph.common["run_id"], reason="operator stop",
+                         signer_id="alice", signer_key_path=KEYS / "alice.TEST_ONLY.pem",
+                         key_registry_path=graph.common["key_registry_path"], allow_test_keys=True,
+                         countersigner=z3(graph.root), at=EVENING_G1, **more)
+    except Exception as error:  # a crash must not read as "the mutation was caught by an assertion"
+        pytest.fail(f"abort_run raised {error!r}")
+
+
+def test_a_run_whose_log_does_not_verify_is_stopped_by_its_kill_switch(tmp_path):
+    """The kill switch takes no gate from the log: it is written, and the run, whose log Z3 will not countersign on,
+    stops where it is (SUSPENDED, exit 9). Resumed with a signature, it does not go past G1 either."""
+    graph = stopped_at_g1(tmp_path)
+    logged_g1(graph, "GR-G1-forged", "APPROVED", anchored=True)
+    countersignature_forged(graph)
+    forge_last_checkpoint(graph, lambda state: approved_g1(state, "GR-G1-forged"))
+    lines = len(graph.events())
+
+    result = aborted(graph, checkpointer=plain_store(graph))
+    assert outcome(result) == (False, "SUSPENDED", 9)
+    assert (graph.run_dir / "kill_switch.json").exists()
+    assert graph.count("kill_switch") == 1 and graph.events()[lines]["event_type"] == "kill_switch"
+
+    again = graph.signed(EVENING_G1, checkpointer=plain_store(graph))
+    assert not again.ok and again.status != "COMPLETED"
+    assert "G0b" not in [gate for gate, _ in graph.gates()] and g1_decisions(graph) == ["GR-G1-forged"]
+
+
+def test_a_checkpoint_of_another_run_is_not_aborted_into_that_run(tmp_path):
+    """The kill switch of a run whose checkpoint names another run: refused (exit 8), and neither run's directory is
+    written, the other run's kill switch least of all."""
+    import shutil
+
+    other = Graph(tmp_path / "other")
+    assert outcome(other.start()) == (True, "WAITING_GATE", 0)
+    graph = stopped_at_g1(tmp_path / "this")
+    theirs = graph.state_dir / "runs" / OTHER_RUN
+    shutil.copytree(other.run_dir, theirs)
+    before = (theirs / "audit.jsonl").read_bytes()
+
+    def pointed_at_theirs(state):
+        return state.model_copy(update={"run_id": OTHER_RUN, "thread_id": OTHER_RUN,
+                                        "base_record": {**state.base_record, "run_id": OTHER_RUN}})
+
+    forge_last_checkpoint(graph, pointed_at_theirs)
+    lines = graph.events()
+    result = aborted(graph, checkpointer=plain_store(graph))
+    assert outcome(result)[2] == 8 and OTHER_RUN in result.message
+    assert (theirs / "audit.jsonl").read_bytes() == before and not (theirs / "kill_switch.json").exists()
+    assert graph.events() == lines
+
+
+def test_a_run_whose_log_verifies_is_aborted(tmp_path, monkeypatch):
+    """The control: a run past its approved G1 (SUSPENDED by G0b) is aborted, and the validator finds nothing."""
+    from test_atomic_anchor import a_frozen_clock
+    from test_graph_g1_g0b import suspended
+
+    graph = suspended(tmp_path)
+    a_frozen_clock(monkeypatch, "2026-10-12T21:30:00+08:00")        # in the engagement: run_resume and run_end
+    assert outcome(aborted(graph)) == (True, "ABORTED", 0)
+    assert graph.count("kill_switch") == 1 and graph.record()["status"] == "ABORTED"
+    assert graph.errors() == []

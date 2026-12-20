@@ -13,9 +13,10 @@
   - `_verified_log`：採信 G1 之前，以 `vibecheck.audit.verify_audit_log` 驗整份稽核紀錄（hash chain、schema、錨點計數、事件簽章與 Z3 副署，依金鑰登錄；每一行的 run 與 engagement）。不通過 → `IntegrityError`，結束碼 8，什麼都不寫。
   - `_state_of_run`：checkpoint 的 run id 不是指令的 run id → `IntegrityError`，結束碼 8。
 - **測試**：
-  - 新增 `tests/test_issue_262_verified_log.py`（4 個）：沒有有效副署的偽造核准、指向另一個已核准 run 的 checkpoint、指向另一個 run 時不寫入那個 run，以及對照（稽核紀錄驗得過的 run 照常通過 G1）。
+  - 新增 `tests/test_issue_262_verified_log.py`（7 個）：沒有有效副署的偽造核准、指向另一個已核准 run 的 checkpoint、指向另一個 run 時不寫入那個 run，以及對照（稽核紀錄驗得過的 run 照常通過 G1）。
+  - kill switch（LG-06）：稽核紀錄驗不過的 run 仍寫得進 kill switch，Z3 不在斷掉的 hash chain 上副簽，run 停在原地（SUSPENDED，結束碼 9），簽章後重新執行也不會越過 G1；checkpoint 指向另一個 run 時 `run abort` 結束碼 8，兩個 run 的目錄都不寫入（另一個 run 不會被寫進 kill switch）；對照：稽核紀錄驗得過的 run 照常中止，參考驗證器 0 錯誤。
   - 先失敗：在 `main` 的 `411d815` 上 3 個失敗（對照通過）。
-  - 新增突變清單 `tests/mutations/issue_262_verified_log.json`（4 項）；`graph_g1_g0b.json`、`issue_214_run_schema.json` 的錨點隨之更新。
+  - 新增突變清單 `tests/mutations/issue_262_verified_log.json`（5 項）；`graph_g1_g0b.json`、`issue_214_run_schema.json` 的錨點隨之更新。
 - **文件**：08 §3「G1 的核准以稽核紀錄為準」。
 
 ## 執行期：run 的收尾不早於稽核紀錄的最後一行（2026-12-20，#273）

@@ -28,6 +28,13 @@
    "old": "    if state.run_id != ledger.run_id:\n",
    "new": "    if False:\n",
    "k": "writes_nothing_into_its_log"
+  },
+  {
+   "name": "run abort takes a checkpoint of another run (#262)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if state.run_id != ledger.run_id:\n",
+   "new": "    if state.run_id == \"\":\n",
+   "k": "not_aborted_into_that_run"
   }
  ]
 }
