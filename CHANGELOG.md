@@ -4,6 +4,13 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：Z3 拒簽或稽核紀錄寫不成時，另一個 run 的 checkpoint 也回結束碼 8（2026-12-20，#279）
+
+- **問題**：#262 之後，`_state_of_run` 在 checkpoint 指向另一個 run 時丟出 `IntegrityError`，但 3 個重讀 checkpoint 的地方沒有接住：`_log_not_written`，以及 `start_run`／`resume_run` 處理 `AnchorRejected`／`Z3Unavailable` 的地方。第一次讀取之後、失敗之前 checkpoint 被換掉時，指令以未處理的例外結束，而不是結束碼 8。
+- **修正**（`graph/runner.py`）：這 3 處都接住，回傳結束碼 8（`FAILED`），不在那個 checkpoint 上寫 SUSPENDED，也不寫 `run_suspended`。`_log_not_written` 的訊息同時說明稽核紀錄沒寫成的原因。
+- **測試**：新增 `tests/test_issue_279_checkpoint_swapped.py`（4 個；先失敗：修正前 3 個以 `IntegrityError` 例外結束，對照組通過）；新增突變清單 `tests/mutations/issue_279_checkpoint_swapped.json`（5 項）；更新 `issue_214_run_record.json` 1 個錨點。
+- **文件**：08 §3 的 #262 段落。
+
 ## 資安：送 `run_end` 給 Z3 之前先驗證稽核紀錄（2026-12-20，#277）
 
 - **問題**：`_close_run` 送 Z3 副簽 `run_end` 錨點之前，不驗證稽核紀錄（`AuditWriter` 只檢查行號與 hash chain）。能寫 state 目錄的人，可以在上一個錨點之後放進簽章無效或不是本 run 的行，再在 checkpoint 放一個 `pending_close`，等操作者 `run resume`，讓 Z3 在這些行上副簽。#262 只在採信 G1 決定之前驗證。

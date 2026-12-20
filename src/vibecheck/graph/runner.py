@@ -850,7 +850,11 @@ def _log_not_written(run_id: str, ledger: RunLedger, cp: Checkpointer, exc: Audi
     """The log could not be written (AuditUnavailable), or an anchor Z3 was sent is not in it and comes first
     (AnchorInFlight, exit 3; #266): nothing is written, and the run is where its last checkpoint left it. Held again, the
     step is held at the time its anchor was sent, and Z3 answers with the anchor it signed."""
-    latest = _state_of_run(ledger, cp, write=False) if cp.get_latest(run_id) is not None else None
+    try:
+        latest = _state_of_run(ledger, cp, write=False) if cp.get_latest(run_id) is not None else None
+    except IntegrityError as error:     # the checkpoint is another run's now (#279): nothing more is read or written
+        return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8,
+                                  message=f"run {run_id}: the audit log was not written: {exc}; {error}")
     how = "`run resume` it" if latest is not None else "`run start` it again, with the same run id"
     return RunOperationResult(ok=False, run_id=run_id, status=latest.status if latest is not None else None,
                               exit_code=3 if isinstance(exc, AnchorInFlight) else 9,
@@ -1319,7 +1323,11 @@ def start_run(
                 f"run {run_id} did not start: {type(exc).__name__}: {exc}; `run start` it again, with the same run id, "
                 "once the countersigner signs"))
         # from the last checkpoint, not from the initial state: the record keeps what the run had reached (#214)
-        suspended = _suspend_on_rejected_anchor(ledger, cp, _state_of_run(ledger, cp) or initial, exc, at)
+        try:
+            reached = _state_of_run(ledger, cp)
+        except IntegrityError as error:     # another run's checkpoint is not suspended, nor its log written (#279)
+            return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(error))
+        suspended = _suspend_on_rejected_anchor(ledger, cp, reached or initial, exc, at)
         return RunOperationResult(ok=False, run_id=run_id, status=suspended.status, exit_code=9, message=str(exc), state=suspended.model_dump(mode="json"))
     except SignatureInvalid as exc:
         return RunOperationResult(ok=False, run_id=run_id, status="ABORTED", exit_code=4, message=str(exc))
@@ -1715,7 +1723,11 @@ def resume_run(
         return _log_not_written(run_id, ledger, cp, exc)
     except (AnchorRejected, Z3Unavailable) as exc:
         # a node's anchor (G0a and G1 of every run, #258): as in start_run, from the last checkpoint
-        suspended = _suspend_on_rejected_anchor(ledger, cp, _state_of_run(ledger, cp) or snap, exc, at)
+        try:
+            reached = _state_of_run(ledger, cp)
+        except IntegrityError as error:     # another run's checkpoint is not suspended, nor its log written (#279)
+            return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(error))
+        suspended = _suspend_on_rejected_anchor(ledger, cp, reached or snap, exc, at)
         return RunOperationResult(ok=False, run_id=run_id, status=suspended.status, exit_code=9, message=str(exc),
                                   state=suspended.model_dump(mode="json"))
     except SignatureInvalid as exc:
