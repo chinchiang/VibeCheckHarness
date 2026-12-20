@@ -175,3 +175,38 @@ def test_a_run_whose_log_has_ended_is_not_resumed_or_aborted(tmp_path):
     aborted = abort(tmp_path, countersigner=z3(tmp_path))
     assert (aborted.ok, aborted.exit_code) == (False, 7)
     assert events(tmp_path) == lines
+
+
+def test_a_run_left_terminal_whose_run_end_z3_signed_is_ended_with_that_request(tmp_path, monkeypatch):
+    """Before #260, _close_run took the end's time when it asked Z3: a run_end Z3 signed before the process died is in
+    flight at that time (#266). The resume that ends such a run sends that request again, not one at another time,
+    which the writer refuses (AnchorInFlight) and which would then be fixed in the checkpoint for good."""
+    from vibecheck.graph.runner import _close_run
+
+    killed_at_run_init(tmp_path)
+    left_terminal(tmp_path)
+    ticks = iter(range(10_000))
+    monkeypatch.setattr("vibecheck.graph.runner._now_iso", lambda: f"2026-10-15T13:{next(ticks) // 60:02d}:{next(ticks) % 60:02d}Z")
+    store = default_sqlite_checkpointer(tmp_path)
+    state = RunState.model_validate(store.get_latest(RUN).state)
+    with pytest.raises(Killed):
+        _close_run(open_run_ledger(tmp_path, RUN), store, state, DiesAfterTheSignature(z3(tmp_path)))
+    assert changes(tmp_path) == [] and open_run_ledger(tmp_path, RUN).writer.in_flight() is not None
+
+    resumed = resume(tmp_path, countersigner=z3(tmp_path))
+    assert (resumed.ok, resumed.status, resumed.exit_code) == (True, "ABORTED", 0), resumed.message
+    assert changes(tmp_path) == [("RUNNING", "ABORTED")]
+    the_log_verifies(tmp_path)
+
+
+def test_a_kill_switch_line_with_another_reason_is_not_written_again(tmp_path):
+    """The log has the kill_switch line already, with another reason than kill_switch.json has now (two `run abort`
+    with different reasons, one after the other): the graph that sees the kill switch writes no second line and does
+    not fail on the first (AuditConflict); the run ends with the kill switch's reason."""
+    killed_at_run_init(tmp_path)
+    open_run_ledger(tmp_path, RUN).append_audit("run_aborted", f"{RUN}:aborted",
+                                                {"reason": "earlier stop", "signer": "alice"})
+    resumed = resume(tmp_path, countersigner=z3(tmp_path))
+    assert (resumed.ok, resumed.status, resumed.exit_code) == (False, "ABORTED", 4)
+    assert kill_switches(tmp_path) == 1 and changes(tmp_path) == [("RUNNING", "ABORTED")]
+    the_log_verifies(tmp_path)

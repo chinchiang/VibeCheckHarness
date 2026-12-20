@@ -589,13 +589,14 @@ class _Resumer:
 
 
 def _pending_close(ledger: RunLedger, status: str, reason: str | None,
-                   artifact_sha256: str | None = None) -> dict[str, Any]:
+                   artifact_sha256: str | None = None, ts: str | None = None) -> dict[str, Any]:
     """RunState.pending_close: the terminal status a run gets with its run_end anchor. `ts` is fixed here, before the
     countersigner is asked, so that a request that is sent again is the same request (08 section 11.19: Z3 answers a
     repeated request with the number it gave; another request at that seq is a counter_regression). It is not earlier
-    than the log's last line (E-AUDIT-TS): G0b is a second after G1 when both fall within the same second (#267, #273)."""
+    than the log's last line (E-AUDIT-TS): G0b is a second after G1 when both fall within the same second (#267, #273).
+    `ts`: the time of a run_end request sent already, which is taken as it is (#260)."""
     return {"status": status, "reason": reason, "artifact_sha256": artifact_sha256,
-            "ts": _not_before_the_log(ledger, _now_iso())}
+            "ts": ts or _not_before_the_log(ledger, _now_iso())}
 
 
 def _on_kill(ledger: RunLedger) -> Callable[[RunState, str], RunState]:
@@ -606,9 +607,12 @@ def _on_kill(ledger: RunLedger) -> Callable[[RunState, str], RunState]:
     it already when the kill switch is its own (append_audit dedups the same line). An anchor Z3 was sent that is not
     in the log is held before the graph runs (#266), and the writer writes nothing before it (AnchorInFlight)."""
     def killed(state: RunState, reason: str) -> RunState:
-        signer = ledger.read_kill_switch_record().get("signer")
-        ledger.append_audit("run_aborted", f"{ledger.run_id}:aborted", {"reason": reason, "signer": signer},
-                            ts=_not_before_the_log(ledger, _now_iso()))
+        if not any(event.get("event_type") == "kill_switch" for event in ledger.read_audit_events()):
+            # a kill_switch line in the log records the abort already, whatever reason kill_switch.json has now: it
+            # is not written again, which would be another line at its key (AuditConflict)
+            signer = ledger.read_kill_switch_record().get("signer")
+            ledger.append_audit("run_aborted", f"{ledger.run_id}:aborted", {"reason": reason, "signer": signer},
+                                ts=_not_before_the_log(ledger, _now_iso()))
         return state.model_copy(update={"pending_close": _pending_close(ledger, "ABORTED", reason), "current_node": None,
                                         "updated_at": _now_iso()})
     return killed
@@ -1478,9 +1482,18 @@ def resume_run(
         # the checkpoint has ended the run and its log has not (#260: the graph checkpointed the kill switch as ABORTED
         # with no pending_close, and the process died before Z3 was asked): only its end is written, no node runs
         if snap.pending_close is None:
-            # its end is checkpointed before Z3 is asked: a request sent again is the same request
+            # its end is checkpointed before Z3 is asked: a request sent again is the same request. The graph before
+            # #260 took the end's time when it asked Z3: a run_end Z3 was sent then is in flight at that time (#266),
+            # and is the request sent again
+            try:
+                noted = ledger.writer.in_flight()
+                sent = ledger.writer.in_flight_time() if noted is not None and str(noted["key"]).endswith(
+                    ":END:audit_anchor:run_end") else None
+            except AuditUnavailable as exc:
+                return _log_not_written(run_id, ledger, cp, exc)
             snap = _checkpoint_again(ledger, cp, snap.model_copy(update={
-                "pending_close": _pending_close(ledger, snap.status, snap.abort_reason), "updated_at": _now_iso()}))
+                "pending_close": _pending_close(ledger, snap.status, snap.abort_reason, ts=sent),
+                "updated_at": _now_iso()}))
     if snap.status == "STOPPED":
         if not signer_id or signer_key_path is None:
             return RunOperationResult(

@@ -53,8 +53,8 @@
   {
    "name": "the end derived for a run left terminal is not checkpointed before Z3 is asked (#260)",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "            snap = _checkpoint_again(ledger, cp, snap.model_copy(update={\n                \"pending_close\": _pending_close(ledger, snap.status, snap.abort_reason), \"updated_at\": _now_iso()}))",
-   "new": "            snap = snap.model_copy(update={\n                \"pending_close\": _pending_close(ledger, snap.status, snap.abort_reason), \"updated_at\": _now_iso()})",
+   "old": "            snap = _checkpoint_again(ledger, cp, snap.model_copy(update={\n                \"pending_close\": _pending_close(ledger, snap.status, snap.abort_reason, ts=sent),\n                \"updated_at\": _now_iso()}))",
+   "new": "            snap = snap.model_copy(update={\n                \"pending_close\": _pending_close(ledger, snap.status, snap.abort_reason, ts=sent),\n                \"updated_at\": _now_iso()})",
    "k": "checkpointed_before_z3_is_asked"
   },
   {
@@ -84,6 +84,20 @@
    "old": "            message=f\"cannot resume run {run_id!r} in terminal status {snap.status}{unended}\",",
    "new": "            message=f\"cannot resume run {run_id!r} in terminal status {snap.status}\",",
    "k": "left_aborted_with_its_log_running"
+  },
+  {
+   "name": "a run left terminal is ended at a new time, not at the run_end in flight (#260 review)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "                sent = ledger.writer.in_flight_time() if noted is not None and str(noted[\"key\"]).endswith(",
+   "new": "                sent = None if noted is not None and str(noted[\"key\"]).endswith(",
+   "k": "z3_signed_is_ended_with_that_request"
+  },
+  {
+   "name": "the kill switch line is written again with another reason (#260 review)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        if not any(event.get(\"event_type\") == \"kill_switch\" for event in ledger.read_audit_events()):",
+   "new": "        if True:",
+   "k": "another_reason_is_not_written_again"
   }
  ]
 }

@@ -14,12 +14,15 @@
     - `RunLedger.read_kill_switch_record()`：kill switch 的原因與簽署人；
     - `resume_run`：checkpoint 已終止、稽核紀錄未終止且帶副簽器時，先把推出的 `pending_close` 寫進 checkpoint，再只補收尾；
     - `resume_run`／`abort_run`：這種 run 的結束碼 7 訊息提示以 `run resume` 帶副簽器補收尾。
+    - 程式碼審查的 2 個發現：
+      - 舊版留下、Z3 已簽的 `run_end` 還在送簽中時，`resume_run` 推出的收尾時間沿用那個請求的時間（原本用現在的時間，寫入時一定被 `AnchorInFlight` 拒絕，且錯的時間已固定在 checkpoint，永遠救不回來）；
+      - `_on_kill`：稽核紀錄已有 `kill_switch` 行時不再寫（原因不同時原本會丟出沒有人接住的 `AuditConflict`）。
 - **測試**：
-  - 新增 `tests/test_issue_260_kill_switch_close.py`（7 個）：依 Issue 重現的 resume 路徑、`run start` 路徑、Z3 簽了才死的重送、`run abort` 寫過的 `kill_switch` 行不重複、舊版留下的終止狀態、推出的收尾先寫進 checkpoint，以及對照（稽核紀錄已終止的 run 仍是結束碼 7）。
+  - 新增 `tests/test_issue_260_kill_switch_close.py`（9 個，其中 2 個為審查發現補的，在 `56664a3` 上都失敗：結束碼 9、`AuditConflict`）：依 Issue 重現的 resume 路徑、`run start` 路徑、Z3 簽了才死的重送、`run abort` 寫過的 `kill_switch` 行不重複、舊版留下的終止狀態、推出的收尾先寫進 checkpoint，以及對照（稽核紀錄已終止的 run 仍是結束碼 7）。
   - 先失敗：在 `main` 的 `a25645c` 上 5 個失敗、2 個對照通過；修正後 7 個全部通過。
   - `tests/test_graph_ended_run.py::test_a_run_the_kill_switch_ends_is_at_no_node`：kill switch 的 checkpoint 改為 `RUNNING`，`pending_close` 為 `ABORTED`。
   - `tests/test_graph_ended_run.py` 新增 `test_lgapi_without_on_kill_the_kill_switch_ends_a_run_at_no_node`：有副簽器的 run 改走 `on_kill` 後，`lgapi` 不帶 `on_kill` 的 kill switch 分支（`ABORTED`、不在任何節點）改由直接呼叫圖的迴圈來測；`graph_ended_run.json` 的突變「kill switch keeps the node」原本因此 MISSED，另新增 `_on_kill` 的同類突變。
-  - 新增突變清單 `tests/mutations/issue_260_kill_switch_close.json`（12 項）。
+  - 新增突變清單 `tests/mutations/issue_260_kill_switch_close.json`（14 項）。
 - **文件**：08 §3「圖看到 kill switch 時也是待收尾」。
 
 ## 資安：採信稽核紀錄前先驗證，checkpoint 必須是本 run 的（2026-12-20，#262）

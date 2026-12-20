@@ -4,8 +4,8 @@
   {
    "name": "the end of a run takes the machine's clock (#273)",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "            \"ts\": _not_before_the_log(ledger, _now_iso())}",
-   "new": "            \"ts\": _now_iso()}",
+   "old": "            \"ts\": ts or _not_before_the_log(ledger, _now_iso())}",
+   "new": "            \"ts\": ts or _now_iso()}",
    "k": "g0b_verified_in_the_second"
   },
   {
