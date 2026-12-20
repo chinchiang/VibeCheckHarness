@@ -11,11 +11,14 @@
   - `_close_run` 新增 `trust`（`_LogTrust`：金鑰登錄、工具箱、`allow_test_keys`），送 Z3 之前以 `_verified_log` 驗整份紀錄；不通過，或有副簽器卻沒有 `trust` → `IntegrityError`；
   - `run start`、`run resume`（圖跑完後與只補收尾兩處）、`run abort` 都傳入 `trust`，`IntegrityError` → 結束碼 8，不送 Z3、什麼都不寫；
   - `abort_run` 新增 `toolkit_path`、CLI `run abort` 新增 `--toolkit`：帶副簽器卻沒給 → 結束碼 3，什麼都不寫。
+  - 程式碼審查（PR #280）的 2 個發現：
+    - 驗證與送簽之間的空檔：驗證時記下稽核紀錄結尾的 hash（`verified_tail`），`AuditWriter.anchor_after` 在鎖內重讀時結尾必須仍是它，否則 `IntegrityError`（原本驗證在鎖外，之後才接上的行也會被 Z3 副簽，TOCTOU）；
+    - `run abort --toolkit` 讀不到，或不信任金鑰登錄：在寫 kill switch 之前就檢查，結束碼 8、什麼都不寫（原本先寫了 kill switch、`run_aborted` 行與 `pending_close` 才失敗）。
 - **限制**：上一個錨點之後沒有簽章的系統行，偽造的與 run 自己寫的無法分辨（08 §3）。
 - **測試**：
-  - 新增 `tests/test_issue_277_close_verified.py`（8 個）。先失敗：在 `main` 的 `d089733` 上 6 個失敗、1 個對照通過；其中 2 個是因為 `_LogTrust` 還不存在才失敗，不是因為行為。
+  - 新增 `tests/test_issue_277_close_verified.py`（8 個，審查後再加 3 個：驗證後才接上的行、讀不到與不信任金鑰登錄的 `--toolkit`；先失敗：在 `b27e5a4` 上這 3 個失敗，其餘 8 個通過）。先失敗：在 `main` 的 `d089733` 上 6 個失敗、1 個對照通過；其中 2 個是因為 `_LogTrust` 還不存在才失敗，不是因為行為。
   - 既有測試：帶副簽器的 `abort_run` 與 `run abort` 補上 `toolkit_path`／`--toolkit`。`test_issue_262_verified_log.py` 的 kill switch 測試改為結束碼 8（原本是 Z3 拒簽後 SUSPENDED、結束碼 9）。
-  - 新增突變清單 `tests/mutations/issue_277_close_verified.json`（12 項）；`issue_214_run_end_anchor_cli.json` 補 1 項；更新 `issue_214_run_record.json`、`issue_214_run_end_anchor_cli.json` 的錨點。
+  - 新增突變清單 `tests/mutations/issue_277_close_verified.json`（12 項，審查後 18 項）；`issue_214_run_end_anchor_cli.json` 補 1 項；更新 `issue_214_run_record.json`、`issue_214_run_end_anchor_cli.json` 的錨點。
 - **文件**：08 §3「送 `run_end` 給 Z3 之前也先驗證」、CLI 表 `run abort --toolkit`。
 
 ## 執行期：圖看到 kill switch 時也走待收尾，程序死掉後能以 `run resume` 補上（2026-12-20，#260）

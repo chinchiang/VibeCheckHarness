@@ -46,8 +46,8 @@
   {
    "name": "the key registry is not verified before the log is (#262)",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "    if untrusted:\n        raise IntegrityError(f\"run {ledger.run_id}: the key registry",
-   "new": "    if False:\n        raise IntegrityError(f\"run {ledger.run_id}: the key registry",
+   "old": "    if untrusted:\n        raise IntegrityError(f\"run {run_id}: the key registry",
+   "new": "    if False:\n        raise IntegrityError(f\"run {run_id}: the key registry",
    "k": "key_the_registry_was_given"
   },
   {

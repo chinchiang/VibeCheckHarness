@@ -182,3 +182,48 @@ def test_a_close_with_nothing_to_verify_the_log_against_sends_nothing(tmp_path):
     with pytest.raises(IntegrityError, match="not sent to Z3 unverified"):
         _close_run(open_run_ledger(tmp_path, RUN), store, state, asked)
     assert asked.requests == 0 and events(tmp_path) == lines
+
+
+def test_a_line_put_in_the_log_after_it_was_verified_is_not_sent_to_z3(tmp_path, monkeypatch):
+    """The log Z3 is asked about is the log that was verified (review of PR #280): a line put in it between the check
+    and the anchor (the writer reads the log again, under its lock) is IntegrityError, and Z3 is not asked."""
+    from vibecheck.graph import runner
+
+    assert start(tmp_path, **LANE_A, stop_after_node="run_init").status == "RUNNING"
+    verify = runner._LogTrust.verify
+
+    asked = Asked(z3(tmp_path))
+    before: list[int] = []
+
+    def then_a_line(self: Any, ledger: Any) -> str:
+        tail = verify(self, ledger)
+        before.append(asked.requests)       # what the nodes had Z3 countersign before the end
+        open_run_ledger(tmp_path, RUN).append_audit("run_aborted", f"{RUN}:put-in-later",
+                                                    {"reason": "not the run's", "signer": "mallory"})
+        return tail
+
+    monkeypatch.setattr(runner._LogTrust, "verify", then_a_line)
+    resumed = resume(tmp_path, countersigner=asked)          # through the graph to its end
+    assert (resumed.ok, resumed.exit_code) == (False, 8) and "changed after it was verified" in resumed.message
+    assert before == [asked.requests]       # the end was verified once, and its run_end was not sent
+    after = events(tmp_path)
+    assert after[-1]["idempotency_key"].endswith(":put-in-later")     # the line put in is the last: nothing after it
+    assert not any((event["payload"] or {}).get("reason") == "run_end" for event in after)
+
+
+@pytest.mark.parametrize("toolkit", ["missing", "untrusting"])
+def test_run_abort_with_a_toolkit_it_cannot_use_writes_nothing(tmp_path, toolkit):
+    """A --toolkit that cannot be read, or that does not trust the key registry, is known before the kill switch is
+    written (review of PR #280): exit 8 and nothing written, as without --toolkit (exit 3)."""
+    assert start(tmp_path, **LANE_A, stop_after_node="run_init").status == "RUNNING"
+    path = tmp_path / "toolkit.yaml"
+    if toolkit == "untrusting":
+        path.write_text((EXAMPLES / "toolkit.yaml").read_text(encoding="utf-8").replace(
+            "min_version: 4", "min_version: 99"), encoding="utf-8")
+    lines = events(tmp_path)
+    asked = Asked(z3(tmp_path))
+    refused = abort(tmp_path, countersigner=asked, toolkit_path=path)
+    assert (refused.ok, refused.exit_code) == (False, 8) and "nothing is written" in refused.message
+    assert asked.requests == 0 and events(tmp_path) == lines
+    assert open_run_ledger(tmp_path, RUN).read_kill_switch() is None
+    assert state_of(tmp_path).get("pending_close") is None

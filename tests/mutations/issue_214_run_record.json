@@ -60,8 +60,8 @@
   {
    "name": "#214 B1: the closing anchor has another reason",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "reason=\"run_end\", countersigner=countersigner)",
-   "new": "reason=\"run_completed\", countersigner=countersigner)",
+   "old": "reason=\"run_end\", countersigner=countersigner,",
+   "new": "reason=\"run_completed\", countersigner=countersigner,",
    "k": "that_ends_is_closed"
   },
   {

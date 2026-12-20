@@ -366,10 +366,13 @@ class RunLedger:
         return PendingEvent("run_status_changed", ts, {"kind": "system", "id": "run-controller"}, node, "Z1",
                             f"{self.run_id}:{node}:{name}", payload)
 
-    def close_audit(self, events: list[PendingEvent], *, ts: str, countersigner: AnchorCountersigner) -> dict[str, Any]:
-        """The run's last lines: `events`, then the run_end anchor over them, written together or not at all."""
+    def close_audit(self, events: list[PendingEvent], *, ts: str, countersigner: AnchorCountersigner,
+                    verified_tail: str | None = None) -> dict[str, Any]:
+        """The run's last lines: `events`, then the run_end anchor over them, written together or not at all; the log
+        still ends at `verified_tail`, the hash it ended with when it was verified (#277)."""
         return self._audit_writer.anchor_after(
-            events, ts=ts, node="END", zone="Z1", reason="run_end", countersigner=countersigner)
+            events, ts=ts, node="END", zone="Z1", reason="run_end", countersigner=countersigner,
+            verified_tail=verified_tail)
 
     def write_events(self, events: list[PendingEvent]) -> None:
         for event in events:
@@ -497,11 +500,24 @@ def _verified_log(ledger: RunLedger, registry: dict[str, Any], toolkit: dict[str
     LG-05). The registry is trusted as G0a trusts it (its root pin and signature, version and location against the
     toolkit; no TEST ONLY key unless allowed): a registry nobody verified would let any key countersign. The events are
     those of the bytes that were verified, read once: the file is not read again after it was verified."""
+    data = _verified_bytes(ledger, registry, toolkit, allow_test_keys=allow_test_keys)
+    return [json.loads(line) for line in data.decode("utf-8").split("\n") if line.strip()]
+
+
+def _untrusted_registry(run_id: str, registry: dict[str, Any], toolkit: dict[str, Any], *, allow_test_keys: bool) -> None:
+    """IntegrityError when the key registry is not trusted as G0a trusts it (#262): its root pin and signature, version
+    and location against the toolkit, and no TEST ONLY key unless allowed."""
     untrusted = registry_problems(registry, toolkit) + (
         [] if allow_test_keys else [f"test_only_key:{name}" for name in test_only_keys(registry)])
     if untrusted:
-        raise IntegrityError(f"run {ledger.run_id}: the key registry cannot be trusted ({', '.join(untrusted)}), and no "
-                             "gate is taken from the audit log")
+        raise IntegrityError(f"run {run_id}: the key registry cannot be trusted ({', '.join(untrusted)}), and nothing "
+                             "is taken from the audit log or sent to Z3")
+
+
+def _verified_bytes(ledger: RunLedger, registry: dict[str, Any], toolkit: dict[str, Any], *,
+                    allow_test_keys: bool) -> bytes:
+    """The bytes of the run's audit log, read once and verified (_verified_log, #262)."""
+    _untrusted_registry(ledger.run_id, registry, toolkit, allow_test_keys=allow_test_keys)
     try:
         data = ledger.audit_path.read_bytes()
     except OSError as exc:
@@ -509,9 +525,15 @@ def _verified_log(ledger: RunLedger, registry: dict[str, Any], toolkit: dict[str
     result = verify_audit_log(ledger.audit_path, registry=registry, data=data,
                               run_record={"run_id": ledger.run_id, "engagement_id": ledger.engagement_id})
     if not result.ok:
-        raise IntegrityError(f"run {ledger.run_id}: the audit log does not verify, and no gate is taken from it: "
-                             + "; ".join(result.problems[:3]))
-    return [json.loads(line) for line in data.decode("utf-8").split("\n") if line.strip()]
+        raise IntegrityError(f"run {ledger.run_id}: the audit log does not verify, and nothing is taken from it or "
+                             "sent to Z3: " + "; ".join(result.problems[:3]))
+    return data
+
+
+def _tail_of(run_id: str, data: bytes) -> str:
+    """The hash the next line of a log of these bytes chains to, as the audit writer computes it (AuditWriter._tail)."""
+    text = data.decode("utf-8")
+    return sha256_text(text[:-1].split("\n")[-1].rstrip("\r")) if text else sha256_text(run_id)
 
 
 def _decided_in_log(events: list[dict[str, Any]], ref: dict[str, Any]) -> bool:
@@ -627,13 +649,23 @@ class _LogTrust:
     toolkit_path: Path
     allow_test_keys: bool
 
-    def verify(self, ledger: RunLedger) -> None:
+    def _loaded(self, run_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
         try:
-            registry, toolkit = _load_yaml_file(self.key_registry_path), _load_yaml_file(self.toolkit_path)
+            return _load_yaml_file(self.key_registry_path), _load_yaml_file(self.toolkit_path)
         except Exception as exc:  # noqa: BLE001 - a registry or toolkit that cannot be read verifies nothing
-            raise IntegrityError(f"run {ledger.run_id}: the key registry or the toolkit cannot be read ({exc}): the "
+            raise IntegrityError(f"run {run_id}: the key registry or the toolkit cannot be read ({exc}): the "
                                  "audit log is not verified, and its run_end is not sent to Z3") from exc
-        _verified_log(ledger, registry, toolkit, allow_test_keys=self.allow_test_keys)
+
+    def check(self, run_id: str) -> None:
+        """IntegrityError unless the registry and the toolkit can be read and the registry is trusted: what `run abort`
+        knows before it writes its kill switch."""
+        registry, toolkit = self._loaded(run_id)
+        _untrusted_registry(run_id, registry, toolkit, allow_test_keys=self.allow_test_keys)
+
+    def verify(self, ledger: RunLedger) -> str:
+        """Verify the log (_verified_log), and return the hash it ends with: the anchor is written only over that log."""
+        registry, toolkit = self._loaded(ledger.run_id)
+        return _tail_of(ledger.run_id, _verified_bytes(ledger, registry, toolkit, allow_test_keys=self.allow_test_keys))
 
 
 def _close_run(
@@ -666,7 +698,7 @@ def _close_run(
     if trust is None:
         raise IntegrityError(f"run {state.run_id}: its audit log cannot be verified (no key registry and toolkit), "
                              "and its run_end is not sent to Z3 unverified (#277)")
-    trust.verify(ledger)
+    verified_tail = trust.verify(ledger)
     events: list[PendingEvent] = []
     logged = ledger.audit_status()
     closed_at = pending["ts"]
@@ -690,7 +722,7 @@ def _close_run(
     events.append(ledger.status_change(pending["status"], ts=closed_at, name=f"close:{pending['status']}",
                                        source=logged, artifact_sha256=pending.get("artifact_sha256")))
     try:
-        ledger.close_audit(events, ts=closed_at, countersigner=countersigner)
+        ledger.close_audit(events, ts=closed_at, countersigner=countersigner, verified_tail=verified_tail)
     except (AnchorRejected, Z3Unavailable) as exc:
         return _suspend_unclosed(ledger, cp, state, pending, exc), exc
     except AuditUnavailable as exc:
@@ -1411,11 +1443,19 @@ def abort_run(
         return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=4, message=str(exc))
     except PolicyDenied as exc:
         return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=5, message=str(exc))
-    if countersigner is not None and toolkit_path is None:
-        # the log is verified before Z3 countersigns its run_end (#277), against the registry the toolkit pins
-        return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3, message=(
-            f"aborting run {run_id} with the countersigner needs --toolkit: its audit log is verified before its "
-            "run_end is sent to Z3; nothing is written"))
+    trust: _LogTrust | None = None
+    if countersigner is not None:
+        if toolkit_path is None:
+            # the log is verified before Z3 countersigns its run_end (#277), against the registry the toolkit pins
+            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3, message=(
+                f"aborting run {run_id} with the countersigner needs --toolkit: its audit log is verified before its "
+                "run_end is sent to Z3; nothing is written"))
+        trust = _LogTrust(key_registry_path, toolkit_path, allow_test_keys)
+        try:
+            trust.check(run_id)     # a toolkit that cannot be read, or a registry it does not trust: before anything is written
+        except IntegrityError as exc:
+            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=8,
+                                      message=f"{exc}; nothing is written")
 
     try:
         flight = ledger.writer.in_flight()
@@ -1436,7 +1476,6 @@ def abort_run(
                                 ts=_not_before_the_log(ledger, _now_iso()))     # after the line before it (#273)
         waiting = _checkpoint_again(ledger, cp, snap.model_copy(
             update={"pending_close": _pending_close(ledger, "ABORTED", reason), "updated_at": _now_iso()}))
-        trust = _LogTrust(key_registry_path, toolkit_path, allow_test_keys) if toolkit_path is not None else None
         try:
             updated, rejected = _close_run(ledger, cp, waiting, countersigner, _resumer_of(waiting, signer_id, signer_key_path),
                                            trust=trust)
