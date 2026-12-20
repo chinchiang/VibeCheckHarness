@@ -4,6 +4,18 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 資安：`run expire` 與白箱 W5 送 `run_end` 前也驗證稽核紀錄（2026-12-20，#281）
+
+- **問題**：#277 讓 `_close_run` 送 Z3 副簽 `run_end` 前先驗整份稽核紀錄，但 `ops.expire_resumable_run`（`run expire`）與 `runs.w5.publish_w5_report`（`run whitebox`）也送 `run_end`，卻直接呼叫 `anchor_after`。能寫 state 目錄的人可以在上一個錨點之後接上簽章無效的行，等操作者 `run expire`，讓 Z3 副簽它們。
+- **修正**：
+  - 新增 `audit/trust.py`：`untrusted_registry`、`verified_bytes`、`tail_of`、`verified_tail`，由 `graph/runner.py` 移出（runner 不再保留一份）；
+  - `AuditWriter` 新增唯讀屬性 `path`、`run_id`、`engagement_id`；
+  - `run expire`：從 `--root` 的設定目錄載入金鑰登錄與工具箱，驗證後把 `verified_tail` 傳給 `anchor_after`；`IntegrityError` → `OpsError`，結束碼 8，什麼都不寫；
+  - W5：`publish_w5_report` 新增 `allow_test_keys`，由 `run_whitebox` 傳入；從 run 紀錄的設定目錄載入，驗證後傳 `verified_tail`；CLI `run whitebox` 接住 `IntegrityError`，結束碼 8。
+- **測試**：新增 `tests/test_issue_281_expire_w5_verified.py`（7 個；先失敗：在 `main` 上 5 個失敗——Z3 被詢問、CLI 回 9 而不是 8、expire 與 W5 在驗證後接上的行沒被擋；2 個對照組通過）。`test_issue_262_verified_log.py` 改 patch `vibecheck.audit.trust.verify_audit_log`（函式搬家）。
+- **突變**：新增 `tests/mutations/issue_281_expire_w5_verified.json`（7 個，全部 CAUGHT）；`issue_262_verified_log.json`、`issue_277_close_verified.json`、`w5_report.json` 的錨點改指新位置。
+- **文件**：08 §3 的 #277 段落。
+
 ## 執行期：Z3 拒簽或稽核紀錄寫不成時，另一個 run 的 checkpoint 也回結束碼 8（2026-12-20，#279）
 
 - **問題**：#262 之後，`_state_of_run` 在 checkpoint 指向另一個 run 時丟出 `IntegrityError`，但 3 個重讀 checkpoint 的地方沒有接住：`_log_not_written`，以及 `start_run`／`resume_run` 處理 `AnchorRejected`／`Z3Unavailable` 的地方。第一次讀取之後、失敗之前 checkpoint 被換掉時，指令以未處理的例外結束，而不是結束碼 8。

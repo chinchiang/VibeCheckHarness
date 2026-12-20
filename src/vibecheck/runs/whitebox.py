@@ -133,7 +133,7 @@ def run_whitebox(
         report_id=rid_report, at=_step(9), countersigner=countersigner,
         clusters=clusters, verdicts=verdicts, gate_records=[g0a_rec, g1_rec],
         audit_log_ref=audit_rel, inventory=inventory, invariants=invariants_doc,
-        unclustered_results=unclustered,
+        unclustered_results=unclustered, allow_test_keys=allow_test_keys,
     )
     _write_json(out_dir / "whitebox.sarif", sarif_doc)
     _write_json(out_dir / "report-manifest.example.json", manifest)

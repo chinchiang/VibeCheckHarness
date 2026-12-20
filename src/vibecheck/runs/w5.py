@@ -17,6 +17,7 @@ from urllib.parse import quote
 
 from .. import __version__
 from ..audit import AnchorCountersigner, AuditWriter, PendingEvent
+from ..audit.trust import verified_tail
 from ..keys import yamlstrict
 from ..keys.canonical import content_hash, sha256_ref
 from ..models import validate_record
@@ -186,6 +187,7 @@ def publish_w5_report(
     baseline_clusters: Sequence[dict[str, Any]] | None = None,
     sarif_ref: str | None = None, whitebox_report_ref: str | None = None,
     limitations_ref: str | None = None, unclustered_results: Sequence[Any] = (),
+    allow_test_keys: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Produce white-box SARIF 2.1.0 and report-manifest, publish and close the run with a `run_end` anchor."""
     rid = record["run_id"]
@@ -256,8 +258,15 @@ def publish_w5_report(
                            {"report_id": report_id, "report_manifest_sha256": manifest_sha}),
               PendingEvent("run_status_changed", at, RUN_CONTROLLER, "END", "Z1", f"{rid}:END:run_status_changed:1",
                            {"from": record["status"], "to": terminal})]
+    # the log is verified before Z3 countersigns its run_end, and Z3 is asked about the log that was verified (#281, #277):
+    # IntegrityError otherwise, and nothing is written
+    config = config_path(root, config_dir_of(record))
+    tail = verified_tail(writer.path, run_id=writer.run_id, engagement_id=writer.engagement_id,
+                         registry=yamlstrict.load((config / "key-registry.yaml").read_text(encoding="utf-8")),
+                         toolkit=yamlstrict.load((config / "toolkit.yaml").read_text(encoding="utf-8")),
+                         allow_test_keys=allow_test_keys)
     note_anchor(record, writer.anchor_after(events, ts=at, node="END", zone="Z1", reason="run_end",
-                                            countersigner=countersigner))
+                                            countersigner=countersigner, verified_tail=tail))
     record["w_sarif_ref"] = sarif_sha
     record["whitebox_report_ref"] = wb_sha
     record["report_manifest_ref"] = manifest_sha

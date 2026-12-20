@@ -10,16 +10,16 @@
   },
   {
    "name": "a log whose verification fails is taken (#262)",
-   "file": "src/vibecheck/graph/runner.py",
-   "old": "    if not result.ok:\n        raise IntegrityError(f\"run {ledger.run_id}: the audit log does not verify",
-   "new": "    if False:\n        raise IntegrityError(f\"run {ledger.run_id}: the audit log does not verify",
+   "file": "src/vibecheck/audit/trust.py",
+   "old": "    if not result.ok:\n        raise IntegrityError(f\"run {run_id}: the audit log does not verify",
+   "new": "    if False:\n        raise IntegrityError(f\"run {run_id}: the audit log does not verify",
    "k": "z3_did_not_countersign"
   },
   {
    "name": "the log is verified without the key registry (#262)",
-   "file": "src/vibecheck/graph/runner.py",
-   "old": "    result = verify_audit_log(ledger.audit_path, registry=registry,",
-   "new": "    result = verify_audit_log(ledger.audit_path, registry=None,",
+   "file": "src/vibecheck/audit/trust.py",
+   "old": "    result = verify_audit_log(Path(path), registry=registry,",
+   "new": "    result = verify_audit_log(Path(path), registry=None,",
    "k": "z3_did_not_countersign"
   },
   {
@@ -45,14 +45,14 @@
   },
   {
    "name": "the key registry is not verified before the log is (#262)",
-   "file": "src/vibecheck/graph/runner.py",
+   "file": "src/vibecheck/audit/trust.py",
    "old": "    if untrusted:\n        raise IntegrityError(f\"run {run_id}: the key registry",
    "new": "    if False:\n        raise IntegrityError(f\"run {run_id}: the key registry",
    "k": "key_the_registry_was_given"
   },
   {
    "name": "TEST ONLY keys are trusted without allow_test_keys (#262)",
-   "file": "src/vibecheck/graph/runner.py",
+   "file": "src/vibecheck/audit/trust.py",
    "old": "        [] if allow_test_keys else [f\"test_only_key:{name}\"",
    "new": "        [] if True else [f\"test_only_key:{name}\"",
    "k": "unless_they_are_allowed"

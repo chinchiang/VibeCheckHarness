@@ -600,6 +600,7 @@ def main(argv: list[str] | None = None) -> int:
         from datetime import datetime, timezone
 
         from .audit import AnchorCountersigner, AnchorRejected, AuditConflict, AuditUnavailable, LocalCountersigner, SubprocessCountersigner, Z3Unavailable
+        from .errors import IntegrityError
         from .gates import Approver
         from .keys.registry import parse_dt, test_only_private_name
         from .keys.yamlstrict import StrictYAMLError
@@ -679,6 +680,9 @@ def main(argv: list[str] | None = None) -> int:
                 scan_w0=_scan_w0, scan_w1=_scan_w1, config_dir=args.config_dir,
                 report_id=args.report_id, allow_test_keys=args.allow_test_keys,
             )
+        except IntegrityError as exc:       # the log does not verify: W5 does not send its run_end (#281)
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 8
         except (StrictYAMLError, RecordInvalid, ValueError) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 3
