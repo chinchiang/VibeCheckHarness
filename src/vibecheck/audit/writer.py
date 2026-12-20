@@ -34,6 +34,7 @@ from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from ..errors import IntegrityError
 from ..keys import crypto, jsonstrict
 from ..keys.registry import parse_dt
 from ..models import validate_record
@@ -159,7 +160,7 @@ class AuditWriter:
 
     def anchor_after(self, events: Sequence[PendingEvent], *, ts: str, node: str, zone: str, reason: str,
                      countersigner: AnchorCountersigner, anchor_id: str | None = None,
-                     timeout_s: float = 10.0) -> dict[str, Any]:
+                     timeout_s: float = 10.0, verified_tail: str | None = None) -> dict[str, Any]:
         """Write `events` and, right after them, an audit_anchor that covers them: all of the lines or none.
 
         The events are built in memory against the chain as it stands and sent to the countersigner as the last of the
@@ -167,11 +168,17 @@ class AuditWriter:
         write. AnchorRejected and Z3Unavailable pass through and the log is as it was: an event that must not stand
         unanchored (the status change that ends a run; docs/08 section 11.19) is then not in the log at all. An event
         whose idempotency_key is in the log already (a write that was cut between two lines) is not written again; an
-        anchor that is in the log comes back as it is and nothing is written."""
+        anchor that is in the log comes back as it is and nothing is written.
+
+        `verified_tail`: the hash the log ended with when it was verified (#277). The log read here, under the lock, must
+        still end there: lines put in it after it was verified are not sent to Z3 (IntegrityError, nothing is written)."""
         key = f"{self._run_id}:{node}:audit_anchor:{anchor_id or reason}"
         with _locked(self._lock_path, self._lock_timeout):
             seq, prev, written, since = self._tail()
             tail = prev
+            if verified_tail is not None and tail != verified_tail:
+                raise IntegrityError(f"{self._path}: the log changed after it was verified (it ends at line {seq} now): "
+                                     "nothing is sent to Z3 and nothing is written")
             new: list[dict[str, Any]] = []
             for pending in () if key in written else events:
                 built = self._event(seq + 1, prev, pending.event_type, pending.ts, pending.actor, pending.node,

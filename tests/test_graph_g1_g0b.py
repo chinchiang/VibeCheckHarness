@@ -261,7 +261,8 @@ def test_a_g0b_that_does_not_verify_ends_the_run_with_one_run_end_anchor(tmp_pat
     monkeypatch.setattr(runner, "_now_iso", lambda: LATER)
     state = RunState.model_validate(latest.state)
     closed = runner._close_run(open_run_ledger(graph.state_dir, RUN_ID), default_sqlite_checkpointer(graph.state_dir),
-                               state, z3(graph.root))
+                               state, z3(graph.root),
+                               trust=runner._LogTrust(graph.common["key_registry_path"], graph.common["toolkit_path"], True))
     assert closed == (state, None) and graph.events() == lines
     assert outcome(graph.signed(LATER)) == (False, "ABORTED", 7)
 

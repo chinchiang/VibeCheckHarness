@@ -202,14 +202,16 @@ def aborted(graph: Graph, **more):
         return abort_run(state_dir=graph.state_dir, run_id=graph.common["run_id"], reason="operator stop",
                          signer_id="alice", signer_key_path=KEYS / "alice.TEST_ONLY.pem",
                          key_registry_path=graph.common["key_registry_path"], allow_test_keys=True,
-                         countersigner=z3(graph.root), at=EVENING_G1, **more)
+                         countersigner=z3(graph.root), toolkit_path=graph.common["toolkit_path"], at=EVENING_G1,
+                         **more)
     except Exception as error:  # a crash must not read as "the mutation was caught by an assertion"
         pytest.fail(f"abort_run raised {error!r}")
 
 
 def test_a_run_whose_log_does_not_verify_is_stopped_by_its_kill_switch(tmp_path):
-    """The kill switch takes no gate from the log: it is written, and the run, whose log Z3 will not countersign on,
-    stops where it is (SUSPENDED, exit 9). Resumed with a signature, it does not go past G1 either."""
+    """The kill switch takes no gate from the log: it is written, and the run stops where it is. Its log does not
+    verify, so its run_end is not sent to Z3 (#277: exit 8; before, Z3 refused it and the run was SUSPENDED, exit 9).
+    Resumed with a signature, it does not go past G1 either."""
     graph = stopped_at_g1(tmp_path)
     logged_g1(graph, "GR-G1-forged", "APPROVED", anchored=True)
     countersignature_forged(graph)
@@ -217,7 +219,7 @@ def test_a_run_whose_log_does_not_verify_is_stopped_by_its_kill_switch(tmp_path)
     lines = len(graph.events())
 
     result = aborted(graph, checkpointer=plain_store(graph))
-    assert outcome(result) == (False, "SUSPENDED", 9)
+    assert outcome(result) == (False, "FAILED", 8) and "audit log" in result.message
     assert (graph.run_dir / "kill_switch.json").exists()
     assert graph.count("kill_switch") == 1 and graph.events()[lines]["event_type"] == "kill_switch"
 

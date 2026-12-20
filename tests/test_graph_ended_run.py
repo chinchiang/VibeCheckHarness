@@ -41,7 +41,7 @@ def ended_at_no_node(graph, node="m1_finish"):
 def abort(graph, **more):
     return abort_run(state_dir=graph.state_dir, run_id=RUN_ID, reason="operator stop", signer_id="alice",
                      signer_key_path=KEYS / "alice.TEST_ONLY.pem", key_registry_path=graph.common["key_registry_path"],
-                     allow_test_keys=True, at=EVENING_G1, **more)
+                     toolkit_path=graph.common["toolkit_path"], allow_test_keys=True, at=EVENING_G1, **more)
 
 
 # ------------------------------------------------------------------ the runs the graph ends

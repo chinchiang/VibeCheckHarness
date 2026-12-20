@@ -73,7 +73,7 @@ def resume(state_dir: Path, **more: Any) -> Any:
 
 def abort(state_dir: Path, **more: Any) -> Any:
     return abort_run(state_dir=state_dir, run_id=RUN, reason="operator stop", key_registry_path=EXAMPLES / "key-registry.yaml",
-                     allow_test_keys=True, at=AT, **{**SIGNED, **more})
+                     allow_test_keys=True, at=AT, **{"toolkit_path": EXAMPLES / "toolkit.yaml", **SIGNED, **more})
 
 
 def z3(state_dir: Path) -> LocalCountersigner:
