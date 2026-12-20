@@ -18,8 +18,8 @@
   {
    "name": "#214 run_end anchor from the command: run abort does not pass the countersigner",
    "file": "src/vibecheck/__main__.py",
-   "old": "            countersigner=run_end_countersigner(args, parser),\n        )\n        if args.as_json:\n            print(json.dumps(ra_res.to_dict()",
-   "new": "            countersigner=None,\n        )\n        if args.as_json:\n            print(json.dumps(ra_res.to_dict()",
+   "old": "            countersigner=run_end_countersigner(args, parser),\n            toolkit_path=args.toolkit,\n        )",
+   "new": "            countersigner=None,\n            toolkit_path=args.toolkit,\n        )",
    "k": "run_abort_closes"
   },
   {
@@ -91,6 +91,13 @@
    "old": "    except (AnchorRejected, Z3Unavailable) as exc:\n        if cp.get_latest(run_id) is None:",
    "new": "    except AnchorRejected as exc:\n        if cp.get_latest(run_id) is None:",
    "k": "state_file_signed"
+  },
+  {
+   "name": "the command does not pass --toolkit to run abort (#277)",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            toolkit_path=args.toolkit,\n        )\n        if args.as_json:\n            print(json.dumps(ra_res.to_dict()",
+   "new": "        )\n        if args.as_json:\n            print(json.dumps(ra_res.to_dict()",
+   "k": "run_abort_closes_the_run_with_its_anchor"
   }
  ]
 }

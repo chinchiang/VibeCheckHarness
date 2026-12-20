@@ -145,6 +145,7 @@ def test_run_abort_closes_the_run_with_its_anchor(tmp_path, capsys):
     assert started(tmp_path, plan="black_box").status == "WAITING_GATE"
     code, printed = command(["run", "abort", RUN, "--state-dir", str(tmp_path), "--reason", "operator stop", "--sign",
                              "--signer", "alice", "--key", str(ALICE_KEY), "--key-registry", str(EXAMPLES / "key-registry.yaml"),
+                             "--toolkit", str(EXAMPLES / "toolkit.yaml"),
                              "--allow-test-keys", "--json", *anchor_options(tmp_path)], capsys)
     assert (code, printed.get("status")) == (0, "ABORTED")
     the_run_is_closed_with_its_anchor(tmp_path)
@@ -233,7 +234,8 @@ def test_an_abort_and_a_resume_are_suspended_the_same_way_and_keep_the_reason_of
     try:
         aborted = abort_run(state_dir=tmp_path, run_id=RUN, reason="operator stop", signer_id="alice",
                             signer_key_path=ALICE_KEY, key_registry_path=EXAMPLES / "key-registry.yaml",
-                            allow_test_keys=True, at=AT, countersigner=Unavailable())
+                            allow_test_keys=True, at=AT, countersigner=Unavailable(),
+                            toolkit_path=EXAMPLES / "toolkit.yaml")
     except Z3Unavailable:
         pytest.fail("abort_run raised Z3Unavailable")
     assert (aborted.ok, aborted.status, aborted.exit_code) == (False, "SUSPENDED", 9)

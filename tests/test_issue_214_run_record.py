@@ -59,7 +59,7 @@ def resume(state_dir, **more):
 def abort(state_dir, **more):
     return abort_run(state_dir=state_dir, run_id=RUN, reason="operator stop", signer_id="alice",
                      signer_key_path=ALICE_KEY, key_registry_path=EXAMPLES / "key-registry.yaml",
-                     allow_test_keys=True, at=AT, **more)
+                     toolkit_path=EXAMPLES / "toolkit.yaml", allow_test_keys=True, at=AT, **more)
 
 
 def events(state_dir):

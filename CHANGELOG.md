@@ -4,6 +4,20 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 資安：送 `run_end` 給 Z3 之前先驗證稽核紀錄（2026-12-20，#277）
+
+- **問題**：`_close_run` 送 Z3 副簽 `run_end` 錨點之前，不驗證稽核紀錄（`AuditWriter` 只檢查行號與 hash chain）。能寫 state 目錄的人，可以在上一個錨點之後放進簽章無效或不是本 run 的行，再在 checkpoint 放一個 `pending_close`，等操作者 `run resume`，讓 Z3 在這些行上副簽。#262 只在採信 G1 決定之前驗證。
+- **修正**（`graph/runner.py`、`__main__.py`）：
+  - `_close_run` 新增 `trust`（`_LogTrust`：金鑰登錄、工具箱、`allow_test_keys`），送 Z3 之前以 `_verified_log` 驗整份紀錄；不通過，或有副簽器卻沒有 `trust` → `IntegrityError`；
+  - `run start`、`run resume`（圖跑完後與只補收尾兩處）、`run abort` 都傳入 `trust`，`IntegrityError` → 結束碼 8，不送 Z3、什麼都不寫；
+  - `abort_run` 新增 `toolkit_path`、CLI `run abort` 新增 `--toolkit`：帶副簽器卻沒給 → 結束碼 3，什麼都不寫。
+- **限制**：上一個錨點之後沒有簽章的系統行，偽造的與 run 自己寫的無法分辨（08 §3）。
+- **測試**：
+  - 新增 `tests/test_issue_277_close_verified.py`（8 個）。先失敗：在 `main` 的 `d089733` 上 6 個失敗、1 個對照通過；其中 2 個是因為 `_LogTrust` 還不存在才失敗，不是因為行為。
+  - 既有測試：帶副簽器的 `abort_run` 與 `run abort` 補上 `toolkit_path`／`--toolkit`。`test_issue_262_verified_log.py` 的 kill switch 測試改為結束碼 8（原本是 Z3 拒簽後 SUSPENDED、結束碼 9）。
+  - 新增突變清單 `tests/mutations/issue_277_close_verified.json`（12 項）；`issue_214_run_end_anchor_cli.json` 補 1 項；更新 `issue_214_run_record.json`、`issue_214_run_end_anchor_cli.json` 的錨點。
+- **文件**：08 §3「送 `run_end` 給 Z3 之前也先驗證」、CLI 表 `run abort --toolkit`。
+
 ## 執行期：圖看到 kill switch 時也走待收尾，程序死掉後能以 `run resume` 補上（2026-12-20，#260）
 
 - **問題**：圖在節點邊界看到 kill switch 時（`lgapi`），把 checkpoint 直接寫成 `ABORTED`、沒有 `pending_close`，再由 `_close_run` 寫入狀態變更與 `run_end` 錨點。程序在兩者之間死掉時，checkpoint 是終止狀態，稽核紀錄卻停在 `RUNNING`，連 `kill_switch` 行都沒有；`run resume` 與 `run abort` 都回結束碼 7，沒有指令能補上收尾（`E-AUDIT-TAIL`、`E-RUN-STATUS`）。收尾時間每次重算，Z3 簽過的請求重送時也不是同一個請求。

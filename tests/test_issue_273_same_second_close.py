@@ -66,7 +66,7 @@ def test_a_run_aborted_in_the_second_of_a_suspending_g0b_is_aborted_after_it(tmp
         result = abort_run(state_dir=graph.state_dir, run_id=RUN_ID, reason="operator stop", signer_id="alice",
                            signer_key_path=KEYS / "alice.TEST_ONLY.pem",
                            key_registry_path=graph.common["key_registry_path"], allow_test_keys=True,
-                           countersigner=z3(graph.root))
+                           countersigner=z3(graph.root), toolkit_path=graph.common["toolkit_path"])
     except Exception as error:  # a crash must not read as "the mutation was caught by an assertion"
         pytest.fail(f"abort_run raised {error!r}")
     assert outcome(result) == (True, "ABORTED", 0)

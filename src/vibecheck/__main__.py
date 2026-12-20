@@ -210,6 +210,9 @@ def main(argv: list[str] | None = None) -> int:
     r_abort.add_argument("--signer", dest="signer_id", required=True)
     r_abort.add_argument("--key", dest="signer_key_path", type=Path, required=True)
     r_abort.add_argument("--key-registry", type=Path, required=True)
+    r_abort.add_argument("--toolkit", type=Path, default=None,
+                         help="toolkit.yaml that pins the key registry; with --z3-key the run's audit log is verified "
+                              "against them before its run_end is sent to Z3 (exit 3 without it; #277)")
     r_abort.add_argument("--allow-test-keys", action="store_true")
     r_abort.add_argument("--json", dest="as_json", action="store_true")
     add_run_end_anchor_arguments(r_abort)
@@ -875,6 +878,7 @@ def main(argv: list[str] | None = None) -> int:
             key_registry_path=args.key_registry,
             allow_test_keys=args.allow_test_keys,
             countersigner=run_end_countersigner(args, parser),
+            toolkit_path=args.toolkit,
         )
         if args.as_json:
             print(json.dumps(ra_res.to_dict(), ensure_ascii=False))

@@ -184,7 +184,9 @@ def test_a_run_left_terminal_whose_run_end_z3_signed_is_ended_with_that_request(
     """Before #260, _close_run took the end's time when it asked Z3: a run_end Z3 signed before the process died is in
     flight at that time (#266). The resume that ends such a run sends that request again, not one at another time,
     which the writer refuses (AnchorInFlight) and which would then be fixed in the checkpoint for good."""
-    from vibecheck.graph.runner import _close_run
+    from test_issue_214_run_end_order import EXAMPLES
+
+    from vibecheck.graph.runner import _close_run, _LogTrust
 
     killed_at_run_init(tmp_path)
     left_terminal(tmp_path)
@@ -193,7 +195,8 @@ def test_a_run_left_terminal_whose_run_end_z3_signed_is_ended_with_that_request(
     store = default_sqlite_checkpointer(tmp_path)
     state = RunState.model_validate(store.get_latest(RUN).state)
     with pytest.raises(Killed):
-        _close_run(open_run_ledger(tmp_path, RUN), store, state, DiesAfterTheSignature(z3(tmp_path)))
+        _close_run(open_run_ledger(tmp_path, RUN), store, state, DiesAfterTheSignature(z3(tmp_path)),
+                   trust=_LogTrust(EXAMPLES / "key-registry.yaml", EXAMPLES / "toolkit.yaml", True))
     assert changes(tmp_path) == [] and open_run_ledger(tmp_path, RUN).writer.in_flight() is not None
 
     resumed = resume(tmp_path, countersigner=z3(tmp_path))

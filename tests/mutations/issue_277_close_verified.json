@@ -1,0 +1,89 @@
+{
+ "tests": "tests/test_issue_277_close_verified.py",
+ "mutations": [
+  {
+   "name": "the log is not verified before Z3 is asked for the run_end (#277)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        raise IntegrityError(f\"run {state.run_id}: its audit log cannot be verified (no key registry and toolkit), \"\n                             \"and its run_end is not sent to Z3 unverified (#277)\")\n    trust.verify(ledger)",
+   "new": "        raise IntegrityError(f\"run {state.run_id}: its audit log cannot be verified (no key registry and toolkit), \"\n                             \"and its run_end is not sent to Z3 unverified (#277)\")",
+   "k": "does_not_have_z3_countersign_a_log"
+  },
+  {
+   "name": "a close with no trust sends its run_end unverified (#277)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if trust is None:\n        raise IntegrityError(f\"run {state.run_id}: its audit log cannot be verified",
+   "new": "    if trust is None:\n        return state, None\n        raise IntegrityError(f\"run {state.run_id}: its audit log cannot be verified",
+   "k": "nothing_to_verify_the_log_against"
+  },
+  {
+   "name": "the toolkit's trust of the registry is not checked (#277)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        _verified_log(ledger, registry, toolkit, allow_test_keys=self.allow_test_keys)",
+   "new": "        _verified_log(ledger, registry, toolkit, allow_test_keys=self.allow_test_keys) if not registry_problems(registry, toolkit) else None",
+   "k": "toolkit_does_not_trust"
+  },
+  {
+   "name": "run start's close is not given the trust (#277)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        final_state, rejected = _close_run(ledger, cp, final_state, countersigner,\n                                           trust=_LogTrust(key_registry_path, toolkit_path, allow_test_keys))\n    except IntegrityError as exc:     # the log does not verify: its run_end is not sent (#277)\n        return RunOperationResult(ok=False, run_id=run_id, status=\"FAILED\", exit_code=8, message=str(exc))\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=final_state.status, exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    stopped = _b_stage_result(run_id, final_state, \"started\")",
+   "new": "        final_state, rejected = _close_run(ledger, cp, final_state, countersigner,\n                                           trust=None)\n    except IntegrityError as exc:     # the log does not verify: its run_end is not sent (#277)\n        return RunOperationResult(ok=False, run_id=run_id, status=\"FAILED\", exit_code=8, message=str(exc))\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=final_state.status, exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    stopped = _b_stage_result(run_id, final_state, \"started\")",
+   "k": "verifies_is_ended_as_before"
+  },
+  {
+   "name": "run start does not catch the log that does not verify (#277)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        final_state, rejected = _close_run(ledger, cp, final_state, countersigner,\n                                           trust=_LogTrust(key_registry_path, toolkit_path, allow_test_keys))\n    except IntegrityError as exc:     # the log does not verify: its run_end is not sent (#277)\n        return RunOperationResult(ok=False, run_id=run_id, status=\"FAILED\", exit_code=8, message=str(exc))\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=final_state.status, exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    stopped = _b_stage_result(run_id, final_state, \"started\")",
+   "new": "        final_state, rejected = _close_run(ledger, cp, final_state, countersigner,\n                                           trust=_LogTrust(key_registry_path, toolkit_path, allow_test_keys))\n    except AuditConflict:\n        raise\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=final_state.status, exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    stopped = _b_stage_result(run_id, final_state, \"started\")",
+   "k": "run_start_does_not_send"
+  },
+  {
+   "name": "run resume's close after the graph is not given the trust (#277)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        final_state, rejected = _close_run(ledger, cp, final_state, countersigner,\n                                           trust=_LogTrust(key_registry_path, toolkit_path, allow_test_keys))\n    except IntegrityError as exc:     # the log does not verify: its run_end is not sent (#277)\n        return RunOperationResult(ok=False, run_id=run_id, status=\"FAILED\", exit_code=8, message=str(exc))\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=final_state.status, exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    stopped = _b_stage_result(run_id, final_state, \"resumed\")",
+   "new": "        final_state, rejected = _close_run(ledger, cp, final_state, countersigner,\n                                           trust=None)\n    except IntegrityError as exc:     # the log does not verify: its run_end is not sent (#277)\n        return RunOperationResult(ok=False, run_id=run_id, status=\"FAILED\", exit_code=8, message=str(exc))\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=final_state.status, exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    stopped = _b_stage_result(run_id, final_state, \"resumed\")",
+   "k": "verifies_is_ended_as_before"
+  },
+  {
+   "name": "run resume after the graph does not catch the log that does not verify (#277)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        final_state, rejected = _close_run(ledger, cp, final_state, countersigner,\n                                           trust=_LogTrust(key_registry_path, toolkit_path, allow_test_keys))\n    except IntegrityError as exc:     # the log does not verify: its run_end is not sent (#277)\n        return RunOperationResult(ok=False, run_id=run_id, status=\"FAILED\", exit_code=8, message=str(exc))\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=final_state.status, exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    stopped = _b_stage_result(run_id, final_state, \"resumed\")",
+   "new": "        final_state, rejected = _close_run(ledger, cp, final_state, countersigner,\n                                           trust=_LogTrust(key_registry_path, toolkit_path, allow_test_keys))\n    except AuditConflict:\n        raise\n    if rejected is not None:\n        return RunOperationResult(ok=False, run_id=run_id, status=final_state.status, exit_code=9, message=str(rejected),\n                                  state=final_state.model_dump(mode=\"json\"))\n    stopped = _b_stage_result(run_id, final_state, \"resumed\")",
+   "k": "after_the_graph_does_not_send"
+  },
+  {
+   "name": "run resume's pending end is not given the trust (#277)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            closed, rejected = _close_run(ledger, cp, snap, countersigner, resumer,\n                                          trust=_LogTrust(key_registry_path, toolkit_path, allow_test_keys))",
+   "new": "            closed, rejected = _close_run(ledger, cp, snap, countersigner, resumer)",
+   "k": "verifies_is_ended_as_before"
+  },
+  {
+   "name": "run resume's pending end does not catch the log that does not verify (#277)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=5, message=str(exc))\n        except IntegrityError as exc:     # the log does not verify: its run_end is not sent (#277)\n            return RunOperationResult(ok=False, run_id=run_id, status=\"FAILED\", exit_code=8, message=str(exc))",
+   "new": "            return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=5, message=str(exc))",
+   "k": "does_not_have_z3_countersign_a_log"
+  },
+  {
+   "name": "run abort's close is not given the trust (#277)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        trust = _LogTrust(key_registry_path, toolkit_path, allow_test_keys) if toolkit_path is not None else None",
+   "new": "        trust = None",
+   "k": "verifies_is_ended_as_before"
+  },
+  {
+   "name": "run abort does not catch the log that does not verify (#277)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        except IntegrityError as exc:     # the log does not verify: its run_end is not sent (#277)\n            return RunOperationResult(ok=False, run_id=run_id, status=\"FAILED\", exit_code=8, message=str(exc),\n                                      state=waiting.model_dump(mode=\"json\"))",
+   "new": "",
+   "k": "abort_does_not_send"
+  },
+  {
+   "name": "run abort with the countersigner does not need the toolkit (#277)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if countersigner is not None and toolkit_path is None:\n        # the log is verified",
+   "new": "    if False:\n        # the log is verified",
+   "k": "needs_the_toolkit"
+  }
+ ]
+}

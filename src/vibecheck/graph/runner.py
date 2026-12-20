@@ -618,9 +618,27 @@ def _on_kill(ledger: RunLedger) -> Callable[[RunState, str], RunState]:
     return killed
 
 
+@dataclass(frozen=True)
+class _LogTrust:
+    """What the audit log is verified against before Z3 is asked to countersign its run_end (#277): the key registry
+    and the toolkit that pins it (_verified_log), read when the log is verified."""
+
+    key_registry_path: Path
+    toolkit_path: Path
+    allow_test_keys: bool
+
+    def verify(self, ledger: RunLedger) -> None:
+        try:
+            registry, toolkit = _load_yaml_file(self.key_registry_path), _load_yaml_file(self.toolkit_path)
+        except Exception as exc:  # noqa: BLE001 - a registry or toolkit that cannot be read verifies nothing
+            raise IntegrityError(f"run {ledger.run_id}: the key registry or the toolkit cannot be read ({exc}): the "
+                                 "audit log is not verified, and its run_end is not sent to Z3") from exc
+        _verified_log(ledger, registry, toolkit, allow_test_keys=self.allow_test_keys)
+
+
 def _close_run(
     ledger: RunLedger, cp: Checkpointer, state: RunState, countersigner: AnchorCountersigner | None,
-    resumer: _Resumer | None = None,
+    resumer: _Resumer | None = None, trust: _LogTrust | None = None,
 ) -> tuple[RunState, AuditUnavailable | AnchorRejected | Z3Unavailable | None]:
     """End a run: the status change to its terminal status and the `run_end` anchor over it, written together once the
     countersigner has signed (03 section 13: the anchor is the last line; 08 section 11.19: what must be anchored is
@@ -630,7 +648,13 @@ def _close_run(
     The countersigner refuses, or cannot be reached (08 section 6.1): the terminal status is not in the log and the
     run is SUSPENDED, by a status change the log does hold, with `pending_close` kept in its checkpoint; `run resume`
     comes back here. Leaving SUSPENDED takes a person's signed run_resume (03 section 5.6): `resumer`. The lines of a
-    resume are written with the anchor too, so a resume that fails again leaves the log as it was."""
+    resume are written with the anchor too, so a resume that fails again leaves the log as it was.
+
+    Before Z3 is asked, the whole log is verified against `trust` (#277: _verified_log, as G1 is, #262): Z3 countersigns
+    every line since the last anchor, and who can write the state directory can put lines there. A log that does not
+    verify, or no `trust`, is IntegrityError (exit 8): nothing is sent, nothing is written, and the run is where its
+    last checkpoint left it. An unsigned system line in the log cannot be told from one the run wrote: the signatures,
+    the anchors, the schema and the run and engagement of every line are what is verified."""
     pending = state.pending_close
     if pending is None and state.status in TERMINAL_STATUSES and ledger.audit_status() == state.status:
         return state, None      # the end of the run is in its log already: there is nothing to write
@@ -639,6 +663,10 @@ def _close_run(
         pending = _pending_close(ledger, state.status, state.abort_reason)
     if countersigner is None or pending is None:
         return state, None
+    if trust is None:
+        raise IntegrityError(f"run {state.run_id}: its audit log cannot be verified (no key registry and toolkit), "
+                             "and its run_end is not sent to Z3 unverified (#277)")
+    trust.verify(ledger)
     events: list[PendingEvent] = []
     logged = ledger.audit_status()
     closed_at = pending["ts"]
@@ -1269,7 +1297,11 @@ def start_run(
         return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
 
     final_state = _settle_suspended_wait(ledger, cp, final_state)
-    final_state, rejected = _close_run(ledger, cp, final_state, countersigner)
+    try:
+        final_state, rejected = _close_run(ledger, cp, final_state, countersigner,
+                                           trust=_LogTrust(key_registry_path, toolkit_path, allow_test_keys))
+    except IntegrityError as exc:     # the log does not verify: its run_end is not sent (#277)
+        return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
     if rejected is not None:
         return RunOperationResult(ok=False, run_id=run_id, status=final_state.status, exit_code=9, message=str(rejected),
                                   state=final_state.model_dump(mode="json"))
@@ -1333,8 +1365,11 @@ def abort_run(
     at: str | None = None,
     checkpointer: Checkpointer | None = None,
     countersigner: AnchorCountersigner | None = None,
+    toolkit_path: Path | None = None,
 ) -> RunOperationResult:
-    """Set external kill switch and transition run to ABORTED (docs/08 §4.2)."""
+    """Set external kill switch and transition run to ABORTED (docs/08 §4.2). With the countersigner it takes
+    `toolkit_path` too: the audit log is verified against the key registry and the toolkit before its run_end is sent
+    to Z3 (#277), and without it nothing is written (exit 3)."""
     if (at_refused := _refused_at(run_id, at)) is not None:
         return at_refused                                  # #270: before the kill switch and anything else is written
     ledger = open_run_ledger(state_dir, run_id, countersigner=countersigner)
@@ -1376,6 +1411,11 @@ def abort_run(
         return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=4, message=str(exc))
     except PolicyDenied as exc:
         return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=5, message=str(exc))
+    if countersigner is not None and toolkit_path is None:
+        # the log is verified before Z3 countersigns its run_end (#277), against the registry the toolkit pins
+        return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=3, message=(
+            f"aborting run {run_id} with the countersigner needs --toolkit: its audit log is verified before its "
+            "run_end is sent to Z3; nothing is written"))
 
     try:
         flight = ledger.writer.in_flight()
@@ -1396,10 +1436,15 @@ def abort_run(
                                 ts=_not_before_the_log(ledger, _now_iso()))     # after the line before it (#273)
         waiting = _checkpoint_again(ledger, cp, snap.model_copy(
             update={"pending_close": _pending_close(ledger, "ABORTED", reason), "updated_at": _now_iso()}))
+        trust = _LogTrust(key_registry_path, toolkit_path, allow_test_keys) if toolkit_path is not None else None
         try:
-            updated, rejected = _close_run(ledger, cp, waiting, countersigner, _resumer_of(waiting, signer_id, signer_key_path))
+            updated, rejected = _close_run(ledger, cp, waiting, countersigner, _resumer_of(waiting, signer_id, signer_key_path),
+                                           trust=trust)
         except PolicyDenied as exc:
             return RunOperationResult(ok=False, run_id=run_id, status=waiting.status, exit_code=5, message=str(exc),
+                                      state=waiting.model_dump(mode="json"))
+        except IntegrityError as exc:     # the log does not verify: its run_end is not sent (#277)
+            return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc),
                                       state=waiting.model_dump(mode="json"))
         if rejected is not None:
             return RunOperationResult(ok=False, run_id=run_id, status=updated.status, exit_code=9, message=str(rejected),
@@ -1543,9 +1588,12 @@ def resume_run(
             return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=5, message=(
                 f"resuming SUSPENDED run {run_id} requires the signature of its run_owner or an initiator (03 section 5.6)"))
         try:
-            closed, rejected = _close_run(ledger, cp, snap, countersigner, resumer)
+            closed, rejected = _close_run(ledger, cp, snap, countersigner, resumer,
+                                          trust=_LogTrust(key_registry_path, toolkit_path, allow_test_keys))
         except PolicyDenied as exc:
             return RunOperationResult(ok=False, run_id=run_id, status=snap.status, exit_code=5, message=str(exc))
+        except IntegrityError as exc:     # the log does not verify: its run_end is not sent (#277)
+            return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
         if rejected is not None:
             return RunOperationResult(ok=False, run_id=run_id, status=closed.status, exit_code=9, message=str(rejected),
                                       state=closed.model_dump(mode="json"))
@@ -1639,7 +1687,11 @@ def resume_run(
         return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
 
     final_state = _settle_suspended_wait(ledger, cp, final_state)
-    final_state, rejected = _close_run(ledger, cp, final_state, countersigner)
+    try:
+        final_state, rejected = _close_run(ledger, cp, final_state, countersigner,
+                                           trust=_LogTrust(key_registry_path, toolkit_path, allow_test_keys))
+    except IntegrityError as exc:     # the log does not verify: its run_end is not sent (#277)
+        return RunOperationResult(ok=False, run_id=run_id, status="FAILED", exit_code=8, message=str(exc))
     if rejected is not None:
         return RunOperationResult(ok=False, run_id=run_id, status=final_state.status, exit_code=9, message=str(rejected),
                                   state=final_state.model_dump(mode="json"))
