@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 
 from ..audit.countersign import AnchorCountersigner, AnchorRejected, sha256_text
+from ..audit.verify import verify_audit_log
 from ..audit.writer import AnchorInFlight, AuditConflict, AuditUnavailable, AuditWriter, PendingEvent
 from ..errors import IntegrityError, PolicyDenied, SignatureInvalid, Z3Unavailable
 from ..gates.writer import Approver, G0bEnding, decide_g0b, decide_g1, end_run_after_g0b, open_gate, verify_g0a
@@ -479,6 +480,17 @@ def _halted(state: RunState) -> bool:
     return state.status in TERMINAL_STATUSES or state.status == "SUSPENDED" or state.pending_close is not None
 
 
+def _verified_log(ledger: RunLedger, registry: dict[str, Any]) -> None:
+    """The run's audit log, verified before a gate is taken from it (#262): its hash chain, schema, anchor counters,
+    and the signatures and Z3 countersignatures against the key registry, every line of this run and engagement. Who
+    can write the state directory can write a line and an anchor with no valid countersignature (N-15 / LG-05)."""
+    result = verify_audit_log(ledger.audit_path, registry=registry,
+                              run_record={"run_id": ledger.run_id, "engagement_id": ledger.engagement_id})
+    if not result.ok:
+        raise IntegrityError(f"run {ledger.run_id}: the audit log does not verify, and no gate is taken from it: "
+                             + "; ".join(result.problems[:3]))
+
+
 def _decided_in_log(ledger: RunLedger, ref: dict[str, Any]) -> bool:
     """The gate reference `ref` (of the run's record) stands for a decision of the run's audit log: its gate_decision,
     with the same gate, gate record id and outcome, followed by the anchor over it (gates.writer). A checkpoint is not
@@ -769,6 +781,9 @@ def _state_of_run(ledger: RunLedger, cp: Checkpointer | None, *, write: bool = T
     if latest is None:
         return new_run_state(record, repo_path="", at=_now_iso()) if record is not None else None
     state = RunState.model_validate(latest.state)
+    if state.run_id != ledger.run_id:
+        # the checkpoint is read by the run id of the command; one of another run would read that run's log (#262)
+        raise IntegrityError(f"run {ledger.run_id}: its last checkpoint is of run {state.run_id!r}")
     if write and (record is None or run_record_content_hash(record) != latest.state_sha256):
         ledger.write_snapshot(state)
     return state
@@ -890,6 +905,7 @@ def build_m1_graph(
         held = [g for g in state.gate_refs if g["gate"] == "G1"]
         ledger = _ledger_of(state_dir, state)
         if held and held[-1]["outcome"] == "APPROVED":
+            _verified_log(ledger, _load_yaml_file(key_registry_path))
             if not _decided_in_log(ledger, held[-1]):
                 raise IntegrityError(f"run {state.run_id}: the checkpoint says G1 {held[-1].get('gate_record_id')} is "
                                      "APPROVED, and the audit log has no anchored decision of it: the run cannot go on")

@@ -4,6 +4,20 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 資安：採信稽核紀錄前先驗證，checkpoint 必須是本 run 的（2026-12-20，#262）
+
+- **問題**：執行期採信稽核紀錄之前不驗它的完整性。`node_b_g1` 用 `_decided_in_log`（#261）判斷 checkpoint 說的 G1 核准是否在稽核紀錄中，但只逐行讀 JSON，不驗 hash chain，也不驗錨點的 Z3 副署。能寫 state 目錄的人可以：
+  - 在 `audit.jsonl` 附加 G1 `APPROVED` 的決定與一筆沒有有效副署的錨點，再改 checkpoint 的 `gate_refs`，`run resume` 就不帶不變量、不帶核准者，跳過 G1；
+  - 把 checkpoint 指向另一個 run（`run_id`、`thread_id` 與 run 紀錄一起改）：讀的是那個 run 的稽核紀錄，關卡的決定也會寫進那個 run。
+- **修正**（`graph/runner.py`）：
+  - `_verified_log`：採信 G1 之前，以 `vibecheck.audit.verify_audit_log` 驗整份稽核紀錄（hash chain、schema、錨點計數、事件簽章與 Z3 副署，依金鑰登錄；每一行的 run 與 engagement）。不通過 → `IntegrityError`，結束碼 8，什麼都不寫。
+  - `_state_of_run`：checkpoint 的 run id 不是指令的 run id → `IntegrityError`，結束碼 8。
+- **測試**：
+  - 新增 `tests/test_issue_262_verified_log.py`（4 個）：沒有有效副署的偽造核准、指向另一個已核准 run 的 checkpoint、指向另一個 run 時不寫入那個 run，以及對照（稽核紀錄驗得過的 run 照常通過 G1）。
+  - 先失敗：在 `main` 的 `411d815` 上 3 個失敗（對照通過）。
+  - 新增突變清單 `tests/mutations/issue_262_verified_log.json`（4 項）；`graph_g1_g0b.json`、`issue_214_run_schema.json` 的錨點隨之更新。
+- **文件**：08 §3「G1 的核准以稽核紀錄為準」。
+
 ## 執行期：run 的收尾不早於稽核紀錄的最後一行（2026-12-20，#273）
 
 - **問題**：G1 與 G0b 落在同一秒時，G0b 記為 G1 加 1 秒（`E-GATE-ORDER`）。

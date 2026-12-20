@@ -1,0 +1,33 @@
+{
+ "tests": "tests/test_issue_262_verified_log.py",
+ "mutations": [
+  {
+   "name": "G1 is taken from an audit log that is not verified (#262)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            _verified_log(ledger, _load_yaml_file(key_registry_path))\n",
+   "new": "",
+   "k": "z3_did_not_countersign"
+  },
+  {
+   "name": "a log whose verification fails is taken (#262)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if not result.ok:\n        raise IntegrityError(f\"run {ledger.run_id}: the audit log does not verify",
+   "new": "    if False:\n        raise IntegrityError(f\"run {ledger.run_id}: the audit log does not verify",
+   "k": "z3_did_not_countersign"
+  },
+  {
+   "name": "the log is verified without the key registry (#262)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    result = verify_audit_log(ledger.audit_path, registry=registry,",
+   "new": "    result = verify_audit_log(ledger.audit_path, registry=None,",
+   "k": "z3_did_not_countersign"
+  },
+  {
+   "name": "a checkpoint of another run is taken (#262)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if state.run_id != ledger.run_id:\n",
+   "new": "    if False:\n",
+   "k": "writes_nothing_into_its_log"
+  }
+ ]
+}
