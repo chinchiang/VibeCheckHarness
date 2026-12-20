@@ -136,6 +136,25 @@ def test_a_run_the_kill_switch_ends_is_at_no_node(tmp_path):
     assert (last_state(other)["pending_close"] or {}).get("status") == "ABORTED"
 
 
+def test_lgapi_without_on_kill_the_kill_switch_ends_a_run_at_no_node(tmp_path):
+    """The graph's loop on its own (no on_kill, #260): the kill switch ends the run ABORTED, at no node, in the state
+    it returns and in its last checkpoint, which keeps the node the run was stopped at."""
+    from test_lgapi_1121_compat import _sample_state
+
+    from vibecheck.graph import END, START, RunState, SqliteCheckpointer, StateGraph
+
+    store = SqliteCheckpointer(tmp_path / "cp.sqlite")
+    graph = StateGraph(RunState)
+    graph.add_node("A", lambda state, _resume: state.model_copy(update={"current_node": "A"}))
+    graph.add_edge(START, "A")
+    graph.add_edge("A", END)
+    state = _sample_state()
+    ended = graph.compile(checkpointer=store).invoke(state, thread_id=state.run_id, kill_check=lambda: "operator stop")
+    assert (ended.status, ended.abort_reason, ended.current_node) == ("ABORTED", "operator stop", None)
+    latest = store.get_latest(state.run_id)
+    assert latest is not None and latest.node == "A" and latest.state["current_node"] is None
+
+
 def test_the_record_of_an_ended_run_is_the_one_its_last_checkpoint_hashed(tmp_path):
     assert start_214(tmp_path, **LANE_A).status == "COMPLETED"
     assert last_state(tmp_path)["current_node"] is None

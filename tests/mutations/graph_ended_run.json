@@ -49,6 +49,13 @@
    "old": "node=snap.current_node or (latest.node if latest else END),",
    "new": "node=END,",
    "k": "without_a_countersigner_is"
+  },
+  {
+   "name": "the kill switch's pending end keeps the node (#260)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        return state.model_copy(update={\"pending_close\": _pending_close(ledger, \"ABORTED\", reason), \"current_node\": None,",
+   "new": "        return state.model_copy(update={\"pending_close\": _pending_close(ledger, \"ABORTED\", reason),",
+   "k": "the_kill_switch_ends_is_at_no_node"
   }
  ]
 }

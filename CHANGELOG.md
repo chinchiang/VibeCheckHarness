@@ -18,6 +18,7 @@
   - 新增 `tests/test_issue_260_kill_switch_close.py`（7 個）：依 Issue 重現的 resume 路徑、`run start` 路徑、Z3 簽了才死的重送、`run abort` 寫過的 `kill_switch` 行不重複、舊版留下的終止狀態、推出的收尾先寫進 checkpoint，以及對照（稽核紀錄已終止的 run 仍是結束碼 7）。
   - 先失敗：在 `main` 的 `a25645c` 上 5 個失敗、2 個對照通過；修正後 7 個全部通過。
   - `tests/test_graph_ended_run.py::test_a_run_the_kill_switch_ends_is_at_no_node`：kill switch 的 checkpoint 改為 `RUNNING`，`pending_close` 為 `ABORTED`。
+  - `tests/test_graph_ended_run.py` 新增 `test_lgapi_without_on_kill_the_kill_switch_ends_a_run_at_no_node`：有副簽器的 run 改走 `on_kill` 後，`lgapi` 不帶 `on_kill` 的 kill switch 分支（`ABORTED`、不在任何節點）改由直接呼叫圖的迴圈來測；`graph_ended_run.json` 的突變「kill switch keeps the node」原本因此 MISSED，另新增 `_on_kill` 的同類突變。
   - 新增突變清單 `tests/mutations/issue_260_kill_switch_close.json`（12 項）。
 - **文件**：08 §3「圖看到 kill switch 時也是待收尾」。
 
