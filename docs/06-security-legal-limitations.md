@@ -202,7 +202,7 @@
 這一節是契約，不是實作；對應的工作列在 [09 BL-53～BL-56](09-backlog.md#41-第七輪2026-10-25-r7-審查起留下的實作項目)。
 
 1. **人員金鑰外洩**（`revoked_at` 加 `reason: compromised`）：登錄更新後，該金鑰**所有**簽章立即不再驗證（[03 §6.1](03-system-architecture.md#61-金鑰登錄與驗章流程) 第 5 步）。後果與處理：
-   - 進行中的 run：驗章失效 → `ABORTED`（02 §1.4）；白箱產物保留，以新 run 重跑 B 階段。
+   - 進行中的 run：驗章失效 → `ABORTED`（02 §1.4）；白箱產物保留，以新 run 重跑 B 階段。以帶副簽器與 `--toolkit` 的 `vibecheck run abort` 結束：稽核紀錄只因 compromised 金鑰驗不過時，Z3 副簽 ABORTED 的 `run_end`；其他收尾與其他驗不過的原因照舊拒絕（結束碼 8；[08 §3](08-implementation-spec.md)，#278）。
    - 已結束、報告已交付的 run：報告**不自動撤回**。維運者在 5 個工作天內出具「影響清單」：該金鑰簽過的關卡紀錄、回饋與 ROE。已結束的 run 以 `run_end` 錨點封口，不能再加新一輪關卡紀錄（審查 r12：r8 寫的「在舊 run 裡重簽、`carried_from` 指向舊紀錄」與錨定模型衝突，validator 會把它判成重開已結束的 run）。復原的做法是開一個新的 `followup` run（`parent_run_id` 指向舊 run），在新 run 裡由另一位具相同角色的人重新走受影響的關卡（新的關卡紀錄、新的簽章；不使用 `carried_from`），新 run 產生新版報告；舊報告以 `report-withdrawal`（理由 `key_compromised`，`superseded_by_report_id` 指向新報告）撤回（第 4 點）。重走不了的關卡，其下游結果在新報告上標為「核准已失效」並通知客戶。
    - 驗證器對含有已外洩金鑰簽章的 bundle 一律報錯；影響清單用 `vibecheck keys impact --fingerprint` 產生（BL-53）。
 2. **組織根金鑰輪替或外洩**：新根金鑰簽署新版金鑰登錄，舊根金鑰為它背書一次（交叉簽章）；外洩時沒有背書，所有委任設定重簽、所有 run 重跑 G0a。在 U-07 決定前，根金鑰只能離線持有。

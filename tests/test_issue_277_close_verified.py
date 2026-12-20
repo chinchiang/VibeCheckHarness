@@ -100,7 +100,7 @@ def test_run_start_does_not_send_a_run_end_its_log_does_not_verify(tmp_path, mon
     from vibecheck.errors import IntegrityError
     from vibecheck.graph import runner
 
-    def fails(self: Any, ledger: Any) -> None:
+    def fails(self: Any, ledger: Any, **_: Any) -> None:
         raise IntegrityError(f"run {ledger.run_id}: the audit log does not verify (test)")
 
     monkeypatch.setattr(runner._LogTrust, "verify", fails)
@@ -117,7 +117,7 @@ def test_a_resume_after_the_graph_does_not_send_a_run_end_its_log_does_not_verif
 
     assert start(tmp_path, **LANE_A, stop_after_node="run_init").status == "RUNNING"
 
-    def fails(self: Any, ledger: Any) -> None:
+    def fails(self: Any, ledger: Any, **_: Any) -> None:
         raise IntegrityError(f"run {ledger.run_id}: the audit log does not verify (test)")
 
     monkeypatch.setattr(runner._LogTrust, "verify", fails)
@@ -195,8 +195,8 @@ def test_a_line_put_in_the_log_after_it_was_verified_is_not_sent_to_z3(tmp_path,
     asked = Asked(z3(tmp_path))
     before: list[int] = []
 
-    def then_a_line(self: Any, ledger: Any) -> str:
-        tail = verify(self, ledger)
+    def then_a_line(self: Any, ledger: Any, **kwargs: Any) -> str:
+        tail = verify(self, ledger, **kwargs)
         before.append(asked.requests)       # what the nodes had Z3 countersign before the end
         open_run_ledger(tmp_path, RUN).append_audit("run_aborted", f"{RUN}:put-in-later",
                                                     {"reason": "not the run's", "signer": "mallory"})

@@ -8,10 +8,16 @@ TEST ONLY key unless allowed): a registry nobody verified would let any key coun
 what is used is what was verified: its bytes (`verified_bytes`) or the hash it ends with (`tail_of`), which
 AuditWriter.anchor_after checks again under its lock (`verified_tail`), so that a line put in after the check is not
 sent to Z3.
+
+A key revoked as compromised makes every signature it gave invalid (03 section 6.1, step 5), so the log of a run it
+signed in does not verify again. Such a run ends ABORTED (06 section 1.9, item 1; #278): when that is what its run_end
+says, and every line the log fails on is one a compromised key signed before it was revoked, Z3 countersigns the end
+(`compromised_ends_aborted`). The validator still reports the log (E-SIG-COMPROMISED): nothing is taken from it.
 """
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Any
 
@@ -31,21 +37,46 @@ def untrusted_registry(run_id: str, registry: dict[str, Any], toolkit: dict[str,
                              "is taken from the audit log or sent to Z3")
 
 
+def compromised_as_revoked(registry: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """A copy of the key registry in which a key revoked as compromised is revoked as any other key is: the signatures
+    it gave before its `revoked_at` count, those after it do not. With the fingerprints of those keys. The registry
+    itself, and its org_root signature, are not changed: it was trusted as it is (untrusted_registry)."""
+    relaxed = copy.deepcopy(registry)
+    fingerprints: list[str] = []
+    for entry in relaxed.get("entries") or []:
+        if isinstance(entry, dict) and entry.get("revocation_reason") == "compromised" and entry.get("revoked_at"):
+            entry["revocation_reason"] = "retired"
+            fingerprints.append(str(entry.get("fingerprint")))
+    return relaxed, fingerprints
+
+
 def verified_bytes(path: Path, *, run_id: str, engagement_id: str, registry: dict[str, Any], toolkit: dict[str, Any],
-                   allow_test_keys: bool) -> bytes:
+                   allow_test_keys: bool, compromised_ends_aborted: bool = False) -> bytes:
     """The bytes of the run's audit log, read once and verified: its hash chain, schema, anchor counters, and the
-    signatures and Z3 countersignatures against the key registry, every line of this run and engagement."""
+    signatures and Z3 countersignatures against the key registry, every line of this run and engagement.
+
+    `compromised_ends_aborted` (the run_end of an ABORTED run, #278): a log that verifies once the keys revoked as
+    compromised are taken as revoked at their `revoked_at` (compromised_as_revoked) is the log's bytes too. A log that
+    does not verify either way is IntegrityError, with what the strict check found."""
     untrusted_registry(run_id, registry, toolkit, allow_test_keys=allow_test_keys)
     try:
         data = Path(path).read_bytes()
     except OSError as exc:
         raise IntegrityError(f"run {run_id}: the audit log cannot be read: {exc}") from exc
-    result = verify_audit_log(Path(path), registry=registry, data=data,
-                              run_record={"run_id": run_id, "engagement_id": engagement_id})
-    if not result.ok:
-        raise IntegrityError(f"run {run_id}: the audit log does not verify, and nothing is taken from it or "
-                             "sent to Z3: " + "; ".join(result.problems[:3]))
-    return data
+    run_record = {"run_id": run_id, "engagement_id": engagement_id}
+    result = verify_audit_log(Path(path), registry=registry, data=data, run_record=run_record)
+    if result.ok:
+        return data
+    relaxed, compromised = compromised_as_revoked(registry)
+    only_compromised = bool(compromised) and verify_audit_log(Path(path), registry=relaxed, data=data,
+                                                              run_record=run_record).ok
+    if only_compromised and compromised_ends_aborted:
+        return data
+    hint = (f" (every line it fails on was signed by a key revoked as compromised, {', '.join(compromised)}: the run "
+            "is ended ABORTED by `run abort` with the countersigner and --toolkit, 06 section 1.9, #278)"
+            if only_compromised else "")
+    raise IntegrityError(f"run {run_id}: the audit log does not verify, and nothing is taken from it or "
+                         "sent to Z3: " + "; ".join(result.problems[:3]) + hint)
 
 
 def tail_of(run_id: str, data: bytes) -> str:
@@ -55,7 +86,8 @@ def tail_of(run_id: str, data: bytes) -> str:
 
 
 def verified_tail(path: Path, *, run_id: str, engagement_id: str, registry: dict[str, Any], toolkit: dict[str, Any],
-                  allow_test_keys: bool) -> str:
+                  allow_test_keys: bool, compromised_ends_aborted: bool = False) -> str:
     """Verify the log (verified_bytes), and return the hash it ends with: give it to anchor_after as `verified_tail`."""
     return tail_of(run_id, verified_bytes(path, run_id=run_id, engagement_id=engagement_id, registry=registry,
-                                          toolkit=toolkit, allow_test_keys=allow_test_keys))
+                                          toolkit=toolkit, allow_test_keys=allow_test_keys,
+                                          compromised_ends_aborted=compromised_ends_aborted))

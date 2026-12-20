@@ -4,7 +4,7 @@
   {
    "name": "the log is not verified before Z3 is asked for the run_end (#277)",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "        raise IntegrityError(f\"run {state.run_id}: its audit log cannot be verified (no key registry and toolkit), \"\n                             \"and its run_end is not sent to Z3 unverified (#277)\")\n    verified_tail = trust.verify(ledger)",
+   "old": "        raise IntegrityError(f\"run {state.run_id}: its audit log cannot be verified (no key registry and toolkit), \"\n                             \"and its run_end is not sent to Z3 unverified (#277)\")\n    verified_tail = trust.verify(ledger, ending=pending.get(\"status\"))",
    "new": "        raise IntegrityError(f\"run {state.run_id}: its audit log cannot be verified (no key registry and toolkit), \"\n                             \"and its run_end is not sent to Z3 unverified (#277)\")\n    verified_tail = None",
    "k": "does_not_have_z3_countersign_a_log"
   },

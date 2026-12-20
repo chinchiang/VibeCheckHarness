@@ -4,6 +4,17 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：金鑰事後被標成 compromised 的 run 以 `run abort` 收尾為 ABORTED（2026-12-20，#278）
+
+- **問題**：已核准的 run，若事後有一把簽過它稽核紀錄的金鑰被標成 `revocation_reason: compromised`，它的稽核紀錄不再驗過：之後每次 `run resume` 都回結束碼 8，帶副簽器的 `run abort` 寫了 kill switch 也送不出 `run_end`（#277），沒有指令能結束它。06 §1.9 第 1 點規定這種 run 應該 `ABORTED`。
+- **決定**：採方向 A（Issue #278）：compromised 仍讓過去的簽章全部失效，G1 的 `_verified_log` 不變，補上收尾路徑。
+- **修正**：
+  - `audit/trust.py`：新增 `compromised_as_revoked`（記憶體中的副本，compromised 改為在 `revoked_at` 一般撤銷）；`verified_bytes`／`verified_tail` 新增 `compromised_ends_aborted`：嚴格驗證失敗、但以副本驗得過時，才接受這份稽核紀錄。只因 compromised 金鑰驗不過時，結束碼 8 的訊息指出以 `run abort` 收尾。
+  - `graph/runner.py`：`_close_run` 把收尾狀態交給 `_LogTrust.verify`，只有 `ABORTED` 放寬。
+- **測試**：新增 `tests/test_issue_278_compromised_abort.py`（6 個；先失敗：在 `main` 上 3 個失敗——沒有提示、`run abort` 無法收尾；3 個通過——其他驗不過的原因與撤銷後才簽的行照舊擋下、對照組）。
+- **突變**：新增 `tests/mutations/issue_278_compromised_abort.json`（6 個，全部 CAUGHT）；`issue_262_verified_log.json`、`issue_277_close_verified.json` 各一個錨點改指新程式碼。`tests/test_issue_277_close_verified.py` 中替換 `_LogTrust.verify` 的 3 個替身改為接受並轉交新的 keyword 參數（斷言不變）。
+- **文件**：06 §1.9 第 1 點、08 §3 的 #277 段落。
+
 ## 資安：`run expire` 與白箱 W5 送 `run_end` 前也驗證稽核紀錄（2026-12-20，#281）
 
 - **問題**：#277 讓 `_close_run` 送 Z3 副簽 `run_end` 前先驗整份稽核紀錄，但 `ops.expire_resumable_run`（`run expire`）與 `runs.w5.publish_w5_report`（`run whitebox`）也送 `run_end`，卻直接呼叫 `anchor_after`。能寫 state 目錄的人可以在上一個錨點之後接上簽章無效的行，等操作者 `run expire`，讓 Z3 副簽它們。
