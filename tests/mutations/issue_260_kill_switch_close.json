@@ -1,0 +1,89 @@
+{
+ "tests": "tests/test_issue_260_kill_switch_close.py",
+ "mutations": [
+  {
+   "name": "run start checkpoints the kill switch as ABORTED, with no end pending (#260)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            initial,\n            thread_id=run_id,\n            durability=\"sync\",\n            stop_after_node=stop_after_node,\n            kill_check=ledger.read_kill_switch,\n            on_checkpoint=ledger.write_snapshot,\n            on_kill=_on_kill(ledger) if countersigner is not None else None,",
+   "new": "            initial,\n            thread_id=run_id,\n            durability=\"sync\",\n            stop_after_node=stop_after_node,\n            kill_check=ledger.read_kill_switch,\n            on_checkpoint=ledger.write_snapshot,\n            on_kill=None,",
+   "k": "run_start_checkpoints"
+  },
+  {
+   "name": "run resume checkpoints the kill switch as ABORTED, with no end pending (#260)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            command,\n            thread_id=run_id,\n            durability=\"sync\",\n            stop_after_node=stop_after_node,\n            kill_check=ledger.read_kill_switch,\n            on_checkpoint=ledger.write_snapshot,\n            on_kill=_on_kill(ledger) if countersigner is not None else None,",
+   "new": "            command,\n            thread_id=run_id,\n            durability=\"sync\",\n            stop_after_node=stop_after_node,\n            kill_check=ledger.read_kill_switch,\n            on_checkpoint=ledger.write_snapshot,\n            on_kill=None,",
+   "k": "ended_by_a_resume_after_the_process_died"
+  },
+  {
+   "name": "the kill switch's end is not pending (#260)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        return state.model_copy(update={\"pending_close\": _pending_close(ledger, \"ABORTED\", reason), \"current_node\": None,",
+   "new": "        return state.model_copy(update={\"status\": \"ABORTED\", \"abort_reason\": reason, \"current_node\": None,",
+   "k": "ended_by_a_resume_after_the_process_died"
+  },
+  {
+   "name": "lgapi ignores on_kill (#260)",
+   "file": "src/vibecheck/graph/lgapi.py",
+   "old": "                        state = on_kill(state, reason) if on_kill is not None else state.model_copy(",
+   "new": "                        state = state.model_copy(",
+   "k": "ended_by_a_resume_after_the_process_died"
+  },
+  {
+   "name": "a run left terminal with its log running is not resumed (#260)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if snap.status in TERMINAL_STATUSES and (countersigner is None or ledger.audit_status() in TERMINAL_STATUSES):",
+   "new": "    if snap.status in TERMINAL_STATUSES:",
+   "k": "left_aborted_with_its_log_running"
+  },
+  {
+   "name": "a run left terminal is resumed without a countersigner (#260)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if snap.status in TERMINAL_STATUSES and (countersigner is None or ledger.audit_status() in TERMINAL_STATUSES):",
+   "new": "    if snap.status in TERMINAL_STATUSES and ledger.audit_status() in TERMINAL_STATUSES:",
+   "k": "left_aborted_with_its_log_running"
+  },
+  {
+   "name": "a run whose log has ended is resumed again (#260)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    if snap.status in TERMINAL_STATUSES and (countersigner is None or ledger.audit_status() in TERMINAL_STATUSES):",
+   "new": "    if snap.status in TERMINAL_STATUSES and countersigner is None:",
+   "k": "whose_log_has_ended"
+  },
+  {
+   "name": "the end derived for a run left terminal is not checkpointed before Z3 is asked (#260)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            snap = _checkpoint_again(ledger, cp, snap.model_copy(update={\n                \"pending_close\": _pending_close(ledger, snap.status, snap.abort_reason), \"updated_at\": _now_iso()}))",
+   "new": "            snap = snap.model_copy(update={\n                \"pending_close\": _pending_close(ledger, snap.status, snap.abort_reason), \"updated_at\": _now_iso()})",
+   "k": "checkpointed_before_z3_is_asked"
+  },
+  {
+   "name": "the kill switch seen by the graph writes no kill_switch line (#260)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        ledger.append_audit(\"run_aborted\", f\"{ledger.run_id}:aborted\", {\"reason\": reason, \"signer\": signer},",
+   "new": "        (lambda *a, **k: None)(\"run_aborted\", f\"{ledger.run_id}:aborted\", {\"reason\": reason, \"signer\": signer},",
+   "k": "ended_by_a_resume_after_the_process_died"
+  },
+  {
+   "name": "the kill switch line is written with another key than run abort's (#260)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        ledger.append_audit(\"run_aborted\", f\"{ledger.run_id}:aborted\", {\"reason\": reason, \"signer\": signer},",
+   "new": "        ledger.append_audit(\"run_aborted\", f\"{ledger.run_id}:killed\", {\"reason\": reason, \"signer\": signer},",
+   "k": "not_written_twice"
+  },
+  {
+   "name": "run abort does not say how a run left terminal is ended (#260)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            message=f\"cannot abort run {run_id!r} in terminal status {snap.status}{unended}\",",
+   "new": "            message=f\"cannot abort run {run_id!r} in terminal status {snap.status}\",",
+   "k": "left_aborted_with_its_log_running"
+  },
+  {
+   "name": "run resume does not say how a run left terminal is ended (#260)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            message=f\"cannot resume run {run_id!r} in terminal status {snap.status}{unended}\",",
+   "new": "            message=f\"cannot resume run {run_id!r} in terminal status {snap.status}\",",
+   "k": "left_aborted_with_its_log_running"
+  }
+ ]
+}

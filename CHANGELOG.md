@@ -4,6 +4,23 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：圖看到 kill switch 時也走待收尾，程序死掉後能以 `run resume` 補上（2026-12-20，#260）
+
+- **問題**：圖在節點邊界看到 kill switch 時（`lgapi`），把 checkpoint 直接寫成 `ABORTED`、沒有 `pending_close`，再由 `_close_run` 寫入狀態變更與 `run_end` 錨點。程序在兩者之間死掉時，checkpoint 是終止狀態，稽核紀錄卻停在 `RUNNING`，連 `kill_switch` 行都沒有；`run resume` 與 `run abort` 都回結束碼 7，沒有指令能補上收尾（`E-AUDIT-TAIL`、`E-RUN-STATUS`）。收尾時間每次重算，Z3 簽過的請求重送時也不是同一個請求。
+- **修正**：
+  - `graph/lgapi.py`：`invoke` 新增可選的 `on_kill`，算出 kill switch 中止時的狀態；不給時行為不變。
+  - `graph/runner.py`：
+    - `_on_kill`：有副簽器的 `run start`／`run resume` 傳入，寫入 `pending_close`（`ABORTED`、原因、時間），run 維持原狀態；以 `run abort` 相同的 key 補寫 `kill_switch` 行；
+    - `RunLedger.read_kill_switch_record()`：kill switch 的原因與簽署人；
+    - `resume_run`：checkpoint 已終止、稽核紀錄未終止且帶副簽器時，先把推出的 `pending_close` 寫進 checkpoint，再只補收尾；
+    - `resume_run`／`abort_run`：這種 run 的結束碼 7 訊息提示以 `run resume` 帶副簽器補收尾。
+- **測試**：
+  - 新增 `tests/test_issue_260_kill_switch_close.py`（7 個）：依 Issue 重現的 resume 路徑、`run start` 路徑、Z3 簽了才死的重送、`run abort` 寫過的 `kill_switch` 行不重複、舊版留下的終止狀態、推出的收尾先寫進 checkpoint，以及對照（稽核紀錄已終止的 run 仍是結束碼 7）。
+  - 先失敗：在 `main` 的 `a25645c` 上 5 個失敗、2 個對照通過；修正後 7 個全部通過。
+  - `tests/test_graph_ended_run.py::test_a_run_the_kill_switch_ends_is_at_no_node`：kill switch 的 checkpoint 改為 `RUNNING`，`pending_close` 為 `ABORTED`。
+  - 新增突變清單 `tests/mutations/issue_260_kill_switch_close.json`（12 項）。
+- **文件**：08 §3「圖看到 kill switch 時也是待收尾」。
+
 ## 資安：採信稽核紀錄前先驗證，checkpoint 必須是本 run 的（2026-12-20，#262）
 
 - **問題**：執行期採信稽核紀錄之前不驗它的完整性。`node_b_g1` 用 `_decided_in_log`（#261）判斷 checkpoint 說的 G1 核准是否在稽核紀錄中，但只逐行讀 JSON，不驗 hash chain，也不驗錨點的 Z3 副署。能寫 state 目錄的人可以：

@@ -124,14 +124,16 @@ def test_a_run_the_kill_switch_ends_is_at_no_node(tmp_path):
     record_hash, checkpoint_hash, count = record_and_last_checkpoint(tmp_path)
     # run_init, the kill, and the closed run that _close_run writes with the run_end anchor (#258: every run has it)
     assert (record_hash == checkpoint_hash, count) == (True, 3)
-    # the kill's own checkpoint is at no node already, before the close (lgapi)
+    # the kill's own checkpoint is at no node already, before the close (lgapi); its end is pending, with the run still
+    # RUNNING until the status change is written with the run_end anchor (#260)
     other = tmp_path / "killed"
     other.mkdir()
     start_214(other, **LANE_A, stop_after_node="run_init")
     open_run_ledger(other, RUN).write_kill_switch("operator stop", "alice")
     with pytest.raises(Killed):
         resume_214(other, countersigner=AtRunEnd(DiesBeforeAsking(), countersigner(other)))
-    assert (last_state(other)["status"], last_state(other)["current_node"]) == ("ABORTED", None)
+    assert (last_state(other)["status"], last_state(other)["current_node"]) == ("RUNNING", None)
+    assert (last_state(other)["pending_close"] or {}).get("status") == "ABORTED"
 
 
 def test_the_record_of_an_ended_run_is_the_one_its_last_checkpoint_hashed(tmp_path):
