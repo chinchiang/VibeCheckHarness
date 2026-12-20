@@ -133,6 +133,19 @@ class AuditWriter:
         self._path, self._run_id, self._engagement_id, self._data_class = path, run_id, engagement_id, data_class
         self._lock_path, self._lock_timeout = path.with_suffix(".lock"), lock_timeout
 
+    @property
+    def path(self) -> Path:
+        """The log this writer appends to."""
+        return self._path
+
+    @property
+    def run_id(self) -> str:
+        return self._run_id
+
+    @property
+    def engagement_id(self) -> str:
+        return self._engagement_id
+
     def append(self, event_type: str, *, ts: str, actor: dict[str, str], node: str, zone: str, idempotency_key: str,
                payload: dict[str, Any], payload_refs: Sequence[str] = (),
                signer_key: Ed25519PrivateKey | None = None) -> dict[str, Any]:

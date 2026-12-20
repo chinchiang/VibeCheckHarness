@@ -17,6 +17,8 @@ from typing import Any
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from .audit import AnchorCountersigner, AuditWriter, PendingEvent
+from .audit.trust import verified_tail
+from .errors import IntegrityError
 from .keys import crypto, jsonstrict, yamlstrict
 from .keys.canonical import signing_payload
 from .keys.registry import by_fingerprint, parse_dt, registry_problems, signature_ok, test_only_private_name
@@ -481,7 +483,15 @@ def expire_resumable_run(
                            {"from_status": prev_status, "engagement_not_after": not_after_raw, "reason": reason}),
               PendingEvent("run_status_changed", at, controller, "START", "Z1", f"{rid}:START:run_status_changed:expired",
                            {"from": prev_status, "to": "COMPLETED_WITH_GAPS", "reason": reason})]
-    anchor = writer.anchor_after(ending, ts=at, node="START", zone="Z1", reason="run_end", countersigner=countersigner)
+    # the log is verified before Z3 countersigns its run_end, and Z3 is asked about the log that was verified (#281, #277)
+    try:
+        tail = verified_tail(writer.path, run_id=writer.run_id, engagement_id=writer.engagement_id,
+                             registry=_load_yaml_config(root, cfg_dir, "key-registry.yaml"),
+                             toolkit=_load_yaml_config(root, cfg_dir, "toolkit.yaml"), allow_test_keys=allow_test_keys)
+        anchor = writer.anchor_after(ending, ts=at, node="START", zone="Z1", reason="run_end", countersigner=countersigner,
+                                     verified_tail=tail)
+    except IntegrityError as exc:
+        raise OpsError(f"{exc}; nothing is written", exit_code=8) from exc
     anchors = record.setdefault("audit_anchors", [])
     if anchor not in anchors:
         anchors.append(anchor)

@@ -108,7 +108,7 @@ def test_a_checkpoint_of_another_run_writes_nothing_into_its_log(tmp_path):
 def test_the_g1_decision_is_taken_from_the_bytes_that_were_verified(tmp_path, monkeypatch):
     """The log is read once: one that verifies, swapped for one with a forged approval right after it was verified, does
     not pass the gate (a time of check / time of use window between the verification and the decision)."""
-    from vibecheck.graph import runner
+    from vibecheck.audit import trust     # where the log is verified (#281: shared with run expire and W5)
 
     graph = stopped_at_g1(tmp_path)
     log = graph.run_dir / "audit.jsonl"
@@ -118,14 +118,14 @@ def test_the_g1_decision_is_taken_from_the_bytes_that_were_verified(tmp_path, mo
     forged = log.read_bytes()
     log.write_bytes(clean)
     forge_last_checkpoint(graph, lambda state: approved_g1(state, "GR-G1-forged"))
-    verify = runner.verify_audit_log
+    verify = trust.verify_audit_log
 
     def swapped_after(path, **arguments):
         result = verify(path, **arguments)
         log.write_bytes(forged)                                     # the log a decision would be read from now
         return result
 
-    monkeypatch.setattr(runner, "verify_audit_log", swapped_after)
+    monkeypatch.setattr(trust, "verify_audit_log", swapped_after)
     result = graph.resume(EVENING_G1, checkpointer=plain_store(graph))
     assert outcome(result)[2] == 8 and "GR-G1-forged" in result.message
     assert "G0b" not in [gate for gate, _ in graph.gates()]

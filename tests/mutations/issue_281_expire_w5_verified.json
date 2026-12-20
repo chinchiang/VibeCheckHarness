@@ -1,0 +1,54 @@
+{
+ "tests": "tests/test_issue_281_expire_w5_verified.py",
+ "mutations": [
+  {
+   "name": "run expire does not verify the log before Z3 countersigns its run_end (#281)",
+   "file": "src/vibecheck/ops.py",
+   "old": "        tail = verified_tail(writer.path, run_id=writer.run_id, engagement_id=writer.engagement_id,\n                             registry=_load_yaml_config(root, cfg_dir, \"key-registry.yaml\"),\n                             toolkit=_load_yaml_config(root, cfg_dir, \"toolkit.yaml\"), allow_test_keys=allow_test_keys)\n        anchor = writer.anchor_after(ending, ts=at, node=\"START\", zone=\"Z1\", reason=\"run_end\", countersigner=countersigner,\n                                     verified_tail=tail)",
+   "new": "        anchor = writer.anchor_after(ending, ts=at, node=\"START\", zone=\"Z1\", reason=\"run_end\", countersigner=countersigner)",
+   "k": "run_expire and not as_before"
+  },
+  {
+   "name": "run expire does not give anchor_after the tail it verified (#281)",
+   "file": "src/vibecheck/ops.py",
+   "old": "countersigner=countersigner,\n                                     verified_tail=tail)",
+   "new": "countersigner=countersigner)",
+   "k": "run_expire_does_not_send"
+  },
+  {
+   "name": "run expire does not turn IntegrityError into exit 8 (#281)",
+   "file": "src/vibecheck/ops.py",
+   "old": "    except IntegrityError as exc:\n        raise OpsError(f\"{exc}; nothing is written\", exit_code=8) from exc",
+   "new": "    except ImportError as exc:\n        raise OpsError(f\"{exc}; nothing is written\", exit_code=8) from exc",
+   "k": "run_expire_does_not_have or run_expire_with"
+  },
+  {
+   "name": "W5 does not verify the log before Z3 countersigns its run_end (#281)",
+   "file": "src/vibecheck/runs/w5.py",
+   "old": "    tail = verified_tail(writer.path, run_id=writer.run_id, engagement_id=writer.engagement_id,\n                         registry=yamlstrict.load((config / \"key-registry.yaml\").read_text(encoding=\"utf-8\")),\n                         toolkit=yamlstrict.load((config / \"toolkit.yaml\").read_text(encoding=\"utf-8\")),\n                         allow_test_keys=allow_test_keys)\n",
+   "new": "    tail = None\n",
+   "k": "run_whitebox_does_not_have"
+  },
+  {
+   "name": "W5 does not give anchor_after the tail it verified (#281)",
+   "file": "src/vibecheck/runs/w5.py",
+   "old": "countersigner=countersigner, verified_tail=tail))",
+   "new": "countersigner=countersigner))",
+   "k": "run_whitebox_does_not_send"
+  },
+  {
+   "name": "run whitebox does not pass allow_test_keys to W5 (#281)",
+   "file": "src/vibecheck/runs/whitebox.py",
+   "old": "        unclustered_results=unclustered, allow_test_keys=allow_test_keys,\n    )",
+   "new": "        unclustered_results=unclustered,\n    )",
+   "k": "whitebox_run_whose_log_verifies"
+  },
+  {
+   "name": "the CLI run whitebox does not catch IntegrityError (#281)",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        except IntegrityError as exc:       # the log does not verify: W5 does not send its run_end (#281)",
+   "new": "        except ImportError as exc:",
+   "k": "run_whitebox_does_not_have"
+  }
+ ]
+}

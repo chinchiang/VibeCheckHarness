@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 
 from ..audit.countersign import AnchorCountersigner, AnchorRejected, sha256_text
-from ..audit.verify import verify_audit_log
+from ..audit.trust import untrusted_registry, verified_bytes, verified_tail
 from ..audit.writer import AnchorInFlight, AuditConflict, AuditUnavailable, AuditWriter, PendingEvent
 from ..errors import IntegrityError, PolicyDenied, SignatureInvalid, Z3Unavailable
 from ..gates.writer import Approver, G0bEnding, decide_g0b, decide_g1, end_run_after_g0b, open_gate, verify_g0a
@@ -27,9 +27,7 @@ from ..keys.registry import (
     REQUIRED_AUTOMATION,
     by_fingerprint,
     parse_dt,
-    registry_problems,
     signature_ok,
-    test_only_keys,
     test_only_private_name,
 )
 from ..models import RecordInvalid, validate_record
@@ -500,40 +498,9 @@ def _verified_log(ledger: RunLedger, registry: dict[str, Any], toolkit: dict[str
     LG-05). The registry is trusted as G0a trusts it (its root pin and signature, version and location against the
     toolkit; no TEST ONLY key unless allowed): a registry nobody verified would let any key countersign. The events are
     those of the bytes that were verified, read once: the file is not read again after it was verified."""
-    data = _verified_bytes(ledger, registry, toolkit, allow_test_keys=allow_test_keys)
+    data = verified_bytes(ledger.audit_path, run_id=ledger.run_id, engagement_id=ledger.engagement_id,
+                          registry=registry, toolkit=toolkit, allow_test_keys=allow_test_keys)
     return [json.loads(line) for line in data.decode("utf-8").split("\n") if line.strip()]
-
-
-def _untrusted_registry(run_id: str, registry: dict[str, Any], toolkit: dict[str, Any], *, allow_test_keys: bool) -> None:
-    """IntegrityError when the key registry is not trusted as G0a trusts it (#262): its root pin and signature, version
-    and location against the toolkit, and no TEST ONLY key unless allowed."""
-    untrusted = registry_problems(registry, toolkit) + (
-        [] if allow_test_keys else [f"test_only_key:{name}" for name in test_only_keys(registry)])
-    if untrusted:
-        raise IntegrityError(f"run {run_id}: the key registry cannot be trusted ({', '.join(untrusted)}), and nothing "
-                             "is taken from the audit log or sent to Z3")
-
-
-def _verified_bytes(ledger: RunLedger, registry: dict[str, Any], toolkit: dict[str, Any], *,
-                    allow_test_keys: bool) -> bytes:
-    """The bytes of the run's audit log, read once and verified (_verified_log, #262)."""
-    _untrusted_registry(ledger.run_id, registry, toolkit, allow_test_keys=allow_test_keys)
-    try:
-        data = ledger.audit_path.read_bytes()
-    except OSError as exc:
-        raise IntegrityError(f"run {ledger.run_id}: the audit log cannot be read: {exc}") from exc
-    result = verify_audit_log(ledger.audit_path, registry=registry, data=data,
-                              run_record={"run_id": ledger.run_id, "engagement_id": ledger.engagement_id})
-    if not result.ok:
-        raise IntegrityError(f"run {ledger.run_id}: the audit log does not verify, and nothing is taken from it or "
-                             "sent to Z3: " + "; ".join(result.problems[:3]))
-    return data
-
-
-def _tail_of(run_id: str, data: bytes) -> str:
-    """The hash the next line of a log of these bytes chains to, as the audit writer computes it (AuditWriter._tail)."""
-    text = data.decode("utf-8")
-    return sha256_text(text[:-1].split("\n")[-1].rstrip("\r")) if text else sha256_text(run_id)
 
 
 def _decided_in_log(events: list[dict[str, Any]], ref: dict[str, Any]) -> bool:
@@ -660,12 +627,13 @@ class _LogTrust:
         """IntegrityError unless the registry and the toolkit can be read and the registry is trusted: what `run abort`
         knows before it writes its kill switch."""
         registry, toolkit = self._loaded(run_id)
-        _untrusted_registry(run_id, registry, toolkit, allow_test_keys=self.allow_test_keys)
+        untrusted_registry(run_id, registry, toolkit, allow_test_keys=self.allow_test_keys)
 
     def verify(self, ledger: RunLedger) -> str:
         """Verify the log (_verified_log), and return the hash it ends with: the anchor is written only over that log."""
         registry, toolkit = self._loaded(ledger.run_id)
-        return _tail_of(ledger.run_id, _verified_bytes(ledger, registry, toolkit, allow_test_keys=self.allow_test_keys))
+        return verified_tail(ledger.audit_path, run_id=ledger.run_id, engagement_id=ledger.engagement_id,
+                             registry=registry, toolkit=toolkit, allow_test_keys=self.allow_test_keys)
 
 
 def _close_run(

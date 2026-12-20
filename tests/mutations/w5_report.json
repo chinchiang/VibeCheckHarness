@@ -25,7 +25,7 @@
   {
    "name": "W5 does not anchor run_end",
    "file": "src/vibecheck/runs/w5.py",
-   "old": "    note_anchor(record, writer.anchor_after(events, ts=at, node=\"END\", zone=\"Z1\", reason=\"run_end\",\n                                            countersigner=countersigner))\n",
+   "old": "    note_anchor(record, writer.anchor_after(events, ts=at, node=\"END\", zone=\"Z1\", reason=\"run_end\",\n                                            countersigner=countersigner, verified_tail=tail))\n",
    "new": "    [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in events]\n",
    "k": "pass_validator"
   },

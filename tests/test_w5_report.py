@@ -62,7 +62,7 @@ def w5_run(tmp_path):
         run.root, run.writer, run.record,
         report_id="RPT-2026-10-21-001", at=W5_AT, countersigner=run.z3(),
         clusters=clusters, verdicts=verdicts, gate_records=[g0a_rec, g1_rec],
-        audit_log_ref=audit_rel, inventory=inventory, invariants=invariants,
+        audit_log_ref=audit_rel, inventory=inventory, invariants=invariants, allow_test_keys=True,
     )
     (run.examples / "report-manifest.example.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
