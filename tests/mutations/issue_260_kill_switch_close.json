@@ -69,7 +69,7 @@
    "file": "src/vibecheck/graph/runner.py",
    "old": "        ledger.append_audit(\"run_aborted\", f\"{ledger.run_id}:aborted\", {\"reason\": reason, \"signer\": signer},",
    "new": "        ledger.append_audit(\"run_aborted\", f\"{ledger.run_id}:killed\", {\"reason\": reason, \"signer\": signer},",
-   "k": "not_written_twice"
+   "k": "ended_by_a_resume_after_the_process_died"
   },
   {
    "name": "run abort does not say how a run left terminal is ended (#260)",

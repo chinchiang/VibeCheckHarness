@@ -60,6 +60,9 @@ def test_a_run_the_kill_switch_stopped_is_ended_by_a_resume_after_the_process_di
     pending = state.get("pending_close") or {}
     assert (state["status"], pending.get("status"), pending.get("reason")) == ("RUNNING", "ABORTED", "operator stop")
     assert changes(tmp_path) == [] and kill_switches(tmp_path) == 1
+    # the key `run abort` writes the line with (08 section 3): one line for the abort, whoever writes it
+    assert [e["idempotency_key"] for e in events(tmp_path) if e["event_type"] == "kill_switch"] == [
+        f"{RUN}:abort_handler:aborted"]
 
     resumed = resume(tmp_path, countersigner=z3(tmp_path))
     assert (resumed.ok, resumed.status, resumed.exit_code) == (True, "ABORTED", 0)
