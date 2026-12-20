@@ -1,0 +1,33 @@
+{
+ "tests": "tests/test_issue_273_same_second_close.py",
+ "mutations": [
+  {
+   "name": "the end of a run takes the machine's clock (#273)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            \"ts\": _not_before_the_log(ledger, _now_iso())}",
+   "new": "            \"ts\": _now_iso()}",
+   "k": "g0b_verified_in_the_second"
+  },
+  {
+   "name": "an end later than the log's last line is taken back (#273)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "return last if last_dt is not None and at_dt is not None and last_dt > at_dt else at",
+   "new": "return last if last_dt is not None else at",
+   "k": "ends_at_the_clock"
+  },
+  {
+   "name": "run_aborted takes the machine's clock (#273)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "                                ts=_not_before_the_log(ledger, _now_iso()))     # after the line before it (#273)",
+   "new": "                                ts=_now_iso())",
+   "k": "aborted_in_the_second"
+  },
+  {
+   "name": "the resume that ends a suspended run takes the machine's clock (#273)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "resume = {\"signer\": resumer.signer_id, \"ts\": _not_before_the_log(ledger, _now_iso()), \"turn\": turn}",
+   "new": "resume = {\"signer\": resumer.signer_id, \"ts\": _now_iso(), \"turn\": turn}",
+   "k": "aborted_in_the_second"
+  }
+ ]
+}

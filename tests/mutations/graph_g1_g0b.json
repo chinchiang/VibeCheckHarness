@@ -67,7 +67,7 @@
   {
    "name": "failed G0a does not end the run",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "            return state.model_copy(update={\"pending_close\": _pending_close(\"ABORTED\", f\"G0a VERIFY_FAILED: {why}\")})\n",
+   "old": "            return state.model_copy(update={\"pending_close\": _pending_close(ledger, \"ABORTED\", f\"G0a VERIFY_FAILED: {why}\")})\n",
    "new": "            return state\n",
    "k": "g0a_that_does_not_verify"
   },

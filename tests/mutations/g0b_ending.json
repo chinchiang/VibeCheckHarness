@@ -60,8 +60,8 @@
   {
    "name": "the end of the run G0b aborted is before its decision (review of #267: E-AUDIT-TS)",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "            pending[\"ts\"] = _not_before_the_log(ledger, pending[\"ts\"])\n",
-   "new": "            pass\n",
+   "old": "            pending = _pending_close(ledger, \"ABORTED\", f\"G0b VERIFY_FAILED: {endings[0].reason}\")\n",
+   "new": "            pending = {**_pending_close(ledger, \"ABORTED\", f\"G0b VERIFY_FAILED: {endings[0].reason}\"), \"ts\": _now_iso()}\n",
    "k": "within_the_second"
   },
   {
