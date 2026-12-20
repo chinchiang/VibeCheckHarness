@@ -1,0 +1,40 @@
+{
+ "tests": "tests/test_issue_279_checkpoint_swapped.py",
+ "mutations": [
+  {
+   "name": "_log_not_written does not catch another run's checkpoint (#279)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    except IntegrityError as error:     # the checkpoint is another run's now (#279): nothing more is read or written\n        return RunOperationResult(ok=False, run_id=run_id, status=\"FAILED\", exit_code=8,\n                                  message=f\"run {run_id}: the audit log was not written: {exc}; {error}\")",
+   "new": "    except ImportError as error:\n        return RunOperationResult(ok=False, run_id=run_id, status=\"FAILED\", exit_code=8,\n                                  message=f\"run {run_id}: the audit log was not written: {exc}; {error}\")",
+   "k": "log_not_written"
+  },
+  {
+   "name": "run start does not catch another run's checkpoint when Z3 refuses (#279)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        try:\n            reached = _state_of_run(ledger, cp)\n        except IntegrityError as error:     # another run's checkpoint is not suspended, nor its log written (#279)\n            return RunOperationResult(ok=False, run_id=run_id, status=\"FAILED\", exit_code=8, message=str(error))\n        suspended = _suspend_on_rejected_anchor(ledger, cp, reached or initial, exc, at)",
+   "new": "        reached = _state_of_run(ledger, cp)\n        suspended = _suspend_on_rejected_anchor(ledger, cp, reached or initial, exc, at)",
+   "k": "run_start_refused"
+  },
+  {
+   "name": "run resume does not catch another run's checkpoint when Z3 refuses (#279)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "        try:\n            reached = _state_of_run(ledger, cp)\n        except IntegrityError as error:     # another run's checkpoint is not suspended, nor its log written (#279)\n            return RunOperationResult(ok=False, run_id=run_id, status=\"FAILED\", exit_code=8, message=str(error))\n        suspended = _suspend_on_rejected_anchor(ledger, cp, reached or snap, exc, at)",
+   "new": "        reached = _state_of_run(ledger, cp)\n        suspended = _suspend_on_rejected_anchor(ledger, cp, reached or snap, exc, at)",
+   "k": "run_resume_refused"
+  },
+  {
+   "name": "run start suspends from its initial state when the checkpoint is another run's (#279)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            reached = _state_of_run(ledger, cp)\n        except IntegrityError as error:     # another run's checkpoint is not suspended, nor its log written (#279)\n            return RunOperationResult(ok=False, run_id=run_id, status=\"FAILED\", exit_code=8, message=str(error))\n        suspended = _suspend_on_rejected_anchor(ledger, cp, reached or initial, exc, at)",
+   "new": "            reached = _state_of_run(ledger, cp)\n        except IntegrityError as error:     # another run's checkpoint is not suspended, nor its log written (#279)\n            reached = None\n        suspended = _suspend_on_rejected_anchor(ledger, cp, reached or initial, exc, at)",
+   "k": "run_start_refused"
+  },
+  {
+   "name": "run resume suspends from its snapshot when the checkpoint is another run's (#279)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "            reached = _state_of_run(ledger, cp)\n        except IntegrityError as error:     # another run's checkpoint is not suspended, nor its log written (#279)\n            return RunOperationResult(ok=False, run_id=run_id, status=\"FAILED\", exit_code=8, message=str(error))\n        suspended = _suspend_on_rejected_anchor(ledger, cp, reached or snap, exc, at)",
+   "new": "            reached = _state_of_run(ledger, cp)\n        except IntegrityError as error:     # another run's checkpoint is not suspended, nor its log written (#279)\n            reached = None\n        suspended = _suspend_on_rejected_anchor(ledger, cp, reached or snap, exc, at)",
+   "k": "run_resume_refused"
+  }
+ ]
+}
