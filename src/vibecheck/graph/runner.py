@@ -553,11 +553,14 @@ class _Resumer:
     key: Any
 
 
-def _pending_close(status: str, reason: str | None, artifact_sha256: str | None = None) -> dict[str, Any]:
+def _pending_close(ledger: RunLedger, status: str, reason: str | None,
+                   artifact_sha256: str | None = None) -> dict[str, Any]:
     """RunState.pending_close: the terminal status a run gets with its run_end anchor. `ts` is fixed here, before the
     countersigner is asked, so that a request that is sent again is the same request (08 section 11.19: Z3 answers a
-    repeated request with the number it gave; another request at that seq is a counter_regression)."""
-    return {"status": status, "reason": reason, "artifact_sha256": artifact_sha256, "ts": _now_iso()}
+    repeated request with the number it gave; another request at that seq is a counter_regression). It is not earlier
+    than the log's last line (E-AUDIT-TS): G0b is a second after G1 when both fall within the same second (#267, #273)."""
+    return {"status": status, "reason": reason, "artifact_sha256": artifact_sha256,
+            "ts": _not_before_the_log(ledger, _now_iso())}
 
 
 def _close_run(
@@ -578,7 +581,7 @@ def _close_run(
         return state, None      # the end of the run is in its log already: there is nothing to write
     if pending is None and state.status in TERMINAL_STATUSES:
         # a terminal status a node or the kill switch gave the run inside the graph: its status change is not written yet
-        pending = _pending_close(state.status, state.abort_reason)
+        pending = _pending_close(ledger, state.status, state.abort_reason)
     if countersigner is None or pending is None:
         return state, None
     events: list[PendingEvent] = []
@@ -590,7 +593,7 @@ def _close_run(
         turn = sum(1 for e in ledger.read_audit_events() if e.get("event_type") == "run_resume") + 1
         resume = pending.get("resume") if isinstance(pending.get("resume"), dict) else None
         if resume is None or resume.get("signer") != resumer.signer_id or resume.get("turn") != turn:
-            resume = {"signer": resumer.signer_id, "ts": _now_iso(), "turn": turn}
+            resume = {"signer": resumer.signer_id, "ts": _not_before_the_log(ledger, _now_iso()), "turn": turn}
             pending = {**pending, "resume": resume}
             state = _checkpoint_again(ledger, cp, state.model_copy(update={"pending_close": pending}))
         events.append(PendingEvent("run_resume", resume["ts"], {"kind": "human", "id": resumer.signer_id}, "END", "Z1",
@@ -878,7 +881,7 @@ def build_m1_graph(
         if gate_record["outcome"] != "VERIFIED":
             # 02 section 1.4: the run is ABORTED; the status change and the run_end anchor are _close_run's
             why = "; ".join(str(r["reason"]) for r in gate_record["verification"]["signer_results"] if r.get("reason"))
-            return state.model_copy(update={"pending_close": _pending_close("ABORTED", f"G0a VERIFY_FAILED: {why}")})
+            return state.model_copy(update={"pending_close": _pending_close(ledger, "ABORTED", f"G0a VERIFY_FAILED: {why}")})
         return state.model_copy(update={"engagement_hash": gate_record["artifact"]["sha256"]})
 
     def node_b_g1(state: RunState, resume_val: Any) -> RunState:
@@ -909,7 +912,7 @@ def build_m1_graph(
             b_root, ledger.writer, record, invariants=str(approval["invariants"]), approvers=list(approval["approvers"]),
             gate_record_id=gid, opened_at=opened, at=decided, countersigner=b_z3, allow_test_keys=allow_test_keys))
         if gate_record["outcome"] != "APPROVED":
-            return state.model_copy(update={"pending_close": _pending_close("ABORTED", f"G1 {gate_record['outcome']}")})
+            return state.model_copy(update={"pending_close": _pending_close(ledger, "ABORTED", f"G1 {gate_record['outcome']}")})
         return state
 
     def node_b_g0b(state: RunState, _resume: Any) -> RunState:
@@ -936,9 +939,7 @@ def build_m1_graph(
         if not endings:
             return state                                    # RUNNING: the run goes on
         if endings[0].status == "ABORTED":                  # 02 section 1.4: as for G0a, the run is closed by _close_run
-            pending = _pending_close("ABORTED", f"G0b VERIFY_FAILED: {endings[0].reason}")
-            # the end follows the decision (E-AUDIT-TS), which is a second after G1 when both fall within the same second
-            pending["ts"] = _not_before_the_log(ledger, pending["ts"])
+            pending = _pending_close(ledger, "ABORTED", f"G0b VERIFY_FAILED: {endings[0].reason}")
             return state.model_copy(update={"pending_close": pending})
         return state.model_copy(update={"status": "SUSPENDED", "abort_reason": endings[0].reason})
 
@@ -999,7 +1000,7 @@ def build_m1_graph(
         audit_ids = list(state.audit_event_ids)
         if defer_close:
             return state.model_copy(update={
-                "pending_close": state.pending_close or _pending_close("COMPLETED", None, artifact_hash),
+                "pending_close": state.pending_close or _pending_close(ledger, "COMPLETED", None, artifact_hash),
                 "executed_side_effects": effects, "final_artifact_hash": artifact_hash, "updated_at": _now_iso()})
         ev_key = f"{state.run_id}:m1_finish"
         ledger.append_audit("run_completed", ev_key, {"from": ledger.audit_status(), "final_artifact_hash": artifact_hash})
@@ -1328,9 +1329,10 @@ def abort_run(
         # the kill switch and its event are written at once, whatever Z3 does; the status change to ABORTED is written
         # with the run_end anchor (_close_run). Until then the run keeps its status, with ABORTED pending
         with cp.run_lock(run_id):
-            ledger.append_audit("run_aborted", f"{run_id}:aborted", {"reason": reason, "signer": signer_id})
+            ledger.append_audit("run_aborted", f"{run_id}:aborted", {"reason": reason, "signer": signer_id},
+                                ts=_not_before_the_log(ledger, _now_iso()))     # after the line before it (#273)
         waiting = _checkpoint_again(ledger, cp, snap.model_copy(
-            update={"pending_close": _pending_close("ABORTED", reason), "updated_at": _now_iso()}))
+            update={"pending_close": _pending_close(ledger, "ABORTED", reason), "updated_at": _now_iso()}))
         try:
             updated, rejected = _close_run(ledger, cp, waiting, countersigner, _resumer_of(waiting, signer_id, signer_key_path))
         except PolicyDenied as exc:

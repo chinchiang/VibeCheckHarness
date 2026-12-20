@@ -11,8 +11,8 @@
   {
    "name": "#214 run_end order: m1_finish makes the run COMPLETED before its anchor",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "\"pending_close\": state.pending_close or _pending_close(\"COMPLETED\", None, artifact_hash),",
-   "new": "\"status\": \"COMPLETED\", \"pending_close\": state.pending_close or _pending_close(\"COMPLETED\", None, artifact_hash),",
+   "old": "\"pending_close\": state.pending_close or _pending_close(ledger, \"COMPLETED\", None, artifact_hash),",
+   "new": "\"status\": \"COMPLETED\", \"pending_close\": state.pending_close or _pending_close(ledger, \"COMPLETED\", None, artifact_hash),",
    "k": "test_"
   },
   {
@@ -81,8 +81,8 @@
   {
    "name": "#214 run_end order: the abort's status change is not held back for the anchor",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "            update={\"pending_close\": _pending_close(\"ABORTED\", reason), \"updated_at\": _now_iso()}))\n",
-   "new": "            update={\"pending_close\": _pending_close(\"ABORTED\", reason), \"updated_at\": _now_iso()}))\n        ledger.write_events([ledger.status_change(\"ABORTED\", ts=_now_iso(), name=\"early\")])\n",
+   "old": "            update={\"pending_close\": _pending_close(ledger, \"ABORTED\", reason), \"updated_at\": _now_iso()}))\n",
+   "new": "            update={\"pending_close\": _pending_close(ledger, \"ABORTED\", reason), \"updated_at\": _now_iso()}))\n        ledger.write_events([ledger.status_change(\"ABORTED\", ts=_now_iso(), name=\"early\")])\n",
    "k": "test_"
   },
   {

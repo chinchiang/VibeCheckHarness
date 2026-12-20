@@ -4,6 +4,25 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：run 的收尾不早於稽核紀錄的最後一行（2026-12-20，#273）
+
+- **問題**：G1 與 G0b 落在同一秒時，G0b 記為 G1 加 1 秒（`E-GATE-ORDER`）。
+  - G0b `VERIFIED` 後，`node_m1_finish` 以機器時鐘固定收尾時間，`run_status_changed COMPLETED` 與 `run_end` 錨點比它們之前的 G0b 決定早 1 秒（`E-AUDIT-TS`、`E-AUDIT-ANCHOR-GAP`）。
+  - 只有 G0b `ABORTED` 的收尾校正過（#267）。
+  - 同一類：G0b `SUSPENDED` 後、同一秒內的 `run abort`，`run_aborted` 行與收尾時補的 resume 也取機器時鐘。
+- **修正**（`graph/runner.py`）：
+  - `_pending_close` 改為帶 `ledger`，`ts` 取 `_not_before_the_log(ledger, _now_iso())`。所有收尾都經過它：G0a、G1、G0b 的 `ABORTED`，`COMPLETED`，`_close_run`（例如 kill switch），`run abort`。仍在送副簽之前固定，重送時是同一個請求。
+  - `run abort` 的 `run_aborted` 行，與 `_close_run` 為暫停的 run 補的 resume，也不早於最後一行。
+- **測試**：
+  - 新增 `tests/test_issue_273_same_second_close.py`（3 個）：
+    - 同一秒內 G0b `VERIFIED` 的 run 正常結束；
+    - 對照：收尾晚於最後一行時用機器時鐘，不被拉回；
+    - G0b `SUSPENDED` 後同一秒內的 `run abort`。
+  - 先失敗：在 `main` 的 `165eeb9` 上 2 個失敗（對照通過）。
+  - 新增突變清單 `tests/mutations/issue_273_same_second_close.json`（4 項）。
+  - `g0b_ending.json`、`graph_g1_g0b.json`、`issue_214_run_end_order.json` 的錨點隨 `_pending_close(ledger, ...)` 更新。
+- **文件**：08 §3「暫停的行」。
+
 ## 執行期：Z3 簽了、稽核紀錄沒寫成的錨點，重做那一步時照原樣寫入（2026-12-19，#266）
 
 - **問題**：Z3 簽下錨點後，Z1 沒把它寫進稽核紀錄。例如寫入失敗（`AuditUnavailable`），或程序在兩者之間結束。
