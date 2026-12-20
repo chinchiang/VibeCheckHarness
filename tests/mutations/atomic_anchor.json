@@ -53,8 +53,8 @@
   {
    "name": "W5 is appended before Z3 is asked",
    "file": "src/vibecheck/runs/w5.py",
-   "old": "    note_anchor(record, writer.anchor_after(events, ts=at, node=\"END\", zone=\"Z1\", reason=\"run_end\",",
-   "new": "    [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in events]\n    note_anchor(record, writer.anchor(ts=at, node=\"END\", zone=\"Z1\", reason=\"run_end\",",
+   "old": "    note_anchor(record, writer.anchor_after(events, ts=at, node=\"END\", zone=\"Z1\", reason=\"run_end\",\n                                            countersigner=countersigner, verified_tail=tail))",
+   "new": "    [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in events]\n    note_anchor(record, writer.anchor(ts=at, node=\"END\", zone=\"Z1\", reason=\"run_end\",\n                                      countersigner=countersigner))",
    "k": "whitebox_step and run_end"
   },
   {
@@ -67,8 +67,8 @@
   {
    "name": "run expire is appended before Z3 is asked",
    "file": "src/vibecheck/ops.py",
-   "old": "    anchor = writer.anchor_after(ending, ts=at,",
-   "new": "    [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in ending]\n    anchor = writer.anchor(ts=at,",
+   "old": "        anchor = writer.anchor_after(ending, ts=at, node=\"START\", zone=\"Z1\", reason=\"run_end\", countersigner=countersigner,\n                                     verified_tail=tail)",
+   "new": "        [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in ending]\n        anchor = writer.anchor(ts=at, node=\"START\", zone=\"Z1\", reason=\"run_end\", countersigner=countersigner)",
    "k": "expire"
   },
   {
