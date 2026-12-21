@@ -11,7 +11,7 @@ from typing import Any, Sequence
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from ..audit import AnchorCountersigner, AuditWriter, PendingEvent
+from ..audit import AnchorCountersigner, AuditConflict, AuditWriter, PendingEvent
 from ..keys import crypto, yamlstrict
 from ..keys.canonical import approval_hash, content_hash, invariants_approval_hash, signing_payload
 from ..keys.registry import (MAX_CLOCK_SKEW, by_fingerprint, parse_dt, registry_problems, signatory_problems, signature_ok, test_only_keys,
@@ -52,8 +52,17 @@ def _local_key(countersigner: AnchorCountersigner) -> dict[str, Ed25519PrivateKe
 def _decide(writer: AuditWriter, record: dict[str, Any], gate_record: dict[str, Any], *, node: str, at: str,
             countersigner: AnchorCountersigner, before: Sequence[PendingEvent] = ()) -> None:
     """Write the events `before` the decision, the gate_decision and its anchor together, or nothing (#264): a
-    countersigner that fails leaves the log and the run record as they were, so the gate is decided again."""
+    countersigner that fails leaves the log and the run record as they were, so the gate is decided again.
+
+    A decision the log holds already for this gate record (a write after it failed: G0b's end, the run record) is held
+    again only as the same decision (#269): another one, at another time or on other documents, is refused
+    (AuditConflict) and nothing is written."""
     rid, gid = record["run_id"], gate_record["gate_record_id"]
+    for logged in writer.events():
+        if (logged["event_type"] == "gate_decision" and logged["payload"].get("gate_record_id") == gid
+                and logged["payload"].get("gate_record_sha256") != content_hash(gate_record)):
+            raise AuditConflict(f"gate record {gid} was decided at {logged['ts']} in the log (seq {logged['seq']}) and "
+                                f"this decision is not that one: hold the step again at {logged['ts']} (no --at takes it)")
     decision = PendingEvent("gate_decision", at, GATE_SERVICE, node, "Z1", f"{rid}:{node}:{gid}",
                             {"gate": gate_record["gate"], "gate_record_id": gid, "outcome": gate_record["outcome"],
                              "gate_record_sha256": content_hash(gate_record)})

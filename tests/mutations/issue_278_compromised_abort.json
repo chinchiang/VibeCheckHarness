@@ -39,9 +39,23 @@
   {
    "name": "the exit 8 does not say how such a run is ended (#278)",
    "file": "src/vibecheck/audit/trust.py",
-   "old": "            if only_compromised else \"\")",
-   "new": "            if False else \"\")",
+   "old": "            if only_compromised else\n",
+   "new": "            if False else\n",
    "k": "not_resumed"
+  },
+  {
+   "name": "the Z3 executor's compromised key is taken as revoked like any other (#278, Z3)",
+   "file": "src/vibecheck/audit/trust.py",
+   "old": "                and Z3_ROLE not in (entry.get(\"roles\") or [])):",
+   "new": "                and True):",
+   "k": "z3_key"
+  },
+  {
+   "name": "the exit 8 does not name the Z3 executor's compromised key (#278, Z3)",
+   "file": "src/vibecheck/audit/trust.py",
+   "old": "            and Z3_ROLE in (entry.get(\"roles\") or [])]",
+   "new": "            and False]",
+   "k": "z3_key_is_compromised"
   }
  ]
 }

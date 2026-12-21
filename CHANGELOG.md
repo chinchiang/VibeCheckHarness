@@ -4,6 +4,20 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：逐步 G0b 收尾失敗後以同一個決定重試；Z3 金鑰外洩時不以它副簽收尾（2026-12-21，#269、#285）
+
+- **問題（#269）**：逐步指令 `gate verify --gate G0b` 結束 run 時有兩次寫入。Z3 在第二次失敗（結束碼 9）後，紀錄中已有錨定的決定，run 紀錄卻沒寫。實測發現重試不會被拒：不帶 `--at` 時以現在時間重建關卡紀錄，寫出與紀錄中決定不符的關卡紀錄、`decided_at` 與狀態變更（`E-GATE-TIME`、`E-AUDIT-GATE`）；帶不同的 `--at` 也一樣。
+- **修正（#269）**：
+  - `__main__._step_at`：`gate verify`／`approve` 沒帶 `--at`、也沒有送簽中的請求時，沿用紀錄中這個關卡紀錄識別碼的 `gate_decision` 時間。
+  - `gates.writer._decide`：紀錄中同一識別碼的決定雜湊不同（時間或文件不同）→ `AuditConflict`（結束碼 7），什麼都不寫；所有關卡都適用。
+- **問題（#278 的後續）**：Z3 執行者自己的金鑰被標成 compromised、撤銷時間晚於最後一個錨點時，#278 的放寬規則讓 `run abort` 成功，但 `run_end` 是由已撤銷的金鑰在撤銷之後副簽的。
+- **修正**：`audit/trust.compromised_as_revoked` 不放寬 `z3_executor` 的金鑰，改為結束碼 8、不送簽，訊息指出 Z3 的金鑰已外洩。收不了尾的缺口（Z3 沒有輪替金鑰的路徑；擁有者唯一的金鑰外洩、尚未補發）記為 #285。
+- **測試**：
+  - `tests/test_issue_269_g0b_step_retry.py`（4 個：ABORTED／SUSPENDED 失敗後不帶 `--at` 重試、不同 `--at` 被拒、對照組）。
+  - `tests/test_issue_278_compromised_abort.py` 新增 2 個（Z3 金鑰外洩；Z3 與擁有者金鑰都外洩）。
+  - 修正前新測試失敗（#269：3 個；Z3：2 個），修正後通過。
+  - 突變清單：新增 `tests/mutations/issue_269_g0b_step_retry.json`；`issue_278_compromised_abort.json` 新增 2 個；`issue_266_in_flight.json` 與 `issue_278` 各重新指向 1 個錨點。
+
 ## 執行期：金鑰事後被標成 compromised 的 run 以 `run abort` 收尾為 ABORTED（2026-12-20，#278）
 
 - **問題**：已核准的 run，若事後有一把簽過它稽核紀錄的金鑰被標成 `revocation_reason: compromised`，它的稽核紀錄不再驗過：之後每次 `run resume` 都回結束碼 8，帶副簽器的 `run abort` 寫了 kill switch 也送不出 `run_end`（#277），沒有指令能結束它。06 §1.9 第 1 點規定這種 run 應該 `ABORTED`。

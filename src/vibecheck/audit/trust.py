@@ -13,6 +13,7 @@ A key revoked as compromised makes every signature it gave invalid (03 section 6
 signed in does not verify again. Such a run ends ABORTED (06 section 1.9, item 1; #278): when that is what its run_end
 says, and every line the log fails on is one a compromised key signed before it was revoked, Z3 countersigns the end
 (`compromised_ends_aborted`). The validator still reports the log (E-SIG-COMPROMISED): nothing is taken from it.
+The Z3 executor's own key revoked as compromised is not taken so: Z3 would countersign that end with it.
 """
 
 from __future__ import annotations
@@ -37,14 +38,28 @@ def untrusted_registry(run_id: str, registry: dict[str, Any], toolkit: dict[str,
                              "is taken from the audit log or sent to Z3")
 
 
+Z3_ROLE = "z3_executor"
+
+
+def _z3_compromised(registry: dict[str, Any]) -> list[str]:
+    """The fingerprints of the Z3 executor's keys revoked as compromised."""
+    return [str(entry.get("fingerprint")) for entry in registry.get("entries") or []
+            if isinstance(entry, dict) and entry.get("revocation_reason") == "compromised"
+            and Z3_ROLE in (entry.get("roles") or [])]
+
+
 def compromised_as_revoked(registry: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     """A copy of the key registry in which a key revoked as compromised is revoked as any other key is: the signatures
     it gave before its `revoked_at` count, those after it do not. With the fingerprints of those keys. The registry
-    itself, and its org_root signature, are not changed: it was trusted as it is (untrusted_registry)."""
+    itself, and its org_root signature, are not changed: it was trusted as it is (untrusted_registry).
+
+    The Z3 executor's own key is not one of them: Z3 would countersign the run_end with it, after it was revoked (no
+    other key can go on with Z3's state). Its anchors stay invalid, and the run is not ended over them."""
     relaxed = copy.deepcopy(registry)
     fingerprints: list[str] = []
     for entry in relaxed.get("entries") or []:
-        if isinstance(entry, dict) and entry.get("revocation_reason") == "compromised" and entry.get("revoked_at"):
+        if (isinstance(entry, dict) and entry.get("revocation_reason") == "compromised" and entry.get("revoked_at")
+                and Z3_ROLE not in (entry.get("roles") or [])):
             entry["revocation_reason"] = "retired"
             fingerprints.append(str(entry.get("fingerprint")))
     return relaxed, fingerprints
@@ -72,9 +87,12 @@ def verified_bytes(path: Path, *, run_id: str, engagement_id: str, registry: dic
                                                               run_record=run_record).ok
     if only_compromised and compromised_ends_aborted:
         return data
+    z3_keys = _z3_compromised(registry)
     hint = (f" (every line it fails on was signed by a key revoked as compromised, {', '.join(compromised)}: the run "
             "is ended ABORTED by `run abort` with the countersigner and --toolkit, 06 section 1.9, #278)"
-            if only_compromised else "")
+            if only_compromised else
+            f" (the Z3 executor's key {', '.join(z3_keys)} is revoked as compromised: Z3 countersigns no end with it)"
+            if z3_keys else "")
     raise IntegrityError(f"run {run_id}: the audit log does not verify, and nothing is taken from it or "
                          "sent to Z3: " + "; ".join(result.problems[:3]) + hint)
 
