@@ -17,7 +17,7 @@ from test_audit_log import Z3_KEY, z3
 from test_g0b_gate_writer import EVENING, EVENING_G0A, EVENING_G0B, SEED, cli_run, new_bundle
 
 from vibecheck import __main__ as cli
-from vibecheck.audit import AuditConflict, AuditWriter, LocalCountersigner, PendingEvent
+from vibecheck.audit import AuditConflict, AuditOutOfOrder, AuditWriter, LocalCountersigner, PendingEvent
 from vibecheck.audit.writer import _line, _sha256
 from vibecheck.keys import crypto
 
@@ -56,10 +56,14 @@ def test_a_line_before_the_last_one_is_not_appended(tmp_path):
 
 def test_the_same_second_is_appended(tmp_path):
     writer, _ = a_writer(tmp_path)
+    refused = []
     for n in (1, 2):
-        writer.append("run_status_changed", ts="2026-10-12T21:00:00+08:00", actor=SYSTEM, node="START", zone="Z1",
-                      idempotency_key=f"run-287:START:k{n}", payload=CHANGED)
-    assert len(writer.events()) == 2
+        try:
+            writer.append("run_status_changed", ts="2026-10-12T21:00:00+08:00", actor=SYSTEM, node="START",
+                          zone="Z1", idempotency_key=f"run-287:START:k{n}", payload=CHANGED)
+        except AuditOutOfOrder as refusal:
+            refused.append(str(refusal))
+    assert refused == [] and len(writer.events()) == 2, refused
 
 
 def test_an_anchored_write_before_the_last_line_is_not_sent_to_z3(tmp_path):
