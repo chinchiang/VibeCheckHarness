@@ -193,7 +193,7 @@ def test_run_whitebox_does_not_send_a_line_put_in_the_log_after_it_was_verified(
 
     def then_a_line(*args: Any, **kwargs: Any) -> Any:
         tail = real_tail(*args, **kwargs) if real_tail is not None else None
-        writers[0].append("run_status_changed", ts="2026-10-15T12:00:30+08:00",
+        writers[0].append("run_status_changed", ts=lines(log)[-1]["ts"],     # in order (#287): it is not refused for its time
                           actor={"kind": "system", "id": "run-controller"}, node="W5", zone="Z1",
                           idempotency_key=f"{GATES_RUN}:W5:put-in-later",
                           payload={"from": "RUNNING", "to": "RUNNING", "reason": "not the run's"})

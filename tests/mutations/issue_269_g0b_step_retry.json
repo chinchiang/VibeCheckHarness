@@ -4,15 +4,15 @@
   {
    "name": "a gate decided in the log is not held again at its time with no --at (#269)",
    "file": "src/vibecheck/__main__.py",
-   "old": "        if decided:\n            return str(decided[-1])",
-   "new": "        if False:\n            return str(decided[-1])",
+   "old": "    if decided:\n        return str(decided)\n",
+   "new": "    if False:\n        return str(decided)\n",
    "k": "without_at"
   },
   {
    "name": "the step-by-step gate verify does not look up the logged decision (#269)",
    "file": "src/vibecheck/__main__.py",
-   "old": "            at = _step_at(args.at, writer, gate_record_id=args.gate_record_id)",
-   "new": "            at = _step_at(args.at, writer)",
+   "old": "            at = _step_at(args.at, writer, decided_at=lambda: anchored_decision_time(",
+   "new": "            at = _step_at(args.at, writer, decided_at=None and (lambda: anchored_decision_time(",
    "k": "without_at or another_time"
   },
   {

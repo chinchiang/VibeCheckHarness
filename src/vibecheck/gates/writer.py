@@ -80,6 +80,31 @@ def _decide(writer: AuditWriter, record: dict[str, Any], gate_record: dict[str, 
     record["gate_records"].insert(later[0] if later else len(record["gate_records"]), entry)
 
 
+def anchored_decision_time(root: Path, writer: AuditWriter, record: dict[str, Any], gate_record_id: str, *,
+                           allow_test_keys: bool = False) -> str | None:
+    """The time of the gate_decision the log holds for `gate_record_id`, when an anchor follows it and the log verifies
+    against the run's key registry and toolkit (audit.trust.verified_bytes); otherwise None (#287). A step held again
+    with no --at takes it (#269): a decision line nobody anchored, or a log that does not verify, gives it no time."""
+    from ..audit.trust import verified_bytes
+    from ..errors import IntegrityError
+
+    events = writer.events()
+    decided = [e for e in events if e["event_type"] == "gate_decision"
+               and e["payload"].get("gate_record_id") == gate_record_id]
+    if not decided:
+        return None
+    seq = decided[-1]["seq"]
+    if not any(e["event_type"] == "audit_anchor" and e["seq"] > seq for e in events):
+        return None
+    try:
+        verified_bytes(writer.path, run_id=record["run_id"], engagement_id=record["engagement_id"],
+                       registry=_load(root, record, "key-registry.yaml"), toolkit=_load(root, record, "toolkit.yaml"),
+                       allow_test_keys=allow_test_keys)
+    except (IntegrityError, OSError, ValueError):
+        return None
+    return str(decided[-1]["ts"])
+
+
 def _refuse_test_keys(allow_test_keys: bool, **keys: Ed25519PrivateKey) -> None:
     """A private key handed to a gate must not be one of the published TEST ONLY keys (anyone can sign with those)."""
     for label, key in keys.items():

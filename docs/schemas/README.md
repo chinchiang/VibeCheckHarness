@@ -144,7 +144,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-AUDIT-SIG` | 人員發出的 `initiator_claim`／`run_resume`／`spot_check_result` 事件必須帶簽章；其他事件的 `signature` 必須是 null | `test_v05_round6_lowprio` |
 | `E-AUDIT-TAIL` | `run_end` 錨點之後不能再有任何行，不論 run 紀錄自填什麼狀態：一個 run 只結束一次。審查 r9 的 `E-RUN-STATUS` 讓 run 狀態跟著最後一筆 `run_status_changed`，但那一筆本身可以是 `run_end` 之後附加的未錨定行，所以「改回 RUNNING 重新打開」仍然成立 | `test_v02_hardening`、`test_v07_r10_anchor`、`test_every_run_is_anchored` 等 6 份 |
 | `E-AUDIT-TRUNCATED` | `run.audit_anchors` 指名的行必須存在於稽核檔中；稽核檔不存在時 `run.audit_anchors` 必須是空的（檔案被截到錨點之前） | `test_v02_hardening` |
-| `E-AUDIT-TS` | 事件的 `ts` 不能倒退（不早於前一筆事件） | `test_gate_open_guards`、`test_bl66_run_gates`、`test_gate_opening_time` |
+| `E-AUDIT-TS` | 事件的 `ts` 不能倒退（不早於前一筆事件） | `test_issue_287_step_time`、`test_gate_open_guards`、`test_bl66_run_gates` 等 4 份 |
 | `E-AUDIT-VERDICT` | `verdict_changed` 必須與裁決相符；每一版裁決在其叢集所屬 run 的稽核檔中都必須有一筆 `verdict_changed`；那一筆必須在最後一個 `audit_anchor` 之前（未錨定的行不是證據，所以還不是裁決）；裁決以 `cluster_sha256` 釘住叢集、叢集以 `member_finding_sha256` 釘住成員發現項，裁決之後改寫發現項也會讓這個比對失敗<br>（同一條規則也涵蓋 `E-AUDIT-REPORT`）`verdict_changed` 的 payload 釘住 `verdict_sha256`（該版裁決的內容 hash），`report_published` 釘住 `report_manifest_sha256`（manifest 的 artifacts 再釘住 SARIF、HTML、裁決與稽核紀錄）；錨點之後改裁決的任何欄位或報告都會被發現 | `test_v07_r9_anchor`、`test_v02_hardening`、`test_v05_round6_group3` 等 6 份 |
 | `W-AUDIT-UNANCHORED-TAIL` | 非終態 run 的稽核檔中，最後一個 `audit_anchor` 之後的行尚未錨定（警告；它們還不能當作證據） | `test_v02_hardening` |
 

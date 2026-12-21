@@ -1,0 +1,47 @@
+{
+ "tests": "tests/test_issue_287_step_time.py",
+ "mutations": [
+  {
+   "name": "a line before the log's last line is written (#287)",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "        if new_at is not None and last_at is not None and new_at < last_at:",
+   "new": "        if False:",
+   "k": "not_appended or not_sent or before_the_last_line or before_g1"
+  },
+  {
+   "name": "the same second is out of order (#287)",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "        if new_at is not None and last_at is not None and new_at < last_at:",
+   "new": "        if new_at is not None and last_at is not None and new_at <= last_at:",
+   "k": "same_second"
+  },
+  {
+   "name": "a single line is not checked (#287)",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "            self._refuse_out_of_order(event[\"ts\"], self._last_ts)\n",
+   "new": "",
+   "k": "not_appended"
+  },
+  {
+   "name": "the events of an anchored write are not checked (#287)",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "                self._refuse_out_of_order(pending.ts, last_ts)\n",
+   "new": "",
+   "k": "anchored_write"
+  },
+  {
+   "name": "an anchor is not checked (#287)",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "                self._refuse_out_of_order(ts, last_ts)\n",
+   "new": "",
+   "k": "anchor_alone"
+  },
+  {
+   "name": "a decision nobody anchored gives the step its time (#287)",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if not any(e[\"event_type\"] == \"audit_anchor\" and e[\"seq\"] > seq for e in events):\n        return None\n",
+   "new": "",
+   "k": "nobody_anchored"
+  }
+ ]
+}

@@ -18,11 +18,12 @@ PUBLISH_NOT_CONNECTED_EXIT = 9      # docs/08 exit codes: a service the command 
 
 
 
-def _step_at(given: str | None, writer: Any, *, gate_record_id: str | None = None) -> str:
+def _step_at(given: str | None, writer: Any, *, decided_at: Any = None) -> str:
     """The time of a step a command holds: its --at, or the time of the anchor Z3 was sent for it and the log does not
     hold (the write failed, the process ended): held again at that time, the step is the same request, and Z3 answers
-    with the anchor it signed (#266). A gate the log holds the decision of already (its gate_record_id), with a write
-    after it that failed (G0b's end, the run record), is held again at the time it was decided: the same decision (#269).
+    with the anchor it signed (#266). A gate the log holds the decision of already, with a write after it that failed
+    (G0b's end, the run record), is held again at the time it was decided: the same decision (#269). `decided_at` gives
+    that time only for a decision an anchor follows in a log that verifies (gates.anchored_decision_time, #287).
     With none of these, the machine's clock. An --at that is not that time is refused by the writer (AnchorInFlight,
     AuditConflict)."""
     from datetime import datetime, timezone
@@ -32,11 +33,9 @@ def _step_at(given: str | None, writer: Any, *, gate_record_id: str | None = Non
     in_flight = writer.in_flight_time()
     if in_flight:
         return str(in_flight)
-    if gate_record_id is not None:
-        decided = [e["ts"] for e in writer.events()
-                   if e["event_type"] == "gate_decision" and e["payload"].get("gate_record_id") == gate_record_id]
-        if decided:
-            return str(decided[-1])
+    decided = decided_at() if decided_at is not None else None
+    if decided:
+        return str(decided)
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 def load_key(path: Path, parser: argparse.ArgumentParser) -> tuple[Any, bool]:
@@ -1008,7 +1007,7 @@ def main(argv: list[str] | None = None) -> int:
         from datetime import datetime, timezone
 
         from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
-        from .gates import Approver, decide_g1, decide_gate, verify_g0a, verify_g0b
+        from .gates import Approver, anchored_decision_time, decide_g1, decide_gate, verify_g0a, verify_g0b
         from .keys import jsonstrict, yamlstrict
         from .keys.registry import parse_dt
         from .keys.yamlstrict import StrictYAMLError
@@ -1024,7 +1023,8 @@ def main(argv: list[str] | None = None) -> int:
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])
             # #266: a step Z3 signed is held again at its time; #269: a gate decided in the log, at the time it was
-            at = _step_at(args.at, writer, gate_record_id=args.gate_record_id)
+            at = _step_at(args.at, writer, decided_at=lambda: anchored_decision_time(
+                args.root, writer, record, args.gate_record_id, allow_test_keys=args.allow_test_keys))
             z3 = LocalCountersigner(args.anchor_state, z3_key)
             if args.action == "verify":
                 verify = verify_g0b if args.gate_name == "G0b" else verify_g0a

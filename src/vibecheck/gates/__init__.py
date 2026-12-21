@@ -37,12 +37,13 @@ from .service import (
     sort_presentation_items,
 )
 from .decide import decide_gate
-from .writer import Approver, G0bEnding, decide_g0b, decide_g1, end_run_after_g0b, open_gate, verify_g0a, verify_g0b
+from .writer import Approver, G0bEnding, anchored_decision_time, decide_g0b, decide_g1, end_run_after_g0b, open_gate, verify_g0a, verify_g0b
 
 __all__ = [
     "Approver",
     "DEFAULT_GATE_TIMEOUT_HOURS",
     "G0bEnding",
+    "anchored_decision_time",
     "G3ApprovalResult",
     "G3_G4_SPOT_CHECK_MIN",
     "G3_G4_SPOT_CHECK_RATIO",
