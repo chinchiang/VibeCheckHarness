@@ -11,8 +11,8 @@
   {
    "name": "a log whose verification fails is taken (#262)",
    "file": "src/vibecheck/audit/trust.py",
-   "old": "    if not result.ok:\n        raise IntegrityError(f\"run {run_id}: the audit log does not verify",
-   "new": "    if False:\n        raise IntegrityError(f\"run {run_id}: the audit log does not verify",
+   "old": "    if result.ok:\n        return data",
+   "new": "    if True:\n        return data",
    "k": "z3_did_not_countersign"
   },
   {

@@ -629,11 +629,14 @@ class _LogTrust:
         registry, toolkit = self._loaded(run_id)
         untrusted_registry(run_id, registry, toolkit, allow_test_keys=self.allow_test_keys)
 
-    def verify(self, ledger: RunLedger) -> str:
-        """Verify the log (_verified_log), and return the hash it ends with: the anchor is written only over that log."""
+    def verify(self, ledger: RunLedger, *, ending: str | None = None) -> str:
+        """Verify the log (_verified_log), and return the hash it ends with: the anchor is written only over that log.
+        `ending`: the status the run_end gives the run; a run that ends ABORTED is ended over a log that fails only on
+        the signatures of keys revoked as compromised (06 section 1.9, #278)."""
         registry, toolkit = self._loaded(ledger.run_id)
         return verified_tail(ledger.audit_path, run_id=ledger.run_id, engagement_id=ledger.engagement_id,
-                             registry=registry, toolkit=toolkit, allow_test_keys=self.allow_test_keys)
+                             registry=registry, toolkit=toolkit, allow_test_keys=self.allow_test_keys,
+                             compromised_ends_aborted=ending == "ABORTED")
 
 
 def _close_run(
@@ -666,7 +669,7 @@ def _close_run(
     if trust is None:
         raise IntegrityError(f"run {state.run_id}: its audit log cannot be verified (no key registry and toolkit), "
                              "and its run_end is not sent to Z3 unverified (#277)")
-    verified_tail = trust.verify(ledger)
+    verified_tail = trust.verify(ledger, ending=pending.get("status"))
     events: list[PendingEvent] = []
     logged = ledger.audit_status()
     closed_at = pending["ts"]

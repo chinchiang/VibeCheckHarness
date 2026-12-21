@@ -521,6 +521,10 @@ class AnchorCountersigner(Protocol):
     - **`run expire` 與白箱 W5 也一樣**（2026-12-20，#281）：這兩處也送 `run_end`，原本直接呼叫 `anchor_after`。現在送簽前以同一套驗證（`audit.trust.verified_tail`，由 `runner` 移出共用）驗整份稽核紀錄，並把結尾的 hash 傳給 `anchor_after`。
       - `run expire`（`ops.expire_resumable_run`）：金鑰登錄與工具箱從 `--root` 底下的設定目錄載入（與 `report withdraw` 相同），不新增參數。不通過，或驗證之後才接上行 → 結束碼 8，不送 Z3、什麼都不寫，run 紀錄不變。
       - `run whitebox`（`runs.w5.publish_w5_report`）：從 run 紀錄的設定目錄載入；`IntegrityError` → 結束碼 8，沒有 `run_end` 錨點與 `report_published` 行。
+    - **金鑰事後被標成 compromised 的 run 以 ABORTED 收尾**（2026-12-20，#278，06 §1.9 第 1 點）：`compromised` 讓那把金鑰過去的簽章全部失效，這種 run 的稽核紀錄不會再驗過，G1（`_verified_log`）不變。
+      - 收尾是 `ABORTED` 時（帶副簽器與 `--toolkit` 的 `run abort`，或之後補收尾的 `run resume`），把 compromised 金鑰當成在 `revoked_at` 一般撤銷再驗一次（`audit.trust.compromised_as_revoked`，只改記憶體中的副本；信任檢查仍對原登錄做）。驗得過 → Z3 副簽 ABORTED 的 `run_end`。
+      - 其他問題（Z3 沒給的副署、撤銷時間之後才用那把金鑰簽的行、別的 run 的行），以及 ABORTED 以外的收尾（`COMPLETED`、`run expire`、W5）→ 照舊結束碼 8，不送 Z3。只因 compromised 金鑰驗不過時，結束碼 8 的訊息會指出改用 `run abort`。
+      - 撤銷前用那把金鑰簽的行無法分辨真偽：所以只能以 ABORTED 結束、不採信；參考驗證器仍報 `E-SIG-COMPROMISED`，復原照 06 §1.9 開 followup run。
     - **限制**：上一個錨點之後的系統行（`actor.kind: system`）沒有簽章，偽造的與 run 自己寫的無法分辨。驗得出來的是事件簽章、錨點與它的副署、schema，以及每一行的 run 與 engagement。
   - **舊的 G0a 中斷已移除**（2026-12-19，#258）：`start_run`／`resume_run` 的 `require_gate_interrupt`、`gate_record_id` 與 `run resume --gate-record-id` 都拿掉了。那是 M1 骨架讓 run 停在 G0a、以外部簽章的 GateRecord 續跑的機制，關卡紀錄不是 `gates.writer` 寫的，參考驗證器不接受。run 唯一會停下來等的關卡是 G1。G0a 一律由 `gates.writer` 決定並錨定，checkpoint 中指名的 G0a GateRecord 不被採信（#258 第二部分）。
   - **G0b**：`VERIFIED` 且在時間窗內 → `m1_finish`，run `COMPLETED`，seed manifest 已釘住（圖還沒有 B 節點）。`SUSPENDED` → 停在 `suspended_wait`（結束碼 5）。`ABORTED` → 結束碼 4。圖的 G0b（`gates.writer.decide_g0b`）只寫決定，節點的 checkpoint 記下它之後才結束 run（#267）：`ABORTED` 與 G0a 相同，狀態變更與 `run_end` 錨點由圖的收尾寫入；`SUSPENDED` 的狀態變更與 `run_suspended` 錨點由 `suspended_wait` 寫入（`gates.writer.end_run_after_g0b`）。Z3 在這時失效：run `SUSPENDED`，簽章 resume 後 `ABORTED` 只補收尾，`SUSPENDED` 回到 G0a、G0b 以第二輪重驗；原本決定與結束都在節點內寫，checkpoint 不知道決定，resume 結束碼 8。G0b 的時間必須晚於 G1 的決定（`E-GATE-ORDER`）；兩者落在同一秒時 G0b 記為晚一秒。

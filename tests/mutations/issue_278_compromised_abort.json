@@ -1,0 +1,47 @@
+{
+ "tests": "tests/test_issue_278_compromised_abort.py",
+ "mutations": [
+  {
+   "name": "an ABORTED end is not taken over a log that fails only on compromised keys (#278)",
+   "file": "src/vibecheck/audit/trust.py",
+   "old": "    if only_compromised and compromised_ends_aborted:\n        return data",
+   "new": "    if False:\n        return data",
+   "k": "run_abort_ends"
+  },
+  {
+   "name": "every end is taken over a log that fails only on compromised keys (#278)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "compromised_ends_aborted=ending == \"ABORTED\")",
+   "new": "compromised_ends_aborted=True)",
+   "k": "ends_completed"
+  },
+  {
+   "name": "_close_run does not tell the verification the end it writes (#278)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "trust.verify(ledger, ending=pending.get(\"status\"))",
+   "new": "trust.verify(ledger)",
+   "k": "run_abort_ends"
+  },
+  {
+   "name": "a compromised key is taken as never revoked (#278)",
+   "file": "src/vibecheck/audit/trust.py",
+   "old": "            entry[\"revocation_reason\"] = \"retired\"\n",
+   "new": "            entry[\"revocation_reason\"] = None\n            entry[\"revoked_at\"] = None\n",
+   "k": "signed_after"
+  },
+  {
+   "name": "a log is taken as failing only on compromised keys without verifying it so (#278)",
+   "file": "src/vibecheck/audit/trust.py",
+   "old": "    only_compromised = bool(compromised) and verify_audit_log(Path(path), registry=relaxed, data=data,\n                                                              run_record=run_record).ok",
+   "new": "    only_compromised = bool(compromised)",
+   "k": "more_than_a_compromised"
+  },
+  {
+   "name": "the exit 8 does not say how such a run is ended (#278)",
+   "file": "src/vibecheck/audit/trust.py",
+   "old": "            if only_compromised else \"\")",
+   "new": "            if False else \"\")",
+   "k": "not_resumed"
+  }
+ ]
+}
