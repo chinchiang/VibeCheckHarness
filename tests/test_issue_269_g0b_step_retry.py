@@ -41,7 +41,7 @@ def again_without_at(root, paths):
     code = cli.main(["gate", "verify", "--root", str(root), "--run", str(paths["run"]), "--gate-record-id", GID,
                      "--out", str(out), "--gate", "G0b", "--audit-log", str(paths["log"]), "--z3-key", str(Z3_KEY),
                      "--anchor-state", str(z3(root)._path), "--allow-test-keys"])
-    return code, json.loads(out.read_text(encoding="utf-8"))
+    return code, (json.loads(out.read_text(encoding="utf-8")) if out.exists() else None)
 
 
 def events(paths):
