@@ -1,0 +1,33 @@
+{
+ "tests": "tests/test_issue_269_g0b_step_retry.py",
+ "mutations": [
+  {
+   "name": "a gate decided in the log is not held again at its time with no --at (#269)",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        if decided:\n            return str(decided[-1])",
+   "new": "        if False:\n            return str(decided[-1])",
+   "k": "without_at"
+  },
+  {
+   "name": "the step-by-step gate verify does not look up the logged decision (#269)",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            at = _step_at(args.at, writer, gate_record_id=args.gate_record_id)",
+   "new": "            at = _step_at(args.at, writer)",
+   "k": "without_at or another_time"
+  },
+  {
+   "name": "another decision for a gate record the log holds is written all the same (#269)",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "                and logged[\"payload\"].get(\"gate_record_sha256\") != content_hash(gate_record)):",
+   "new": "                and False):",
+   "k": "another_time"
+  },
+  {
+   "name": "a decision the log holds is refused even when it is the same one (#269)",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "                and logged[\"payload\"].get(\"gate_record_sha256\") != content_hash(gate_record)):",
+   "new": "                and True):",
+   "k": "without_at"
+  }
+ ]
+}

@@ -172,3 +172,51 @@ def test_a_run_no_compromised_key_signed_in_is_aborted_as_before(tmp_path, monke
     assert outcome(result) == (True, "ABORTED", 0), result.message
     assert asked.requests == 1 and len(run_ends(graph)) == 1
     assert graph.errors() == []
+
+
+Z3_REVOKED_AFTER_THE_LAST_ANCHOR = "2026-10-12T11:00:00+08:00"    # the run was SUSPENDED (anchored) at 09:55:01
+
+
+def z3_compromised(graph: Graph, revoked_at: str = Z3_REVOKED_AFTER_THE_LAST_ANCHOR) -> None:
+    """The Z3 executor's key revoked as compromised in the run's key registry, which org_root signs again, and a new Z3
+    key registered with it. Z3 itself still signs with the old key: no other key can go on with its state."""
+    path = graph.common["key_registry_path"]
+    registry = yamlstrict.load(path.read_text(encoding="utf-8"))
+    old = next(entry for entry in registry["entries"] if entry["person_id"] == "z3-executor")
+    old.update(revoked_at=revoked_at, revocation_reason="compromised")
+    new_key = graph.root / "z3.new.pem"
+    new_key.write_bytes(crypto.new_private_pem())
+    raw = crypto.raw_public(crypto.load_private_pem(new_key))
+    registry["issued_at"] = revoked_at
+    registry["entries"].append({**old, "public_key": crypto.b64(raw), "fingerprint": crypto.fingerprint(raw),
+                                "revoked_at": None, "revocation_reason": None})
+    registry["signatures"] = [crypto.sign_document(registry, "org_root", key("org_root"))]
+    path.write_text(json.dumps(registry, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def test_a_run_whose_z3_key_is_compromised_is_not_ended_with_that_key(tmp_path, monkeypatch):
+    """Z3's own key revoked as compromised after the run's last anchor: every anchor of the log was countersigned
+    before it was revoked, but the run_end would be countersigned with it after. `run abort` (alice's key is good) is
+    exit 8, says why, and nothing is sent to Z3 or written as the end."""
+    graph = suspended(tmp_path)
+    a_frozen_clock(monkeypatch, IN_THE_ENGAGEMENT)
+    z3_compromised(graph)
+    asked = Asked(z3(graph.root))
+    result = aborted(graph, KEYS / "alice.TEST_ONLY.pem", asked)
+    assert outcome(result)[2] == 8, result.message
+    assert "Z3 executor's key" in result.message and "revoked as compromised" in result.message
+    assert "run abort` with the countersigner" not in result.message
+    assert asked.requests == 0 and run_ends(graph) == []
+    assert graph.count("run_status_changed", to="ABORTED") == 0
+
+
+def test_a_run_whose_z3_key_and_owner_key_are_compromised_is_not_ended(tmp_path, monkeypatch):
+    """Both alice's key and Z3's revoked as compromised: alice's relaxation does not cover Z3's key, exit 8 as well."""
+    graph = suspended(tmp_path)
+    a_frozen_clock(monkeypatch, IN_THE_ENGAGEMENT)
+    new_key = compromised(graph)
+    z3_compromised(graph, revoked_at=CLAIMED_THEN_REVOKED)
+    asked = Asked(z3(graph.root))
+    result = aborted(graph, new_key, asked)
+    assert outcome(result)[2] == 8, result.message
+    assert asked.requests == 0 and run_ends(graph) == []

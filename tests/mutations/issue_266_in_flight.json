@@ -88,8 +88,8 @@
   {
    "name": "a command holds its step at a new time (#266)",
    "file": "src/vibecheck/__main__.py",
-   "old": "return writer.in_flight_time() or datetime.now",
-   "new": "return datetime.now",
+   "old": "    in_flight = writer.in_flight_time()\n    if in_flight:\n        return str(in_flight)",
+   "new": "    in_flight = None\n    if in_flight:\n        return str(in_flight)",
    "k": "claim_command"
   },
   {
