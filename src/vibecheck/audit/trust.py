@@ -91,7 +91,9 @@ def verified_bytes(path: Path, *, run_id: str, engagement_id: str, registry: dic
     hint = (f" (every line it fails on was signed by a key revoked as compromised, {', '.join(compromised)}: the run "
             "is ended ABORTED by `run abort` with the countersigner and --toolkit, 06 section 1.9, #278)"
             if only_compromised else
-            f" (the Z3 executor's key {', '.join(z3_keys)} is revoked as compromised: Z3 countersigns no end with it)"
+            f" (the Z3 executor's key {', '.join(z3_keys)} is revoked as compromised: Z3 countersigns no end with it, "
+            "and every anchor it gave is invalid; the run is not ended: it is run again as a new run, 06 section 1.9, "
+            "item 3, #285)"
             if z3_keys else "")
     raise IntegrityError(f"run {run_id}: the audit log does not verify, and nothing is taken from it or "
                          "sent to Z3: " + "; ".join(result.problems[:3]) + hint)

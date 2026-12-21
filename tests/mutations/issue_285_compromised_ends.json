@@ -1,0 +1,33 @@
+{
+ "tests": "tests/test_issue_285_compromised_ends.py",
+ "mutations": [
+  {
+   "name": "the exit 5 does not name who signs the run_resume (#285)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "    people = sorted({p for p in (record.get(\"run_owner\"), *(record.get(\"initiators\") or [])) if p})",
+   "new": "    people: list[str] = []",
+   "k": "says_who"
+  },
+  {
+   "name": "the exit 5 does not say a compromised key is reissued first (#285)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "\"with the countersigner. A key of theirs revoked as compromised is reissued by org_root first (06 section \"",
+   "new": "\"with the countersigner. (06 section \"",
+   "k": "says_who"
+  },
+  {
+   "name": "the exit 5 says nothing of who ends the run (#285)",
+   "file": "src/vibecheck/graph/runner.py",
+   "old": "f\"{_who_resumes(state, logged)}\")",
+   "new": "\"\")",
+   "k": "says_who"
+  },
+  {
+   "name": "the Z3 exit 8 does not say the run is run again (#285)",
+   "file": "src/vibecheck/audit/trust.py",
+   "old": "the run is not ended: it is run again as a new run, 06 section 1.9, ",
+   "new": "06 section 1.9, ",
+   "k": "new_run"
+  }
+ ]
+}
