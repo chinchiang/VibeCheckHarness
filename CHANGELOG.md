@@ -4,6 +4,20 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：狀態目錄的寫入者不能替步驟選過去的時間（2026-12-21，#287）
+
+- **問題**：沒帶 `--at` 的逐步指令沿用 `<log>.anchoring` 的時間（#266）或稽核紀錄中 `gate_decision` 的時間（#269）。兩者都沒有驗證，能寫狀態目錄的人可以預先放一份，讓 G0b 等步驟以他選的過去時間評估。
+- **決定**（使用者分類 #287）：集中時間守門，只採信已驗證的決定。
+- **修正**：
+  - `audit/writer.py`：`_commit` 與 `anchor_after` 拒絕早於稽核紀錄最後一行的時間（`AuditOutOfOrder`，`E-AUDIT-TS`），什麼都不寫、不送 Z3；同一秒照常寫入。
+  - `gates/writer.anchored_decision_time`：只在 `gate_decision` 之後有錨點、且 `verified_bytes` 驗證通過時回傳它的時間。
+  - `__main__._step_at`：`gate verify`／`approve` 改用 `anchored_decision_time`。
+  - 08 §3 同步更新；剩下的範圍：`.anchoring` 的時間仍可落在最後一行與機器時鐘之間。
+- **測試**：
+  - `tests/test_issue_287_step_time.py`（7 個）。修正前 6 個失敗，同一秒的對照組通過。
+  - `tests/test_issue_281_expire_w5_verified.py`：在驗證與錨點之間放進的那一行改用最後一行的時間，仍測同一件事。
+  - 突變清單：`tests/mutations/issue_287_step_time.json`（6 個）；`issue_269_g0b_step_retry.json` 的 2 個錨點改指新程式碼。
+
 ## 執行期與文件：金鑰外洩後收不了尾的 run 說明怎麼收尾（2026-12-21，#285）
 
 - **決定**（使用者分類 #285）：

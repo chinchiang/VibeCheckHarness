@@ -59,6 +59,11 @@ class AuditConflict(Exception):
     """The idempotency_key is already in the log with other content; nothing is written."""
 
 
+class AuditOutOfOrder(AuditConflict):
+    """A line whose time is before the log's last line (E-AUDIT-TS): nothing is written and Z3 is not asked (#287).
+    Who can write the state directory cannot hold a step at a time of their choosing before what the log holds."""
+
+
 def _content(event: dict[str, Any]) -> dict[str, Any]:
     """What an event says, without what depends on its place in the log or on when it was written: seq, prev_hash, ts
     and the signatures over them (the event's own, and an anchor's Z3 number and countersignature)."""
@@ -132,6 +137,7 @@ class AuditWriter:
     def __init__(self, path: Path, *, run_id: str, engagement_id: str, data_class: str, lock_timeout: float = 10.0) -> None:
         self._path, self._run_id, self._engagement_id, self._data_class = path, run_id, engagement_id, data_class
         self._lock_path, self._lock_timeout = path.with_suffix(".lock"), lock_timeout
+        self._last_ts: str | None = None      # the time of the log's last line, as _tail last read it (#287)
 
     @property
     def path(self) -> Path:
@@ -193,12 +199,15 @@ class AuditWriter:
                 raise IntegrityError(f"{self._path}: the log changed after it was verified (it ends at line {seq} now): "
                                      "nothing is sent to Z3 and nothing is written")
             new: list[dict[str, Any]] = []
+            last_ts = self._last_ts
             for pending in () if key in written else events:
                 built = self._event(seq + 1, prev, pending.event_type, pending.ts, pending.actor, pending.node,
                                     pending.zone, pending.idempotency_key, pending.payload, pending.payload_refs)
                 if pending.idempotency_key in written:
                     self._earlier(written, built)
                     continue
+                self._refuse_out_of_order(pending.ts, last_ts)
+                last_ts = pending.ts
                 if pending.signer_key is not None:
                     built["signature"] = crypto.sign_event(built, pending.actor["id"], pending.signer_key)
                 validate_record("audit-event", built)
@@ -209,6 +218,7 @@ class AuditWriter:
             if key in written:
                 event, line = self._earlier(written, draft)
             else:
+                self._refuse_out_of_order(ts, last_ts)
                 # #266: the request is noted before it is sent. Z3 may sign it and the lines not be written (the write
                 # fails, the process ends): the note stays, and the step held again at its time is the same request
                 self._refuse_in_flight(tail, key, draft)
@@ -312,6 +322,7 @@ class AuditWriter:
             event = build(seq + 1, prev)
             if event["idempotency_key"] in written:
                 return self._earlier(written, event)
+            self._refuse_out_of_order(event["ts"], self._last_ts)
             self._refuse_in_flight(prev, None, None)
             return event, self._write(event)
 
@@ -351,6 +362,7 @@ class AuditWriter:
             raise AuditUnavailable(f"{self._path}: cannot read the log: {error}") from error
         written: dict[str, tuple[dict[str, Any], str]] = {}
         since: list[str] = []
+        self._last_ts = None
         if not text:
             return 0, prev, written, since
         if not text.endswith("\n"):
@@ -374,4 +386,13 @@ class AuditWriter:
             if isinstance(event.get("idempotency_key"), str):
                 written.setdefault(event["idempotency_key"], (event, line))
             since = [] if event.get("event_type") == "audit_anchor" else [*since, line]
+            self._last_ts = event.get("ts") if isinstance(event.get("ts"), str) else self._last_ts
         return number, prev, written, since
+
+    def _refuse_out_of_order(self, ts: str, after: str | None) -> None:
+        """AuditOutOfOrder when `ts` is before `after`, the time of the line it would follow (E-AUDIT-TS, #287); the same
+        second is in order. A time that cannot be read is the schema's to refuse."""
+        new_at, last_at = parse_dt(ts), parse_dt(after) if after else None
+        if new_at is not None and last_at is not None and new_at < last_at:
+            raise AuditOutOfOrder(f"{self._path}: a line at {ts} would follow the log's last line at {after} "
+                                  "(E-AUDIT-TS): nothing is written and nothing is sent to Z3")
