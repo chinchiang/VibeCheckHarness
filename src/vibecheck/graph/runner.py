@@ -675,7 +675,8 @@ def _close_run(
     closed_at = pending["ts"]
     if logged in ("SUSPENDED", "STOPPED"):
         if resumer is None:
-            raise PolicyDenied(f"run {state.run_id} is {logged}: ending it takes a signed run_resume")
+            raise PolicyDenied(f"run {state.run_id} is {logged}: ending it takes a signed run_resume, "
+                               f"{_who_resumes(state, logged)}")
         turn = sum(1 for e in ledger.read_audit_events() if e.get("event_type") == "run_resume") + 1
         resume = pending.get("resume") if isinstance(pending.get("resume"), dict) else None
         if resume is None or resume.get("signer") != resumer.signer_id or resume.get("turn") != turn:
@@ -716,6 +717,17 @@ def _resumer_of(state: RunState, signer_id: str | None, key_path: Path | None) -
         return _Resumer(signer_id, crypto.load_private_pem(key_path))
     except Exception:  # noqa: BLE001 - a key that cannot be read signs nothing
         return None
+
+
+def _who_resumes(state: RunState, status: str) -> str:
+    """Who signs the run_resume that ends a run left SUSPENDED or STOPPED, and how (03 section 5.6; #285)."""
+    if status == "STOPPED":
+        return "by the ROE's test_lead (03 section 5.6)"
+    record = state.base_record
+    people = sorted({p for p in (record.get("run_owner"), *(record.get("initiators") or [])) if p})
+    return (f"by its run_owner or an initiator ({', '.join(people) or 'none recorded'}) with their own key: `run resume` "
+            "with the countersigner. A key of theirs revoked as compromised is reissued by org_root first (06 section "
+            "1.9, item 1; #285)")
 
 
 def _suspend_unclosed(ledger: RunLedger, cp: Checkpointer, state: RunState, pending: dict[str, Any],
