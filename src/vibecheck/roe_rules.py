@@ -7,8 +7,10 @@ Each function ports one section of tools/vchlib/checks_roe.py (`g_roe`, `inciden
 and returns problems that end with the reference error code in parentheses. A problem is reported where the reference
 check fails; tests/test_issue_232_roe_rules.py compares the two on altered copies of the example ROE.
 
-Not here, because they need documents a run produces (testcases, the W0 inventory): E-ROE-WHOAMI, the testcase rule of
-E-ROE-PLATFORM and E-SEED-SIDE-EFFECT. Rules policy.verify_roe already applies (signatures, L-2/L-3/L-5/L-6, S3, the deny-list, URLs, host
+Not in `roe_problems`, because they need documents a run produces (testcases, the W0 inventory): E-ROE-WHOAMI, the
+testcase rule of E-ROE-PLATFORM and E-SEED-SIDE-EFFECT. They are `whoami_problems`, `shared_platform_testcase_problems`
+and `seed_side_effect_problems` below, which B3 applies to each testcase before G4 (nodes/b3_artifacts.py
+`validate_b3_artifact`, #236). Rules policy.verify_roe already applies (signatures, L-2/L-3/L-5/L-6, S3, the deny-list, URLs, host
 exclusions, time windows, the engagement's retention) stay there.
 """
 
@@ -162,6 +164,72 @@ def platform_problems(roe: dict[str, Any], persons: set[str]) -> list[str]:
                             f"({list(TECHNICAL_PROOFS.get(str(kind), ()))}) (E-ROE-PLATFORM)")
     return problems
 
+
+
+def whoami_problems(roe: dict[str, Any], testcase: dict[str, Any]) -> list[str]:
+    """E-ROE-WHOAMI (the reference `g_roe`, test roles): a ROE test role this testcase uses has a whoami check."""
+    used = _section(testcase, "data_needed").get("roles")
+    used_roles = {r for r in used if isinstance(r, str)} if isinstance(used, list) else set()
+    return [f"test role {role.get('role')} is used by testcase {testcase.get('testcase_id')} but has no whoami check (E-ROE-WHOAMI)"
+            for role in _dicts(roe.get("test_roles"))
+            if role.get("role") in used_roles and not isinstance(role.get("whoami"), dict)]
+
+
+def shared_platform_testcase_problems(roe: dict[str, Any], testcase: dict[str, Any], safety_class: str | None) -> list[str]:
+    """The testcase rule of E-ROE-PLATFORM (the reference `shared_platform_proof`): a target on a shared-platform domain
+    without a technical_proof of ownership may only be tested at S0. `safety_class` is the class B3 computed, not the
+    testcase's own safety_class_computed."""
+    if safety_class in (None, "S0"):
+        return []
+    target_ids = testcase.get("target_ids")
+    # an LLM-written testcase may hold anything here: an id that is not a string names no target (the classifier has
+    # already made such a testcase S3), and must not stop the check with an unhashable item
+    named = {t for t in target_ids if isinstance(t, str)} if isinstance(target_ids, list) else set()
+    problems: list[str] = []
+    for target in _dicts(roe.get("targets")):
+        if target.get("id") not in named:
+            continue
+        kind = target.get("kind")
+        host = safety.host_of(target.get("base_url")) if kind == "http" else safety.endpoint_host(target.get("endpoint"))
+        if platform_of(host) is None or isinstance(_section(target, "ownership_proof").get("technical_proof"), dict):
+            continue
+        problems.append(f"{testcase.get('testcase_id')} is {safety_class} on shared-platform target {target.get('id')}, which "
+                        "has no technical_proof of ownership: only S0 is allowed there (E-ROE-PLATFORM)")
+    return problems
+
+
+def proven_reads(inventory: dict[str, Any]) -> set[tuple[str, str]]:
+    """D5 (the reference `checks_roe.proven_reads`): the (method, path shape) of every W0 GET / HEAD endpoint whose
+    writes is false. An endpoint the inventory does not know, or whose writes is true or null, proves nothing; nor does
+    one without a path (no request matches it)."""
+    out: set[tuple[str, str]] = set()
+    for ep in _dicts(inventory.get("endpoints")):
+        method, shape = ep.get("method"), safety.path_shape(ep.get("path"))
+        if method in safety.READ_PROOF_METHODS and ep.get("writes") is False and isinstance(shape, str):
+            out.add((str(method), shape))
+    return out
+
+
+def seed_side_effect_problems(inventory: dict[str, Any], manifest: dict[str, Any]) -> list[str]:
+    """E-SEED-SIDE-EFFECT (the reference `seed_manifest_rules`): a W0 endpoint that writes is not read as a read. Every
+    GET / HEAD with writes true is in the seed manifest's state_changing_reads, and no endpoint with writes true is in
+    its read_only_endpoints (same method and path shape)."""
+    def declared(key: str) -> set[tuple[Any, str | None]]:
+        return {(e.get("method"), safety.path_shape(e.get("path_template"))) for e in _dicts(manifest.get(key))}
+
+    state_changing, read_only = declared("state_changing_reads"), declared("read_only_endpoints")
+    problems: list[str] = []
+    for ep in _dicts(inventory.get("endpoints")):
+        if ep.get("writes") is not True:
+            continue
+        key = (ep.get("method"), safety.path_shape(ep.get("path")))
+        if key in read_only:
+            problems.append(f"{ep.get('method')} {ep.get('path')} writes (W0) but the seed manifest lists it in "
+                            "read_only_endpoints: its requests would be classified as reads (S0) (E-SEED-SIDE-EFFECT)")
+        if ep.get("method") in ("GET", "HEAD") and key not in state_changing:
+            problems.append(f"{ep.get('method')} {ep.get('path')} writes (W0) but is not in the seed manifest's "
+                            "state_changing_reads: requests to it would be classified as reads (S0) (E-SEED-SIDE-EFFECT)")
+    return problems
 
 def db_access_problems(roe: dict[str, Any]) -> list[str]:
     access = roe.get("db_access")

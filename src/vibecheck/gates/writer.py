@@ -132,7 +132,7 @@ def g5_g4_problems(writer: AuditWriter, record: dict[str, Any], *, g4_gate_recor
     """Why a G5 opened at `opened_at` may not name `g4_gate_record_id` (E-G5-G4, checks_gates.g5_g4_link), found before
     it is written: the G4 is a G4 this run decided before the G5 opened, it is the latest G4 decision on the job's
     testcase when the G5 opened and accepts it, and nobody approves both. The testcase is the one the run record gives
-    the job (record["jobs"]); the runtime records no S2 job yet (#236), and without one the G4 is the run's latest
+    the job (record["jobs"]); the runtime records no S2 job yet (#295), and without one the G4 is the run's latest
     signed G4 when the G5 opened, and APPROVED."""
     rid, ref = record["run_id"], g4_gate_record_id
     decisions = [e for e in writer.events() if e["event_type"] == "gate_decision"]

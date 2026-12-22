@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from ..errors import PolicyDenied
 from ..policy import SafetyClassifier
+from ..roe_rules import proven_reads, seed_side_effect_problems, shared_platform_testcase_problems, whoami_problems
 from ..runs.artifacts import PinnedSeedManifest, seed_manifest_doc
 from ..safety import ambiguous_ip_host, host_excluded, norm_host
 
@@ -159,8 +160,8 @@ def validate_b3_artifact(
     roe: dict[str, Any],
     tools: dict[str, Any],
     manifest: PinnedSeedManifest | None = None,
-    proven_reads: set[tuple[str, str]] | None = None,
     tool_args: Sequence[str] = (),
+    inventory: dict[str, Any] | None = None,
 ) -> ArtifactValidationResult:
     """Validate a B3 testcase & tool configuration before G4 (M4-X5, ST-6).
 
@@ -168,16 +169,29 @@ def validate_b3_artifact(
     - Any testcase whose computed safety class is S3 or not admissible under ROE.
     - Any tool argument containing forbidden flags (TLS bypass, proxy override, etc.).
     - Any URL/host in tool_args outside ROE targets or inside ROE exclusions.hosts.
+    - The ROE rules that need a testcase or the W0 inventory (#236; roe_rules): a test role it uses without a whoami
+      check (E-ROE-WHOAMI); a class above S0 on a shared-platform target without a technical_proof, judged on the class
+      computed here (E-ROE-PLATFORM); and, when `inventory` is given, a W0 endpoint that writes and that the seed
+      manifest would have read as a read (E-SEED-SIDE-EFFECT): the class itself cannot be trusted then, so every
+      testcase is refused.
+
+    The reads the W0 inventory proves (D5) come from `inventory` only, never as a separate argument: a class that used
+    the inventory is always checked against the seed manifest with that same inventory (#236 review).
     """
     tc_id = str(testcase.get("testcase_id", "<unknown>"))
     classifier = SafetyClassifier()
-    cls = classifier.classify(testcase, roe, tools, manifest=seed_manifest_doc(manifest), proven_reads=proven_reads)
+    reads = proven_reads(inventory) if inventory is not None else None       # D5: only with the inventory itself
+    cls = classifier.classify(testcase, roe, tools, manifest=seed_manifest_doc(manifest), proven_reads=reads)
     violations: list[str] = []
 
     if cls.level == "S3":
         violations.append(f"safety_class=S3 forbidden before G4: {'; '.join(cls.trace)}")
     elif not cls.admissible:
         violations.append(f"safety_class={cls.level} not in ROE allowed_safety_classes")
+    violations += whoami_problems(roe, testcase)
+    violations += shared_platform_testcase_problems(roe, testcase, cls.level)
+    if inventory is not None:
+        violations += seed_side_effect_problems(inventory, seed_manifest_doc(manifest) or {})
 
     allowed_hosts = _roe_allowed_hosts(roe)
     excl_hosts = list((roe.get("exclusions") or {}).get("hosts") or [])
