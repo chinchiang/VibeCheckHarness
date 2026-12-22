@@ -219,6 +219,10 @@ class AuditWriter:
                 event, line = self._earlier(written, draft)
             else:
                 self._refuse_out_of_order(ts, last_ts)
+                noted = self._in_flight(tail)
+                if noted is not None and not (noted["key"] == key and noted["request"] == request_key(draft)) and \
+                        countersigner.signed_time(self._engagement_id, self._run_id, noted["request"], timeout_s) is None:
+                    self._forget_in_flight()    # a note of a request Z3 did not sign holds nothing back (#290)
                 # #266: the request is noted before it is sent. Z3 may sign it and the lines not be written (the write
                 # fails, the process ends): the note stays, and the step held again at its time is the same request
                 self._refuse_in_flight(tail, key, draft)
@@ -237,17 +241,33 @@ class AuditWriter:
                 self._forget_in_flight()
         return {"seq": event["seq"], "line_sha256": _sha256(line)}
 
-    def in_flight(self) -> dict[str, Any] | None:
+    def in_flight(self, countersigner: AnchorCountersigner | None = None) -> dict[str, Any] | None:
         """The anchor request Z3 was sent and the log does not hold, while it is the next thing to write: {key, seq,
-        prev, ts, request}. `ts` is the time to hold its step at again (#266). None: there is none."""
-        with _locked(self._lock_path, self._lock_timeout):
-            return self._in_flight(self._tail()[1])
+        prev, ts, request}. `ts` is the time to hold its step at again (#266). None: there is none.
 
-    def in_flight_time(self) -> str | None:
-        """The time a step whose anchor is in flight is held again at when no time is given (#266), or None. A noted
-        time later than the machine's clock is not taken (#270), whoever wrote the note: the step takes an explicit
-        time then, and the request with that time is still the one in flight."""
-        noted = self.in_flight()
+        The note is not signed, and whoever can write the state directory can write one (#290). With `countersigner`,
+        it is believed only when Z3 signed that request last for the run, and `ts` is the time Z3 signed it at; a note
+        Z3 did not sign (made up, or the process ended before it was sent) is removed and None comes back. Z3Unavailable
+        when Z3 cannot tell, and the note stays."""
+        with _locked(self._lock_path, self._lock_timeout):
+            noted = self._in_flight(self._tail()[1])
+            if noted is None or countersigner is None:
+                return noted
+            signed_at = countersigner.signed_time(self._engagement_id, self._run_id, noted["request"],
+                                                  self._lock_timeout)
+            if signed_at is None:
+                self._forget_in_flight()
+                return None
+            return {**noted, "ts": signed_at}
+
+    def in_flight_time(self, countersigner: AnchorCountersigner | None = None) -> str | None:
+        """The time a step whose anchor is in flight is held again at when no time is given (#266), or None. Only the
+        time Z3 signed the request at is taken (#290): with no `countersigner` to ask, none is (the step takes the
+        machine's clock, or its --at). A time later than the machine's clock is not taken (#270): the step takes an
+        explicit time then, and the request with that time is still the one in flight."""
+        if countersigner is None:
+            return None
+        noted = self.in_flight(countersigner)
         if noted is None:
             return None
         at = parse_dt(noted["ts"])

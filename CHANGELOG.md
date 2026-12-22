@@ -4,6 +4,21 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期：送簽中記錄的時間由 Z3 確認（2026-12-22，#290）
+
+- **問題**：#287 之後，`<log>.anchoring` 的時間仍可落在稽核紀錄最後一行與機器時鐘之間。記錄沒有簽章，冪等鍵不含時間，能寫狀態目錄的人放一份記錄，就能替沒帶 `--at` 的步驟選時間。
+- **決定**（使用者分類 #290）：由 Z3 確認。
+- **修正**：
+  - `audit/countersign.py`：副簽器新增唯讀查詢 `signed_time(engagement_id, run_id, request)`；`LocalCountersigner` 從驗過簽章的狀態檔回答。
+  - `audit/subprocess_z3.py`：stdin 協定新增 `op: signed_time`；沒有 `op` 的請求照舊副簽，其他 `op` 以 `malformed_request` 拒絕。子行程的收送迴圈抽成 `_exchange`。
+  - `audit/writer.py`：`in_flight(countersigner)` 只認 Z3 簽過的記錄，時間用 Z3 簽下的 `ts`，Z3 沒簽過的記錄刪除；`in_flight_time` 沒有副簽器時不給時間；`anchor_after` 遇到 Z3 沒簽過、與這次請求不同的記錄，刪除後照常送出。
+  - `__main__._step_at` 與 `graph/runner.py` 的步驟時間改傳副簽器。
+  - 08 §2.3、§3、§11.19 同步更新。
+- **測試**：
+  - `tests/test_issue_290_in_flight_confirmed.py`（9 個）。修正前 8 個失敗，格式錯誤查詢的拒絕測試在修正前已通過。
+  - 既有測試：`tests/test_atomic_anchor.py` 的替身補上 `signed_time`；`tests/test_issue_266_in_flight_anchor.py` 的一個測試改為帶副簽器查詢（沒有副簽器時記錄不給時間），斷言不變。
+  - 突變清單：`tests/mutations/issue_290_in_flight_confirmed.json`（8 個）；6 個既有清單的錨點改指新程式碼。
+
 ## 執行期：狀態目錄的寫入者不能替步驟選過去的時間（2026-12-21，#287）
 
 - **問題**：沒帶 `--at` 的逐步指令沿用 `<log>.anchoring` 的時間（#266）或稽核紀錄中 `gate_decision` 的時間（#269）。兩者都沒有驗證，能寫狀態目錄的人可以預先放一份，讓 G0b 等步驟以他選的過去時間評估。

@@ -88,7 +88,7 @@
   {
    "name": "a run left terminal is ended at a new time, not at the run_end in flight (#260 review)",
    "file": "src/vibecheck/graph/runner.py",
-   "old": "                sent = ledger.writer.in_flight_time() if noted is not None and str(noted[\"key\"]).endswith(",
+   "old": "                sent = ledger.writer.in_flight_time(countersigner) if noted is not None and str(noted[\"key\"]).endswith(",
    "new": "                sent = None if noted is not None and str(noted[\"key\"]).endswith(",
    "k": "z3_signed_is_ended_with_that_request"
   },

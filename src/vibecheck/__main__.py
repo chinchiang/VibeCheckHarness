@@ -18,19 +18,20 @@ PUBLISH_NOT_CONNECTED_EXIT = 9      # docs/08 exit codes: a service the command 
 
 
 
-def _step_at(given: str | None, writer: Any, *, decided_at: Any = None) -> str:
+def _step_at(given: str | None, writer: Any, *, countersigner: Any, decided_at: Any = None) -> str:
     """The time of a step a command holds: its --at, or the time of the anchor Z3 was sent for it and the log does not
     hold (the write failed, the process ended): held again at that time, the step is the same request, and Z3 answers
     with the anchor it signed (#266). A gate the log holds the decision of already, with a write after it that failed
     (G0b's end, the run record), is held again at the time it was decided: the same decision (#269). `decided_at` gives
     that time only for a decision an anchor follows in a log that verifies (gates.anchored_decision_time, #287).
-    With none of these, the machine's clock. An --at that is not that time is refused by the writer (AnchorInFlight,
-    AuditConflict)."""
+    The time of the anchor in flight is the one `countersigner` (Z3) signed it at: a note of a request in flight that
+    Z3 did not sign gives no time (#290). With none of these, the machine's clock. An --at that is not that time is
+    refused by the writer (AnchorInFlight, AuditConflict)."""
     from datetime import datetime, timezone
 
     if given:
         return given
-    in_flight = writer.in_flight_time()
+    in_flight = writer.in_flight_time(countersigner)
     if in_flight:
         return str(in_flight)
     decided = decided_at() if decided_at is not None else None
@@ -573,7 +574,6 @@ def main(argv: list[str] | None = None) -> int:
 
                 writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                      data_class=record["data_class"])
-                at = _step_at(args.at, writer)   # #266: a step Z3 signed is held again at its time
                 init_cs: AnchorCountersigner
                 if args.z3_subprocess:
                     init_cs = SubprocessCountersigner(args.anchor_state, args.z3_key, allow_test_keys=args.allow_test_keys)
@@ -587,6 +587,7 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"warning: {args.z3_key} is not encrypted; docs/08 section 11.20 expects a passphrase-encrypted key file",
                               file=sys.stderr)
                     init_cs = LocalCountersigner(args.anchor_state, z3_key)
+                at = _step_at(args.at, writer, countersigner=init_cs)   # #266: a step Z3 signed is held again at its time
                 start_audit_log(writer, record, at=at, countersigner=init_cs,
                                 allow_test_keys=args.allow_test_keys)
             write_run(args.out, record)
@@ -729,9 +730,10 @@ def main(argv: list[str] | None = None) -> int:
             record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])
-            at = _step_at(args.at, writer)   # #266: a step Z3 signed is held again at its time
+            z3 = LocalCountersigner(args.anchor_state, z3_key)
+            at = _step_at(args.at, writer, countersigner=z3)   # #266: a step Z3 signed is held again at its time
             claim_run(writer, record, person_id=claim_id, role=claim_role, key=claim_key, at=at,
-                      countersigner=LocalCountersigner(args.anchor_state, z3_key), allow_test_keys=args.allow_test_keys)
+                      countersigner=z3, allow_test_keys=args.allow_test_keys)
             write_run(args.run_path, record)
         except (RecordInvalid, ValueError) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
@@ -768,9 +770,10 @@ def main(argv: list[str] | None = None) -> int:
             record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])
-            at = _step_at(args.at, writer)   # #266: a step Z3 signed is held again at its time
+            z3 = LocalCountersigner(args.anchor_state, z3_key)
+            at = _step_at(args.at, writer, countersigner=z3)   # #266: a step Z3 signed is held again at its time
             resume_suspended_run(args.root, writer, record, person_id=signer_id, key=signer_key, at=at,
-                                 countersigner=LocalCountersigner(args.anchor_state, z3_key),
+                                 countersigner=z3,
                                  allow_test_keys=args.allow_test_keys)
             write_run(args.run_path, record)
         except ValueError as exc:                             # StrictYAMLError and RecordInvalid are ValueErrors
@@ -804,9 +807,10 @@ def main(argv: list[str] | None = None) -> int:
             record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])
-            at = _step_at(args.at, writer)   # #266: a step Z3 signed is held again at its time
+            z3 = LocalCountersigner(args.anchor_state, z3_key)
+            at = _step_at(args.at, writer, countersigner=z3)   # #266: a step Z3 signed is held again at its time
             expire_resumable_run(
-                args.root, writer, record, at=at, countersigner=LocalCountersigner(args.anchor_state, z3_key),
+                args.root, writer, record, at=at, countersigner=z3,
                 reason=args.reason, allow_test_keys=args.allow_test_keys,
             )
             write_run(args.run_path, record)
@@ -1023,9 +1027,9 @@ def main(argv: list[str] | None = None) -> int:
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])
             # #266: a step Z3 signed is held again at its time; #269: a gate decided in the log, at the time it was
-            at = _step_at(args.at, writer, decided_at=lambda: anchored_decision_time(
-                args.root, writer, record, args.gate_record_id, allow_test_keys=args.allow_test_keys))
             z3 = LocalCountersigner(args.anchor_state, z3_key)
+            at = _step_at(args.at, writer, countersigner=z3, decided_at=lambda: anchored_decision_time(
+                args.root, writer, record, args.gate_record_id, allow_test_keys=args.allow_test_keys))
             if args.action == "verify":
                 verify = verify_g0b if args.gate_name == "G0b" else verify_g0a
                 gate_rec = verify(args.root, writer, record, gate_record_id=args.gate_record_id, opened_at=at, at=at,

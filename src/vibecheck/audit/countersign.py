@@ -89,6 +89,11 @@ def request_key(draft: dict[str, Any]) -> str:
 class AnchorCountersigner(Protocol):
     def countersign(self, request: CountersignRequest, timeout_s: float) -> CountersignResponse: ...
 
+    def signed_time(self, engagement_id: str, run_id: str, request: str, timeout_s: float) -> str | None:
+        """The ts of the run's anchor request `request` (a request_key) when it is the last one the countersigner
+        signed for the run, else None; read-only (#290). Z3Unavailable when it cannot tell."""
+        ...
+
 
 def complete(draft: dict[str, Any], response: CountersignResponse) -> dict[str, Any]:
     """The anchor event as it is written: the draft with the countersigner's number and signature."""
@@ -114,6 +119,22 @@ class LocalCountersigner:
                 return response
         except AuditUnavailable as error:
             raise Z3Unavailable(str(error)) from error
+
+    def signed_time(self, engagement_id: str, run_id: str, request: str, timeout_s: float = 10.0) -> str | None:
+        """The ts this countersigner signed the run's request `request` at, when that is the last request it signed for
+        the run; None when it did not sign it (#290). Read from its state file, whose signature _load checks: a note of
+        a request in flight that the state directory holds is not believed without it."""
+        from .writer import AuditUnavailable, _locked
+
+        try:
+            with _locked(self._path.with_suffix(self._path.suffix + ".lock"), timeout_s):
+                last = self._load()["runs"].get(run_id)
+        except AuditUnavailable as error:
+            raise Z3Unavailable(str(error)) from error
+        if (isinstance(last, dict) and last.get("engagement_id") == engagement_id and last.get("request") == request
+                and isinstance(last.get("ts"), str)):
+            return str(last["ts"])
+        return None
 
     def seed(self, engagement_counters: dict[str, int], timeout_s: float = 10.0) -> None:
         """Create the state file with the last anchor number each engagement has already used, signed like any other

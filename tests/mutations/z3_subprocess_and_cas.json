@@ -109,8 +109,8 @@
   {
    "name": "Z4: SubprocessCountersigner skips Z3 public key response verification",
    "file": "src/vibecheck/audit/subprocess_z3.py",
-   "old": "                        if self._z3_public_key is not None:",
-   "new": "                        if False:",
+   "old": "            if self._z3_public_key is not None:",
+   "new": "            if False:",
    "k": "z2_z4_s3_subprocess"
   },
   {

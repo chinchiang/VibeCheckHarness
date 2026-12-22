@@ -949,13 +949,13 @@ def build_m1_graph(
         """The time of a step: `at`, or the machine's clock. A step whose anchor Z3 was sent and the log does not hold
         (the write failed, the process ended) is held again at the time it was sent: the same request, which Z3 answers
         with the anchor it signed (#266). An `at` that is not that time is refused (AnchorInFlight)."""
-        flight = ledger.writer.in_flight()
+        flight = ledger.writer.in_flight(b_z3)     # a note Z3 did not sign is no request in flight (#290)
         if flight is None:
             return at or _now_iso()
         if at is not None and at != flight["ts"]:
             raise AnchorInFlight(f"--at {at!r}: the anchor {flight['key']!r} was sent to Z3 at {flight['ts']} and is not "
                                  f"in the log; its step is held again at {flight['ts']} (with that --at, or with none)")
-        return at or str(ledger.writer.in_flight_time())
+        return at or str(ledger.writer.in_flight_time(b_z3))
 
     def node_b_run_init(state: RunState, _resume: Any) -> RunState:
         """run_created with its anchor, as `run init` writes it (runs.manifest.start_audit_log), and the claim with its
@@ -1561,11 +1561,13 @@ def resume_run(
             # #260 took the end's time when it asked Z3: a run_end Z3 was sent then is in flight at that time (#266),
             # and is the request sent again
             try:
-                noted = ledger.writer.in_flight()
-                sent = ledger.writer.in_flight_time() if noted is not None and str(noted["key"]).endswith(
+                noted = ledger.writer.in_flight(countersigner)
+                sent = ledger.writer.in_flight_time(countersigner) if noted is not None and str(noted["key"]).endswith(
                     ":END:audit_anchor:run_end") else None
             except AuditUnavailable as exc:
                 return _log_not_written(run_id, ledger, cp, exc)
+            except Z3Unavailable as exc:    # Z3 cannot tell whether it signed the request in flight (#290)
+                return _log_not_written(run_id, ledger, cp, AuditUnavailable(str(exc)))
             snap = _checkpoint_again(ledger, cp, snap.model_copy(update={
                 "pending_close": _pending_close(ledger, snap.status, snap.abort_reason, ts=sent),
                 "updated_at": _now_iso()}))
@@ -1660,7 +1662,7 @@ def resume_run(
         record["status"] = "SUSPENDED"          # what the log says; a process that died at the wait left WAITING_GATE
         try:
             _logged_suspended(ledger, at)   # a process that died between the checkpoint and the log line of its suspension
-            flight = None if at is not None else ledger.writer.in_flight_time()   # a resume Z3 signed, not written (#266)
+            flight = None if at is not None else ledger.writer.in_flight_time(countersigner)   # a resume Z3 signed, not written (#266)
             resume_suspended_run(Path(root), ledger.writer, record, person_id=resumer.signer_id, key=resumer.key,
                                  at=at or flight or _now_iso(),
                                  countersigner=countersigner,
