@@ -25,6 +25,7 @@ from vibecheck.runs.manifest import write_run
 
 KEYS = Z3_KEY.parent
 SUBJECT = TESTCASE              # what a gate approves, for the tests that name it (#295: G3 / G4 items, G5 its job)
+G3_FIRST = "2026-10-12T21:01:00+08:00"          # after G0b (E-GATE-ORDER), before the gates the tests open
 ERIN, HEIDI, FRANK = ("erin", "security_reviewer"), ("heidi", "security_reviewer"), ("frank", "app_owner")
 ALICE = ("alice", "test_lead")
 APPROVER_CODES = {"E-GATE-APPROVER", "E-GATE-ROE-APPROVER", "E-GATE-ROLES", "E-GATE-SOD", "E-G4-INITIATOR",
@@ -68,7 +69,7 @@ def g4(run, at="2026-10-12T22:05:00+08:00", gate_record_id="GR-G4-roe"):
     return gate_record
 
 
-def verified(tmp_path, *, root=None):
+def verified(tmp_path, *, root=None, threat_accepted=True):
     """A black-box run, G0a, G1 and G0b passed in the ROE's window; erin claims it as a second initiator, so that it has
     a security reviewer who may decide its G4 (E-G4-INITIATOR)."""
     run = Run(root if root is not None else new_bundle(tmp_path))
@@ -77,6 +78,9 @@ def verified(tmp_path, *, root=None):
     gate_record = run.g0b()
     assert (gate_record["outcome"], run.record["status"]) == ("VERIFIED", "RUNNING")
     place(run.root)
+    if threat_accepted:                 # a testcase reaches G4 once this run's G3 accepted its threat (E-RUN-G3, #295)
+        g3 = decide(run, "G3", ERIN, FRANK, at=G3_FIRST, gate_record_id="GR-G3-threat")
+        assert not isinstance(g3, ValueError), f"G3 refused: {g3}"
     return run
 
 
@@ -134,7 +138,7 @@ def test_a_roe_changed_after_g0b_is_not_the_roe(tmp_path):
 
 
 def test_the_last_g0b_counts(tmp_path):
-    run = verified(tmp_path)
+    run = verified(tmp_path, threat_accepted=False)                    # the G0b is the run's last gate record
     run.record["gate_records"].append({**run.record["gate_records"][-1], "outcome": "VERIFY_FAILED"})
     assert problems_of(run, "G4", ERIN) == [NO_ROE.format(gate="G4")]
 

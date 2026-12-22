@@ -40,7 +40,8 @@ def plan_job(root: Path, record: dict[str, Any], *, job_id: str, testcase: str, 
     return the job. Refused (ValueError) when the run is not RUNNING or WAITING_GATE, the job exists, the testcase is
     not one the run's G4 approves now or has changed since (its approval hash, artifact_hashes), the target is not one of its targets, B3 refuses the testcase, or the class the
     testcase claims is not the one B3 computes (E-RUN-JOB). B3 reads the ROE the run's G0b verified (roe_ref), the
-    run's tools.yaml, the seed manifest G0b pinned and, given, the W0 inventory `inventory` (a path under `root`)."""
+    run's tools.yaml, the seed manifest G0b pinned and, given, the W0 inventory `inventory` (a path under `root`), which
+    must be the one W0 pinned for the run (inventory_ref)."""
     from ..nodes import validate_b3_artifact          # nodes import runs: imported where it is used
 
     rid = record["run_id"]
@@ -65,8 +66,14 @@ def plan_job(root: Path, record: dict[str, Any], *, job_id: str, testcase: str, 
         raise ValueError(f"{config / 'roe.yaml'} is not the ROE the G0b of run {rid} verified (roe_ref): verify it again")
     tools = yamlstrict.load((config / "tools.yaml").read_text(encoding="utf-8"))
     manifest = load_pinned_seed_manifest(root, record, consumer="B3")
-    b3 = validate_b3_artifact(testcase=tc, roe=roe, tools=tools, manifest=manifest,
-                              inventory=_doc(root, inventory, "inventory") if inventory is not None else None)
+    inv = None
+    if inventory is not None:          # the W0 inventory of this run (runs.w0.record_w0 pins it), not any file
+        inv = _doc(root, inventory, "inventory")
+        validate_record("inventory", inv)
+        if record.get("inventory_ref") is None or content_hash(inv) != record["inventory_ref"]:
+            raise ValueError(f"{inventory} is not the W0 inventory run {rid} pinned (inventory_ref "
+                             f"{record.get('inventory_ref')}): B3 reads the run's own inventory")
+    b3 = validate_b3_artifact(testcase=tc, roe=roe, tools=tools, manifest=manifest, inventory=inv)
     if not b3.ok:
         raise ValueError(f"B3 refuses testcase {tcid}: " + "; ".join(b3.violations))
     if tc.get("safety_class_computed") != b3.safety_class:

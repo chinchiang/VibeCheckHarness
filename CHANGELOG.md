@@ -14,8 +14,12 @@
   - `gates/decide.py`：G3／G4 的 `items`（`gate approve --item`）逐項決定，可帶決定檔；整關結果由決定推出；項目雜湊為 `approval_hash`、artifact 為 `set_digest`；G3／G4／G5 不再收 subject。G5 的決定項目與 artifact 依 job 與它的測試案例推出（同驗證器）。
   - `gates/writer.py`：`note_g4_decision`（`testcase_ids`、`approved_testcase_ids`、`artifact_hashes`、`testplan_ref`）；`g5_job_problems`（`E-G5-JOB`，`open_gate` 與 `decide_gate` 都檢查）；`note_g5_decision`（核准時記下 `g5_record_id`，駁回時 job 改為 `SKIPPED`／`g5_rejected`）；`g5_g4_problems` 拿掉「最新 G4」的退路。G3 之後記下 `threat_model_ref`。
   - 新檔 `runs/jobs.py`：`plan_job`（CLI `run plan-job`），在 G4 核准且未變更的測試案例上登記 job，等級取 B3 算出的。
+  - 程式碼審查（PR #297）的 3 個發現：
+    - G3／G4 的整關結果改依驗證器規則推出：`needs_info` 也算 `PARTIALLY_APPROVED`，原本寫 `NEEDS_INFO`，驗證器報 `E-GATE-OUTCOME`；沒有決定檔時只收 `APPROVED`／`REJECTED`。
+    - `plan_job` 只接受 W0 為本 run 釘住的盤點（schema 驗過、內容雜湊等於 `inventory_ref`）；原本任何檔案都會被 B3 採用。
+    - G4 寫入前檢查每個測試案例的 threat 在本 run 的 G3 有 accept（`g4_threat_problems`，`E-RUN-G3`）。
   - 08 §3 的 #250 段落與新的 #295 段落。
-- **測試**：`tests/test_issue_295_s2_job_chain.py`（19 項，在舊的 `gates`／CLI 上全部失敗），端到端跑 G3 → G4 → 登記 job → G5 後，驗證器對這個 run 不再報 `E-G5-JOB`、`E-G5-G4`、`E-RUN-G4`、`E-RUN-G3`、`E-RUN-JOB`、`E-RUN-S2`、`E-TRACE`、`E-DERIVED`；突變清單 `tests/mutations/issue_295_s2_job_chain.json`（24 個，全部 CAUGHT）。共用夾具 `tests/s2chain.py`。
+- **測試**：`tests/test_issue_295_s2_job_chain.py`（21 項：原本 19 項在舊的 `gates`／CLI 上全部失敗；審查的 3 項，含改寫的結果推導那一項，在修正前的 `7edc132` 上失敗），端到端跑 G3 → G4 → 登記 job → G5 後，驗證器對這個 run 不再報 `E-G5-JOB`、`E-G5-G4`、`E-RUN-G4`、`E-RUN-G3`、`E-RUN-JOB`、`E-RUN-S2`、`E-TRACE`、`E-DERIVED`、`E-GATE-OUTCOME`；突變清單 `tests/mutations/issue_295_s2_job_chain.json`（31 個，全部 CAUGHT）。共用夾具 `tests/s2chain.py`；共用的 `verified()` 先以 G3 接受範例 threat T-027 與 T-033。
   - 既有測試改用新介面（不放寬斷言）：`test_roe_gate_approver_check`、`test_gate_approver_check`、`test_gate_timing_check`、`test_gate_opening_time`、`test_g5_opening_job`、`test_phase3b_publisher_sandbox_gates`、`test_issue_250_g5_prewrite`。#250 依賴退路的 3 項改寫為 job 先登記；`issue_250_g5_prewrite.json` 中針對退路的突變改指向逐測試案例的判斷。
 - **尚未做**：B4 執行 job（快照、`sandbox_job_start`／`sandbox_job_end`、還原、testresult）要等 B 階段接進 run 的圖；B2 寫出的 threat 檔的 `review` 不由 G3 更新（`E-TRACE-THREAT-REVIEW`）。
 ## 執行期：B3 在 G4 前檢查需要測試案例或 W0 盤點的三條 ROE 規則（2026-12-22，#236）

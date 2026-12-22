@@ -14,7 +14,7 @@ from ..keys.canonical import approval_hash, content_hash, set_digest
 from ..models import validate_record
 from .decisions import validate_decisions
 from .writer import (GATE_SERVICE, Approver, _decide, _initiator, _job_problems, _local_key, _opening_key,
-                     _opening_problems, _refuse_test_keys, g5_g4_problems, g5_job_problems, note_g4_decision,
+                     _opening_problems, _refuse_test_keys, g4_threat_problems, g5_g4_problems, g5_job_problems, note_g4_decision,
                      note_g5_decision, opening_payload, recorded_opening, refuse_unauthorised_approvers)
 
 _GATE_ARTIFACT_KIND: dict[str, str] = {
@@ -36,35 +36,37 @@ def _inside(root: Path, rel: str, what: str) -> Path:
     return path
 
 
-def gate_items(root: Path, gate: str, items: Sequence[str]) -> list[tuple[str, str]]:
-    """(item id, approval hash) of each threat (G3) or testcase (G4) file in `items`, paths under `root`, each a valid
-    document of its schema; none twice. The approval hash is the item as shown at the gate (derive.item_hash)."""
+def gate_items(root: Path, gate: str, items: Sequence[str]) -> list[tuple[str, str, dict[str, Any]]]:
+    """(item id, approval hash, document) of each threat (G3) or testcase (G4) file in `items`, paths under `root`, each
+    a valid document of its schema; none twice. The approval hash is the item as shown at the gate (derive.item_hash)."""
     kind, key = _GATE_ITEMS[gate]
     if not items:
         raise ValueError(f"{gate} decides its {kind}s one by one: name at least one {kind} file (--item)")
-    out: list[tuple[str, str]] = []
+    out: list[tuple[str, str, dict[str, Any]]] = []
     for rel in items:
         text = _inside(root, rel, f"{kind} file").read_text(encoding="utf-8")
         doc = jsonstrict.loads(text) if rel.endswith(".json") else yamlstrict.load(text)
         validate_record(kind, doc)
-        if any(doc[key] == seen for seen, _ in out):
+        if any(doc[key] == seen for seen, _, _ in out):
             raise ValueError(f"{kind} {doc[key]} is named twice")
-        out.append((str(doc[key]), approval_hash(doc)))
+        out.append((str(doc[key]), approval_hash(doc), doc))
     return out
 
 
 def item_decisions(gate: str, gate_record_id: str, run_id: str, items: list[tuple[str, str]], outcome: str,
                    decisions_doc: dict[str, Any] | None) -> tuple[str, list[dict[str, Any]]]:
     """The outcome and the decisions[] of a G3 / G4 record. Without a decisions file every item takes the outcome's
-    decision; with one, each item its own (an item it leaves out is accepted, as decide_g1 does), and the outcome follows
-    them: needs_info anywhere NEEDS_INFO, accept and reject PARTIALLY_APPROVED, only reject REJECTED, only accept APPROVED."""
+    decision (APPROVED: accept, REJECTED: reject); with one, each item its own (an item it leaves out is accepted, as
+    decide_g1 does), and the outcome follows them as the validator derives it (checks_gates, E-GATE-OUTCOME): only accept
+    APPROVED, only reject REJECTED, anything else (needs_info among them) PARTIALLY_APPROVED."""
     spec: dict[str, dict[str, Any]] = {}
     if decisions_doc is not None:
         validate_decisions(decisions_doc, run_id=run_id, expected_gate=gate, expected_gate_id=gate_record_id,
                            valid_item_ids=[i for i, _ in items])
         spec = {e["item_id"]: e for e in decisions_doc["decisions"]}
-    elif outcome not in _DECISION:
-        raise ValueError(f"{gate} {outcome} is decided item by item: give the decisions file (--decisions)")
+    elif outcome not in ("APPROVED", "REJECTED"):
+        raise ValueError(f"{gate} {outcome} is decided item by item: give the decisions file (--decisions), whose "
+                         "decisions make the outcome (E-GATE-OUTCOME)")
     rows = [{"item_id": iid, "item_sha256": sha,
              "decision": spec[iid]["decision"] if iid in spec else ("accept" if spec else _DECISION[outcome]),
              "risk_override": (spec.get(iid) or {}).get("risk_override"), "note": (spec.get(iid) or {}).get("note"),
@@ -72,8 +74,7 @@ def item_decisions(gate: str, gate_record_id: str, run_id: str, items: list[tupl
     if decisions_doc is None:
         return outcome, rows
     made = {r["decision"] for r in rows}
-    derived = ("NEEDS_INFO" if "needs_info" in made else "PARTIALLY_APPROVED" if made == {"accept", "reject"}
-               else "REJECTED" if made == {"reject"} else "APPROVED")
+    derived = "APPROVED" if made == {"accept"} else "REJECTED" if made == {"reject"} else "PARTIALLY_APPROVED"
     if outcome not in ("APPROVED", derived):          # APPROVED is the default: the file decides
         raise ValueError(f"the decisions file makes {gate_record_id} {derived}, not {outcome}")
     return derived, rows
@@ -126,6 +127,8 @@ def decide_gate(
     opening = (_opening_problems(writer, record, gate, gate_record_id, opened_at, job) if recorded is None
                else _job_problems(writer, rid, gate, gate_record_id, job))
     opened_at = recorded or opened_at
+    if gate == "G4":         # each testcase's threat accepted in this run's G3 (E-RUN-G3): refused before anything is written
+        opening = opening + g4_threat_problems(writer, record, {iid: doc["threat_id"] for iid, _, doc in decided_items})
     if gate == "G5":         # the G4 it names (E-G5-G4, #250): refused with the approvers' and the times' problems
         opening = opening + g5_job_problems(record, job_id, gate_record_id) + g5_g4_problems(
             writer, record, g4_gate_record_id=g4_gate_record_id or "", job_id=job_id, opened_at=opened_at,
@@ -135,7 +138,8 @@ def decide_gate(
     # what is approved, as the validator derives it (derive.gate_artifact, item_hash), worked out before anything is
     # written: G3 / G4 the set digest of their items, G5 its job and the testcase G4 approved for it (#295)
     if gate in _GATE_ITEMS:
-        outcome, rows = item_decisions(gate, gate_record_id, rid, decided_items, outcome, decisions_doc)
+        outcome, rows = item_decisions(gate, gate_record_id, rid, [(i, sha) for i, sha, _ in decided_items], outcome,
+                                       decisions_doc)
         subject_sha = set_digest([{"id": r["item_id"], "sha256": r["item_sha256"]} for r in rows])
     elif gate == "G5":
         tcid = record["jobs"][job_id]["testcase_id"]

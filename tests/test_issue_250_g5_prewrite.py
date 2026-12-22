@@ -15,8 +15,9 @@ import json
 import shutil
 
 import pytest
-from s2chain import EXAMPLES, TESTCASE_ID, plan
-from test_audit_log import ROOT, z3
+from s2chain import S0_CASE as OTHER                           # another testcase, which a later G4 may decide
+from s2chain import TESTCASE_ID, plan
+from test_audit_log import z3
 from test_g0b_gate_writer import EVENING, RUN_ID
 from test_gate_timing_check import MON, t
 from test_roe_gate_approver_check import ERIN, FRANK, HEIDI, SUBJECT, decide, g4, people, verified, written
@@ -26,7 +27,6 @@ from vibecheck.gates import decide_gate, open_gate
 from vibecheck.keys.canonical import content_hash
 
 JOB = "job-s2-001"
-OTHER = EXAMPLES + "testcase.idor.example.json"          # another testcase, which a later G4 may decide
 
 
 def g5(run, *specs, at=t(MON, "22:10:00"), g4_id="GR-G4-roe"):
@@ -132,7 +132,6 @@ def test_a_g4_a_later_g4_replaced_is_refused(tmp_path):
 
 def test_the_latest_decision_is_the_one_on_the_jobs_testcase(tmp_path):
     run = verified(tmp_path)
-    shutil.copy(ROOT / OTHER, run.root / OTHER)
     g4_as(run)
     plan(run)
     g4_as(run, at=t(MON, "21:25:00"), gate_record_id="GR-G4-other", item=OTHER)

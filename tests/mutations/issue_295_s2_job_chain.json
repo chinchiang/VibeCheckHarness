@@ -4,8 +4,8 @@
   {
    "name": "#295: G3/G4 items are hashed whole, not as shown at the gate",
    "file": "src/vibecheck/gates/decide.py",
-   "old": "        out.append((str(doc[key]), approval_hash(doc)))",
-   "new": "        out.append((str(doc[key]), content_hash(doc)))",
+   "old": "        out.append((str(doc[key]), approval_hash(doc), doc))",
+   "new": "        out.append((str(doc[key]), content_hash(doc), doc))",
    "k": "each_threat"
   },
   {
@@ -23,11 +23,11 @@
    "k": "some_testcases or decides_the_outcome"
   },
   {
-   "name": "#295: accept and reject make an APPROVED G4",
+   "name": "#295 review: a G4 of accept and needs_info is APPROVED",
    "file": "src/vibecheck/gates/decide.py",
-   "old": "\"PARTIALLY_APPROVED\" if made == {\"accept\", \"reject\"}",
-   "new": "\"APPROVED\" if made == {\"accept\", \"reject\"}",
-   "k": "some_testcases"
+   "old": "    derived = \"APPROVED\" if made == {\"accept\"} else \"REJECTED\"",
+   "new": "    derived = \"APPROVED\" if \"accept\" in made else \"REJECTED\"",
+   "k": "decides_the_outcome or some_testcases"
   },
   {
    "name": "#295: an outcome the decisions file contradicts is written",
@@ -39,7 +39,7 @@
   {
    "name": "#295: an item named twice is decided twice",
    "file": "src/vibecheck/gates/decide.py",
-   "old": "        if any(doc[key] == seen for seen, _ in out):",
+   "old": "        if any(doc[key] == seen for seen, _, _ in out):",
    "new": "        if False:",
    "k": "before_anything"
   },
@@ -168,6 +168,55 @@
    "old": "    if job_id in jobs:",
    "new": "    if False:",
    "k": "unchanged or plan_job"
+  },
+  {
+   "name": "#295 review: needs_info is an outcome of its own",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "    derived = \"APPROVED\" if made == {\"accept\"} else \"REJECTED\" if made == {\"reject\"} else \"PARTIALLY_APPROVED\"",
+   "new": "    derived = \"APPROVED\" if made == {\"accept\"} else \"REJECTED\" if made == {\"reject\"} else \"NEEDS_INFO\" if \"needs_info\" in made else \"PARTIALLY_APPROVED\"",
+   "k": "decides_the_outcome"
+  },
+  {
+   "name": "#295 review: a G3 / G4 NEEDS_INFO without a decisions file",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "    elif outcome not in (\"APPROVED\", \"REJECTED\"):",
+   "new": "    elif outcome not in _DECISION:",
+   "k": "decides_the_outcome"
+  },
+  {
+   "name": "#295 review: a G4 is not checked against the G3",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "    if gate == \"G4\":         # each testcase",
+   "new": "    if False:         # each testcase",
+   "k": "threat_this_runs_g3"
+  },
+  {
+   "name": "#295 review: a G3 rejection accepts the threat",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "for x in kept.get(\"decisions\") or [] if isinstance(x, dict) and x.get(\"decision\") == \"accept\"}",
+   "new": "for x in kept.get(\"decisions\") or [] if isinstance(x, dict)}",
+   "k": "threat_this_runs_g3"
+  },
+  {
+   "name": "#295 review: G3 decisions are not read",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    problems += [f\"testcase {tcid}'s threat {th} has no accept",
+   "new": "    problems += [] and [f\"testcase {tcid}'s threat {th} has no accept",
+   "k": "threat_this_runs_g3"
+  },
+  {
+   "name": "#295 review: any inventory file is read",
+   "file": "src/vibecheck/runs/jobs.py",
+   "old": "        if record.get(\"inventory_ref\") is None or content_hash(inv) != record[\"inventory_ref\"]:",
+   "new": "        if False:",
+   "k": "w0_inventory"
+  },
+  {
+   "name": "#295 review: an inventory is taken when the run pinned none",
+   "file": "src/vibecheck/runs/jobs.py",
+   "old": "        if record.get(\"inventory_ref\") is None or content_hash(inv)",
+   "new": "        if record.get(\"inventory_ref\") is not None and content_hash(inv)",
+   "k": "w0_inventory"
   }
  ]
 }

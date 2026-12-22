@@ -197,6 +197,26 @@ def note_g5_decision(record: dict[str, Any], gate_record: dict[str, Any]) -> Non
         job.update(g5_record_id=gate_record["gate_record_id"], status="SKIPPED", skip_reason="g5_rejected")
 
 
+def g4_threat_problems(writer: AuditWriter, record: dict[str, Any], threats: dict[str, Any]) -> list[str]:
+    """Why a G4 may not decide the testcases `threats` (testcase id -> its threat_id), found before it is written: a
+    testcase reaches G4 only after this run's G3 accepted its threat (E-RUN-G3, checks_runs; any accept in a G3 record of
+    the run that did not expire, read from the records the log pins). A G4 adds every testcase it decides to the run's
+    testcase_ids (#295), so one on a threat G3 did not accept would leave the run E-RUN-G3."""
+    accepted: set[Any] = set()
+    problems = []
+    for e in writer.events():
+        if e["event_type"] != "gate_decision" or e["payload"].get("gate") != "G3" or e["payload"].get("outcome") == "EXPIRED":
+            continue
+        kept, why = decided_gate_record(writer, e)
+        if kept is None:
+            problems.append(f"{why}: the threats the run's G3 accepted cannot be told (E-RUN-G3)")
+            continue
+        accepted |= {x.get("item_id") for x in kept.get("decisions") or [] if isinstance(x, dict) and x.get("decision") == "accept"}
+    problems += [f"testcase {tcid}'s threat {th} has no accept in a G3 of run {record['run_id']}: decide the threat at G3 "
+                 "first (E-RUN-G3)" for tcid, th in threats.items() if th not in accepted]
+    return problems
+
+
 def note_g4_decision(writer: AuditWriter, record: dict[str, Any], gate_record: dict[str, Any]) -> None:
     """The run record after a G4: every testcase a G4 decided is one of the run's testcase_ids, and
     approved_testcase_ids are those whose latest decision, over the G4 records the log pins, is accept (E-RUN-G4, the

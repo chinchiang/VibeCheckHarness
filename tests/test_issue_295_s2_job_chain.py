@@ -17,10 +17,9 @@ What B4 then does with the job (snapshot, sandbox_job_start, restore) is not in 
 """
 
 import json
-import shutil
 
 import pytest
-from s2chain import EXAMPLES, INVENTORY, JOB, TARGET, TESTCASE, TESTCASE_ID, THREAT, plan
+from s2chain import INVENTORY, JOB, S0_CASE, TARGET, TESTCASE, TESTCASE_ID, THREAT, items_of, pin_inventory, plan
 from test_audit_log import ROOT, Z3_KEY, z3
 from test_gate_open_guards import refused
 from test_gate_timing_check import MON, t
@@ -32,12 +31,11 @@ from vibecheck.keys.canonical import approval_hash, content_hash, set_digest
 from vibecheck.runs.manifest import write_run
 
 KEYS = Z3_KEY.parent
-OTHER = EXAMPLES + "testcase.idor.example.json"          # TC-012-01, S1, of threat T-012
-S0_CASE = EXAMPLES + "testcase.bola-list.example.json"     # TC-033-01, S0, of threat T-033
+S0_ID = "TC-033-01"                                       # S0_CASE, of threat T-033 (THREAT_S0)
 G3_AT, G4_AT, G5_AT = t(MON, "21:10:00"), t(MON, "21:20:00"), t(MON, "22:10:00")
 # what the runtime's G3 / G4 / G5 left the validator to say before #295, on this chain
 CHAIN_CODES = {"E-G5-JOB", "E-G5-G4", "E-RUN-G4", "E-RUN-G3", "E-RUN-JOB", "E-RUN-S2", "E-TRACE", "E-DERIVED",
-               "E-GATE-JOB"}
+               "E-GATE-JOB", "E-GATE-OUTCOME"}
 
 
 def doc_of(root, rel):
@@ -57,7 +55,7 @@ def gate(run, name, *specs, at, gate_record_id=None, **options):
     return run.store(record)
 
 
-def g3(run, items=(THREAT,), **options):
+def g3(run, items=tuple(items_of("G3")), **options):
     return gate(run, "G3", ERIN, FRANK, at=G3_AT, items=list(items), **options)
 
 
@@ -122,8 +120,8 @@ def test_a_g5_the_reviewers_reject_skips_its_job(tmp_path):
 # ------------------------------------------------------------------ G3 and G4 decide item by item
 
 def test_g3_decides_each_threat_and_the_run_keeps_its_artifact(tmp_path):
-    run = verified(tmp_path)
-    gate_record = ok(g3(run))
+    run = verified(tmp_path, threat_accepted=False)
+    gate_record = ok(g3(run, items=(THREAT,)))
     threat = doc_of(run.root, THREAT)
     assert [(x["item_id"], x["item_sha256"], x["decision"]) for x in gate_record["decisions"]] == [
         ("T-027", approval_hash(threat), "accept")]
@@ -150,13 +148,12 @@ def decisions(run, gate_record_id, *rows):
 
 def test_a_g4_that_approves_some_testcases_approves_those_only(tmp_path):
     run = verified(tmp_path)
-    shutil.copy(ROOT / OTHER, run.root / OTHER)
-    gate_record = ok(g4(run, items=(TESTCASE, OTHER),
-                        decisions_doc=decisions(run, "GR-G4-chain", (TESTCASE_ID, "accept"), ("TC-012-01", "reject"))))
+    gate_record = ok(g4(run, items=(TESTCASE, S0_CASE),
+                        decisions_doc=decisions(run, "GR-G4-chain", (TESTCASE_ID, "accept"), (S0_ID, "reject"))))
     assert gate_record["outcome"] == "PARTIALLY_APPROVED"
     assert [(x["item_id"], x["decision"], x["note"]) for x in gate_record["decisions"]] == [
-        (TESTCASE_ID, "accept", None), ("TC-012-01", "reject", "not this one")]
-    assert (run.record["testcase_ids"], run.record["approved_testcase_ids"]) == ([TESTCASE_ID, "TC-012-01"], [TESTCASE_ID])
+        (TESTCASE_ID, "accept", None), (S0_ID, "reject", "not this one")]
+    assert (run.record["testcase_ids"], run.record["approved_testcase_ids"]) == ([TESTCASE_ID, S0_ID], [TESTCASE_ID])
     # a later G4 that rejects the testcase withdraws it: no job is planned on it then
     ok(g4(run, at=t(MON, "21:25:00"), gate_record_id="GR-G4-again",
           decisions_doc=decisions(run, "GR-G4-again", (TESTCASE_ID, "reject"))))
@@ -170,8 +167,19 @@ def test_the_decisions_file_decides_the_outcome(tmp_path):
     refused_ = g4(run, outcome="REJECTED", decisions_doc=decisions(run, "GR-G4-chain", (TESTCASE_ID, "accept")))
     assert isinstance(refused_, ValueError) and "makes GR-G4-chain APPROVED, not REJECTED" in str(refused_)
     assert written(run) == before                  # refused before the gate was opened
-    needs = ok(g4(run, decisions_doc=decisions(run, "GR-G4-chain", (TESTCASE_ID, "needs_info"))))
-    assert needs["outcome"] == "NEEDS_INFO" and run.record["approved_testcase_ids"] == []
+    # the outcome is the one the validator derives (checks_gates, E-GATE-OUTCOME): anything but all accept or all reject
+    # is PARTIALLY_APPROVED, needs_info among them; without a decisions file a G3 / G4 is APPROVED or REJECTED
+    for name, outcome in (("NEEDS_INFO", "NEEDS_INFO"), ("PARTIALLY", "PARTIALLY_APPROVED")):
+        refused_ = g4(run, outcome=outcome, gate_record_id=f"GR-G4-{name}")
+        assert isinstance(refused_, ValueError) and "give the decisions file" in str(refused_), refused_
+    assert written(run) == before
+    needs = ok(g4(run, items=(TESTCASE, S0_CASE),
+                  decisions_doc=decisions(run, "GR-G4-chain", (TESTCASE_ID, "needs_info"), (S0_ID, "accept"))))
+    assert needs["outcome"] == "PARTIALLY_APPROVED" and run.record["approved_testcase_ids"] == [S0_ID]
+    only = ok(g4(run, at=t(MON, "21:25:00"), gate_record_id="GR-G4-only",
+                 decisions_doc=decisions(run, "GR-G4-only", (TESTCASE_ID, "needs_info"))))
+    assert only["outcome"] == "PARTIALLY_APPROVED"
+    assert [c for c, _, m in run.own_errors() if c == "E-GATE-OUTCOME"] == []
 
 
 @pytest.mark.parametrize("name, options, says", [
@@ -190,7 +198,46 @@ def test_what_a_gate_decides_on_is_checked_before_anything_is_written(tmp_path, 
     assert written(run) == before
 
 
+def test_a_g4_on_a_testcase_whose_threat_this_runs_g3_did_not_accept_is_refused(tmp_path):
+    run = verified(tmp_path, threat_accepted=False)
+    before = written(run)
+    refused(g4(run), f"testcase {TESTCASE_ID}'s threat T-027 has no accept in a G3", "(E-RUN-G3)")
+    assert written(run) == before
+    g3_doc = {"gate": "G3", "run_id": run.record["run_id"], "gate_id": "GR-G3-chain", "answers": [],
+              "decisions": [{"item_id": "T-027", "decision": "reject", "note": "not this one", "risk_override": None,
+                             "carried_from": None, "edited_item": None}]}
+    assert ok(g3(run, decisions_doc=g3_doc))["outcome"] == "PARTIALLY_APPROVED"       # T-033 accepted, T-027 not
+    before = written(run)
+    refused(g4(run), "threat T-027 has no accept in a G3", "(E-RUN-G3)")
+    assert written(run) == before
+    ok(g4(run, items=(S0_CASE,)))                              # T-033's testcase: its threat was accepted
+    assert run.record["testcase_ids"] == [S0_ID]
+
+
 # ------------------------------------------------------------------ a job is planned on what G4 approved
+
+def test_b3_reads_the_w0_inventory_the_run_pinned_and_no_other(tmp_path):
+    run = verified(tmp_path)
+    ok(g4(run))
+    assert run.record["inventory_ref"] is None
+    try:
+        from vibecheck.runs.jobs import plan_job
+        unpinned = plan_job(run.root, run.record, job_id=JOB, testcase=TESTCASE, target_id=TARGET, inventory=INVENTORY)
+    except ValueError as refusal:
+        unpinned = refusal
+    assert isinstance(unpinned, ValueError) and "is not the W0 inventory run" in str(unpinned), unpinned
+    pin_inventory(run)
+    forged = json.loads((run.root / INVENTORY).read_text(encoding="utf-8"))
+    forged["generated_at"] = "2026-10-12T21:30:00+08:00"          # any other file than the one W0 pinned
+    (run.root / "forged-inventory.json").write_text(json.dumps(forged), encoding="utf-8")
+    try:
+        other = plan_job(run.root, run.record, job_id=JOB, testcase=TESTCASE, target_id=TARGET,
+                         inventory="forged-inventory.json")
+    except ValueError as refusal:
+        other = refusal
+    assert isinstance(other, ValueError) and "is not the W0 inventory run" in str(other), other
+    assert JOB not in run.record["jobs"]
+    ok(planning(run))                                          # the pinned one
 
 def test_a_job_is_planned_on_an_approved_unchanged_testcase_against_one_of_its_targets(tmp_path):
     run = verified(tmp_path)
@@ -229,7 +276,6 @@ def test_a_job_takes_the_class_b3_computes(tmp_path):
 
 def test_an_s0_job_is_pending_and_no_g5_decides_it(tmp_path):
     run = verified(tmp_path)
-    shutil.copy(ROOT / S0_CASE, run.root / S0_CASE)
     ok(g4(run, items=(S0_CASE,)))
     job = ok(planning(run, "job-s0", testcase=S0_CASE))
     assert (job["safety_class"], job["status"]) == ("S0", "PENDING")
@@ -279,6 +325,7 @@ def test_the_g5_record_approves_the_job_and_its_testcase_as_g4_approved_it(tmp_p
 
 def test_run_plan_job_and_gate_approve_with_items(tmp_path, capsys):
     run = verified(tmp_path)
+    pin_inventory(run)
     run_path = tmp_path / "run.json"
     write_run(run_path, run.record)
     state = run.root.with_name(run.root.name + ".z3-state.json")

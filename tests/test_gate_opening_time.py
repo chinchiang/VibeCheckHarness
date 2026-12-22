@@ -71,9 +71,9 @@ def g1(run, *, at, gate_record_id="GR-G1-open"):
 
 def test_a_gate_is_opened_once_and_keeps_its_time(tmp_path):
     run = verified(tmp_path)
-    assert open_at(run, "G4", "GR-G4-open", t(MON, "21:00:00")) == t(MON, "21:00:00")
-    assert open_at(run, "G4", "GR-G4-open", t(MON, "21:30:00")) == t(MON, "21:00:00")
-    assert openings(run, "GR-G4-open") == [t(MON, "21:00:00")]
+    assert open_at(run, "G4", "GR-G4-open", t(MON, "21:05:00")) == t(MON, "21:05:00")
+    assert open_at(run, "G4", "GR-G4-open", t(MON, "21:30:00")) == t(MON, "21:05:00")
+    assert openings(run, "GR-G4-open") == [t(MON, "21:05:00")]
 
 
 def test_a_decided_gate_is_not_opened_again(tmp_path):
@@ -98,9 +98,9 @@ def test_only_g1_to_g5_with_a_time_are_opened(tmp_path):
 
 def test_decide_gate_measures_its_timeout_from_the_opening(tmp_path):
     run = verified(tmp_path)
-    assert open_at(run, "G4", "GR-G4-open", t(MON, "21:00:00")) == t(MON, "21:00:00")
+    assert open_at(run, "G4", "GR-G4-open", t(MON, "21:05:00")) == t(MON, "21:05:00")
     before = written(run)
-    refused = g4(run, at=t("2026-10-15", "21:00:01"))
+    refused = g4(run, at=t("2026-10-15", "21:05:01"))
     assert isinstance(refused, ValueError), f"G4 was decided after its timeout: {refused}"
     assert "G4 is decided 3 days, 0:00:01 after it was opened: its timeout is 72 h" in str(refused)
     assert written(run) == before
@@ -108,11 +108,11 @@ def test_decide_gate_measures_its_timeout_from_the_opening(tmp_path):
 
 def test_decide_gate_keeps_the_opening_it_measured_from(tmp_path):
     run = verified(tmp_path)
-    assert open_at(run, "G4", "GR-G4-open", t(MON, "21:00:00")) == t(MON, "21:00:00")
+    assert open_at(run, "G4", "GR-G4-open", t(MON, "21:05:00")) == t(MON, "21:05:00")
     gate_record = g4(run, at=t(MON, "22:00:00"))
     assert not isinstance(gate_record, ValueError), f"G4 refused: {gate_record}"
-    assert gate_record["opened_at"] == t(MON, "21:00:00") and gate_record["timestamp"] == t(MON, "22:00:00")
-    assert openings(run, "GR-G4-open") == [t(MON, "21:00:00")]
+    assert gate_record["opened_at"] == t(MON, "21:05:00") and gate_record["timestamp"] == t(MON, "22:00:00")
+    assert openings(run, "GR-G4-open") == [t(MON, "21:05:00")]
     found = {code for code, _, _ in run.errors()} & OPENING_CODES
     assert not found, sorted(found)
 

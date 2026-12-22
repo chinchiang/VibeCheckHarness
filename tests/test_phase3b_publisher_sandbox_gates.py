@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from s2chain import TESTCASE, place, plan
+from s2chain import TESTCASE, items_of, place, plan
 from test_audit_log import z3
 from test_g0b_gate_writer import RUN_ID, key, new_bundle
 from test_g0b_gate_writer import Run as G0bRun
@@ -32,6 +32,7 @@ from vibecheck.sandbox import SubprocessContainerBackend
 
 KEYS_DIR = FIXTURES.parent / "TEST_ONLY_private_keys"
 AT = "2026-10-21T21:00:00+08:00"   # a Wednesday evening: inside the ROE time window G5 is decided in (E-G5-WINDOW)
+G3_AT = "2026-10-21T20:50:00+08:00"   # the G3 that accepts the threat of the testcase G4 approves, before it
 
 
 def test_github_publisher_executes_create_comment_and_respects_dry_run():
@@ -142,6 +143,9 @@ def test_gate_approve_cli_supports_g5_dual_approval_and_rejects_single_approver(
     claim_run(run.writer, run.record, person_id="erin", role="security_reviewer", key=key("erin"), at=AT,
               countersigner=z3(root), allow_test_keys=True)
     place(root)                         # the testcase G4 approves and the S2 job planned on it, which the G5 decides (#295)
+    decide_gate(root, run.writer, run.record, gate="G3", items=items_of("G3"),      # its threat, accepted (E-RUN-G3)
+                approvers=[Approver("erin", "security_reviewer", key("erin")), Approver("frank", "app_owner", key("frank"))],
+                gate_record_id="GR-G3-001", opened_at=G3_AT, at=G3_AT, countersigner=z3(root), allow_test_keys=True)
     decide_gate(root, run.writer, run.record, gate="G4", items=[TESTCASE],
                 approvers=[Approver("erin", "security_reviewer", key("erin"))], gate_record_id="GR-G4-001",
                 opened_at=AT, at=AT, countersigner=z3(root), allow_test_keys=True)
