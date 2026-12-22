@@ -138,8 +138,10 @@ def test_every_event_type_of_docs03_is_in_the_schema_and_back():
 
 # ================================================================ the countersign RPC
 def test_the_countersigner_has_a_typed_request_response_and_rejection(spec, classes):
-    assert classes["AnchorCountersigner"]["methods"] == {"countersign": ["request", "timeout_s"]}
-    assert classes["AnchorCountersigner"]["returns"] == {"countersign": "CountersignResponse"}
+    # #290: the read-only query the writer confirms a request in flight with
+    assert classes["AnchorCountersigner"]["methods"] == {"countersign": ["request", "timeout_s"],
+                                                         "signed_time": ["engagement_id", "run_id", "request", "timeout_s"]}
+    assert classes["AnchorCountersigner"]["returns"] == {"countersign": "CountersignResponse", "signed_time": "str | None"}
     row = next(ln for ln in spec.splitlines() if ln.startswith("| 介面 | RPC `countersign(request) → response`"))
     req = re.findall(r"[a-z_]+", re.search(r"request＝`\{([^}]*)\}`", row).group(1))
     res = re.findall(r"[a-z_]+", re.search(r"response＝`\{([^}]*)\}`", row).group(1))
