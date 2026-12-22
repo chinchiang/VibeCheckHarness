@@ -36,6 +36,9 @@ YAML_KINDS = {
     "calibration.yaml": "calibration",
 }
 SIGNED_YAML = {"key-registry.yaml", "engagement.yaml", "roe.yaml"}
+# #252: the ROEs earlier G0b decisions read, kept by the runtime by their content hash (<hex>.yaml) beside roe.yaml. A run
+# resumed under a newly signed ROE has gate records written under the one before; each is checked against its own ROE.
+ROE_ARCHIVE = "roe-archive"
 
 
 @dataclass
@@ -70,6 +73,13 @@ class Bundle:
         d = self.one(kind)
         return None if d is None else d.data
 
+    def current_roe(self) -> Doc | None:
+        """roe.yaml itself, never one of the archived ROEs (which are of kind roe too)."""
+        return next((d for d in self.by_kind("roe") if not is_archived_roe(d.path)), None)
+
+    def archived_roes(self) -> list[Doc]:
+        return [d for d in self.by_kind("roe") if is_archived_roe(d.path)]
+
     def doc(self, path_suffix: str) -> Doc | None:
         """The document whose path is `path_suffix` or ends with "/" + it. v0.5 (review 2026-10-25 §4.3): an empty
         or non-string reference (e.g. seed_manifest_ref "") matches nothing; v0.4 matched the first document."""
@@ -89,6 +99,10 @@ class Bundle:
 
     def clone(self) -> "Bundle":
         return copy.deepcopy(self)
+
+
+def is_archived_roe(path: str) -> bool:
+    return pathlib.PurePosixPath(path).parent.name == ROE_ARCHIVE
 
 
 def _rel(root: pathlib.Path, p: pathlib.Path) -> str:
@@ -168,6 +182,12 @@ def load_bundle(root: pathlib.Path) -> Bundle:
             b.docs.append(Doc(_rel(root, p), ykind, yamlstrict.load(text), text))
         except yamlstrict.StrictYAMLError as exc:
             b.docs.append(Doc(_rel(root, p), ykind, None, text, f"strict YAML: {exc}"))
+    for p in sorted((cdir / ROE_ARCHIVE).glob("*.yaml")):
+        text = p.read_text(encoding="utf-8")
+        try:
+            b.docs.append(Doc(_rel(root, p), "roe", yamlstrict.load(text), text))
+        except yamlstrict.StrictYAMLError as exc:
+            b.docs.append(Doc(_rel(root, p), "roe", None, text, f"strict YAML: {exc}"))
     req = root / "requirements.txt"
     if req.exists():
         b.requirements_txt = req.read_text(encoding="utf-8")

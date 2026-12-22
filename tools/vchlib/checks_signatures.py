@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import datetime as dt
 
-from . import crypto, derive, seal
-from .canonical import signing_payload
+from . import crypto, derive, seal, timeutil
+from .canonical import content_hash, signing_payload
 from .context import Ctx
 from .report import Report, doc_guard, ts
 
@@ -25,6 +25,14 @@ def decision_time(c: Ctx, rec: dict) -> dt.datetime | None:
     v0.3 used the approver's self-declared timestamp for validity, timeout and time-window checks, so a key holder
     could back-date a decision (e.g. before a role_change / retired revocation, or inside an expired ROE)."""
     return c.ix.decision_time(rec)
+
+
+def _parsed(value) -> dt.datetime | None:
+    """A time already reported where it is read (E-DATETIME), or None."""
+    try:
+        return timeutil.parse_dt(value)
+    except (timeutil.TimeError, TypeError, ValueError):
+        return None
 
 
 # ============================================================== signatures
@@ -70,12 +78,13 @@ def silent_verify(c: Ctx, payload: bytes, sig: dict, at) -> bool:
     return verify_signature(scratch, c, "", payload, sig, at) is not None
 
 
-def first_verification(c: Ctx, gate: str) -> dt.datetime | None:
+def first_verification(c: Ctx, gate: str, document_ref: str | None = None) -> dt.datetime | None:
     """Audit Writer receive time of the earliest G0a/G0b record that verified the current document
-    (verification.document_ref = its hash): the first moment the signed bytes provably existed."""
+    (verification.document_ref = its hash): the first moment the signed bytes provably existed. With `document_ref`,
+    of that document (an archived ROE, #252)."""
     times = [decision_time(c, g.data) for g in c.docs("gate-record")
              if g.data.get("gate") == gate and (g.data.get("verification") or {}).get("document_ref") is not None
-             and (g.data.get("verification") or {}).get("document_ref") == derive.gate_artifact(c.ix, g.data)]
+             and (g.data.get("verification") or {}).get("document_ref") == (document_ref or derive.gate_artifact(c.ix, g.data))]
     times = [t for t in times if t is not None]
     return min(times) if times else None  # type: ignore[type-var]  # the line above dropped the None entries
 
@@ -132,28 +141,46 @@ def check_signed_doc(R: Report, c: Ctx, where: str, doc: dict, signers: list[dic
         R.check(key in have, "E-SIG-MISSING", where, f"{s.get('person_id')} ({s.get('role')}) has not signed")
 
 
+def check_signed_roe(R: Report, c: Ctx, where: str, roe: dict, first_seen: dt.datetime | None):
+    """A ROE is signed by its signatories and, when it has one, the person who attested its legal review."""
+    lr = roe.get("legal_review") or {}
+    signers = list(roe.get("signatories") or [])
+    att = lr.get("attested_by")
+    if att:
+        # v0.5 (review 2026-10-25 T-7): expect the key the attester actually signed with when it is theirs, so a
+        # routine rotation (old key retired after signing) does not break the ROE; verify_signature then judges
+        # that key at the first-verification time like every other signature
+        used = next((s.get("key_fingerprint") for s in roe.get("signatures") or [] if s.get("signer") == att
+                     and (c.by_fp.get(s.get("key_fingerprint")) or {}).get("person_id") == att), None)
+        e = c.by_fp.get(used) if used else next((x for x in c.entries if x.get("person_id") == att and not x.get("revoked_at")), None)
+        fp = e.get("fingerprint") if e else None
+        role = "legal_reviewer" if "legal_reviewer" in c.roles_of(att) else ("management" if "management" in c.roles_of(att) else "legal_reviewer")
+        if not any(s.get("person_id") == att for s in signers):
+            signers.append({"person_id": att, "role": role, "key_fingerprint": fp})
+    check_signed_doc(R, c, where, roe, signers)
+    check_backdating(R, c, where, roe, first_seen)
+
+
 # ============================================================== 5 signatures
 def g_signatures(R: Report, c: Ctx):
     if c.engagement:
         check_signed_doc(R, c, "engagement.yaml", c.engagement, c.engagement.get("signatories") or [])
         check_backdating(R, c, "engagement.yaml", c.engagement, first_verification(c, "G0a"))
     if c.roe:
-        lr = c.roe.get("legal_review") or {}
-        signers = list(c.roe.get("signatories") or [])
-        att = lr.get("attested_by")
-        if att:
-            # v0.5 (review 2026-10-25 T-7): expect the key the attester actually signed with when it is theirs, so a
-            # routine rotation (old key retired after signing) does not break the ROE; verify_signature then judges
-            # that key at the first-verification time like every other signature
-            used = next((s.get("key_fingerprint") for s in c.roe.get("signatures") or [] if s.get("signer") == att
-                         and (c.by_fp.get(s.get("key_fingerprint")) or {}).get("person_id") == att), None)
-            e = c.by_fp.get(used) if used else next((x for x in c.entries if x.get("person_id") == att and not x.get("revoked_at")), None)
-            fp = e.get("fingerprint") if e else None
-            role = "legal_reviewer" if "legal_reviewer" in c.roles_of(att) else ("management" if "management" in c.roles_of(att) else "legal_reviewer")
-            if not any(s.get("person_id") == att for s in signers):
-                signers.append({"person_id": att, "role": role, "key_fingerprint": fp})
-        check_signed_doc(R, c, "roe.yaml", c.roe, signers)
-        check_backdating(R, c, "roe.yaml", c.roe, first_verification(c, "G0b"))
+        check_signed_roe(R, c, "roe.yaml", c.roe, first_verification(c, "G0b"))
+    # #252: an archived ROE an earlier G0b read is a signed document of the bundle like roe.yaml
+    for d in c.b.archived_roes():
+        if isinstance(d.data, dict):
+            with doc_guard(R, d.path):
+                ref = content_hash(d.data)
+                # the runtime names it by its content hash; a copy under another ROE's name would judge that ROE's
+                # records by this one
+                R.check(d.name == f"{ref.removeprefix('sha256:')}.yaml", "E-ROE-ARCHIVE", d.path,
+                        f"an archived ROE is named by its content hash ({ref}), not {d.name}")
+                eid = (d.data.get("engagement") or {}).get("id")
+                R.check(eid == c.engagement.get("engagement_id"), "E-ROE-ARCHIVE", d.path,
+                        f"an archived ROE is for engagement {eid!r}, not this bundle's {c.engagement.get('engagement_id')!r}")
+                check_signed_roe(R, c, d.path, d.data, first_verification(c, "G0b", ref))
     for d in c.docs("gate-record"):
         with doc_guard(R, d.path):
             rec = d.data
@@ -161,7 +188,7 @@ def g_signatures(R: Report, c: Ctx):
             at = decision_time(c, rec) or ts(R, rec.get("timestamp"), d.path)
             if rec.get("gate") in ("G0a", "G0b"):
                 R.check(rec.get("signatures") == [], "E-GATE-G0-SIG", d.path, "G0a/G0b are system verifications: signatures must be []")
-                doc = c.engagement if rec.get("gate") == "G0a" else c.roe
+                doc = c.engagement if rec.get("gate") == "G0a" else c.roe_of(rec)
                 ver = rec.get("verification") or {}
                 doc_at = ts(R, doc.get("issued_at"), d.path)
                 real = [{"person_id": s.get("signer"), "key_fingerprint": s.get("key_fingerprint"),
@@ -229,8 +256,10 @@ def g_signatures(R: Report, c: Ctx):
                         # 2026-12-07 review A1: "the ROE's test_lead" (docs/03 §5.6), not anybody the organisation's key
                         # registry gives that role: a test lead of another engagement could restart a run its stop
                         # conditions had stopped. A bundle without a ROE (white-box only) has no such person to name
-                        leads = {s.get("person_id") for s in c.roe.get("signatories") or [] if isinstance(s, dict) and s.get("role") == "test_lead"}
-                        if c.roe:
+                        # #252: the ROE in force when the run was resumed, which a later resume may have replaced
+                        roe = c.roe_at(ev.get("run_id"), _parsed(ev.get("ts")))
+                        leads = {s.get("person_id") for s in roe.get("signatories") or [] if isinstance(s, dict) and s.get("role") == "test_lead"}
+                        if roe:
                             R.check(actor.get("id") in leads, "E-AUDIT-ACTOR", where,
                                     f"a STOPPED run is resumed by the ROE's test_lead ({sorted(leads, key=str)}), not {actor.get('id')}")
                     else:

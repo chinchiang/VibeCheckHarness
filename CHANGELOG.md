@@ -4,6 +4,24 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+## 執行期與驗證器：bundle 保留每一份 ROE，換 ROE 後 resume 的 run 能完整驗證（2026-12-22，#252）
+
+- **問題**：ROE 在 run 執行中到期時，run 轉為 `SUSPENDED`，換新簽的 ROE 後 resume。bundle 只有一份 `roe.yaml`，驗證器拿它判斷整個 run：
+  - 舊 ROE 下的 G0b 紀錄每筆報 3 個 `E-DERIVED`；
+  - 舊 ROE 下決定的 G3 被拿新 ROE 的效期與核准者判斷（`E-GATE-ROE-VALIDITY`、`E-GATE-ROE-APPROVER`）。
+
+  換 ROE 後 resume 的 run 因此一定無法通過驗證（PR #292 重現）。
+- **修正**（使用者選定的模型：bundle 放多份 ROE，以內容雜湊對應）：
+  - `gates/writer.py`：`decide_g0b` 在寫入稽核紀錄前，以 `archive_roe` 把讀到的 `roe.yaml` 原始位元組存成設定目錄下的 `roe-archive/<hex>.yaml`。同名檔內容被改過時拒絕，什麼都不寫。
+  - `tools/vchlib`：
+    - `bundle` 載入 `roe-archive/`；
+    - `derive.Index.roe_of`／`roe_at` 找出一筆紀錄或一個時間點對應的 ROE；
+    - `gate_artifact`、run 的 `roe_ref`、`g_gates`（G0b 核准者、`E-GATE-ROE-*`、`E-G5-WINDOW`）、`g_signatures`（`E-GATE-G0-VERIFY`、每份封存 ROE 的簽章、STOPPED 後 resume 的 test_lead）與 `checks_runs` 的時間窗改依對應的 ROE 判斷。
+  - 新錯誤碼 `E-ROE-ARCHIVE`：封存檔名不是自己的內容雜湊，或 `engagement.id` 不是本 bundle 的委任。
+  - 沒有封存檔的 bundle 行為不變（退回 `roe.yaml`）。
+- **測試**：`tests/test_issue_252_roe_change.py`（9 個），附突變清單 `tests/mutations/issue_252_roe_archive.json`。
+- **文件**：`docs/08` G0b 的落地（取代「參考驗證器的限制」）與 §5.1 設定檔表；`docs/schemas/README.md` 錯誤碼表。
+
 ## 執行期：送簽中記錄的時間由 Z3 確認（2026-12-22，#290）
 
 - **問題**：#287 之後，`<log>.anchoring` 的時間仍可落在稽核紀錄最後一行與機器時鐘之間。記錄沒有簽章，冪等鍵不含時間，能寫狀態目錄的人放一份記錄，就能替沒帶 `--at` 的步驟選時間。

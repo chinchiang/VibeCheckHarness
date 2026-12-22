@@ -272,7 +272,9 @@ def decide_g0b(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
     base = _config(root, record)
     if not (base / "roe.yaml").is_file():
         raise ValueError(f"{base / 'roe.yaml'} does not exist: there is nothing for G0b to verify")
-    roe, registry, engagement = (_load(root, record, name) for name in ("roe.yaml", "key-registry.yaml", "engagement.yaml"))
+    roe_text = (base / "roe.yaml").read_text(encoding="utf-8")       # read once: what is archived is what is verified
+    roe = yamlstrict.load(roe_text)
+    registry, engagement = (_load(root, record, name) for name in ("key-registry.yaml", "engagement.yaml"))
     for kind, doc in (("roe", roe), ("key-registry", registry), ("engagement", engagement)):
         validate_record(kind, doc)
     signatures = roe["signatures"]                           # at least one: the schema asks for it
@@ -325,6 +327,7 @@ def decide_g0b(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
         "opened_at": opened_at, "timestamp": at, "signatures": [],
     }
     validate_record("gate-record", gate_record)
+    archive_roe(base, roe_text, subject)
     _decide(writer, record, gate_record, node="G0b", at=at, countersigner=countersigner, before=before)
     record["roe_ref"] = subject
     if outcome == "VERIFIED" and seed_sha is not None:
@@ -332,6 +335,27 @@ def decide_g0b(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
     if disposition == "proceed":
         return gate_record, None
     return gate_record, G0bEnding(G0B_STATUS[disposition], "; ".join(problems), nth, at)
+
+
+ROE_ARCHIVE = "roe-archive"
+
+
+def archive_roe(base: Path, text: str, subject: str) -> Path:
+    """Keep the ROE a G0b read, by its content hash, next to roe.yaml (#252): a run resumed under a newly signed ROE has
+    gate records written under the one before, and the validator checks each against the ROE it names. Its bytes are
+    kept as they were read; an archived copy that is there already must be that ROE (ValueError: nothing written)."""
+    path = base / ROE_ARCHIVE / f"{subject.removeprefix('sha256:')}.yaml"
+    if path.is_file():
+        try:
+            kept = content_hash(yamlstrict.load(path.read_text(encoding="utf-8")))
+        except Exception as exc:  # noqa: BLE001  any unreadable copy is one that is not this ROE
+            raise ValueError(f"{path} is not the ROE it is named after: {exc}") from exc
+        if kept != subject:
+            raise ValueError(f"{path} is not the ROE it is named after ({kept}): the archived ROE was changed")
+        return path
+    path.parent.mkdir(exist_ok=True)
+    write_text_atomic(path, text)
+    return path
 
 
 def end_run_after_g0b(writer: AuditWriter, record: dict[str, Any], ending: G0bEnding, *,

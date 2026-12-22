@@ -19,7 +19,7 @@ from .checks_gates import run_start
 from .checks_roe import cname_platform_problems, expected_gaps, g4_latest_decisions, job_span
 from .checks_signatures import decision_time
 from .context import Ctx
-from .report import TERMINAL_RUN_STATES, Report, anchored_seqs, doc_guard, roe_windows, ts
+from .report import TERMINAL_RUN_STATES, Report, anchored_seqs, doc_guard, roe_validity, roe_windows, ts
 
 
 # ============================================================== 11 runs
@@ -76,8 +76,7 @@ def target_activity_windows(R: Report, c: Ctx, w: str, rid, evs: list):
     if not c.roe:
         return
     rv = c.roe.get("validity") or {}
-    rnb, rna = ts(R, rv.get("not_before"), "roe.yaml"), ts(R, rv.get("not_after"), "roe.yaml")
-    windows = roe_windows(c)
+    current = (ts(R, rv.get("not_before"), "roe.yaml"), ts(R, rv.get("not_after"), "roe.yaml"))
     for e in evs:
         if not isinstance(e, dict):
             continue
@@ -85,6 +84,10 @@ def target_activity_windows(R: Report, c: Ctx, w: str, rid, evs: list):
         if not (et in TARGET_EVENTS or (et in ("sandbox_job_start", "sandbox_job_end") and e.get("zone") == "Z3")):
             continue
         at = ts(R, e.get("ts"), f"{w} seq {e.get('seq')}")
+        # #252: the ROE in force when the target was touched (a resumed run may be under a newer one since)
+        roe = c.roe_at(rid, at)
+        rv, windows = roe.get("validity") or {}, roe_windows(c, roe)
+        rnb, rna = current if roe is c.roe else roe_validity(roe)
         R.check(at is not None and rnb is not None and rna is not None and rnb <= at <= rna and timeutil.in_any_window(at, windows),
                 "E-RUN-WINDOW", f"{w} seq {e.get('seq')}",
                 f"{et} at {e.get('ts')} touches the target outside the ROE validity ({rv.get('not_before')} .. {rv.get('not_after')}) "
@@ -271,7 +274,7 @@ def g_runs(R: Report, c: Ctx):
                             # v0.5 (review r7 1.2): the G5 decision and the job are both judged by receive time
                             # r14 (internal review A2): the job's own span is judged whether or not a result exists
                             g5_at = decision_time(c, g5) or ts(R, g5.get("timestamp"), jw)
-                            end = timeutil.window_end(g5_at, roe_windows(c)) if g5_at else None
+                            end = timeutil.window_end(g5_at, roe_windows(c, c.roe_of(g5))) if g5_at else None
                             if tr:
                                 ex = ts(R, tr.get("executed_at"), jw)
                                 R.check(g5_at and ex and end and g5_at <= ex < end, "E-RESULT-G5", jw, "S2 job must start after its G5 and inside the same window")
@@ -288,7 +291,7 @@ def g_runs(R: Report, c: Ctx):
             R.check(set(run.get("executed_jobs", [])) <= set((run.get("jobs") or {})), "E-RUN-JOB", w, "executed_jobs not in jobs")
             # testresults of this run
             rv = c.roe.get("validity") or {}
-            rnb, rna = ts(R, rv.get("not_before"), "roe.yaml"), ts(R, rv.get("not_after"), "roe.yaml")
+            current = (ts(R, rv.get("not_before"), "roe.yaml"), ts(R, rv.get("not_after"), "roe.yaml"))
             for x in c.docs("testresult"):
                 with doc_guard(R, x.path):
                     tr = x.data
@@ -305,9 +308,13 @@ def g_runs(R: Report, c: Ctx):
                     if ex and black_box:
                         # review r11 (external): the approval IN FORCE when the job started (derive.g4_state), not the latest G4 record
                         start, end = job_span(c, rid, tr.get("job_id"))
+                        # #252: the ROE in force when the job ran
+                        roe = c.roe_at(rid, start or ex)
+                        windows = roe_windows(c, roe)
+                        rnb, rna = current if roe is c.roe else roe_validity(roe)
                         st = derive.g4_state(c.ix, rid, tr.get("testcase_id"), at=start or ex)
                         g4_at = st.approved_since
-                        R.check(timeutil.in_any_window(ex, roe_windows(c)) and rnb and rna and rnb <= ex <= rna, "E-RESULT-WINDOW", x.path,
+                        R.check(timeutil.in_any_window(ex, windows) and rnb and rna and rnb <= ex <= rna, "E-RESULT-WINDOW", x.path,
                                 "executed outside the ROE validity / time windows")
                         R.check(st.decision == "accept" and g4_at is not None and ex > g4_at, "E-RESULT-G4", x.path,
                                 "executed before G4 approval" if st.decision != "reject" and st.decision != "needs_info"
@@ -319,7 +326,7 @@ def g_runs(R: Report, c: Ctx):
                         if start is not None and end is not None:
                             R.check(start <= ex <= end, "E-JOB-AUDIT", x.path,
                                     f"executed_at {tr.get('executed_at')} is outside its job ({start.isoformat()} .. {end.isoformat()})")
-                            R.check(all(timeutil.in_any_window(t, roe_windows(c)) and rnb and rna and rnb <= t <= rna for t in (start, end)),
+                            R.check(all(timeutil.in_any_window(t, windows) and rnb and rna and rnb <= t <= rna for t in (start, end)),
                                     "E-RESULT-WINDOW", x.path, "the sandbox_job_start / end lie outside the ROE validity / time windows")
                             R.check(g4_at is not None and start > g4_at, "E-RESULT-G4", x.path,
                                     f"the sandbox_job_start ({start.isoformat()}) precedes the G4 decision that approved the testcase")

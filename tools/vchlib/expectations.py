@@ -283,8 +283,12 @@ def _run_expectations(ix: Index, d: Doc, exp, slice_by_run, for_writer=False):
             if cd is not None:
                 exp(d, ["config_refs", key, "sha256"], content_hash(cd.data), f"content hash of {ref['path']}")
     has_g0b = any(g.get("gate") == "G0b" for g in r.get("gate_records", []))
-    if b.data("roe") is not None:
-        exp(d, ["roe_ref"], content_hash(b.data("roe")) if has_g0b else None, "content hash of roe.yaml when the run passed G0b")
+    if ix.roe is not None:
+        # #252: the ROE the run's last G0b read (archived beside roe.yaml when a newer one was signed since)
+        last = ix.gate_records(rid, "G0b")
+        roe = ix.roe_of(last[-1].data) if last else ix.roe
+        exp(d, ["roe_ref"], content_hash(roe) if has_g0b and roe is not None else None,
+            "content hash of the ROE the run's last G0b read, when the run passed G0b")
 
     def by_run(kind, field, fn=content_hash, **extra):
         doc = ix.first(kind, run_id=rid, **extra)
