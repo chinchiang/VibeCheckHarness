@@ -5,6 +5,17 @@
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
 
+
+## 執行期：B3 在 G4 前檢查需要測試案例或 W0 盤點的三條 ROE 規則（2026-12-22，#236）
+
+- **問題**：`E-ROE-WHOAMI`、`E-ROE-PLATFORM` 的測試案例規則、`E-SEED-SIDE-EFFECT` 只有參考驗證器會檢查；`roe verify` 在 G0b 時還沒有測試案例與 W0 盤點，runtime 沒有任何檢查點。
+- **決定**（使用者，2026-12-22）：放在 B3 的 G4 前驗證，違反時拒絕該測試案例；盤點與 seed manifest 不一致時拒絕每個測試案例。
+- **修正**：
+  - `roe_rules.py`：`whoami_problems`、`shared_platform_testcase_problems`、`seed_side_effect_problems`（錯誤碼同參考驗證器）。
+  - `nodes/b3_artifacts.py`：`validate_b3_artifact` 呼叫這三個函式，新增選填參數 `inventory`；共享平台規則判斷用 B3 算出的安全等級。
+  - 08 §2.4 的 `checks_roe.py` 列，以及 §11.13 的產物前置條件段落。
+- **測試**：`tests/test_issue_236_b3_roe_rules.py`（13 項，在 `main` 上全部失敗），與 `checks_roe.g_roe` 在同一批修改過的範例 bundle 上比對；突變清單 `tests/mutations/issue_236_b3_roe_rules.json`。
+- B 階段尚未接進 run 的圖，目前只有自我測試會走到 `validate_b3_artifact`。
 ## 文件：runtime 的 B5 不使用結果分析員，寫明限制並以測試釘住（2026-12-22，#226 第 2 項）
 
 - **決定**（使用者，2026-12-22）：runtime 目前不移植 `vchlib.derive.analyst_check`。
