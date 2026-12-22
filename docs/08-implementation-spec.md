@@ -361,7 +361,7 @@ class AdjudicationInputs(BaseModel):   # 欄位與 tools/vchlib/adjudicate.py �
                                        # 不確定（05-v0.18）；R0、R4 第 8 列與 R9 不自動
                                        # 駁回這種叢集，改由人在 G2 決定（05 §4.2）
     analyst_disagrees: bool            # R12 註記：合格的 Result Analyst 不同意某個解讀已事先登記的結果；分類不變、裁決加註
-                                       # analyst_disagrees（verdict.analyst_disagrees）
+                                       # analyst_disagrees（verdict.analyst_disagrees）；runtime 的 B5 不設這個欄位（§2.4，#226）
     # w4_became_disputed：phase == "W4"、prev_status 不是 None 也不是 DISPUTED、新狀態為 DISPUTED
     # （例如 LIKELY 經 R11 → DISPUTED）；與 G2 是否已決定無關（05 §4.2）
 # 由 nodes 從投票、證據與 calibration.yaml 組成；純核心回傳 Outcome(status, row, rules,
@@ -651,6 +651,12 @@ class ToolAdapter(ABC):
 | `evidence.py`：`match_snippet`、`match_fact`、`match_config`、`finding_status` | 尚未移植，runtime 沒有對應的函式 | 發現項的證據比對（05 §3 規則 5）；Clusterer 的 R0 輸入 |
 | `adjudicate.py`：`Inputs`、`Outcome`、`adjudicate`、`independent_sources`、`EVIDENCE_ORDER`、`RULE_VERSION` | `aggregator/adjudicate.py`；其中 `RULE_VERSION` 在 `aggregator/rules.py` | `Aggregator.adjudicate` 的純核心 |
 | `llm_schema.py`：`project`、`degrade_for_llm`、`find_forbidden`、`FORBIDDEN_FOR_LLM`、`LLM_OUTPUTS` | 尚未移植。`gateway/client.py` 的 `degrade_schema_for_llm` 只刪除一組各廠商不支援的關鍵字，不展開 `$ref`、不把 `const` 改寫成 `enum`、也沒有拒絕清單，不是 `degrade_for_llm` 的移植 | `ModelGateway.complete` 的輸出 schema |
+
+**B5 的結果分類不使用結果分析員**（2026-12-22，#226）：`nodes/b5_readjudicate.py` 的 `_classify` 只移植 `derive.classify_result` 中 B4 結果的部分，沒有移植 `analyst_check`。結果上的 `interpreted_by`／`interpretation` 不影響分類，對證據等級的影響如下：
+- 沒有事先登記解讀（G4 核准且作者獨立）的重現 FAIL 一律是 `E_fail_u`，參考驗證器在合格、同意的跨家族分析員下判 `E_proof`；
+- 沒有事先登記解讀的合格 PASS 一律是 `E_inc`，參考驗證器在同樣情況下判 `E_pass`／`E_pass_weak`；
+- D4 的 `analyst_disagrees` 註記不會出現：`b5_readjudicate` 不設 `Inputs.analyst_disagrees`，事先登記的結果在分析員不同意時分類不變，也沒有註記。
+方向比參考驗證器保守（不會多給證據等級），但同一份 bundle 兩邊的分類可能不同；`tests/test_issue_226_b5_no_result_analyst.py` 釘住這個行為。LLM 結果分析員接進 B5 時另開 Issue 移植 `analyst_check`，並做與 `derive.classify_result` 的差分測試。
 
 ## 3. 資料模型：從 JSON Schema 產生 Pydantic
 

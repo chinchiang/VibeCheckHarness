@@ -4,6 +4,13 @@
 
 **版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
 
+
+## 文件：runtime 的 B5 不使用結果分析員，寫明限制並以測試釘住（2026-12-22，#226 第 2 項）
+
+- **決定**（使用者，2026-12-22）：runtime 目前不移植 `vchlib.derive.analyst_check`。
+- **08 §2.4**：表格後加一段，寫明 `nodes/b5_readjudicate.py` 不讀 `interpreted_by`／`interpretation`；沒有事先登記解讀的 FAIL 一律 `E_fail_u`、PASS 一律 `E_inc`；D4 的 `analyst_disagrees` 不會出現。§2.3 `Inputs.analyst_disagrees` 的註解同步。
+- **測試**：`tests/test_issue_226_b5_no_result_analyst.py`（6 項；文件那一項在 `main` 上失敗，其餘釘住現有行為），含與參考驗證器在範例 `R-TC-031-01-1` 上的差異；突變清單 `tests/mutations/issue_226_b5_no_result_analyst.json`。
+- 不改 runtime 行為。
 ## 執行期：G5 指向的 G4、輪數與抽查推翻後的升級改在寫入前檢查（2026-12-22，#250）
 
 - **問題**：G1–G5 的核准者與時間規則已在決定當下檢查（#246–#248），但 08 §3 記載還有三條只由參考驗證器事後檢查：G5 指向的 G4（`E-G5-G4`）、輪數上限（`E-GATE-ROUND`）、抽查推翻後 `team` 的 G5 需要兩位資安審查者（`E-G5-TWO-PERSON`）。違反的 G5 仍會被寫入並錨定，要到驗證時才失敗。
