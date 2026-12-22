@@ -49,7 +49,8 @@ def refused(run, before, outcome, *reasons):
 
 
 def kept(run, gate_record_id):
-    return run.log.parent / "gates" / f"{gate_record_id}.json"
+    from vibecheck.gates.writer import kept_gate_record_path
+    return kept_gate_record_path(run.writer, gate_record_id)
 
 
 def g4_as(run, outcome="APPROVED", at=t(MON, "21:20:00"), gate_record_id="GR-G4-roe", subject=SUBJECT):
@@ -70,6 +71,7 @@ def test_each_gate_record_is_kept_beside_the_log_as_the_log_pins_it(tmp_path):
               if e["event_type"] == "gate_decision" and e["payload"]["gate_record_id"] == "GR-G4-roe"]
     assert pinned == [content_hash(json.loads(path.read_text(encoding="utf-8")))] == [content_hash(gate_record)]
     assert kept(run, "GR-G0b-newg0b").is_file() and kept(run, "GR-G1-newg0b").is_file()
+    assert path == run.log.parent / "gates" / RUN_ID / "GR-G4-roe.json"
 
 
 # ------------------------------------------------------------------ E-G5-G4
@@ -268,3 +270,62 @@ def test_a_record_past_its_limit_is_not_written(tmp_path):
     else:
         pytest.fail("a G4 of round 3 was written")
     assert written(run) == before and not kept(run, "GR-G4-round3").exists()
+
+
+# ------------------------------------------------------------------ code review of PR #293
+
+def test_a_g4_whose_record_cannot_be_kept_is_not_decided(tmp_path, monkeypatch):
+    """The record is kept before the decision is anchored: a write that fails leaves the log as it was, and the G4 is
+    decided again; before, the decision was anchored with no record kept, and every later G5 of the run was refused."""
+    from vibecheck.gates import writer as module
+    run = verified(tmp_path)
+    before = written(run)
+    real = module.write_text_atomic
+
+    def full_disk(path, text):
+        if "gates" in path.parts:
+            raise OSError(28, "No space left on device")
+        return real(path, text)
+
+    monkeypatch.setattr(module, "write_text_atomic", full_disk)
+    with pytest.raises(OSError):
+        g4_as(run)
+    # decide_gate's implicit gate_opened is written first, as when Z3 refuses the anchor; the decision is not
+    assert not [e for e in run.writer.events() if e["event_type"] == "gate_decision"
+                and e["payload"]["gate_record_id"] == "GR-G4-roe"], "the G4 was anchored with no record kept"
+    assert written(run)[1:] == before[1:]
+    monkeypatch.setattr(module, "write_text_atomic", real)
+    g4_as(run)
+    assert not isinstance(g5(run, HEIDI, FRANK), ValueError)
+
+
+def test_a_g4_decided_before_its_record_was_kept_is_kept_by_holding_it_again(tmp_path):
+    """A G4 decided before #250 has no kept record: holding the step again at its logged time keeps the same record,
+    and the run record does not list it twice (docs/08 section 3)."""
+    run = verified(tmp_path)
+    first = g4_as(run)
+    kept(run, "GR-G4-roe").unlink()                             # as a run decided before #250 left it
+    before = written(run)
+    refused(run, before, g5(run, HEIDI, FRANK), "GR-G4-roe is not kept at")
+    log = run.log.read_bytes()
+    again = g4_as(run)                                          # the same step, at the time the log holds
+    assert again == first and run.log.read_bytes() == log
+    assert [g["gate_record_id"] for g in run.record["gate_records"]].count("GR-G4-roe") == 1
+    assert kept(run, "GR-G4-roe").is_file()
+    assert not isinstance(g5(run, HEIDI, FRANK), ValueError)
+
+
+def test_an_overturned_spot_check_in_a_log_beside_this_one_escalates(tmp_path):
+    """The step-by-step commands take any --audit-log path: the logs of an engagement's runs may share one folder."""
+    run = verified(tmp_path)
+    assert escalation(run) is None
+    other = other_run(tmp_path / "elsewhere")
+    shutil.move(str(other), run.log.parent / "audit-event.run-earlier.example.jsonl")
+    assert escalation(run) == "run-earlier#2"
+
+
+def test_runs_whose_logs_share_a_folder_keep_their_records_apart(tmp_path):
+    from vibecheck.gates.writer import kept_gate_record_path
+    one = AuditWriter(tmp_path / "audit-run-one.jsonl", run_id="run-one", engagement_id=ENGAGEMENT, data_class="C")
+    two = AuditWriter(tmp_path / "audit-run-two.jsonl", run_id="run-two", engagement_id=ENGAGEMENT, data_class="C")
+    assert kept_gate_record_path(one, "GR-G4-001") != kept_gate_record_path(two, "GR-G4-001")

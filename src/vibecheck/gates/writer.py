@@ -25,7 +25,7 @@ from .decisions import validate_decisions
 
 RUN_CONTROLLER = {"kind": "system", "id": "run-controller"}
 GATE_MAX_ROUNDS = {"G1": 3, "G3": 3, "G4": 2}      # docs/02 section 1.4 (E-GATE-ROUND); every other gate decides once
-GATES_DIR = "gates"                                # beside the run's audit log: graph.runner.RunLedger.gates_dir
+GATES_DIR = "gates"                                # beside the run's audit log, one folder for each run
 GATE_SERVICE = {"kind": "system", "id": "gate-service"}
 
 
@@ -71,6 +71,9 @@ def _decide(writer: AuditWriter, record: dict[str, Any], gate_record: dict[str, 
     decision = PendingEvent("gate_decision", at, GATE_SERVICE, node, "Z1", f"{rid}:{node}:{gid}",
                             {"gate": gate_record["gate"], "gate_record_id": gid, "outcome": gate_record["outcome"],
                              "gate_record_sha256": content_hash(gate_record)})
+    # kept before the decision is anchored: a record kept for a decision the log never took is not read (its hash is
+    # not pinned), while a decision the log took with no record kept would stop every later G5 of the run (#250)
+    keep_gate_record(writer, gate_record)
     note_anchor(record, writer.anchor_after([*before, decision], ts=at, node=node, zone="Z1", reason="gate_decision",
                                             countersigner=countersigner, anchor_id=gid))
     entry = {
@@ -81,9 +84,10 @@ def _decide(writer: AuditWriter, record: dict[str, Any], gate_record: dict[str, 
     # the run record lists its gates in the order they were opened (E-RUN-GATES): a gate that was open when the run was
     # SUSPENDED is decided after the G0a the resume verified again, and stands before it (#264)
     opened = timeutil.parse_dt(entry["opened_at"])
+    if any(g.get("gate_record_id") == gid for g in record["gate_records"]):
+        return                       # held again (#269): the log took this very decision, and the run record lists it
     later = [at for at, g in enumerate(record["gate_records"]) if timeutil.parse_dt(g["opened_at"]) > opened]
     record["gate_records"].insert(later[0] if later else len(record["gate_records"]), entry)
-    keep_gate_record(writer, gate_record)
 
 
 def round_problems(gate: str, round_: Any) -> list[str]:
@@ -96,14 +100,16 @@ def round_problems(gate: str, round_: Any) -> list[str]:
 
 
 def kept_gate_record_path(writer: AuditWriter, gate_record_id: str) -> Path:
-    return writer.path.parent / GATES_DIR / f"{gate_record_id}.json"
+    """Where the run's gate record is kept: by run, as the logs of several runs may share a folder and a gate record id
+    is unique within its run only (run and gate record ids are [0-9A-Za-z-], by their schemas)."""
+    return writer.path.parent / GATES_DIR / writer.run_id / f"{gate_record_id}.json"
 
 
 def keep_gate_record(writer: AuditWriter, gate_record: dict[str, Any]) -> Path:
     """Keep the whole gate record beside the run's audit log, where a later gate reads it (a G5 its G4, #250); the
     gate_decision in the log pins its content hash, so a copy changed afterwards is not taken for it."""
     path = kept_gate_record_path(writer, gate_record["gate_record_id"])
-    path.parent.mkdir(exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     write_text_atomic(path, json.dumps(gate_record, ensure_ascii=False, sort_keys=True, indent=2) + "\n")
     return path
 
@@ -173,13 +179,15 @@ def g5_escalation(writer: AuditWriter, record: dict[str, Any], logs: Sequence[Pa
     """The run and seq of an anchored spot_check_result that overturned a G5 decision (item_kind g5, outcome
     overturned) in another run of the same engagement, received before this run started, or None: from then on every G5
     of the engagement needs two distinct security reviewers (docs/02 section 1.6, E-G5-TWO-PERSON; the same rule as
-    checks_gates.g5_escalation). The other runs are the audit logs beside this run's directory (<state>/runs/*/)."""
+    checks_gates.g5_escalation). The other runs' logs are looked for where run logs are kept: the graph's
+    <state>/runs/<run_id>/ folders beside this run's, and the .jsonl files in this log's own folder (the step-by-step
+    commands take any --audit-log path)."""
     own = writer.events()
     start = timeutil.parse_dt(own[0]["ts"]) if own else None
     if start is None:
         return None
     if logs is None:
-        logs = sorted(writer.path.parent.parent.glob(f"*/{writer.path.name}"))
+        logs = sorted({*writer.path.parent.parent.glob(f"*/{writer.path.name}"), *writer.path.parent.glob("*.jsonl")})
     for log in logs:
         if log.resolve() == writer.path.resolve():
             continue

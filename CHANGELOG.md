@@ -8,14 +8,15 @@
 
 - **問題**：G1–G5 的核准者與時間規則已在決定當下檢查（#246–#248），但 08 §3 記載還有三條只由參考驗證器事後檢查：G5 指向的 G4（`E-G5-G4`）、輪數上限（`E-GATE-ROUND`）、抽查推翻後 `team` 的 G5 需要兩位資安審查者（`E-G5-TWO-PERSON`）。違反的 G5 仍會被寫入並錨定，要到驗證時才失敗。
 - **修正**（`gates/writer.py`、`gates/decide.py`）：
-  - `keep_gate_record`：每個決定錨定後，把完整關卡紀錄存成稽核紀錄旁的 `gates/<id>.json`；讀回時以 `gate_decision` 釘住的雜湊確認。
+  - `keep_gate_record`：每個決定錨定前，把完整關卡紀錄存成稽核紀錄旁的 `gates/<run_id>/<id>.json`；讀回時以 `gate_decision` 釘住的雜湊確認。#250 之前決定的 G4 以重做那一步補存（08 §3）。
   - `g5_g4_problems`：G4 是本 run 決定過的、在 G5 開啟前決定、是當時最新且 accept 的決定（run 紀錄有這個 job 時依它的測試案例），核准者不重疊。
-  - `g5_escalation`：讀同一層其他 run 的稽核紀錄，找已錨定、早於本 run 開始、推翻 G5 的抽查；`approver_problems` 帶 `writer` 時套用兩人規則。
+  - `g5_escalation`：讀其他 run 的稽核紀錄（`<state>/runs/*/` 與本紀錄所在資料夾的 `*.jsonl`），找已錨定、早於本 run 開始、推翻 G5 的抽查；`approver_problems` 帶 `writer` 時套用兩人規則。
   - `round_problems`：`_decide` 寫入前檢查 1 ≤ `round` ≤ 上限（執行期只寫第 1 輪，這項只是防護）。
   - 不符時與核准者、時間的問題一起列在同一個 `ValueError`，什麼都不寫。
-  - 順帶：run 紀錄的 G5 `gate_records[].job_id` 原本一律寫 `null`（`E-DERIVED`），現在寫入關卡紀錄的值。
+  - 順帶：run 紀錄的 G5 `gate_records[].job_id` 原本一律寫 `null`（`E-DERIVED`），現在寫入關卡紀錄的值；同一個決定重做時（#269），run 紀錄不再重複列出它。
+  - 程式碼審查（PR #293）的 4 個發現：紀錄改在錨定前保存；保存路徑依 run 分開；升級也讀同一資料夾的紀錄；寫明舊 G4 的補存方式。
 - **限制**：執行期還不記錄 S2 job（#236），驗證器對執行期寫的 G5 仍報 `E-G5-G4`／`E-G5-JOB`。
-- **測試**：`tests/test_issue_250_g5_prewrite.py`（23 項，在 `main` 上全部失敗）；突變清單 `tests/mutations/issue_250_g5_prewrite.json`（20 個，全部 CAUGHT）。三個測試原本決定的 G5 沒有 G4，現在先決定一個 G4（`test_g5_opening_job`、`test_gate_timing_check`、`test_phase3b_publisher_sandbox_gates`；後者的 G5 改由 heidi＋frank 核准，因為範例只有 erin 與 heidi 兩位資安審查者，G4 的核准者不能再核准 G5）。
+- **測試**：`tests/test_issue_250_g5_prewrite.py`（27 項；前 22 項在 `main` 上失敗，審查的 4 項在修正前的 `f1832f4` 上失敗）；突變清單 `tests/mutations/issue_250_g5_prewrite.json`（24 個，全部 CAUGHT）。三個測試原本決定的 G5 沒有 G4，現在先決定一個 G4（`test_g5_opening_job`、`test_gate_timing_check`、`test_phase3b_publisher_sandbox_gates`；後者的 G5 改由 heidi＋frank 核准，因為範例只有 erin 與 heidi 兩位資安審查者，G4 的核准者不能再核准 G5）。
 ## 執行期與驗證器：bundle 保留每一份 ROE，換 ROE 後 resume 的 run 能完整驗證（2026-12-22，#252）
 
 - **問題**：ROE 在 run 執行中到期時，run 轉為 `SUSPENDED`，換新簽的 ROE 後 resume。bundle 只有一份 `roe.yaml`，驗證器拿它判斷整個 run：
