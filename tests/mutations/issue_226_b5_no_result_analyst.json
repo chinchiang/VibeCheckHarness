@@ -1,0 +1,23 @@
+{
+ "tests": "tests/test_issue_226_b5_no_result_analyst.py",
+ "mutations": [
+  {"name": "#226: an agreeing analyst raises a result that is not pre-registered", "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "    preregistered = facts.g4_approved and facts.authors_independent\n",
+   "new": "    preregistered = (facts.g4_approved and facts.authors_independent) or (test_result.get(\"interpretation\") or {}).get(\"agrees\") is True\n",
+   "k": "whatever_an_analyst_says"},
+  {"name": "#226: any analyst on the result makes it pre-registered", "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "    preregistered = facts.g4_approved and facts.authors_independent\n",
+   "new": "    preregistered = (facts.g4_approved and facts.authors_independent) or bool(test_result.get(\"interpreted_by\"))\n",
+   "k": "whatever_an_analyst_says or stays_e_inc"},
+  {"name": "#226: a disagreeing analyst is noted on a pre-registered FAIL", "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "            return \"E_proof\", \"reproduced FAIL, deterministic oracle, pre-registered interpretation\"\n",
+   "new": "            return \"E_proof\", \"reproduced FAIL, deterministic oracle, pre-registered interpretation\" + (\"; analyst_disagrees\" if (test_result.get(\"interpretation\") or {}).get(\"agrees\") is False else \"\")\n",
+   "k": "leaves_no_note"},
+  {"name": "#226: B5 says it used an LLM analyst", "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "        used_llm_analyst=False,\n", "new": "        used_llm_analyst=True,\n", "k": "leaves_no_note"},
+  {"name": "#226: B5 passes analyst_disagrees to adjudicate", "file": "src/vibecheck/nodes/b5_readjudicate.py",
+   "old": "        regression_fixed=is_regression_fixed,\n        high_severity=high_severity,\n",
+   "new": "        regression_fixed=is_regression_fixed,\n        high_severity=high_severity,\n        analyst_disagrees=False,\n",
+   "k": "sets_analyst_disagrees"}
+ ]
+}
