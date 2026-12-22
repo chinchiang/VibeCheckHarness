@@ -12,7 +12,7 @@ import pytest
 from test_gate_open_guards import refused
 from test_gate_opening_time import openings
 from test_gate_timing_check import MON, t
-from test_roe_gate_approver_check import FRANK, HEIDI, decide, verified, written
+from test_roe_gate_approver_check import FRANK, HEIDI, decide, g4, verified, written
 
 from vibecheck import __main__ as cli
 from vibecheck.runs.manifest import write_run
@@ -44,6 +44,7 @@ def not_found(run, gate_record_id):
 
 def test_a_g5_opened_by_its_decision_names_its_job(tmp_path):
     run = verified(tmp_path)
+    g4(run, at=t(MON, "21:20:00"))
     gate_record = decide(run, "G5", HEIDI, FRANK, at=t(MON, "22:10:00"))
     assert not isinstance(gate_record, ValueError), f"G5 refused: {gate_record}"
     assert opened_jobs(run, "GR-G5-roe") == [JOB]
@@ -52,6 +53,7 @@ def test_a_g5_opened_by_its_decision_names_its_job(tmp_path):
 
 def test_a_g5_opened_for_its_job_is_decided_from_that_opening(tmp_path):
     run = verified(tmp_path)
+    g4(run, at=t(MON, "21:20:00"))
     assert open_g5(run, "GR-G5-roe", t(MON, "21:30:00")) == t(MON, "21:30:00")
     assert open_g5(run, "GR-G5-roe", t(MON, "21:40:00")) == t(MON, "21:30:00")      # opened already: its time
     gate_record = decide(run, "G5", HEIDI, FRANK, at=t(MON, "22:10:00"))

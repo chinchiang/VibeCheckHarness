@@ -11,12 +11,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from test_g0b_gate_writer import RUN_ID, new_bundle
+from test_audit_log import z3
+from test_g0b_gate_writer import RUN_ID, key, new_bundle
 from test_g0b_gate_writer import Run as G0bRun
 from test_mvp0a_toolresults import FIXTURES
 
 from vibecheck import __main__ as cli
-from vibecheck.gates import verify_g5_gate_record
+from vibecheck.gates import Approver, decide_gate, verify_g5_gate_record
 from vibecheck.keys import yamlstrict
 from vibecheck.reporter import (
     GitHubIssueClient,
@@ -24,6 +25,7 @@ from vibecheck.reporter import (
     execute_publish_actions,
     publish_report,
 )
+from vibecheck.runs.claim import claim_run
 from vibecheck.runs.manifest import write_run
 from vibecheck.sandbox import SubprocessContainerBackend
 
@@ -134,6 +136,14 @@ def test_gate_approve_cli_supports_g5_dual_approval_and_rejects_single_approver(
     run = G0bRun(new_bundle(tmp_path))
     run.g0b()
     root, audit_path = run.root, run.log
+    # the G4 the G5 names (E-G5-G4, #250): erin, who claims the run so that she may approve its G4 (E-G4-INITIATOR);
+    # the G5 is then approved by people who did not approve that G4: heidi and frank
+    claim_run(run.writer, run.record, person_id="erin", role="security_reviewer", key=key("erin"), at=AT,
+              countersigner=z3(root), allow_test_keys=True)
+    (root / "docs/examples/test-plan.yaml").write_text("testcases: []\n", encoding="utf-8")
+    decide_gate(root, run.writer, run.record, gate="G4", subject="docs/examples/test-plan.yaml",
+                approvers=[Approver("erin", "security_reviewer", key("erin"))], gate_record_id="GR-G4-001",
+                opened_at=AT, at=AT, countersigner=z3(root), allow_test_keys=True)
     run_path = tmp_path / "run.json"
     anchor_state = root.with_name(root.name + ".z3-state.json")
     write_run(run_path, run.record)
@@ -166,7 +176,7 @@ def test_gate_approve_cli_supports_g5_dual_approval_and_rejects_single_approver(
     assert rc_single == 3
     assert "G5 requires at least 2 distinct approvers" in capsys.readouterr().err
 
-    # 2. Dual distinct approvers (erin + heidi) on G5 -> succeeds and passes cryptographic verify_g5_gate_record!
+    # 2. Dual distinct approvers (heidi + frank) on G5 -> succeeds and passes cryptographic verify_g5_gate_record!
     out_g5 = tmp_path / "g5-approved.json"
     rc_dual = cli.main([
         "gate", "approve",
@@ -180,8 +190,8 @@ def test_gate_approve_cli_supports_g5_dual_approval_and_rejects_single_approver(
         "--job-id", "job-s2-001",
         "--g4-gate-record-id", "GR-G4-001",
         "--gate-record-id", "GR-G5-001",
-        "--approver", f"erin:security_reviewer:{KEYS_DIR / 'erin.TEST_ONLY.pem'}",
         "--approver", f"heidi:security_reviewer:{KEYS_DIR / 'heidi.TEST_ONLY.pem'}",
+        "--approver", f"frank:app_owner:{KEYS_DIR / 'frank.TEST_ONLY.pem'}",
         "--out", str(out_g5),
         "--at", AT,
         "--allow-test-keys",
@@ -196,4 +206,4 @@ def test_gate_approve_cli_supports_g5_dual_approval_and_rejects_single_approver(
     verified_signers = verify_g5_gate_record(
         g5_rec, registry=reg, expected_gate_record_id="GR-G5-001", expected_run_id=RUN_ID, at=AT
     )
-    assert set(verified_signers) == {"erin", "heidi"}
+    assert set(verified_signers) == {"heidi", "frank"}

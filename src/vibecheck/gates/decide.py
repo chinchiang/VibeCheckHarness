@@ -12,7 +12,7 @@ from ..keys import crypto, yamlstrict
 from ..keys.canonical import content_hash
 from ..models import validate_record
 from .writer import (GATE_SERVICE, Approver, _decide, _initiator, _job_problems, _local_key, _opening_key,
-                     _opening_problems, _refuse_test_keys, opening_payload, recorded_opening,
+                     _opening_problems, _refuse_test_keys, g5_g4_problems, opening_payload, recorded_opening,
                      refuse_unauthorised_approvers)
 
 _GATE_ARTIFACT_KIND: dict[str, str] = {
@@ -58,7 +58,10 @@ def decide_gate(
     opening = (_opening_problems(writer, record, gate, gate_record_id, opened_at, job) if recorded is None
                else _job_problems(writer, rid, gate, gate_record_id, job))
     opened_at = recorded or opened_at
-    refuse_unauthorised_approvers(root, record, gate, approvers, at, opened_at, opening)
+    if gate == "G5":         # the G4 it names (E-G5-G4, #250): refused with the approvers' and the times' problems
+        opening = opening + g5_g4_problems(writer, record, g4_gate_record_id=g4_gate_record_id or "", job_id=job_id,
+                                           opened_at=opened_at, approvers=approvers)
+    refuse_unauthorised_approvers(root, record, gate, approvers, at, opened_at, opening, writer)
 
     target_path = (root / subject).resolve()
     if Path(subject).is_absolute() or not target_path.is_relative_to(root.resolve()):

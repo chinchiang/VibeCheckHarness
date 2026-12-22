@@ -18,15 +18,15 @@
   {
    "name": "decide_gate does not pass opened_at",
    "file": "src/vibecheck/gates/decide.py",
-   "old": "    refuse_unauthorised_approvers(root, record, gate, approvers, at, opened_at, opening)\n",
-   "new": "    refuse_unauthorised_approvers(root, record, gate, approvers, at, None, opening)\n",
+   "old": "    refuse_unauthorised_approvers(root, record, gate, approvers, at, opened_at, opening, writer)\n",
+   "new": "    refuse_unauthorised_approvers(root, record, gate, approvers, at, None, opening, writer)\n",
    "k": "decide_gate_refuses_after"
   },
   {
    "name": "decide_g1 does not pass opened_at",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at, opened_at, opening)\n",
-   "new": "    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at, None, opening)\n",
+   "old": "    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at, opened_at, opening, writer)\n",
+   "new": "    refuse_unauthorised_approvers(root, record, \"G1\", approvers, at, None, opening, writer)\n",
    "k": "g1_refuses_after"
   },
   {

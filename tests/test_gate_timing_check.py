@@ -15,7 +15,7 @@ import yaml
 from test_g0b_gate_writer import Run, new_bundle
 from test_gate_approver_check import FRANK, Gates
 from test_graph_g1_g0b import Graph, outcome
-from test_roe_gate_approver_check import ERIN, HEIDI, Z3_KEY, decide, people, verified, written
+from test_roe_gate_approver_check import ERIN, HEIDI, Z3_KEY, decide, g4, people, verified, written
 
 from vibecheck import __main__ as cli
 from vibecheck.gates import decide_g1, decide_gate
@@ -174,6 +174,7 @@ def test_times_that_are_not_rfc3339(tmp_path):
 
 def test_decide_gate_refuses_before_it_writes_anything(tmp_path):
     run = verified(tmp_path)
+    g4(run)                                  # the G4 it names (E-G5-G4): the refusal is the window's alone
     before = written(run)
     refused = decide(run, "G5", HEIDI, FRANK, at=t(MON, "23:30:00"))
     assert isinstance(refused, ValueError), f"G5 was decided: {refused}"
@@ -217,6 +218,7 @@ def test_decide_g1_refuses_after_its_timeout_and_writes_nothing(tmp_path):
 
 def test_gate_approve_answers_3_outside_the_window(tmp_path, capsys):
     run = verified(tmp_path)
+    g4(run, gate_record_id="GR-G4-x")        # the G4 it names (E-G5-G4)
     run_path = tmp_path / "run.json"
     write_run(run_path, run.record)
     before = (run_path.read_bytes(), run.log.read_bytes())
