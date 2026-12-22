@@ -16,6 +16,7 @@
   - 08 §2.4 的 `checks_roe.py` 列，以及 §11.13 的產物前置條件段落。
 - **測試**：`tests/test_issue_236_b3_roe_rules.py`（13 項，在 `main` 上全部失敗），與 `checks_roe.g_roe` 在同一批修改過的範例 bundle 上比對；突變清單 `tests/mutations/issue_236_b3_roe_rules.json`。
 - B 階段尚未接進 run 的圖，目前只有自我測試會走到 `validate_b3_artifact`。
+- 更正：#250 的段落（08 §2.3、`gates/writer.py` 的說明、本檔 #250 條目）原本把「執行期不記錄 S2 job」標為 #236，改指向新開的 #295。
 ## 文件：runtime 的 B5 不使用結果分析員，寫明限制並以測試釘住（2026-12-22，#226 第 2 項）
 
 - **決定**（使用者，2026-12-22）：runtime 目前不移植 `vchlib.derive.analyst_check`。
@@ -33,7 +34,7 @@
   - 不符時與核准者、時間的問題一起列在同一個 `ValueError`，什麼都不寫。
   - 順帶：run 紀錄的 G5 `gate_records[].job_id` 原本一律寫 `null`（`E-DERIVED`），現在寫入關卡紀錄的值；同一個決定重做時（#269），run 紀錄不再重複列出它。
   - 程式碼審查（PR #293）的 4 個發現：紀錄改在錨定前保存；保存路徑依 run 分開；升級也讀同一資料夾的紀錄；寫明舊 G4 的補存方式。
-- **限制**：執行期還不記錄 S2 job（#236），驗證器對執行期寫的 G5 仍報 `E-G5-G4`／`E-G5-JOB`。
+- **限制**：執行期還不記錄 S2 job（#295），驗證器對執行期寫的 G5 仍報 `E-G5-G4`／`E-G5-JOB`。
 - **測試**：`tests/test_issue_250_g5_prewrite.py`（27 項；前 22 項在 `main` 上失敗，審查的 4 項在修正前的 `f1832f4` 上失敗）；突變清單 `tests/mutations/issue_250_g5_prewrite.json`（24 個，全部 CAUGHT）。三個測試原本決定的 G5 沒有 G4，現在先決定一個 G4（`test_g5_opening_job`、`test_gate_timing_check`、`test_phase3b_publisher_sandbox_gates`；後者的 G5 改由 heidi＋frank 核准，因為範例只有 erin 與 heidi 兩位資安審查者，G4 的核准者不能再核准 G5）。
 ## 執行期與驗證器：bundle 保留每一份 ROE，換 ROE 後 resume 的 run 能完整驗證（2026-12-22，#252）
 

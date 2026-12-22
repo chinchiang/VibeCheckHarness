@@ -559,7 +559,7 @@ class AnchorCountersigner(Protocol):
       - `g4_gate_record_id` 是本 run 稽核紀錄中決定過的 G4，而且在 G5 開啟時或之前決定；
       - 它是 G5 開啟時最新的 G4 決定，而且是 accept；
       - G4 與 G5 的核准者沒有同一人。
-      「最新」的對象：run 紀錄的 `jobs` 有這個 job 時，依它的 `testcase_id` 找 G4 的逐項決定（同驗證器）；沒有時，看本 run 最新的 G4，而且它的結果必須是 `APPROVED`。**限制**：執行期還不記錄 S2 job（`jobs` 一直是空的，接線見 #236），驗證器在 run 紀錄找不到 job，所以對執行期寫的 G5 仍報 `E-G5-G4`（找不到測試案例）與 `E-G5-JOB`。
+      「最新」的對象：run 紀錄的 `jobs` 有這個 job 時，依它的 `testcase_id` 找 G4 的逐項決定（同驗證器）；沒有時，看本 run 最新的 G4，而且它的結果必須是 `APPROVED`。**限制**：執行期還不記錄 S2 job（`jobs` 一直是空的，接線見 #295），驗證器在 run 紀錄找不到 job，所以對執行期寫的 G5 仍報 `E-G5-G4`（找不到測試案例）與 `E-G5-JOB`。
     - **抽查推翻後的升級**（`gates.writer.g5_escalation`，規則同 `checks_gates.g5_escalation`）：writer 讀其他 run 的稽核紀錄，來源有兩處：圖的 `<state>/runs/*/audit.jsonl`（與本 run 的資料夾同一層），以及本 run 稽核紀錄所在資料夾裡的 `*.jsonl`（逐步指令把各 run 的紀錄放在同一個資料夾時）。放在其他地方的紀錄讀不到，這時仍只由驗證器檢查。同一委任的另一個 run 若有已錨定、收件時間早於本 run 第一筆事件的 `spot_check_result`（`item_kind: g5`、`outcome: overturned`），`team` 的 G5 也要兩位不同的 `security_reviewer`（`E-G5-TWO-PERSON`）。
     - **輪數**（`gates.writer.round_problems`，`E-GATE-ROUND`）：每份關卡紀錄在 `_decide` 寫入前檢查 1 ≤ `round` ≤ 上限（G1、G3 3 輪，G4 2 輪，其他 1 輪；`GATE_MAX_ROUNDS` 與驗證器的同名常數由測試確認相同）。執行期目前只寫 `round: 1`，沒有重新起草，所以這項檢查不會由執行期觸發，只是防護。
     - 不符時與核准者、時間的問題一起列在同一個 `ValueError`，什麼都不寫（結束碼 3）。
