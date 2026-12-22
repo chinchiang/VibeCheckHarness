@@ -17,10 +17,15 @@ from pathlib import Path
 
 def write_text_atomic(path: Path, text: str) -> None:
     """Replace `path` with `text` (UTF-8, \\n line ends); on any failure `path` keeps its previous content."""
+    write_bytes_atomic(path, text.encode("utf-8"))
+
+
+def write_bytes_atomic(path: Path, data: bytes) -> None:
+    """Replace `path` with `data` as it is (no line end is translated); on any failure `path` keeps its previous content."""
     fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary, path)

@@ -85,6 +85,17 @@ def test_every_g0b_keeps_the_roe_it_read_by_its_hash(tmp_path):
     assert (archived(resumed.root) / f"{second.removeprefix('sha256:')}.yaml").read_bytes() == (resumed.root / ROE).read_bytes()
 
 
+def test_the_archive_keeps_the_bytes_of_a_crlf_checkout(tmp_path):
+    """A Windows checkout has roe.yaml with CRLF line ends: the archive is those bytes, not the text read back."""
+    root = new_bundle(tmp_path)
+    roe = root / ROE
+    roe.write_bytes(roe.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    run = verified(tmp_path, root=root)
+    kept = archived(root) / f"{run.record['roe_ref'].removeprefix('sha256:')}.yaml"
+    assert kept.is_file(), "no G0b kept the ROE it read"
+    assert kept.read_bytes() == roe.read_bytes() and b"\r\n" in kept.read_bytes()
+
+
 def test_a_g0b_refuses_when_the_copy_of_the_roe_it_reads_was_changed(tmp_path):
     resumed = Resumed(tmp_path)
     run = resumed.run

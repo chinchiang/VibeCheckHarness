@@ -19,7 +19,7 @@ from ..keys.registry import (MAX_CLOCK_SKEW, by_fingerprint, parse_dt, registry_
 from .. import policy, timeutil
 from ..models import validate_record
 from ..runs.artifacts import ArtifactBlocked, require
-from ..runs.atomic import write_text_atomic
+from ..runs.atomic import write_bytes_atomic, write_text_atomic
 from ..runs.manifest import config_dir_of, config_path, note_anchor
 from .decisions import validate_decisions
 
@@ -272,8 +272,9 @@ def decide_g0b(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
     base = _config(root, record)
     if not (base / "roe.yaml").is_file():
         raise ValueError(f"{base / 'roe.yaml'} does not exist: there is nothing for G0b to verify")
-    roe_text = (base / "roe.yaml").read_text(encoding="utf-8")       # read once: what is archived is what is verified
-    roe = yamlstrict.load(roe_text)
+    roe_bytes = (base / "roe.yaml").read_bytes()       # read once: what is archived is what is verified
+    # parsed as read_text would give it (universal newlines); kept as the bytes on disk, a CRLF checkout included
+    roe = yamlstrict.load(roe_bytes.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n"))
     registry, engagement = (_load(root, record, name) for name in ("key-registry.yaml", "engagement.yaml"))
     for kind, doc in (("roe", roe), ("key-registry", registry), ("engagement", engagement)):
         validate_record(kind, doc)
@@ -327,7 +328,7 @@ def decide_g0b(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
         "opened_at": opened_at, "timestamp": at, "signatures": [],
     }
     validate_record("gate-record", gate_record)
-    archive_roe(base, roe_text, subject)
+    archive_roe(base, roe_bytes, subject)
     _decide(writer, record, gate_record, node="G0b", at=at, countersigner=countersigner, before=before)
     record["roe_ref"] = subject
     if outcome == "VERIFIED" and seed_sha is not None:
@@ -340,7 +341,7 @@ def decide_g0b(root: Path, writer: AuditWriter, record: dict[str, Any], *, gate_
 ROE_ARCHIVE = "roe-archive"
 
 
-def archive_roe(base: Path, text: str, subject: str) -> Path:
+def archive_roe(base: Path, data: bytes, subject: str) -> Path:
     """Keep the ROE a G0b read, by its content hash, next to roe.yaml (#252): a run resumed under a newly signed ROE has
     gate records written under the one before, and the validator checks each against the ROE it names. Its bytes are
     kept as they were read; an archived copy that is there already must be that ROE (ValueError: nothing written)."""
@@ -354,7 +355,7 @@ def archive_roe(base: Path, text: str, subject: str) -> Path:
             raise ValueError(f"{path} is not the ROE it is named after ({kept}): the archived ROE was changed")
         return path
     path.parent.mkdir(exist_ok=True)
-    write_text_atomic(path, text)
+    write_bytes_atomic(path, data)
     return path
 
 

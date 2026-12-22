@@ -4,7 +4,7 @@
   {
    "name": "G0b does not archive the ROE it read (#252)",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    archive_roe(base, roe_text, subject)\n    _decide(",
+   "old": "    archive_roe(base, roe_bytes, subject)\n    _decide(",
    "new": "    _decide(",
    "k": "every_g0b_keeps or first_roe_still_validate"
   },
@@ -77,6 +77,13 @@
    "old": "R.check(eid == c.engagement.get(\"engagement_id\"), \"E-ROE-ARCHIVE\"",
    "new": "R.check(True, \"E-ROE-ARCHIVE\"",
    "k": "another_engagement"
+  },
+  {
+   "name": "the archive is written as text, its line ends translated (#252)",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    write_bytes_atomic(path, data)\n    return path",
+   "new": "    write_text_atomic(path, data.decode(\"utf-8\").replace(\"\\r\\n\", \"\\n\"))\n    return path",
+   "k": "crlf"
   }
  ]
 }
