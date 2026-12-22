@@ -21,7 +21,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, TypeVar
 
 from ..keys import crypto, jsonstrict
 from ..keys.registry import test_only_private_name
@@ -37,6 +37,8 @@ from .countersign import (
 
 PASSPHRASE_ENV = "VIBECHECK_KEY_PASSPHRASE"
 
+
+T = TypeVar("T")
 
 def _encode_request(request: CountersignRequest) -> str:
     return json.dumps({
@@ -65,6 +67,26 @@ def _decode_request(raw: str) -> CountersignRequest:
         draft_anchor_event=data.get("draft_anchor_event"),  # type: ignore[arg-type]
         lines_since_last_anchor=lines,
     )
+
+
+def _encode_signed_time(engagement_id: str, run_id: str, request: str) -> str:
+    return json.dumps({"op": "signed_time", "engagement_id": engagement_id, "run_id": run_id, "request": request},
+                      ensure_ascii=False, separators=(",", ":"))
+
+
+def _decode_signed_time(raw: str) -> tuple[str, str, str] | None:
+    """The (engagement_id, run_id, request) of a signed_time query (#290); None for a countersign request, which has
+    no "op"."""
+    try:
+        data = jsonstrict.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or "op" not in data:
+        return None
+    fields = tuple(data.get(name) for name in ("engagement_id", "run_id", "request"))
+    if data["op"] != "signed_time" or not all(isinstance(field, str) for field in fields):
+        raise AnchorRejected("malformed_request", "not a signed_time query: op, engagement_id, run_id and request")
+    return fields  # type: ignore[return-value]
 
 
 def _check_key_file_protection(key_path: Path) -> str | None:
@@ -106,6 +128,9 @@ def handle_stdio_request(
             return {"ok": False, "error": "unavailable", "detail": prot_err}
 
     try:
+        query = _decode_signed_time(raw_input)
+        if query is not None:
+            return {"ok": True, "ts": LocalCountersigner(state_path, z3_key).signed_time(*query, timeout_s=timeout_s)}
         request = _decode_request(raw_input)
         response = LocalCountersigner(state_path, z3_key).countersign(request, timeout_s=timeout_s)
     except AnchorRejected as exc:
@@ -187,7 +212,39 @@ class SubprocessCountersigner:
         return cmd
 
     def countersign(self, request: CountersignRequest, timeout_s: float = 10.0) -> CountersignResponse:
-        payload = _encode_request(request)
+        def answer(stdout: str) -> CountersignResponse:
+            resp = _decode_response(stdout)
+            if self._z3_public_key is not None:
+                expected_fp = crypto.fingerprint(crypto.unb64(self._z3_public_key))
+                completed = complete(request.draft_anchor_event, resp)
+                sig_val = resp.countersignature.get("value")
+                sig_fp = resp.countersignature.get("key_fingerprint")
+                if (
+                    sig_fp != expected_fp
+                    or not isinstance(sig_val, str)
+                    or not crypto.verify_bytes(self._z3_public_key, crypto.anchor_payload(completed), sig_val)
+                ):
+                    raise Z3Unavailable("countersigner response failed Z3 public key signature verification (Z4)")
+            return resp
+
+        return self._exchange(_encode_request(request), timeout_s, answer)
+
+    def signed_time(self, engagement_id: str, run_id: str, request: str, timeout_s: float = 10.0) -> str | None:
+        """LocalCountersigner.signed_time in the child process (#290)."""
+        def answer(stdout: str) -> str | None:
+            try:
+                data = jsonstrict.loads(stdout)
+            except ValueError as exc:
+                raise Z3Unavailable(f"countersigner returned invalid JSON: {exc}") from exc
+            if isinstance(data, dict) and data.get("ok") is True and (data.get("ts") is None or isinstance(data.get("ts"), str)):
+                return data.get("ts")
+            detail = data.get("detail") if isinstance(data, dict) else None
+            raise Z3Unavailable(f"countersigner did not answer the signed_time query: {detail or 'malformed response'}")
+
+        return self._exchange(_encode_signed_time(engagement_id, run_id, request), timeout_s, answer)
+
+    def _exchange(self, payload: str, timeout_s: float, answer: Callable[[str], T]) -> T:
+        """Send `payload` to a new child process and read its answer, with the retries; AnchorRejected passes through."""
         cmd = self._build_command()
         child_env = dict(os.environ)
         pkg_parent = str(Path(__file__).resolve().parents[2])
@@ -222,19 +279,7 @@ class SubprocessCountersigner:
                     )
                 else:
                     try:
-                        resp = _decode_response(proc.stdout)
-                        if self._z3_public_key is not None:
-                            expected_fp = crypto.fingerprint(crypto.unb64(self._z3_public_key))
-                            completed = complete(request.draft_anchor_event, resp)
-                            sig_val = resp.countersignature.get("value")
-                            sig_fp = resp.countersignature.get("key_fingerprint")
-                            if (
-                                sig_fp != expected_fp
-                                or not isinstance(sig_val, str)
-                                or not crypto.verify_bytes(self._z3_public_key, crypto.anchor_payload(completed), sig_val)
-                            ):
-                                raise Z3Unavailable("countersigner response failed Z3 public key signature verification (Z4)")
-                        return resp
+                        return answer(proc.stdout)
                     except AnchorRejected:
                         raise
                     except Z3Unavailable as exc:
@@ -245,7 +290,6 @@ class SubprocessCountersigner:
 
         assert last_err is not None
         raise last_err
-
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="vibecheck-z3-countersign", description="Z3 stdin/stdout anchor countersigner")
