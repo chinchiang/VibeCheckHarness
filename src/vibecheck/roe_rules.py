@@ -182,7 +182,9 @@ def shared_platform_testcase_problems(roe: dict[str, Any], testcase: dict[str, A
     if safety_class in (None, "S0"):
         return []
     target_ids = testcase.get("target_ids")
-    named = set(target_ids) if isinstance(target_ids, list) else set()
+    # an LLM-written testcase may hold anything here: an id that is not a string names no target (the classifier has
+    # already made such a testcase S3), and must not stop the check with an unhashable item
+    named = {t for t in target_ids if isinstance(t, str)} if isinstance(target_ids, list) else set()
     problems: list[str] = []
     for target in _dicts(roe.get("targets")):
         if target.get("id") not in named:
@@ -194,6 +196,18 @@ def shared_platform_testcase_problems(roe: dict[str, Any], testcase: dict[str, A
         problems.append(f"{testcase.get('testcase_id')} is {safety_class} on shared-platform target {target.get('id')}, which "
                         "has no technical_proof of ownership: only S0 is allowed there (E-ROE-PLATFORM)")
     return problems
+
+
+def proven_reads(inventory: dict[str, Any]) -> set[tuple[str, str]]:
+    """D5 (the reference `checks_roe.proven_reads`): the (method, path shape) of every W0 GET / HEAD endpoint whose
+    writes is false. An endpoint the inventory does not know, or whose writes is true or null, proves nothing; nor does
+    one without a path (no request matches it)."""
+    out: set[tuple[str, str]] = set()
+    for ep in _dicts(inventory.get("endpoints")):
+        method, shape = ep.get("method"), safety.path_shape(ep.get("path"))
+        if method in safety.READ_PROOF_METHODS and ep.get("writes") is False and isinstance(shape, str):
+            out.add((str(method), shape))
+    return out
 
 
 def seed_side_effect_problems(inventory: dict[str, Any], manifest: dict[str, Any]) -> list[str]:

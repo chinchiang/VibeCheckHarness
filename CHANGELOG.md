@@ -14,7 +14,8 @@
   - `roe_rules.py`：`whoami_problems`、`shared_platform_testcase_problems`、`seed_side_effect_problems`（錯誤碼同參考驗證器）。
   - `nodes/b3_artifacts.py`：`validate_b3_artifact` 呼叫這三個函式，新增選填參數 `inventory`；共享平台規則判斷用 B3 算出的安全等級。
   - 08 §2.4 的 `checks_roe.py` 列，以及 §11.13 的產物前置條件段落。
-- **測試**：`tests/test_issue_236_b3_roe_rules.py`（13 項，在 `main` 上全部失敗），與 `checks_roe.g_roe` 在同一批修改過的範例 bundle 上比對；突變清單 `tests/mutations/issue_236_b3_roe_rules.json`。
+  - 程式碼審查（PR #296）的 2 個發現：`validate_b3_artifact` 不再另收 `proven_reads`，改由 `inventory` 推出（`roe_rules.proven_reads`），用了盤點分類就一定檢查 `E-SEED-SIDE-EFFECT`；`target_ids` 含非字串項目時不再丟 `TypeError`，照舊以 S3 拒絕。
+- **測試**：`tests/test_issue_236_b3_roe_rules.py`（18 項；前 13 項在 `main` 上全部失敗，審查的 5 項在修正前的 `10d3147` 上失敗 4 項，另 1 項是全非字串的防護），與 `checks_roe.g_roe` 在同一批修改過的範例 bundle 上比對；突變清單 `tests/mutations/issue_236_b3_roe_rules.json`（13 個，全部 CAUGHT）。
 - B 階段尚未接進 run 的圖，目前只有自我測試會走到 `validate_b3_artifact`。
 - 更正：#250 的段落（08 §2.3、`gates/writer.py` 的說明、本檔 #250 條目）原本把「執行期不記錄 S2 job」標為 #236，改指向新開的 #295。
 ## 文件：runtime 的 B5 不使用結果分析員，寫明限制並以測試釘住（2026-12-22，#226 第 2 項）

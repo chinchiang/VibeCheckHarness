@@ -1,27 +1,96 @@
 {
  "tests": "tests/test_issue_236_b3_roe_rules.py",
  "mutations": [
-  {"name": "#236: B3 does not check whoami", "file": "src/vibecheck/nodes/b3_artifacts.py",
-   "old": "    violations += whoami_problems(roe, testcase)\n", "new": "", "k": "whoami or refuses_what"},
-  {"name": "#236: B3 does not check shared platforms", "file": "src/vibecheck/nodes/b3_artifacts.py",
-   "old": "    violations += shared_platform_testcase_problems(roe, testcase, cls.level)\n", "new": "", "k": "platform or refuses_what or claims"},
-  {"name": "#236: B3 does not check the inventory", "file": "src/vibecheck/nodes/b3_artifacts.py",
-   "old": "        violations += seed_side_effect_problems(inventory, seed_manifest_doc(manifest) or {})\n", "new": "        pass\n", "k": "misreads or refuses_what"},
-  {"name": "#236: the class the testcase claims is judged", "file": "src/vibecheck/nodes/b3_artifacts.py",
-   "old": "shared_platform_testcase_problems(roe, testcase, cls.level)", "new": "shared_platform_testcase_problems(roe, testcase, testcase.get(\"safety_class_computed\"))", "k": "claims"},
-  {"name": "#236: S0 is refused on a shared platform too", "file": "src/vibecheck/roe_rules.py",
-   "old": "    if safety_class in (None, \"S0\"):\n        return []\n", "new": "    if safety_class is None:\n        return []\n", "k": "platform"},
-  {"name": "#236: a technical_proof is not looked at", "file": "src/vibecheck/roe_rules.py",
+  {
+   "name": "#236: B3 does not check whoami",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "    violations += whoami_problems(roe, testcase)\n",
+   "new": "",
+   "k": "whoami or refuses_what"
+  },
+  {
+   "name": "#236: B3 does not check shared platforms",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "    violations += shared_platform_testcase_problems(roe, testcase, cls.level)\n",
+   "new": "",
+   "k": "platform or refuses_what or claims"
+  },
+  {
+   "name": "#236: B3 does not check the inventory",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "        violations += seed_side_effect_problems(inventory, seed_manifest_doc(manifest) or {})\n",
+   "new": "        pass\n",
+   "k": "misreads or refuses_what"
+  },
+  {
+   "name": "#236: the class the testcase claims is judged",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "shared_platform_testcase_problems(roe, testcase, cls.level)",
+   "new": "shared_platform_testcase_problems(roe, testcase, testcase.get(\"safety_class_computed\"))",
+   "k": "claims"
+  },
+  {
+   "name": "#236: S0 is refused on a shared platform too",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "    if safety_class in (None, \"S0\"):\n        return []\n",
+   "new": "    if safety_class is None:\n        return []\n",
+   "k": "platform"
+  },
+  {
+   "name": "#236: a technical_proof is not looked at",
+   "file": "src/vibecheck/roe_rules.py",
    "old": "        if platform_of(host) is None or isinstance(_section(target, \"ownership_proof\").get(\"technical_proof\"), dict):\n",
-   "new": "        if platform_of(host) is None:\n", "k": "refuses_what"},
-  {"name": "#236: a role used is not looked up", "file": "src/vibecheck/roe_rules.py",
+   "new": "        if platform_of(host) is None:\n",
+   "k": "refuses_what"
+  },
+  {
+   "name": "#236: a role used is not looked up",
+   "file": "src/vibecheck/roe_rules.py",
    "old": "            if role.get(\"role\") in used_roles and not isinstance(role.get(\"whoami\"), dict)]",
-   "new": "            if not isinstance(role.get(\"whoami\"), dict)]", "k": "exactly_the_testcases"},
-  {"name": "#236: paths are compared as written", "file": "src/vibecheck/roe_rules.py",
-   "old": "        key = (ep.get(\"method\"), safety.path_shape(ep.get(\"path\")))\n", "new": "        key = (ep.get(\"method\"), ep.get(\"path\"))\n", "k": "by_shape or refuses_what"},
-  {"name": "#236: read_only_endpoints is not checked", "file": "src/vibecheck/roe_rules.py",
-   "old": "        if key in read_only:\n", "new": "        if False:\n", "k": "refuses_what or by_shape"},
-  {"name": "#236: a writing GET is not checked", "file": "src/vibecheck/roe_rules.py",
-   "old": "        if ep.get(\"method\") in (\"GET\", \"HEAD\") and key not in state_changing:\n", "new": "        if False:\n", "k": "refuses_what or misreads or by_shape"}
+   "new": "            if not isinstance(role.get(\"whoami\"), dict)]",
+   "k": "exactly_the_testcases"
+  },
+  {
+   "name": "#236: paths are compared as written",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "        key = (ep.get(\"method\"), safety.path_shape(ep.get(\"path\")))\n",
+   "new": "        key = (ep.get(\"method\"), ep.get(\"path\"))\n",
+   "k": "by_shape or refuses_what"
+  },
+  {
+   "name": "#236: read_only_endpoints is not checked",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "        if key in read_only:\n",
+   "new": "        if False:\n",
+   "k": "refuses_what or by_shape"
+  },
+  {
+   "name": "#236: a writing GET is not checked",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "        if ep.get(\"method\") in (\"GET\", \"HEAD\") and key not in state_changing:\n",
+   "new": "        if False:\n",
+   "k": "refuses_what or misreads or by_shape"
+  },
+  {
+   "name": "#236 review: B3 classifies without the reads the inventory proves",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "    reads = proven_reads(inventory) if inventory is not None else None",
+   "new": "    reads = None",
+   "k": "proves or names"
+  },
+  {
+   "name": "#236 review: proven reads include writing endpoints",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "if method in safety.READ_PROOF_METHODS and ep.get(\"writes\") is False and isinstance(shape, str):",
+   "new": "if method in safety.READ_PROOF_METHODS and isinstance(shape, str):",
+   "k": "proves"
+  },
+  {
+   "name": "#236 review: target ids are taken as they are",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "named = {t for t in target_ids if isinstance(t, str)} if isinstance(target_ids, list) else set()",
+   "new": "named = set(target_ids) if isinstance(target_ids, list) else set()",
+   "k": "not_strings"
+  }
  ]
 }

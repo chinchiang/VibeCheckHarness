@@ -12,6 +12,7 @@ inventory the seed manifest misreads refuses every testcase. Each case below run
 from __future__ import annotations
 
 import copy
+import inspect
 import pathlib
 from collections.abc import Callable
 from typing import Any
@@ -44,9 +45,8 @@ def runtime(bundle, *, with_inventory: bool = True) -> dict[str, set[str]]:
     roe = doc(bundle, "roe.yaml").data
     manifest = PinnedSeedManifest.unverified_for_test(copy.deepcopy(doc(bundle, "seed-manifest.yaml").data))
     inventory = doc(bundle, "inventory.example.json").data if with_inventory else None
-    reads = proven_reads(bundle)
     return {tc["testcase_id"]: codes_of(validate_b3_artifact(testcase=tc, roe=roe, tools=TOOLS, manifest=manifest,
-                                                             proven_reads=reads, inventory=inventory).violations)
+                                                             inventory=inventory).violations)
             for tc in cases_of(bundle)}
 
 
@@ -155,7 +155,7 @@ def test_the_class_judged_is_the_one_b3_computes_not_the_one_the_testcase_claims
     tc["safety_class_computed"] = "S0"                                  # an LLM-written testcase may say anything
     res = validate_b3_artifact(testcase=tc, roe=doc(bundle, "roe.yaml").data, tools=TOOLS,
                                manifest=PinnedSeedManifest.unverified_for_test(doc(bundle, "seed-manifest.yaml").data),
-                               proven_reads=proven_reads(bundle))
+                               inventory=doc(bundle, "inventory.example.json").data)
     assert res.safety_class == "S1"
     assert "E-ROE-PLATFORM" in codes_of(res.violations) and res.ok is False
 
@@ -177,3 +177,44 @@ def test_paths_are_compared_by_shape():
     read_only = {"state_changing_reads": declared["state_changing_reads"],
                  "read_only_endpoints": [{"method": "GET", "path_template": "/api/invoices/{x}"}]}
     assert [p.rsplit("(", 1)[1] for p in roe_rules.seed_side_effect_problems(inventory, read_only)] == ["E-SEED-SIDE-EFFECT)"]
+
+
+# ---------------------------------------------------------------- code review of PR #296
+def test_the_reads_the_inventory_proves_come_only_with_the_inventory(base_bundle):
+    """B3 took proven_reads apart from the inventory: a caller could classify by the inventory and skip the check that
+    the seed manifest reads it right. The reads are now derived from `inventory` itself, as the reference does."""
+    assert "proven_reads" not in inspect.signature(validate_b3_artifact).parameters
+    inventory = doc(base_bundle, "inventory.example.json").data
+    assert roe_rules.proven_reads(inventory) == proven_reads(base_bundle) != set()
+    unknown = {"endpoints": [{"method": "GET", "path": "/a", "writes": True}, {"method": "HEAD", "path": "/b", "writes": None},
+                             {"method": "POST", "path": "/c", "writes": False}, {"method": "GET", "path": "/d/{id}", "writes": False}]}
+    assert roe_rules.proven_reads(unknown) == {("GET", "/d/{}")}           # a write, an unknown and a POST prove nothing
+
+
+def test_a_read_the_inventory_proves_is_s0_only_while_the_manifest_reads_it_right(base_bundle):
+    bundle = base_bundle.clone()
+    tc = next(tc for tc in cases_of(bundle) if tc["testcase_id"] == "TC-033-01")
+    roe, manifest = doc(bundle, "roe.yaml").data, PinnedSeedManifest.unverified_for_test(doc(bundle, "seed-manifest.yaml").data)
+    inventory = doc(bundle, "inventory.example.json").data
+    proven = validate_b3_artifact(testcase=tc, roe=roe, tools=TOOLS, manifest=manifest, inventory=inventory)
+    assert (proven.safety_class, proven.ok) == ("S0", True)
+    unproven = validate_b3_artifact(testcase=tc, roe=roe, tools=TOOLS, manifest=manifest)
+    assert unproven.safety_class != "S0"                                # the S0 rests on the inventory
+    writing_get(declared=False)(bundle)
+    misread = validate_b3_artifact(testcase=tc, roe=roe, tools=TOOLS, manifest=manifest, inventory=inventory)
+    assert misread.ok is False and "E-SEED-SIDE-EFFECT" in codes_of(misread.violations)
+
+
+@pytest.mark.parametrize("bad", [[{"id": "tgt-staging-api"}], ["tgt-staging-api", ["tgt-staging-api"]], [None, 7]],
+                         ids=["a dict", "a list", "no strings"])
+def test_target_ids_that_are_not_strings_are_refused_not_raised(bad, base_bundle):
+    """On main the classifier made such a testcase S3; the shared-platform rule then built set(target_ids) and raised."""
+    bundle = base_bundle.clone()
+    on_shared_platform(technical_proof=False)(bundle)
+    tc = dict(next(tc for tc in cases_of(bundle) if tc["testcase_id"] == "TC-012-01"), target_ids=bad)
+    try:
+        res = validate_b3_artifact(testcase=tc, roe=doc(bundle, "roe.yaml").data, tools=TOOLS,
+                                   manifest=PinnedSeedManifest.unverified_for_test(doc(bundle, "seed-manifest.yaml").data))
+    except TypeError as error:                                          # a crash is the defect, asserted as such
+        raise AssertionError(f"validate_b3_artifact raised {error!r} instead of refusing the testcase") from error
+    assert res.safety_class == "S3" and res.ok is False

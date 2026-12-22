@@ -2052,6 +2052,8 @@ class SessionProvider(Protocol):
   - `E-ROE-WHOAMI`：測試案例 `data_needed.roles` 用到的 ROE 測試角色沒有 `whoami`。
   - `E-ROE-PLATFORM`：測試案例指向共享平台網域上的目標，而該目標的 `ownership_proof` 沒有 `technical_proof`，安全等級卻不是 S0。判斷用 B3 自己算出的安全等級，不用測試案例自己寫的 `safety_class_computed`。
   - `E-SEED-SIDE-EFFECT`（呼叫時給了 W0 盤點才檢查）：盤點中 `writes: true` 的 GET／HEAD 沒列在 seed manifest 的 `state_changing_reads`，或 `writes: true` 的端點列在 `read_only_endpoints`（以路徑形狀比對）。這時分類依據本身不可信（寫入會被當成讀取、判成 S0），所以**每個**測試案例都被拒。
+  - W0 盤點證明的讀取（D5，`roe_rules.proven_reads`，同參考驗證器的 `checks_roe.proven_reads`）只由同一個 `inventory` 參數推出，`validate_b3_artifact` 不另收 `proven_reads`：用了盤點分類，就一定以同一份盤點檢查 seed manifest（PR #296 程式碼審查）。
+  - 測試案例的 `target_ids` 中不是字串的項目不指向任何目標；分類器已把這種測試案例判為 S3，這裡不因無法雜湊的項目丟例外（PR #296 程式碼審查）。
   - 錯誤碼與參考驗證器相同，`tests/test_issue_236_b3_roe_rules.py` 在同一批修改過的範例 bundle 上與 `checks_roe.g_roe` 比對。現況：B 階段尚未接進 run 的圖，`validate_b3_artifact` 目前只有自我測試呼叫；接線之後這三條隨之生效。
 - resume 依已完成的節點重新檢查必要產物；擴大階段計畫時重新驗證前置條件，不能沿用「不適用」跳過檢查。
 - 驗收：G1 前保存、純白箱完成、缺必要產物時 resume——前兩者可以表示，最後一個被阻擋且不偽造空產物。
