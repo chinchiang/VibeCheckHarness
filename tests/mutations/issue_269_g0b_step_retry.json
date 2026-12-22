@@ -11,8 +11,8 @@
   {
    "name": "the step-by-step gate verify does not look up the logged decision (#269)",
    "file": "src/vibecheck/__main__.py",
-   "old": "            at = _step_at(args.at, writer, decided_at=lambda: anchored_decision_time(",
-   "new": "            at = _step_at(args.at, writer, decided_at=None if True else lambda: anchored_decision_time(",
+   "old": "            at = _step_at(args.at, writer, countersigner=z3, decided_at=lambda: anchored_decision_time(",
+   "new": "            at = _step_at(args.at, writer, countersigner=z3, decided_at=None if True else lambda: anchored_decision_time(",
    "k": "without_at or another_time"
   },
   {

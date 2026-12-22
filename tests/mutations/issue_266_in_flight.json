@@ -39,8 +39,8 @@
   {
    "name": "another request is sent while a signed anchor is not in the log (#266)",
    "file": "src/vibecheck/audit/writer.py",
-   "old": "noted[\"key\"] == key and noted[\"request\"] == request_key(draft)",
-   "new": "noted[\"key\"] == key",
+   "old": "(draft is not None and noted[\"key\"] == key and noted[\"request\"] == request_key(draft))",
+   "new": "(draft is not None and noted[\"key\"] == key)",
    "k": "held_again_at_its_time or claim_command"
   },
   {
@@ -88,7 +88,7 @@
   {
    "name": "a command holds its step at a new time (#266)",
    "file": "src/vibecheck/__main__.py",
-   "old": "    in_flight = writer.in_flight_time()\n    if in_flight:\n        return str(in_flight)",
+   "old": "    in_flight = writer.in_flight_time(countersigner)\n    if in_flight:\n        return str(in_flight)",
    "new": "    in_flight = None\n    if in_flight:\n        return str(in_flight)",
    "k": "claim_command"
   },

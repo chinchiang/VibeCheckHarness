@@ -48,10 +48,16 @@ class Unavailable:
     def countersign(self, request: Any, timeout_s: float = 10.0) -> Any:
         raise Z3Unavailable("the countersigner cannot be reached (test)")
 
+    def signed_time(self, engagement_id: str, run_id: str, request: str, timeout_s: float = 10.0) -> str | None:
+        raise Z3Unavailable("the countersigner cannot be reached (test)")
+
 
 class Refuses:
     def countersign(self, request: Any, timeout_s: float = 10.0) -> Any:
         raise AnchorRejected("chain_mismatch", "refused by the test")
+
+    def signed_time(self, engagement_id: str, run_id: str, request: str, timeout_s: float = 10.0) -> str | None:
+        return None             # it signs nothing
 
 
 BROKEN = [pytest.param(Unavailable, id="unavailable"), pytest.param(Refuses, id="refuses")]
@@ -69,6 +75,10 @@ class FailsAt:
         if (draft.get("payload") or {}).get("reason") == self.reason and self.node in (None, draft.get("node")):
             return self.broken.countersign(request, timeout_s)
         return self.real.countersign(request, timeout_s)
+
+    def signed_time(self, engagement_id: str, run_id: str, request: str, timeout_s: float = 10.0) -> str | None:
+        """What Z3 signed is in its state, whichever anchor this one fails at (#290)."""
+        return self.real.signed_time(engagement_id, run_id, request, timeout_s)
 
 
 def lines(path: Path) -> list[dict[str, Any]]:

@@ -149,9 +149,9 @@ def test_a_noted_time_later_than_the_clock_is_not_taken_and_the_request_is_still
     failing(run.claim, AuditUnavailable)
     before = run.log.read_bytes()
 
-    flight = run.writer.in_flight()
+    flight = run.writer.in_flight(run.z3())
     assert flight is not None and flight["ts"] == T0
-    later = failing(run.writer.in_flight_time, AuditUnavailable)
+    later = failing(lambda: run.writer.in_flight_time(run.z3()), AuditUnavailable)
     assert isinstance(later, in_flight_error()) and "machine's clock" in str(later) and "--at" in str(later)
     assert run.log.read_bytes() == before
     run.claim()                                                  # the same request, at the time it was given

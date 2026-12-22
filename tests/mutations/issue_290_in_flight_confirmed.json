@@ -1,0 +1,61 @@
+{
+ "tests": "tests/test_issue_290_in_flight_confirmed.py",
+ "mutations": [
+  {
+   "name": "Z3 answers for a request it did not sign (#290)",
+   "file": "src/vibecheck/audit/countersign.py",
+   "old": "last.get(\"engagement_id\") == engagement_id and last.get(\"request\") == request",
+   "new": "last.get(\"engagement_id\") == engagement_id and True",
+   "k": "answered_with_its_time or not_this_runs"
+  },
+  {
+   "name": "Z3 answers for another engagement (#290)",
+   "file": "src/vibecheck/audit/countersign.py",
+   "old": "last.get(\"engagement_id\") == engagement_id and last.get(\"request\") == request",
+   "new": "last.get(\"request\") == request",
+   "k": "answered_with_its_time"
+  },
+  {
+   "name": "a note Z3 did not sign is believed (#290)",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "            if signed_at is None:\n                self._forget_in_flight()\n                return None\n",
+   "new": "            if signed_at is None:\n                return noted\n",
+   "k": "not_in_flight or gives_no_time or claim_command"
+  },
+  {
+   "name": "with no countersigner a note gives its time (#290)",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "        if countersigner is None:\n            return None\n        noted = self.in_flight(countersigner)",
+   "new": "        noted = self.in_flight(countersigner)",
+   "k": "no_countersigner_to_ask"
+  },
+  {
+   "name": "a note Z3 did not sign still holds back another anchor (#290)",
+   "file": "src/vibecheck/audit/writer.py",
+   "old": "                if noted is not None and not (noted[\"key\"] == key",
+   "new": "                if False and noted is not None and not (noted[\"key\"] == key",
+   "k": "hold_back_another_anchor"
+  },
+  {
+   "name": "the step command takes the note's time unasked (#290)",
+   "file": "src/vibecheck/__main__.py",
+   "old": "    in_flight = writer.in_flight_time(countersigner)\n",
+   "new": "    in_flight = (writer.in_flight() or {}).get(\"ts\")\n",
+   "k": "claim_command"
+  },
+  {
+   "name": "the child does not answer signed_time (#290)",
+   "file": "src/vibecheck/audit/subprocess_z3.py",
+   "old": "        if query is not None:\n",
+   "new": "        if False:\n",
+   "k": "child_process_answers"
+  },
+  {
+   "name": "the child takes any op as signed_time (#290)",
+   "file": "src/vibecheck/audit/subprocess_z3.py",
+   "old": "    if data[\"op\"] != \"signed_time\" or not all(",
+   "new": "    if not all(",
+   "k": "malformed_signed_time"
+  }
+ ]
+}

@@ -172,8 +172,8 @@
   {
    "name": "CLI: --allow-test-keys always on",
    "file": "src/vibecheck/__main__.py",
-   "old": "                                 countersigner=LocalCountersigner(args.anchor_state, z3_key),\n                                 allow_test_keys=args.allow_test_keys)",
-   "new": "                                 countersigner=LocalCountersigner(args.anchor_state, z3_key),\n                                 allow_test_keys=True)",
+   "old": "                                 countersigner=z3,\n                                 allow_test_keys=args.allow_test_keys)",
+   "new": "                                 countersigner=z3,\n                                 allow_test_keys=True)",
    "k": "cli_refuses_test_keys"
   },
   {
