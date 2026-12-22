@@ -37,10 +37,10 @@
    "k": "rejected or replaced or testcase"
   },
   {
-   "name": "#250: a rejected G4 counts as an accept",
+   "name": "#250: a rejected G4 counts as an accept (on the testcase, #295)",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "            latest = (kept.get(\"gate_record_id\"), \"accept\" if kept.get(\"outcome\") == \"APPROVED\" else kept.get(\"outcome\"))",
-   "new": "            latest = (kept.get(\"gate_record_id\"), \"accept\")",
+   "old": "                latest = (kept.get(\"gate_record_id\"), x.get(\"decision\"))",
+   "new": "                latest = (kept.get(\"gate_record_id\"), \"accept\")",
    "k": "rejected"
   },
   {

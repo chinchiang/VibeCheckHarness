@@ -1,0 +1,173 @@
+{
+ "tests": "tests/test_issue_295_s2_job_chain.py",
+ "mutations": [
+  {
+   "name": "#295: G3/G4 items are hashed whole, not as shown at the gate",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "        out.append((str(doc[key]), approval_hash(doc)))",
+   "new": "        out.append((str(doc[key]), content_hash(doc)))",
+   "k": "each_threat"
+  },
+  {
+   "name": "#295: the G3/G4 artifact is one item's hash",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "        subject_sha = set_digest([{\"id\": r[\"item_id\"], \"sha256\": r[\"item_sha256\"]} for r in rows])",
+   "new": "        subject_sha = rows[0][\"item_sha256\"]",
+   "k": "each_testcase or each_threat or some_testcases"
+  },
+  {
+   "name": "#295: the decisions file is ignored",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "        spec = {e[\"item_id\"]: e for e in decisions_doc[\"decisions\"]}",
+   "new": "        spec = {}",
+   "k": "some_testcases or decides_the_outcome"
+  },
+  {
+   "name": "#295: accept and reject make an APPROVED G4",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "\"PARTIALLY_APPROVED\" if made == {\"accept\", \"reject\"}",
+   "new": "\"APPROVED\" if made == {\"accept\", \"reject\"}",
+   "k": "some_testcases"
+  },
+  {
+   "name": "#295: an outcome the decisions file contradicts is written",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "    if outcome not in (\"APPROVED\", derived):",
+   "new": "    if False:",
+   "k": "decides_the_outcome"
+  },
+  {
+   "name": "#295: an item named twice is decided twice",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "        if any(doc[key] == seen for seen, _ in out):",
+   "new": "        if False:",
+   "k": "before_anything"
+  },
+  {
+   "name": "#295: G3/G4/G5 take a subject",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "    if (subject is None) != (gate != \"G2\"):",
+   "new": "    if False:",
+   "k": "before_anything"
+  },
+  {
+   "name": "#295: a G3 leaves the run's threat_model_ref",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "        record[\"threat_model_ref\"] = subject_sha",
+   "new": "        pass",
+   "k": "each_threat"
+  },
+  {
+   "name": "#295: a G4 leaves the run record as it was",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "        note_g4_decision(writer, record, gate_record)",
+   "new": "        pass",
+   "k": "each_testcase or chain or some_testcases"
+  },
+  {
+   "name": "#295: the G5 artifact is the testcase's hash",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "        subject_sha = content_hash({\"job_id\": job_id, \"testcase_sha256\": tc_sha})",
+   "new": "        subject_sha = tc_sha",
+   "k": "g5_record_approves or chain"
+  },
+  {
+   "name": "#295: decide_gate decides a G5 without its job",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "        opening = opening + g5_job_problems(record, job_id, gate_record_id) + g5_g4_problems(",
+   "new": "        opening = opening + g5_g4_problems(",
+   "k": "without_its_job or one_g5 or s0_job"
+  },
+  {
+   "name": "#295: open_gate opens a G5 without its job",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    mismatch += g5_job_problems(record, job_id, gate_record_id) if gate == \"G5\" else []",
+   "new": "    mismatch += []",
+   "k": "without_its_job"
+  },
+  {
+   "name": "#295: a G5 decides a job of any class",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if not isinstance(job, dict) or job.get(\"safety_class\") != \"S2\":",
+   "new": "    if not isinstance(job, dict):",
+   "k": "s0_job"
+  },
+  {
+   "name": "#295: a job is decided by several G5s",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if job.get(\"g5_record_id\") not in (None, gate_record_id):",
+   "new": "    if False:",
+   "k": "one_g5"
+  },
+  {
+   "name": "#295: a rejected G5 leaves its job waiting",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        job.update(g5_record_id=gate_record[\"gate_record_id\"], status=\"SKIPPED\", skip_reason=\"g5_rejected\")",
+   "new": "        job.update(g5_record_id=gate_record[\"gate_record_id\"])",
+   "k": "reject_skips"
+  },
+  {
+   "name": "#295: an APPROVED G5 is not the job's",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        job[\"g5_record_id\"] = gate_record[\"gate_record_id\"]",
+   "new": "        pass",
+   "k": "nothing_to_say"
+  },
+  {
+   "name": "#295: every testcase a G4 decided is approved",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    record[\"approved_testcase_ids\"] = [t for t in ids if latest.get(t) == \"accept\"]",
+   "new": "    record[\"approved_testcase_ids\"] = ids",
+   "k": "some_testcases or decides_the_outcome"
+  },
+  {
+   "name": "#295: a job is planned on a testcase G4 does not approve",
+   "file": "src/vibecheck/runs/jobs.py",
+   "old": "    if tcid not in (record.get(\"approved_testcase_ids\") or []):",
+   "new": "    if False:",
+   "k": "unchanged or some_testcases"
+  },
+  {
+   "name": "#295: a job is planned on a testcase changed since G4",
+   "file": "src/vibecheck/runs/jobs.py",
+   "old": "    if approval_hash(tc) != (record.get(\"artifact_hashes\") or {}).get(tcid):",
+   "new": "    if False:",
+   "k": "unchanged"
+  },
+  {
+   "name": "#295: a job is planned against any target",
+   "file": "src/vibecheck/runs/jobs.py",
+   "old": "    if target_id not in tc[\"target_ids\"]:",
+   "new": "    if False:",
+   "k": "unchanged"
+  },
+  {
+   "name": "#295: a job is planned on a testcase B3 refuses",
+   "file": "src/vibecheck/runs/jobs.py",
+   "old": "    if not b3.ok:",
+   "new": "    if False:",
+   "k": "class_b3 or plan_job"
+  },
+  {
+   "name": "#295: a job takes the class the testcase claims",
+   "file": "src/vibecheck/runs/jobs.py",
+   "old": "    if tc.get(\"safety_class_computed\") != b3.safety_class:",
+   "new": "    if False:",
+   "k": "class_b3"
+  },
+  {
+   "name": "#295: every job waits for a G5",
+   "file": "src/vibecheck/runs/jobs.py",
+   "old": "\"AWAITING_G5\" if b3.safety_class == \"S2\" else \"PENDING\"",
+   "new": "\"AWAITING_G5\"",
+   "k": "s0_job"
+  },
+  {
+   "name": "#295: a job is planned twice",
+   "file": "src/vibecheck/runs/jobs.py",
+   "old": "    if job_id in jobs:",
+   "new": "    if False:",
+   "k": "unchanged or plan_job"
+  }
+ ]
+}

@@ -6,6 +6,18 @@
 
 
 
+## 執行期：G3／G4 逐項決定、S2 job 先登記在 run 紀錄、G5 決定那個 job（2026-12-22，#295）
+
+- **問題**：執行期寫的 G5，驗證器都報 `E-G5-JOB`、`E-G5-G4`，G4 報 `E-RUN-G4`。根本原因：`decide_gate` 對 G3／G4 只寫一筆以 subject 檔名為項目的決定，驗證器找不到任何 threat／testcase；執行期從不寫 `testcase_ids`、`approved_testcase_ids`、`jobs`；G5 在沒有 job 時退而看 run 最新的 `APPROVED` G4。
+- **決定**（使用者，2026-12-22）：補齊 G5 之前的整條鏈；B4 實際執行 job 另開 Issue。
+- **修正**：
+  - `gates/decide.py`：G3／G4 的 `items`（`gate approve --item`）逐項決定，可帶決定檔；整關結果由決定推出；項目雜湊為 `approval_hash`、artifact 為 `set_digest`；G3／G4／G5 不再收 subject。G5 的決定項目與 artifact 依 job 與它的測試案例推出（同驗證器）。
+  - `gates/writer.py`：`note_g4_decision`（`testcase_ids`、`approved_testcase_ids`、`artifact_hashes`、`testplan_ref`）；`g5_job_problems`（`E-G5-JOB`，`open_gate` 與 `decide_gate` 都檢查）；`note_g5_decision`（核准時記下 `g5_record_id`，駁回時 job 改為 `SKIPPED`／`g5_rejected`）；`g5_g4_problems` 拿掉「最新 G4」的退路。G3 之後記下 `threat_model_ref`。
+  - 新檔 `runs/jobs.py`：`plan_job`（CLI `run plan-job`），在 G4 核准且未變更的測試案例上登記 job，等級取 B3 算出的。
+  - 08 §3 的 #250 段落與新的 #295 段落。
+- **測試**：`tests/test_issue_295_s2_job_chain.py`（19 項，在舊的 `gates`／CLI 上全部失敗），端到端跑 G3 → G4 → 登記 job → G5 後，驗證器對這個 run 不再報 `E-G5-JOB`、`E-G5-G4`、`E-RUN-G4`、`E-RUN-G3`、`E-RUN-JOB`、`E-RUN-S2`、`E-TRACE`、`E-DERIVED`；突變清單 `tests/mutations/issue_295_s2_job_chain.json`（24 個，全部 CAUGHT）。共用夾具 `tests/s2chain.py`。
+  - 既有測試改用新介面（不放寬斷言）：`test_roe_gate_approver_check`、`test_gate_approver_check`、`test_gate_timing_check`、`test_gate_opening_time`、`test_g5_opening_job`、`test_phase3b_publisher_sandbox_gates`、`test_issue_250_g5_prewrite`。#250 依賴退路的 3 項改寫為 job 先登記；`issue_250_g5_prewrite.json` 中針對退路的突變改指向逐測試案例的判斷。
+- **尚未做**：B4 執行 job（快照、`sandbox_job_start`／`sandbox_job_end`、還原、testresult）要等 B 階段接進 run 的圖；B2 寫出的 threat 檔的 `review` 不由 G3 更新（`E-TRACE-THREAT-REVIEW`）。
 ## 執行期：B3 在 G4 前檢查需要測試案例或 W0 盤點的三條 ROE 規則（2026-12-22，#236）
 
 - **問題**：`E-ROE-WHOAMI`、`E-ROE-PLATFORM` 的測試案例規則、`E-SEED-SIDE-EFFECT` 只有參考驗證器會檢查；`roe verify` 在 G0b 時還沒有測試案例與 W0 盤點，runtime 沒有任何檢查點。
@@ -35,7 +47,7 @@
   - 不符時與核准者、時間的問題一起列在同一個 `ValueError`，什麼都不寫。
   - 順帶：run 紀錄的 G5 `gate_records[].job_id` 原本一律寫 `null`（`E-DERIVED`），現在寫入關卡紀錄的值；同一個決定重做時（#269），run 紀錄不再重複列出它。
   - 程式碼審查（PR #293）的 4 個發現：紀錄改在錨定前保存；保存路徑依 run 分開；升級也讀同一資料夾的紀錄；寫明舊 G4 的補存方式。
-- **限制**：執行期還不記錄 S2 job（#295），驗證器對執行期寫的 G5 仍報 `E-G5-G4`／`E-G5-JOB`。
+- **限制**：執行期還不記錄 S2 job（#295），驗證器對執行期寫的 G5 仍報 `E-G5-G4`／`E-G5-JOB`。（#295 已補上，見上方條目。）
 - **測試**：`tests/test_issue_250_g5_prewrite.py`（27 項；前 22 項在 `main` 上失敗，審查的 4 項在修正前的 `f1832f4` 上失敗）；突變清單 `tests/mutations/issue_250_g5_prewrite.json`（24 個，全部 CAUGHT）。三個測試原本決定的 G5 沒有 G4，現在先決定一個 G4（`test_g5_opening_job`、`test_gate_timing_check`、`test_phase3b_publisher_sandbox_gates`；後者的 G5 改由 heidi＋frank 核准，因為範例只有 erin 與 heidi 兩位資安審查者，G4 的核准者不能再核准 G5）。
 ## 執行期與驗證器：bundle 保留每一份 ROE，換 ROE 後 resume 的 run 能完整驗證（2026-12-22，#252）
 

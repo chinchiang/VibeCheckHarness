@@ -559,11 +559,25 @@ class AnchorCountersigner(Protocol):
       - `g4_gate_record_id` 是本 run 稽核紀錄中決定過的 G4，而且在 G5 開啟時或之前決定；
       - 它是 G5 開啟時最新的 G4 決定，而且是 accept；
       - G4 與 G5 的核准者沒有同一人。
-      「最新」的對象：run 紀錄的 `jobs` 有這個 job 時，依它的 `testcase_id` 找 G4 的逐項決定（同驗證器）；沒有時，看本 run 最新的 G4，而且它的結果必須是 `APPROVED`。**限制**：執行期還不記錄 S2 job（`jobs` 一直是空的，接線見 #295），驗證器在 run 紀錄找不到 job，所以對執行期寫的 G5 仍報 `E-G5-G4`（找不到測試案例）與 `E-G5-JOB`。
+      「最新」的對象：run 紀錄 `jobs` 中這個 job 的 `testcase_id`，依它找 G4 的逐項決定（同驗證器）。#295 起沒有退路：job 不在 run 紀錄就沒有測試案例可找，G5 被拒（見下一條）。#250 原本在沒有 job 時改看本 run 最新、`APPROVED` 的 G4，驗證器從不接受。
     - **抽查推翻後的升級**（`gates.writer.g5_escalation`，規則同 `checks_gates.g5_escalation`）：writer 讀其他 run 的稽核紀錄，來源有兩處：圖的 `<state>/runs/*/audit.jsonl`（與本 run 的資料夾同一層），以及本 run 稽核紀錄所在資料夾裡的 `*.jsonl`（逐步指令把各 run 的紀錄放在同一個資料夾時）。放在其他地方的紀錄讀不到，這時仍只由驗證器檢查。同一委任的另一個 run 若有已錨定、收件時間早於本 run 第一筆事件的 `spot_check_result`（`item_kind: g5`、`outcome: overturned`），`team` 的 G5 也要兩位不同的 `security_reviewer`（`E-G5-TWO-PERSON`）。
     - **輪數**（`gates.writer.round_problems`，`E-GATE-ROUND`）：每份關卡紀錄在 `_decide` 寫入前檢查 1 ≤ `round` ≤ 上限（G1、G3 3 輪，G4 2 輪，其他 1 輪；`GATE_MAX_ROUNDS` 與驗證器的同名常數由測試確認相同）。執行期目前只寫 `round: 1`，沒有重新起草，所以這項檢查不會由執行期觸發，只是防護。
     - 不符時與核准者、時間的問題一起列在同一個 `ValueError`，什麼都不寫（結束碼 3）。
     - 順帶修正：run 紀錄 `gate_records` 的 G5 項目原本一律寫 `job_id: null`，驗證器報 `E-DERIVED`；現在寫入關卡紀錄的 `job_id`。
+  - **G3／G4 逐項決定，S2 job 先登記在 run 紀錄，G5 決定那個 job**（2026-12-22，#295）：
+    - **G3／G4**（`gates.decide.decide_gate` 的 `items`，CLI `gate approve --item`，可重複）：決定所列的 threat（G3）或 testcase（G4）檔（`--root` 底下的路徑，各以其 schema 驗過），每個一筆決定，`item_sha256` 是它在關卡上呈現的雜湊（`approval_hash`），關卡的 `artifact.sha256` 是這些項目的集合摘要（`set_digest`），規則同驗證器的 `derive.gate_artifact`／`item_hash`。G3／G4／G5 不再收 `--subject`（只有 G2 收）。
+      - 沒有 `--decisions` 時每項都取整關結果的決定；有的話逐項依決定檔（`gates.decisions.validate_decisions`，沒列到的項目視為 accept），整關結果由決定推出：有 `needs_info` → `NEEDS_INFO`，accept 與 reject 都有 → `PARTIALLY_APPROVED`，只有 reject → `REJECTED`，只有 accept → `APPROVED`。明給的結果與決定檔推出的不同時拒絕，什麼都不寫。
+      - G3 之後 run 紀錄的 `threat_model_ref` 是它的 artifact。G4 之後（`gates.writer.note_g4_decision`）：`testcase_ids` 併入它決定的測試案例；`approved_testcase_ids` 依稽核紀錄釘住的 G4 紀錄，取每個測試案例最新一次決定為 accept 者（同 `derive.g4_state`）；`artifact_hashes` 是每個測試案例最後一次在 G4 呈現的雜湊；`testplan_ref` 是它們的集合摘要。
+    - **登記 job**（`runs.jobs.plan_job`，CLI `run plan-job --root --run --job-id --testcase --target [--inventory]`）：在 run 紀錄的 `jobs` 加入一個 job；S2 為 `AWAITING_G5`，S0／S1 為 `PENDING`，其他欄位為 null／false。以下情況拒絕，什麼都不寫（結束碼 3）：
+      - run 不是 `RUNNING`／`WAITING_GATE`；
+      - 同一個 `job_id` 已登記；
+      - 測試案例不是 G4 現在核准的，或自 G4 後內容變了（`approval_hash` 不等於 `artifact_hashes`）；
+      - target 不是測試案例的 `target_ids` 之一；
+      - B3（`nodes.validate_b3_artifact`，讀 G0b 驗過的 `roe.yaml`、設定目錄的 `tools.yaml`、G0b 釘住的 seed manifest，以及給了的 W0 盤點）拒絕這個測試案例；
+      - 測試案例自填的 `safety_class_computed` 不是 B3 算出的等級（驗證器比對兩者，`E-RUN-JOB`）。
+      不寫稽核事件：`sandbox_job_start` 是 B4 執行 job 時的事件。
+    - **G5**（`gates.writer.g5_job_problems`，`E-G5-JOB`）：`open_gate` 與 `decide_gate` 開 G5 前，要求 `job_id` 是 run 紀錄中 `AWAITING_G5` 的 S2 job，而且沒有被另一個 G5 決定過；同一個 G5 重做（#269）不在此限。G5 紀錄的決定項目是 job 的測試案例（`item_sha256` 取 `artifact_hashes`），artifact 是 `content_hash({job_id, testcase_sha256})`，同驗證器。決定後（`note_g5_decision`）：`APPROVED` → job 的 `g5_record_id` 是這個 G5，仍為 `AWAITING_G5` 等 B4；`REJECTED` → `SKIPPED`、`skip_reason: g5_rejected`；`NEEDS_INFO` 不改。
+    - **尚未做**：B4 執行 job（快照、`sandbox_job_start`／`sandbox_job_end`、還原、`executed_jobs`、testresult）要等 B 階段接進 run 的圖；B2 寫出的 threat 檔，其 `review` 仍是 B2 寫的值，驗證器會對它報 `E-TRACE-THREAT-REVIEW`。
 - **尚未做**：`STOPPED` 的 resume（需要 ROE 的 `test_lead`；逐步指令目前不會產生 `STOPPED`）；圖的 W 與 B 階段節點（`B0_ownership_verify` 起）；`E-SEED-SIDE-EFFECT`（#236）；GateRecord 的允許工具清單欄位。
 
 

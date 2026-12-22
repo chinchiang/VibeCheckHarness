@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from s2chain import TESTCASE, place, plan
 from test_audit_log import z3
 from test_g0b_gate_writer import RUN_ID, key, new_bundle
 from test_g0b_gate_writer import Run as G0bRun
@@ -140,18 +141,14 @@ def test_gate_approve_cli_supports_g5_dual_approval_and_rejects_single_approver(
     # the G5 is then approved by people who did not approve that G4: heidi and frank
     claim_run(run.writer, run.record, person_id="erin", role="security_reviewer", key=key("erin"), at=AT,
               countersigner=z3(root), allow_test_keys=True)
-    (root / "docs/examples/test-plan.yaml").write_text("testcases: []\n", encoding="utf-8")
-    decide_gate(root, run.writer, run.record, gate="G4", subject="docs/examples/test-plan.yaml",
+    place(root)                         # the testcase G4 approves and the S2 job planned on it, which the G5 decides (#295)
+    decide_gate(root, run.writer, run.record, gate="G4", items=[TESTCASE],
                 approvers=[Approver("erin", "security_reviewer", key("erin"))], gate_record_id="GR-G4-001",
                 opened_at=AT, at=AT, countersigner=z3(root), allow_test_keys=True)
+    plan(run, "job-s2-001")
     run_path = tmp_path / "run.json"
     anchor_state = root.with_name(root.name + ".z3-state.json")
     write_run(run_path, run.record)
-
-    subject_rel = "docs/examples/s2-job.json"
-    subject_file = root / subject_rel
-    subject_file.parent.mkdir(parents=True, exist_ok=True)
-    subject_file.write_text(json.dumps({"job_id": "job-s2-001", "action": "probe"}) + "\n", encoding="utf-8")
 
     # 1. Single approver on G5 -> rejected (exit 3); heidi alone may approve it in every other respect, so the refusal is
     #    the two-person rule's
@@ -164,7 +161,6 @@ def test_gate_approve_cli_supports_g5_dual_approval_and_rejects_single_approver(
         "--audit-log", str(audit_path),
         "--z3-key", str(KEYS_DIR / "z3_executor.TEST_ONLY.pem"),
         "--anchor-state", str(anchor_state),
-        "--subject", subject_rel,
         "--job-id", "job-s2-001",
         "--g4-gate-record-id", "GR-G4-001",
         "--gate-record-id", "GR-G5-SINGLE",
@@ -186,7 +182,6 @@ def test_gate_approve_cli_supports_g5_dual_approval_and_rejects_single_approver(
         "--audit-log", str(audit_path),
         "--z3-key", str(KEYS_DIR / "z3_executor.TEST_ONLY.pem"),
         "--anchor-state", str(anchor_state),
-        "--subject", subject_rel,
         "--job-id", "job-s2-001",
         "--g4-gate-record-id", "GR-G4-001",
         "--gate-record-id", "GR-G5-001",

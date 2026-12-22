@@ -9,6 +9,7 @@ not decided or opened again for this one, and a G5 of one job opens beside the G
 """
 
 import pytest
+from s2chain import plan
 from test_gate_open_guards import refused
 from test_gate_opening_time import openings
 from test_gate_timing_check import MON, t
@@ -28,6 +29,15 @@ def open_g5(run, gate_record_id, at, job_id=JOB, gate="G5"):
         return refusal
     except Exception as error:  # a crash must not read as "the mutation was caught by an assertion"
         pytest.fail(f"open_gate raised {error!r}")
+
+
+def planned(run, *jobs):
+    """The run with its G4 approving the example S2 testcase and `jobs` planned on it: a G5 is opened for an S2 job
+    the run record holds (E-G5-JOB, #295)."""
+    g4(run, at=t(MON, "21:20:00"))
+    for job in jobs:
+        plan(run, job)
+    return run
 
 
 def opened_jobs(run, gate_record_id):
@@ -52,8 +62,7 @@ def test_a_g5_opened_by_its_decision_names_its_job(tmp_path):
 
 
 def test_a_g5_opened_for_its_job_is_decided_from_that_opening(tmp_path):
-    run = verified(tmp_path)
-    g4(run, at=t(MON, "21:20:00"))
+    run = planned(verified(tmp_path), JOB)
     assert open_g5(run, "GR-G5-roe", t(MON, "21:30:00")) == t(MON, "21:30:00")
     assert open_g5(run, "GR-G5-roe", t(MON, "21:40:00")) == t(MON, "21:30:00")      # opened already: its time
     gate_record = decide(run, "G5", HEIDI, FRANK, at=t(MON, "22:10:00"))
@@ -76,7 +85,7 @@ def test_a_g5_is_opened_for_a_job_and_the_other_gates_for_none(tmp_path):
 
 
 def test_a_g5_opened_for_another_job_is_not_taken_on_for_this_one(tmp_path):
-    run = verified(tmp_path)
+    run = planned(verified(tmp_path), "job-other", JOB)
     assert open_g5(run, "GR-G5-roe", t(MON, "21:30:00"), job_id="job-other") == t(MON, "21:30:00")
     before = written(run)
     refused(decide(run, "G5", HEIDI, FRANK, at=t(MON, "22:10:00")), "GR-G5-roe is opened for job 'job-other', not "
@@ -88,14 +97,14 @@ def test_a_g5_opened_for_another_job_is_not_taken_on_for_this_one(tmp_path):
 # ------------------------------------------------------------------ one open G5 for each job
 
 def test_the_g5_of_two_jobs_open_beside_each_other(tmp_path):
-    run = verified(tmp_path)
+    run = planned(verified(tmp_path), "job-a", "job-b")
     assert open_g5(run, "GR-G5-a", t(MON, "21:30:00"), job_id="job-a") == t(MON, "21:30:00")
     assert open_g5(run, "GR-G5-b", t(MON, "21:40:00"), job_id="job-b") == t(MON, "21:40:00")
     assert openings(run, "GR-G5-b") == [t(MON, "21:40:00")]
 
 
 def test_a_second_g5_of_the_same_job_is_not_opened(tmp_path):
-    run = verified(tmp_path)
+    run = planned(verified(tmp_path), "job-a")
     assert open_g5(run, "GR-G5-a", t(MON, "21:30:00"), job_id="job-a") == t(MON, "21:30:00")
     before = written(run)
     refused(open_g5(run, "GR-G5-b", t(MON, "21:40:00"), job_id="job-a"), "G5 is open already as GR-G5-a", "E-GATE-OPENED")
@@ -114,7 +123,7 @@ def test_the_other_gates_stay_one_open_round_whatever_the_job(tmp_path):
 # ------------------------------------------------------------------ the step-by-step command
 
 def test_gate_open_takes_the_job_of_a_g5(tmp_path, capsys):
-    run = verified(tmp_path)
+    run = planned(verified(tmp_path), "job-cli")
     run_path = tmp_path / "run.json"
     write_run(run_path, run.record)
     common = ["gate", "open", "--gate", "G5", "--run", str(run_path), "--audit-log", str(run.log),

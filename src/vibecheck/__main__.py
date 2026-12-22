@@ -156,6 +156,16 @@ def main(argv: list[str] | None = None) -> int:
     claim.add_argument("--at", help="ISO 8601 timestamp (default: now)")
     claim.add_argument("--allow-test-keys", action="store_true")
 
+    job_plan = run.add_parser("plan-job", help="plan a B4 job on a testcase the run's G4 approved; an S2 job then waits "
+                              "for its G5 (docs/08 section 2.3; #295)")
+    job_plan.add_argument("--root", type=Path, required=True)
+    job_plan.add_argument("--run", dest="run_path", type=Path, required=True, help="path to the run record JSON")
+    job_plan.add_argument("--job-id", required=True)
+    job_plan.add_argument("--testcase", required=True, help="testcase file, a path relative to --root")
+    job_plan.add_argument("--target", dest="target_id", required=True, help="one of the testcase's target_ids")
+    job_plan.add_argument("--inventory", default=None, help="W0 inventory, a path relative to --root (the reads it "
+                          "proves, D5)")
+
     unsuspend = run.add_parser("unsuspend", help="let a SUSPENDED run go on: the signed run_resume of its run_owner or an "
                                "initiator (docs/03 section 5.6); G0a, then G0b, are verified again after it")
     unsuspend.add_argument("--root", type=Path, required=True, help="bundle repository root")
@@ -283,7 +293,8 @@ def main(argv: list[str] | None = None) -> int:
     g_open.add_argument("--at", help="ISO 8601 timestamp (default: now)")
     g_open.add_argument("--job-id", default=None, help="S2 job_id (required for G5)")
 
-    g_app = gate.add_parser("approve", help="decide G1..G5 gate record (G1 on invariants, G2-G5 on --subject)")
+    g_app = gate.add_parser("approve", help="decide G1..G5 gate record (G1 on invariants, G2 on --subject, G3 / G4 on "
+                            "each --item, G5 on its --job-id)")
     g_app.add_argument("--gate", dest="gate_name", choices=["G1", "G2", "G3", "G4", "G5"], default="G1",
                        help="gate to decide (default: G1)")
     g_app.add_argument("--root", type=Path, required=True)
@@ -292,12 +303,14 @@ def main(argv: list[str] | None = None) -> int:
     g_app.add_argument("--z3-key", type=Path, required=True)
     g_app.add_argument("--anchor-state", type=Path, required=True)
     g_app.add_argument("--invariants", default=None, help="invariants.yaml path relative to --root (required for G1)")
-    g_app.add_argument("--subject", default=None, help="artifact path relative to --root (required for G2..G5)")
+    g_app.add_argument("--subject", default=None, help="artifact path relative to --root (required for G2 only)")
+    g_app.add_argument("--item", dest="items", action="append", default=[],
+                       help="threat (G3) or testcase (G4) file relative to --root, decided one by one (repeatable; #295)")
     g_app.add_argument("--job-id", default=None, help="S2 job_id (required for G5)")
     g_app.add_argument("--g4-gate-record-id", default=None, help="G4 GateRecord ID (required for G5)")
     g_app.add_argument("--gate-record-id", required=True)
     g_app.add_argument("--approver", action="append", required=True, help="person_id:role:key_pem (repeatable)")
-    g_app.add_argument("--decisions", type=Path, default=None, help="optional decisions.yaml/json file (BL-84)")
+    g_app.add_argument("--decisions", type=Path, default=None, help="optional decisions.yaml/json file (BL-84; G1, G3, G4)")
     g_app.add_argument("--out", type=Path, required=True, help="output path for the gate-record JSON")
     g_app.add_argument("--at", help="ISO 8601 timestamp (default: now)")
     g_app.add_argument("--allow-test-keys", action="store_true")
@@ -708,6 +721,27 @@ def main(argv: list[str] | None = None) -> int:
         except (AuditUnavailable, Z3Unavailable) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 9
+    elif args.command == "run" and args.action == "plan-job":
+        import json
+
+        from .keys import jsonstrict
+        from .models import RecordInvalid
+        from .runs.artifacts import ArtifactBlocked
+        from .runs.jobs import plan_job
+        from .runs.manifest import write_run
+
+        try:
+            record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
+            job = plan_job(args.root, record, job_id=args.job_id, testcase=args.testcase, target_id=args.target_id,
+                           inventory=args.inventory)
+            write_run(args.run_path, record)
+        except (RecordInvalid, ValueError, ArtifactBlocked) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        print(json.dumps(job, ensure_ascii=False))
     elif args.command == "run" and args.action == "claim":
         from datetime import datetime, timezone
 
@@ -1050,13 +1084,16 @@ def main(argv: list[str] | None = None) -> int:
                                          gate_record_id=args.gate_record_id, opened_at=at, at=at, countersigner=z3,
                                          allow_test_keys=args.allow_test_keys, decisions_doc=dec_doc)
                 else:
-                    if not args.subject:
-                        parser.error(f"--subject is required when --gate={args.gate_name}")
+                    if (args.gate_name == "G2") != bool(args.subject):
+                        parser.error("--subject is required when --gate=G2, and is for G2 only")
+                    if (args.gate_name in ("G3", "G4")) != bool(args.items):
+                        parser.error("--item is required when --gate is G3 or G4, and is for G3 / G4 only")
+                    dec_doc = yamlstrict.load(args.decisions.read_text(encoding="utf-8")) if args.decisions is not None else None
                     gate_rec = decide_gate(
                         args.root, writer, record, gate=args.gate_name, subject=args.subject, approvers=approvers,
                         gate_record_id=args.gate_record_id, opened_at=at, at=at, countersigner=z3,
-                        job_id=args.job_id, g4_gate_record_id=args.g4_gate_record_id,
-                        allow_test_keys=args.allow_test_keys,
+                        job_id=args.job_id, g4_gate_record_id=args.g4_gate_record_id, items=args.items,
+                        decisions_doc=dec_doc, allow_test_keys=args.allow_test_keys,
                     )
             write_text_atomic(args.out, json.dumps(gate_rec, ensure_ascii=False, indent=2) + "\n")
             write_run(args.run_path, record)

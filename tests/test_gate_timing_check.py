@@ -11,6 +11,7 @@ G5 names (E-G5-G4) is not checked here.
 """
 
 import pytest
+from s2chain import items_of, plan
 import yaml
 from test_g0b_gate_writer import Run, new_bundle
 from test_gate_approver_check import FRANK, Gates
@@ -188,8 +189,7 @@ def test_decide_gate_refuses_after_its_timeout_and_writes_nothing(tmp_path):
     run = verified(tmp_path)
     before = written(run)
     try:
-        decide_gate(run.root, run.writer, run.record, gate="G4", subject="docs/examples/threat-model-for-g3.yaml",
-                    approvers=people(ERIN), gate_record_id="GR-G4-late", opened_at=t("2026-10-13", "10:00:00"),
+        decide_gate(run.root, run.writer, run.record, gate="G4", items=items_of("G4"), approvers=people(ERIN), gate_record_id="GR-G4-late", opened_at=t("2026-10-13", "10:00:00"),
                     at=t("2026-10-16", "10:00:01"), countersigner=z3(run.root), allow_test_keys=True)
     except ValueError as refused:
         assert "G4 is decided 3 days, 0:00:01 after it was opened: its timeout is 72 h" in str(refused)
@@ -219,6 +219,7 @@ def test_decide_g1_refuses_after_its_timeout_and_writes_nothing(tmp_path):
 def test_gate_approve_answers_3_outside_the_window(tmp_path, capsys):
     run = verified(tmp_path)
     g4(run, gate_record_id="GR-G4-x")        # the G4 it names (E-G5-G4)
+    plan(run)                                # the S2 job it decides (E-G5-JOB)
     run_path = tmp_path / "run.json"
     write_run(run_path, run.record)
     before = (run_path.read_bytes(), run.log.read_bytes())
@@ -228,7 +229,7 @@ def test_gate_approve_answers_3_outside_the_window(tmp_path, capsys):
         return cli.main([
             "gate", "approve", "--gate", "G5", "--root", str(run.root), "--run", str(run_path), "--audit-log", str(run.log),
             "--z3-key", str(Z3_KEY), "--anchor-state", str(run.root.with_name(run.root.name + ".z3-state.json")),
-            "--subject", "docs/examples/threat-model-for-g3.yaml", "--job-id", "job-s2-001", "--g4-gate-record-id", "GR-G4-x",
+            "--job-id", "job-s2-001", "--g4-gate-record-id", "GR-G4-x",
             "--gate-record-id", "GR-G5-cli",
             "--approver", f"heidi:security_reviewer:{KEYS / 'heidi.TEST_ONLY.pem'}",
             "--approver", f"frank:app_owner:{KEYS / 'frank.TEST_ONLY.pem'}",

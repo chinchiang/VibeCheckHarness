@@ -13,6 +13,7 @@ validity, the G5 window) is test_gate_timing_check's; the G4 a G5 names is test_
 """
 
 import pytest
+from s2chain import JOB, TESTCASE, TESTCASE_ID, items_of, place, plan
 from test_audit_log import Z3_KEY, z3
 from test_g0b_gate_writer import EVENING_G0B, LATER, Run, key, lite_copy, new_bundle, rewrite
 from test_issue_232_roe_rules import set_in
@@ -23,7 +24,7 @@ from vibecheck.runs.claim import claim_run
 from vibecheck.runs.manifest import write_run
 
 KEYS = Z3_KEY.parent
-SUBJECT = "docs/examples/threat-model-for-g3.yaml"
+SUBJECT = TESTCASE              # what a gate approves, for the tests that name it (#295: G3 / G4 items, G5 its job)
 ERIN, HEIDI, FRANK = ("erin", "security_reviewer"), ("heidi", "security_reviewer"), ("frank", "app_owner")
 ALICE = ("alice", "test_lead")
 APPROVER_CODES = {"E-GATE-APPROVER", "E-GATE-ROE-APPROVER", "E-GATE-ROLES", "E-GATE-SOD", "E-G4-INITIATOR",
@@ -44,10 +45,13 @@ def problems_of(run, gate, *specs, at=LATER):
 
 
 def decide(run, gate, *specs, at=LATER, gate_record_id=None):
-    """The stored gate record, or the ValueError decide_gate refused with."""
-    extra = {"job_id": "job-s2-001", "g4_gate_record_id": "GR-G4-roe"} if gate == "G5" else {}
+    """The stored gate record, or the ValueError decide_gate refused with. G3 / G4 decide the example threat and
+    testcase (s2chain); a G5 decides the S2 job on that testcase, planned first once a G4 approved it (#295)."""
+    extra = {"job_id": JOB, "g4_gate_record_id": "GR-G4-roe"} if gate == "G5" else {"items": items_of(gate)}
+    if gate == "G5" and JOB not in run.record["jobs"] and TESTCASE_ID in run.record["approved_testcase_ids"]:
+        plan(run)
     try:
-        record = decide_gate(run.root, run.writer, run.record, gate=gate, subject=SUBJECT, approvers=people(*specs),
+        record = decide_gate(run.root, run.writer, run.record, gate=gate, approvers=people(*specs),
                              gate_record_id=gate_record_id or f"GR-{gate}-roe", opened_at=at, at=at,
                              countersigner=z3(run.root), allow_test_keys=True, **extra)
     except ValueError as refused:
@@ -72,7 +76,7 @@ def verified(tmp_path, *, root=None):
               countersigner=z3(run.root), allow_test_keys=True)
     gate_record = run.g0b()
     assert (gate_record["outcome"], run.record["status"]) == ("VERIFIED", "RUNNING")
-    (run.root / SUBJECT).write_text("threats: []\n", encoding="utf-8")
+    place(run.root)
     return run
 
 
@@ -231,7 +235,7 @@ def test_gate_approve_answers_3_and_leaves_the_run_as_it_was(tmp_path, capsys):
         return cli.main([
             "gate", "approve", "--gate", "G4", "--root", str(run.root), "--run", str(run_path), "--audit-log", str(run.log),
             "--z3-key", str(Z3_KEY), "--anchor-state", str(run.root.with_name(run.root.name + ".z3-state.json")),
-            "--subject", SUBJECT, "--gate-record-id", "GR-G4-cli",
+            "--item", SUBJECT, "--gate-record-id", "GR-G4-cli",
             "--approver", f"{who}:security_reviewer:{KEYS / f'{who}.TEST_ONLY.pem'}",
             "--out", str(out), "--at", LATER, "--allow-test-keys"])
 

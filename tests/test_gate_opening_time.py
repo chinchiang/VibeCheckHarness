@@ -45,7 +45,7 @@ def openings(run, gate_record_id):
 def g4(run, *, at, gate_record_id="GR-G4-open"):
     """The stored G4 record, or the ValueError decide_gate refused with; the caller's opened_at is the decision time."""
     try:
-        record = decide_gate(run.root, run.writer, run.record, gate="G4", subject=SUBJECT, approvers=people(ERIN),
+        record = decide_gate(run.root, run.writer, run.record, gate="G4", items=[SUBJECT], approvers=people(ERIN),
                              gate_record_id=gate_record_id, opened_at=at, at=at, countersigner=z3(run.root),
                              allow_test_keys=True)
     except ValueError as refused:
