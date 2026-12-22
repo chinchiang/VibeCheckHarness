@@ -335,14 +335,13 @@ def test_a_second_verification_meets_the_pinned_seed_manifest(tmp_path):
     assert run.errors() == []
 
 
-def superseded_only(run, earlier):
-    """The validator's only complaints are about `earlier`, a G0b record of the ROE that was since signed again: a
-    bundle holds one roe.yaml, and the validator derives every G0b record's hashes from it (E-DERIVED). The record
-    is right about the document it verified; the run, its log and its later records validate."""
-    errors = run.errors()
-    name = f"gate-record.{earlier['gate_record_id'].lower()}.example.json"
-    assert errors and all(code == "E-DERIVED" and where.endswith(name) and earlier["artifact"]["sha256"] in msg
-                          for code, where, msg in errors), errors
+def validates_with_the_earlier_roe_kept(run, earlier):
+    """`earlier` is a G0b record of the ROE that was since signed again. Its G0b kept that ROE beside roe.yaml
+    (roe-archive/<hex>.yaml), and the validator judges the record by it (#252): the whole bundle validates. Before #252
+    the bundle held one roe.yaml and the record was E-DERIVED."""
+    kept = run.root / "docs" / "examples" / "roe-archive" / f"{earlier['artifact']['sha256'].removeprefix('sha256:')}.yaml"
+    assert kept.is_file() and content_hash(load_yaml(kept.read_text(encoding="utf-8"))) == earlier["artifact"]["sha256"]
+    assert run.errors() == []
     return True
 
 
@@ -367,7 +366,7 @@ def test_a_newly_signed_roe_with_another_seed_manifest_is_pinned_anew(tmp_path):
     assert changed != pinned["sha256"] and run.seed() == {"path": SEED, "sha256": changed}
     assert run.record["roe_ref"] == again["artifact"]["sha256"] != first["artifact"]["sha256"]
     assert isinstance(artifacts.artifact_state(run.root, run.record, "seed_manifest"), artifacts.Produced)
-    assert superseded_only(run, first)
+    assert validates_with_the_earlier_roe_kept(run, first)
 
 
 def test_another_seed_manifest_under_the_same_roe_fails_the_verification(tmp_path):

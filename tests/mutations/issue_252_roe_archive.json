@@ -1,0 +1,89 @@
+{
+ "tests": "tests/test_issue_252_roe_change.py",
+ "mutations": [
+  {
+   "name": "G0b does not archive the ROE it read (#252)",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    archive_roe(base, roe_bytes, subject)\n    _decide(",
+   "new": "    _decide(",
+   "k": "every_g0b_keeps or first_roe_still_validate"
+  },
+  {
+   "name": "an archived copy that was changed is taken as it is (#252)",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if kept != subject:",
+   "new": "        if False:",
+   "k": "g0b_refuses_when_the_copy"
+  },
+  {
+   "name": "the archive is not named by the hex of the hash (#252)",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "path = base / ROE_ARCHIVE / f\"{subject.removeprefix('sha256:')}.yaml\"",
+   "new": "path = base / ROE_ARCHIVE / f\"{subject}.yaml\"",
+   "k": "every_g0b_keeps"
+  },
+  {
+   "name": "the bundle does not load the archived ROEs (#252)",
+   "file": "tools/vchlib/bundle.py",
+   "old": "    for p in sorted((cdir / ROE_ARCHIVE).glob(\"*.yaml\")):",
+   "new": "    for p in []:",
+   "k": "first_roe_still_validate"
+  },
+  {
+   "name": "a G0b record is judged by roe.yaml (#252)",
+   "file": "tools/vchlib/derive.py",
+   "old": "            return self.roes.get((rec.get(\"artifact\") or {}).get(\"sha256\"), self.roe)\n        return self.roe_at",
+   "new": "            return self.roe\n        return self.roe_at",
+   "k": "first_roe_still_validate"
+  },
+  {
+   "name": "a G3-G5 record is judged by roe.yaml (#252)",
+   "file": "tools/vchlib/derive.py",
+   "old": "        return self.roe_at(rec.get(\"run_id\"), self.decision_time(rec))",
+   "new": "        return self.roe",
+   "k": "judged_by_its_approvers or judged_by_its_validity"
+  },
+  {
+   "name": "the ROE in force ignores when the G0b was (#252)",
+   "file": "tools/vchlib/derive.py",
+   "old": "                    and (t := self.decision_time(d.data)) is not None and t <= at]",
+   "new": "                    and (t := self.decision_time(d.data)) is not None]",
+   "k": "judged_by_its_approvers or judged_by_its_validity"
+  },
+  {
+   "name": "the run's roe_ref is roe.yaml's (#252)",
+   "file": "tools/vchlib/expectations.py",
+   "old": "        roe = ix.roe_of(last[-1].data) if last else ix.roe",
+   "new": "        roe = ix.roe",
+   "k": "signed_after_the_runs_last_g0b"
+  },
+  {
+   "name": "g_gates judges a record by roe.yaml (#252)",
+   "file": "tools/vchlib/checks_gates.py",
+   "old": "            r = c.roe_of(rec)\n",
+   "new": "            r = c.roe\n",
+   "k": "judged_by_its_approvers or judged_by_its_validity"
+  },
+  {
+   "name": "an archived ROE under another name is not reported (#252)",
+   "file": "tools/vchlib/checks_signatures.py",
+   "old": "R.check(d.name == f\"{ref.removeprefix('sha256:')}.yaml\", \"E-ROE-ARCHIVE\"",
+   "new": "R.check(True, \"E-ROE-ARCHIVE\"",
+   "k": "under_another_roes_name"
+  },
+  {
+   "name": "an archived ROE of another engagement is not reported (#252)",
+   "file": "tools/vchlib/checks_signatures.py",
+   "old": "R.check(eid == c.engagement.get(\"engagement_id\"), \"E-ROE-ARCHIVE\"",
+   "new": "R.check(True, \"E-ROE-ARCHIVE\"",
+   "k": "another_engagement"
+  },
+  {
+   "name": "the archive is written as text, its line ends translated (#252)",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    write_bytes_atomic(path, data)\n    return path",
+   "new": "    write_text_atomic(path, data.decode(\"utf-8\").replace(\"\\r\\n\", \"\\n\"))\n    return path",
+   "k": "crlf"
+  }
+ ]
+}

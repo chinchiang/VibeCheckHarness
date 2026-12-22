@@ -159,17 +159,27 @@ GATE_MAX_ROUNDS = {"G1": 3, "G3": 3, "G4": 2}      # docs/02 §1.4; every other 
 
 
 def g_gates(R: Report, c: Ctx):
-    e, r = c.engagement, c.roe
+    e = c.engagement
     tmo = e.get("gate_timeouts_hours") or {}
     ev = e.get("validity") or {}
     enb, ena = ts(R, ev.get("not_before"), "engagement.yaml"), ts(R, ev.get("not_after"), "engagement.yaml")
-    rv = r.get("validity") or {}
-    rnb, rna = ts(R, rv.get("not_before"), "roe.yaml"), ts(R, rv.get("not_after"), "roe.yaml")
-    roe_people = {(p.get("person_id"), p.get("key_fingerprint")) for p in (r.get("signatories") or []) + (r.get("gate_approvers") or [])}
+    terms: dict = {}
+
+    def roe_terms(roe):
+        """Validity and the people a ROE names, read once per ROE (a malformed time is reported once)."""
+        if id(roe) not in terms:
+            rv = roe.get("validity") or {}
+            people = {(p.get("person_id"), p.get("key_fingerprint")) for p in (roe.get("signatories") or []) + (roe.get("gate_approvers") or [])}
+            terms[id(roe)] = (roe, ts(R, rv.get("not_before"), "roe.yaml"), ts(R, rv.get("not_after"), "roe.yaml"), people)
+        return terms[id(roe)][1:]                 # the ROE is held in `terms` so that its id is not reused
+    roe_terms(c.roe)
     for d in c.docs("gate-record"):
         with doc_guard(R, d.path):
             rec, w = d.data, d.path
             gate = rec.get("gate")
+            # #252: a gate record is judged by the ROE it was decided under, which a resumed run may have replaced since
+            r = c.roe_of(rec)
+            rnb, rna, roe_people = roe_terms(r)
             run = c.runs.get(rec.get("run_id"))
             if not R.check(run is not None, "E-GATE-RUN", w, f"run {rec.get('run_id')} not found"):
                 continue
@@ -302,9 +312,9 @@ def g_gates(R: Report, c: Ctx):
                     revs = {a.get("person_id") for a in rec.get("approvers", []) if a.get("role") == "security_reviewer"}
                     why = f"spot check {escalated} overturned a G5 decision of an earlier run" if escalated else "assurance_profile full"
                     R.check(len(revs) >= 2, "E-G5-TWO-PERSON", w, f"{why}: G5 needs two distinct security_reviewer approvers, got {sorted(revs)}")
-                win_end = timeutil.window_end(opened, roe_windows(c))
+                win_end = timeutil.window_end(opened, roe_windows(c, r))
                 R.check(win_end is not None, "E-G5-WINDOW", w, "G5 opened outside every ROE time window")
-                R.check(timeutil.in_any_window(at, roe_windows(c)), "E-G5-WINDOW", w, "G5 decided outside every ROE time window")
+                R.check(timeutil.in_any_window(at, roe_windows(c, r)), "E-G5-WINDOW", w, "G5 decided outside every ROE time window")
                 if win_end is not None:
                     lim = min(win_end, opened + dt.timedelta(hours=limit if limit is not None else 24))
                     R.check(at < lim, "E-G5-WINDOW", w, f"G5 decided at/after the window end {win_end.isoformat()}")

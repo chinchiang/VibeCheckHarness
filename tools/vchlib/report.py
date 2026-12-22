@@ -192,8 +192,22 @@ def retention_max(tk: dict, data_class) -> int | None:
     return ret.get("c_days_after_run_end") if data_class == "C" else ret.get("p_days") if data_class == "P" else None
 
 
-def roe_windows(c: Ctx):
-    return ((c.roe.get("validity") or {}).get("windows")) or []
+def roe_windows(c: Ctx, roe: dict | None = None):
+    """The testing windows of `roe` (roe.yaml when not given; the ROE a record was decided under is Ctx.roe_of, #252)."""
+    return (((c.roe if roe is None else roe).get("validity") or {}).get("windows")) or []
+
+
+def roe_validity(roe: dict):
+    """(not_before, not_after) of a ROE, None for a time that does not parse. Silent: the times of roe.yaml are reported
+    where it is read (E-DATETIME); an archived ROE is checked against its schema."""
+    rv = roe.get("validity") or {}
+    out = []
+    for value in (rv.get("not_before"), rv.get("not_after")):
+        try:
+            out.append(timeutil.parse_dt(value) if value is not None else None)
+        except (timeutil.TimeError, TypeError, ValueError):
+            out.append(None)
+    return tuple(out)
 
 
 class doc_guard:

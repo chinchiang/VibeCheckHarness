@@ -18,15 +18,15 @@
   {
    "name": "A1: a bundle without a ROE has nobody who may resume",
    "file": "tools/vchlib/checks_signatures.py",
-   "old": "                        if c.roe:\n                            R.check(actor.get(\"id\") in leads",
+   "old": "                        if roe:\n                            R.check(actor.get(\"id\") in leads",
    "new": "                        if True:\n                            R.check(actor.get(\"id\") in leads",
    "k": "without_a_roe"
   },
   {
    "name": "A1: the ROE is never asked",
    "file": "tools/vchlib/checks_signatures.py",
-   "old": "                        if c.roe:\n                            R.check(actor.get(\"id\") in leads",
-   "new": "                        if not c.roe:\n                            R.check(actor.get(\"id\") in leads",
+   "old": "                        if roe:\n                            R.check(actor.get(\"id\") in leads",
+   "new": "                        if not roe:\n                            R.check(actor.get(\"id\") in leads",
    "k": "not_the_roe_s or without_a_roe"
   },
   {

@@ -481,7 +481,14 @@ class AnchorCountersigner(Protocol):
 - **run 紀錄**：一律寫 `roe_ref`。**結果是 `VERIFIED` 就釘住 seed manifest**（含時間窗外而 `SUSPENDED` 的情況）；`VERIFY_FAILED` 與 `EXPIRED` 不釘住。`suspend` → `SUSPENDED`、`abort` → `ABORTED`，`status_reason` 為理由。
 - **再次驗證**（使用者決定，2026-12-18；取代 2026-12-17 的「雜湊不同 → `ABORTED`」）：每次驗證結果是 `VERIFIED` 就把 `config_refs.seed_manifest` 釘成這一次讀到的那一份，不與先前釘住的雜湊比對。ROE 簽了 `db_access.seed_manifest_sha256`，所以 ROE 沒換而 seed manifest 變了仍是 `E-ROE-SEED-MANIFEST` → `VERIFY_FAILED`／`ABORTED`（先前釘住的參照不動）；只有換了一份新簽署、指向新 manifest 的 ROE 才會重新釘住（§11.13）。
 - **`SUSPENDED` 之後的 resume**（2026-12-18，`runs.resume.resume_suspended_run`；`vibecheck run unsuspend --signer person_id:key_pem`）：寫入簽章的 `run_resume`（`actor.kind: human`、`payload.from_status: SUSPENDED`、節點 `resume`）、`run_status_changed`（`SUSPENDED` → `RUNNING`）與蓋住兩者的錨點（`reason: run_resume`），三行一起寫入或都不寫；run 紀錄回到 `RUNNING`、`status_reason` 清空，`gate_records` 與 `config_refs` 不動。之後依序重跑 `gate verify`（G0a）與 `gate verify --gate G0b`。拒絕（什麼都不寫；CLI 結束碼 3）：run 不是 `SUSPENDED`、簽署人不是 run 的 `run_owner` 或發起者、時間晚於委任的 `validity.not_after`（改用 `run expire`）、金鑰不是金鑰登錄中該人在當時有效的金鑰、金鑰是公開的 TEST ONLY 金鑰。每次暫停對應一個編號（冪等鍵），同一次 resume 重複執行不會多寫。`gate verify`（G0a）也只在 `RUNNING` 時執行（暫停中先 resume）。指令名稱不用 `run resume`：那是 `run start` 的圖（state-dir 與 checkpoint）的指令。
-- **參考驗證器的限制**：一個 bundle 只有一份 `roe.yaml`，驗證器由它推算每一筆 G0b 紀錄的雜湊（`E-DERIVED`）。run 中途換了新簽署的 ROE 之後，先前針對舊 ROE 的 G0b 紀錄會被報 `E-DERIVED`；該紀錄對它當時驗證的文件而言是正確的，run、稽核紀錄與之後的紀錄都通過驗證。驗證器未修改。
+- **封存讀到的 ROE**（2026-12-22，#252；取代先前「一個 bundle 只有一份 `roe.yaml`」的限制）：一個 run 可能先後由兩份 ROE 涵蓋（ROE 到期 → `SUSPENDED` → 新簽的 ROE → resume → G0b 重驗）。
+  - **執行期**：每次 G0b（任何結果）在寫入稽核紀錄之前，把它讀到的 `roe.yaml` 原始位元組存成設定目錄下的 `roe-archive/<內容雜湊的 hex>.yaml`（`gates.writer.archive_roe`，原子寫入）。同名檔已存在時，內容雜湊必須相符；不符就拒絕，什麼都不寫（結束碼 3）。`decide_gate` 判斷「現在」的 ROE 時仍只認設定目錄的 `roe.yaml`（見下方 G3–G5）。
+  - **參考驗證器**：載入 `roe-archive/` 的每一份 ROE（schema、簽章與 `roe.yaml` 相同），並依紀錄判斷：
+    - G0b 紀錄依它讀的那份（`artifact.sha256`）推算 `E-DERIVED`、驗 `E-GATE-G0-VERIFY` 與 `E-GATE-G0-APPROVERS`；
+    - G3–G5 紀錄依同一 run 在它之前最後一次 `VERIFIED` 的 G0b 讀的那份，判斷 `E-GATE-ROE-APPROVER`、`E-GATE-ROE-VALIDITY` 與 `E-G5-WINDOW`；
+    - 對目標的活動與 B4 結果的時間窗（`E-RUN-WINDOW`、`E-RESULT-WINDOW`）依當時有效的那份；
+    - run 的 `roe_ref` 是最後一次 G0b 讀的那份。
+  - 封存檔的檔名必須是自己的內容雜湊、`engagement.id` 必須是本 bundle 的委任（`E-ROE-ARCHIVE`）。bundle 沒有某份 ROE 時退回 `roe.yaml`，所以沒有封存檔的 bundle 行為與先前相同。ROE 本身的設定規則（`checks_roe`）只套用在 `roe.yaml`：舊的那份在它的 G0b 已驗過。
 - **CLI 結束碼**：`VERIFIED` 且 run 繼續 → 0；`VERIFIED` 但 run `SUSPENDED` → 5；`VERIFY_FAILED`／`EXPIRED` → 4；無法進行 → 3（缺檔為 6）。不帶 `--gate` 時是 G0a，行為不變。
 - **`run start` 的圖**（2026-12-18，#238）：`run start --plan black_box` 的圖是 `run_init → G0a_engagement_check → G1_invariant_gate → G0b_roe_check → suspended_wait → m1_finish`。圖不另寫關卡邏輯，關卡都呼叫 `gates.writer`（`verify_g0a`、`decide_g1`、`verify_g0b`），所以關卡紀錄、`gate_decision` 與錨點和逐步指令寫出的相同；關卡紀錄存在 run 目錄的 `gates/`，識別碼是 `GR-<關卡>-<run_id>-<第幾次>`。
   - **每個 run 都走關卡路徑**（2026-12-19，#258 第二部分）：`run start` 產生的每個 run 都能通過參考驗證器。三種圖：
@@ -733,6 +740,7 @@ class ToolAdapter(ABC):
 | `key-registry.yaml` | [key-registry](schemas/key-registry.schema.json) | 資安團隊，以組織根金鑰簽署 | 是（根金鑰） | `run_init`、G0a、G0b、`run_resume`、`gate approve`、`keys verify`；Z3 收到每個指令時也驗 |
 | `engagement.yaml` | [engagement](schemas/engagement.schema.json) | `app_owner` 等（[02 §1.3](02-methodology.md#13-人工關卡一覽)） | 是 | `engagement verify`、`G0a_engagement_check`、每次 resume |
 | `roe.yaml` | [roe](schemas/roe.schema.json) | ROE 簽署人 | 是 | `roe verify`、`G0b_roe_check`、`B4_preflight`、Z3 的每個指令 |
+| `roe-archive/<hex>.yaml` | [roe](schemas/roe.schema.json) | G0b 寫入（#252） | 是（原 ROE 的簽章） | 參考驗證器：G0b 讀過、之後被新 ROE 取代的那幾份，依紀錄判斷（§2.3 G0b 的落地） |
 | `models.yaml` | [model-registry](schemas/model-registry.schema.json) | `toolkit_maintainer` | 否；它的 hash 寫入 run 紀錄 | 啟動時與 `run_init`；允許清單由已簽署的 engagement 決定 |
 | `agents.yaml` | [agent-registry](schemas/agent-registry.schema.json) | `toolkit_maintainer` | 否；hash 寫入 run 紀錄 | `run_init`；家族與血統規則由 `config` 驗證 |
 | `tools.yaml` | [tool-registry](schemas/tool-registry.schema.json) | `toolkit_maintainer` | 否；hash 寫入 run 紀錄 | 啟動時（含 adapter 註冊檢查，§2.3）與 `run_init` |

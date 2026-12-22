@@ -37,7 +37,7 @@ class Ctx:
         self.toolkit = b.data("toolkit-config") or {}
         self.registry = b.data("key-registry") or {}
         self.engagement = b.data("engagement") or {}
-        self.roe = b.data("roe") or {}
+        self.roe = self.ix.roe or {}           # roe.yaml; the ROE a record was decided under is roe_of (#252)
         self.tools = b.data("tool-registry") or {}
         self.licenses = b.data("licenses") or {}
         self.models = b.data("model-registry") or {}
@@ -70,6 +70,14 @@ class Ctx:
                 if m:
                     self.broken_audit.setdefault(m.group(1), d)
         self.broken_audit_runs = set(self.broken_audit)
+
+    def roe_of(self, rec: dict) -> dict:
+        """The ROE the gate record `rec` was decided under (derive.Index.roe_of, #252); {} when there is none."""
+        return self.ix.roe_of(rec) or {}
+
+    def roe_at(self, run_id, at) -> dict:
+        """The ROE in force for run `run_id` at `at` (derive.Index.roe_at, #252); {} when there is none."""
+        return self.ix.roe_at(run_id, at) or {}
 
     def roles_of(self, person) -> set[str]:
         return {r for e in self.entries if e.get("person_id") == person for r in _roles(e)}

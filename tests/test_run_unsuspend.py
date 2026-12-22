@@ -13,7 +13,8 @@ import json
 import pytest
 from test_audit_log import Z3_KEY, z3
 from test_g0b_gate_writer import (EVENING, EVENING_G0A, EVENING_G0B, G1_AT, KEYS, MORNING, MORNING_G0A, MORNING_G0B, RUN_ID,
-                                  SEED, Run, another_seed_manifest, new_bundle, reason_of, rewrite, summary, superseded_only)
+                                  SEED, Run, another_seed_manifest, new_bundle, reason_of, rewrite, summary,
+                                  validates_with_the_earlier_roe_kept)
 from test_gate_writer import INVARIANTS, key, semantic_errors
 from test_issue_232_roe_rules import set_in
 
@@ -141,7 +142,7 @@ def test_a_new_roe_and_seed_manifest_after_the_old_roe_ran_out(tmp_path):
     assert summary(run, again) == ("VERIFIED", "accept", "RUNNING"), reason_of(again)
     assert run.seed() == {"path": SEED, "sha256": changed}
     assert run.record["roe_ref"] == again["artifact"]["sha256"] != expired["artifact"]["sha256"]
-    assert superseded_only(run, expired)
+    assert validates_with_the_earlier_roe_kept(run, expired)
 
 
 # ------------------------------------------------------------------ who may resume, and when

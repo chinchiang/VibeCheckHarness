@@ -12,7 +12,7 @@
    "name": "R5: the record is written in place instead of renamed over",
    "file": "src/vibecheck/runs/atomic.py",
    "old": "        os.replace(temporary, path)\n",
-   "new": "        Path(path).write_text(text, encoding=\"utf-8\"); os.replace(temporary, temporary)\n",
+   "new": "        Path(path).write_bytes(data); os.replace(temporary, temporary)\n",
    "k": "leaves_the_old_record or replaced_whole"
   },
   {

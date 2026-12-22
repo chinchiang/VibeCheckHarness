@@ -52,6 +52,12 @@ class Index:
 
     def __init__(self, b: Bundle):
         self.b = b
+        current = b.current_roe()
+        self.roe = current.data if current is not None else None
+        # #252: every ROE of the bundle by its content hash, roe.yaml and the ones archived beside it
+        self.roes: dict[Any, dict] = {content_hash(d.data): d.data for d in b.archived_roes() if isinstance(d.data, dict)}
+        if isinstance(self.roe, dict):
+            self.roes[content_hash(self.roe)] = self.roe
         self.models = b.data("model-registry") or {}
         self.agents = b.data("agent-registry") or {}
         self.calibration = b.data("calibration") or {}
@@ -93,6 +99,25 @@ class Index:
                 except (timeutil.TimeError, TypeError, ValueError):
                     return None
         return None
+
+    def roe_of(self, rec: dict):
+        """The ROE a gate record was decided under (#252). G0b: the one it verified, when the bundle has it. G3-G5 (and
+        any other): the one the run's last VERIFIED G0b before it verified. roe.yaml when there is none of these, as
+        before ROEs were archived."""
+        if rec.get("gate") == "G0b":
+            return self.roes.get((rec.get("artifact") or {}).get("sha256"), self.roe)
+        return self.roe_at(rec.get("run_id"), self.decision_time(rec))
+
+    def roe_at(self, run_id, at):
+        """The ROE in force for a run at `at`: the one its last VERIFIED G0b decided before `at` verified (roe.yaml when
+        there is none, or `at` is not known)."""
+        if at is None:
+            return self.roe
+        verified = [d.data for d in self.gate_records(run_id, "G0b") if d.data.get("outcome") == "VERIFIED"
+                    and (t := self.decision_time(d.data)) is not None and t <= at]
+        if not verified:
+            return self.roe
+        return self.roes.get((verified[-1].get("artifact") or {}).get("sha256"), self.roe)
 
     def gate_records(self, run_id, gate=None) -> list[Doc]:
         """Gate records of a run (optionally one gate), ordered by the Audit Writer's receive time (v0.4), falling
@@ -977,7 +1002,7 @@ def gate_artifact(ix: Index, rec: dict) -> str | None:
         e = ix.b.data("engagement")
         return content_hash(e) if e else None
     if gate == "G0b":
-        r = ix.b.data("roe")
+        r = ix.roe_of(rec)
         return content_hash(r) if r else None
     if gate == "G1":
         inv = ix.b.data("invariants")
