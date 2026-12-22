@@ -9,7 +9,7 @@ whose last G0b did not verify the ROE that is there now, an approver the ROE doe
 registry does not hold for that person or that is not valid at the decision, a role the registry does not give them, a
 gate without its required roles, one person in several roles, a G4 approver who did not start the run, a G5 approver
 who did, and, under assurance_profile full, a G5 without two security reviewers. When a gate is decided (the ROE's
-validity, the G5 window, the G4 a G5 names) is still checked by the validator only.
+validity, the G5 window) is test_gate_timing_check's; the G4 a G5 names is test_issue_250_g5_prewrite's.
 """
 
 import pytest
@@ -55,6 +55,13 @@ def decide(run, gate, *specs, at=LATER, gate_record_id=None):
     except Exception as error:
         pytest.fail(f"deciding {gate} raised {error!r}")
     return run.store(record)
+
+
+def g4(run, at="2026-10-12T22:05:00+08:00", gate_record_id="GR-G4-roe"):
+    """The G4 erin approves, which the G5 that decide() writes names (E-G5-G4: decided before the G5 opens, #250)."""
+    gate_record = decide(run, "G4", ERIN, at=at, gate_record_id=gate_record_id)
+    assert not isinstance(gate_record, ValueError), f"G4 refused: {gate_record}"
+    return gate_record
 
 
 def verified(tmp_path, *, root=None):

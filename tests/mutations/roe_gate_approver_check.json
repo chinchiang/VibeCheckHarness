@@ -137,14 +137,14 @@
   {
    "name": "full asks for nothing",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    if gate == \"G5\" and engagement.get(\"assurance_profile\") == \"full\":\n",
+   "old": "    if gate == \"G5\" and (engagement.get(\"assurance_profile\") == \"full\" or escalated):\n",
    "new": "    if False:\n",
    "k": "full"
   },
   {
    "name": "every profile is full",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    if gate == \"G5\" and engagement.get(\"assurance_profile\") == \"full\":\n",
+   "old": "    if gate == \"G5\" and (engagement.get(\"assurance_profile\") == \"full\" or escalated):\n",
    "new": "    if gate == \"G5\":\n",
    "k": "named or full or validator"
   },

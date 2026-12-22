@@ -81,8 +81,8 @@
   {
    "name": "the opening problems are dropped",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "problems = list(opening or []) + approver_problems(root, record, gate, approvers, at)",
-   "new": "problems = approver_problems(root, record, gate, approvers, at)",
+   "old": "problems = list(opening or []) + approver_problems(root, record, gate, approvers, at, writer)",
+   "new": "problems = approver_problems(root, record, gate, approvers, at, writer)",
    "k": "decision_that_opens or second_round"
   }
  ]

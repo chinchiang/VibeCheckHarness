@@ -24,6 +24,8 @@ from ..runs.manifest import config_dir_of, config_path, note_anchor
 from .decisions import validate_decisions
 
 RUN_CONTROLLER = {"kind": "system", "id": "run-controller"}
+GATE_MAX_ROUNDS = {"G1": 3, "G3": 3, "G4": 2}      # docs/02 section 1.4 (E-GATE-ROUND); every other gate decides once
+GATES_DIR = "gates"                                # beside the run's audit log, one folder for each run
 GATE_SERVICE = {"kind": "system", "id": "gate-service"}
 
 
@@ -58,6 +60,9 @@ def _decide(writer: AuditWriter, record: dict[str, Any], gate_record: dict[str, 
     again only as the same decision (#269): another one, at another time or on other documents, is refused
     (AuditConflict) and nothing is written."""
     rid, gid = record["run_id"], gate_record["gate_record_id"]
+    problems = round_problems(gate_record["gate"], gate_record["round"])
+    if problems:
+        raise ValueError("; ".join(problems))
     for logged in writer.events():
         if (logged["event_type"] == "gate_decision" and logged["payload"].get("gate_record_id") == gid
                 and logged["payload"].get("gate_record_sha256") != content_hash(gate_record)):
@@ -66,18 +71,143 @@ def _decide(writer: AuditWriter, record: dict[str, Any], gate_record: dict[str, 
     decision = PendingEvent("gate_decision", at, GATE_SERVICE, node, "Z1", f"{rid}:{node}:{gid}",
                             {"gate": gate_record["gate"], "gate_record_id": gid, "outcome": gate_record["outcome"],
                              "gate_record_sha256": content_hash(gate_record)})
+    # kept before the decision is anchored: a record kept for a decision the log never took is not read (its hash is
+    # not pinned), while a decision the log took with no record kept would stop every later G5 of the run (#250)
+    keep_gate_record(writer, gate_record)
     note_anchor(record, writer.anchor_after([*before, decision], ts=at, node=node, zone="Z1", reason="gate_decision",
                                             countersigner=countersigner, anchor_id=gid))
     entry = {
         "gate": gate_record["gate"], "gate_record_id": gid, "outcome": gate_record["outcome"], "round": gate_record["round"],
-        "subject_hash": gate_record["artifact"]["sha256"], "job_id": None, "opened_at": gate_record["opened_at"],
+        "subject_hash": gate_record["artifact"]["sha256"], "job_id": gate_record.get("job_id"), "opened_at": gate_record["opened_at"],
         "decided_at": gate_record["timestamp"],
     }
     # the run record lists its gates in the order they were opened (E-RUN-GATES): a gate that was open when the run was
     # SUSPENDED is decided after the G0a the resume verified again, and stands before it (#264)
     opened = timeutil.parse_dt(entry["opened_at"])
+    if any(g.get("gate_record_id") == gid for g in record["gate_records"]):
+        return                       # held again (#269): the log took this very decision, and the run record lists it
     later = [at for at, g in enumerate(record["gate_records"]) if timeutil.parse_dt(g["opened_at"]) > opened]
     record["gate_records"].insert(later[0] if later else len(record["gate_records"]), entry)
+
+
+def round_problems(gate: str, round_: Any) -> list[str]:
+    """Why a gate record of `gate` may not have this round: the redraft limits of docs/02 section 1.4 (E-GATE-ROUND).
+    The runtime writes round 1 only (it has no redraft), so this guards the records it writes, not a path it takes."""
+    limit = GATE_MAX_ROUNDS.get(gate, 1)
+    if type(round_) is not int or not 1 <= round_ <= limit:
+        return [f"{gate} round {round_!r} is outside 1..{limit}, the redraft limit of docs/02 section 1.4 (E-GATE-ROUND)"]
+    return []
+
+
+def kept_gate_record_path(writer: AuditWriter, gate_record_id: str) -> Path:
+    """Where the run's gate record is kept: by run, as the logs of several runs may share a folder and a gate record id
+    is unique within its run only (run and gate record ids are [0-9A-Za-z-], by their schemas)."""
+    return writer.path.parent / GATES_DIR / writer.run_id / f"{gate_record_id}.json"
+
+
+def keep_gate_record(writer: AuditWriter, gate_record: dict[str, Any]) -> Path:
+    """Keep the whole gate record beside the run's audit log, where a later gate reads it (a G5 its G4, #250); the
+    gate_decision in the log pins its content hash, so a copy changed afterwards is not taken for it."""
+    path = kept_gate_record_path(writer, gate_record["gate_record_id"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_text_atomic(path, json.dumps(gate_record, ensure_ascii=False, sort_keys=True, indent=2) + "\n")
+    return path
+
+
+def decided_gate_record(writer: AuditWriter, decision: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    """The kept gate record a gate_decision of the log pins, or None and why it cannot be taken for it."""
+    gid = decision["payload"].get("gate_record_id")
+    path = kept_gate_record_path(writer, gid)
+    try:
+        kept = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return None, f"{gid} is not kept at {path}: {exc}"
+    if not isinstance(kept, dict) or content_hash(kept) != decision["payload"].get("gate_record_sha256"):
+        return None, f"{path} is not the gate record {gid} the log pins (seq {decision.get('seq')}): it was changed"
+    return kept, None
+
+
+def g5_g4_problems(writer: AuditWriter, record: dict[str, Any], *, g4_gate_record_id: str, job_id: str | None,
+                   opened_at: str, approvers: Sequence[Approver]) -> list[str]:
+    """Why a G5 opened at `opened_at` may not name `g4_gate_record_id` (E-G5-G4, checks_gates.g5_g4_link), found before
+    it is written: the G4 is a G4 this run decided before the G5 opened, it is the latest G4 decision on the job's
+    testcase when the G5 opened and accepts it, and nobody approves both. The testcase is the one the run record gives
+    the job (record["jobs"]); the runtime records no S2 job yet (#236), and without one the G4 is the run's latest
+    signed G4 when the G5 opened, and APPROVED."""
+    rid, ref = record["run_id"], g4_gate_record_id
+    decisions = [e for e in writer.events() if e["event_type"] == "gate_decision"]
+    named = [e for e in decisions if e["payload"].get("gate_record_id") == ref]
+    if not named or named[-1]["payload"].get("gate") != "G4":
+        return [f"g4_gate_record_id {ref!r} is not a G4 run {rid} decided (E-G5-G4)"]
+    g4, why = decided_gate_record(writer, named[-1])
+    if g4 is None:
+        return [f"{why} (E-G5-G4)"]
+    problems = []
+    opened = timeutil.parse_dt(opened_at)
+    if g4.get("run_id") != rid or g4.get("gate") != "G4":
+        problems.append(f"{ref} is a {g4.get('gate')} of run {g4.get('run_id')}, not a G4 of run {rid} (E-G5-G4)")
+    decided = timeutil.parse_dt(named[-1]["ts"])
+    if opened is None or decided is None or decided > opened:
+        problems.append(f"{ref} was decided at {named[-1]['ts']}, after this G5 opened at {opened_at} (E-G5-G4)")
+    testcase = ((record.get("jobs") or {}).get(job_id) or {}).get("testcase_id") if job_id else None
+    latest: tuple[Any, Any] | None = None
+    for e in decisions:                                          # receive order, as derive.g4_state walks them
+        at = timeutil.parse_dt(e["ts"])
+        if e["payload"].get("gate") != "G4" or e["payload"].get("outcome") == "EXPIRED" or opened is None \
+                or at is None or at > opened:
+            continue
+        kept, why = decided_gate_record(writer, e)
+        if kept is None:
+            problems.append(f"{why} (E-G5-G4)")
+            continue
+        if testcase is None:
+            latest = (kept.get("gate_record_id"), "accept" if kept.get("outcome") == "APPROVED" else kept.get("outcome"))
+        for x in kept.get("decisions") or []:
+            if testcase is not None and isinstance(x, dict) and x.get("item_id") == testcase:
+                latest = (kept.get("gate_record_id"), x.get("decision"))
+    if latest != (ref, "accept"):
+        on = f"testcase {testcase}" if testcase is not None else f"run {rid} (job {job_id!r} is not in the run record)"
+        problems.append(f"{ref} is not the latest G4 decision on {on} when this G5 opened, or does not accept it "
+                        f"(latest: {latest}) (E-G5-G4)")
+    both = {a.person_id for a in approvers} & {a.get("person_id") for a in g4.get("approvers") or [] if isinstance(a, dict)}
+    if both:
+        problems.append(f"{sorted(both)} approved both the G4 {ref} and this G5 (E-G5-G4)")
+    return problems
+
+
+def g5_escalation(writer: AuditWriter, record: dict[str, Any], logs: Sequence[Path] | None = None) -> str | None:
+    """The run and seq of an anchored spot_check_result that overturned a G5 decision (item_kind g5, outcome
+    overturned) in another run of the same engagement, received before this run started, or None: from then on every G5
+    of the engagement needs two distinct security reviewers (docs/02 section 1.6, E-G5-TWO-PERSON; the same rule as
+    checks_gates.g5_escalation). The other runs' logs are looked for where run logs are kept: the graph's
+    <state>/runs/<run_id>/ folders beside this run's, and the .jsonl files in this log's own folder (the step-by-step
+    commands take any --audit-log path)."""
+    own = writer.events()
+    start = timeutil.parse_dt(own[0]["ts"]) if own else None
+    if start is None:
+        return None
+    if logs is None:
+        logs = sorted({*writer.path.parent.parent.glob(f"*/{writer.path.name}"), *writer.path.parent.glob("*.jsonl")})
+    for log in logs:
+        if log.resolve() == writer.path.resolve():
+            continue
+        try:
+            events = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]
+        except (OSError, ValueError):
+            continue
+        events = [e for e in events if isinstance(e, dict)]
+        if not events or events[0].get("run_id") == record["run_id"] \
+                or events[0].get("engagement_id") != record["engagement_id"]:
+            continue
+        last_anchor = max((i + 1 for i, e in enumerate(events) if e.get("event_type") == "audit_anchor"), default=0)
+        for e in events:
+            p = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+            if e.get("event_type") == "spot_check_result" and p.get("item_kind") == "g5" \
+                    and p.get("outcome") == "overturned" and type(e.get("seq")) is int and e["seq"] < last_anchor:
+                at = timeutil.parse_dt(e["ts"]) if isinstance(e.get("ts"), str) else None
+                if at is not None and at < start:
+                    return f"{events[0].get('run_id')}#{e['seq']}"
+    return None
 
 
 def anchored_decision_time(root: Path, writer: AuditWriter, record: dict[str, Any], gate_record_id: str, *,
@@ -401,11 +531,13 @@ def _verified_roe(root: Path, record: dict[str, Any]) -> dict[str, Any] | None:
     return roe if content_hash(roe) == record["roe_ref"] else None
 
 
-def approver_problems(root: Path, record: dict[str, Any], gate: str, approvers: list[Approver], at: str) -> list[str]:
+def approver_problems(root: Path, record: dict[str, Any], gate: str, approvers: list[Approver], at: str,
+                      writer: AuditWriter | None = None) -> list[str]:
     """Why these people may not decide `gate` (G1-G5) at `at`: what the reference validator would report on the record
     afterwards (E-GATE-APPROVER, E-GATE-APPROVER-ENG, E-GATE-ROE-APPROVER, E-GATE-ROLES, E-GATE-SOD, E-G4-INITIATOR,
-    E-G5-INITIATOR, E-G5-TWO-PERSON), found before it is written. When a gate is decided (the ROE's validity, the G5
-    window, the G4 a G5 names) is not checked here."""
+    E-G5-INITIATOR, E-G5-TWO-PERSON), found before it is written. With the run's `writer`, a G5 also needs two security
+    reviewers once a spot check of another run overturned a G5 (g5_escalation). When a gate is decided is
+    timing_problems; the G4 a G5 names is g5_g4_problems."""
     engagement, registry = _load(root, record, "engagement.yaml"), _load(root, record, "key-registry.yaml")
     consolidation = engagement.get("role_consolidation") or {}
     one_person = consolidation.get("person_id") if (engagement.get("assurance_profile") == "lite"
@@ -449,17 +581,20 @@ def approver_problems(root: Path, record: dict[str, Any], gate: str, approvers: 
     for person, roles in sorted(roles_of.items()):
         if len(roles) > 1 and person != one_person:
             problems.append(f"{person} decides {gate} in several roles {sorted(roles)}")
-    if gate == "G5" and engagement.get("assurance_profile") == "full":
+    escalated = g5_escalation(writer, record) if gate == "G5" and writer is not None else None
+    if gate == "G5" and (engagement.get("assurance_profile") == "full" or escalated):
         reviewers = {a.person_id for a in approvers if a.role == "security_reviewer"}
+        why = (f"spot check {escalated} overturned a G5 decision of an earlier run" if escalated
+               else "assurance_profile full")
         if len(reviewers) < 2:
-            problems.append(f"assurance_profile full: G5 needs two distinct security_reviewer approvers, got {sorted(reviewers)}")
+            problems.append(f"{why}: G5 needs two distinct security_reviewer approvers, got {sorted(reviewers)}")
     return problems
 
 
 def timing_problems(root: Path, record: dict[str, Any], gate: str, opened_at: str, at: str) -> list[str]:
     """Why `gate` (G1-G5) may not be opened at `opened_at` and decided at `at`: what the reference validator would report
     afterwards on the gate_opened and gate_decision times (E-GATE-TIME, E-GATE-ENGAGEMENT, E-GATE-ROE-VALIDITY,
-    E-GATE-TIMEOUT, E-G5-WINDOW). The G4 a G5 names (E-G5-G4) is not checked here."""
+    E-GATE-TIMEOUT, E-G5-WINDOW). The G4 a G5 names (E-G5-G4) is g5_g4_problems."""
     opened, decided = parse_dt(opened_at), parse_dt(at)
     if opened is None or decided is None:
         return [f"{gate} needs RFC 3339 times with an offset, got opened {opened_at!r} and decided {at!r}"]
@@ -591,12 +726,13 @@ def open_gate(writer: AuditWriter, record: dict[str, Any], *, gate: str, gate_re
 
 
 def refuse_unauthorised_approvers(root: Path, record: dict[str, Any], gate: str, approvers: list[Approver], at: str,
-                                  opened_at: str | None = None, opening: list[str] | None = None) -> None:
+                                  opened_at: str | None = None, opening: list[str] | None = None,
+                                  writer: AuditWriter | None = None) -> None:
     """Raise before anything is written when `approvers` may not decide `gate`, or not at these times; `opening`: why
     the gate may not be opened by this decision, when it was not opened before (_opening_problems)."""
     if gate not in GATE_ROLES:
         return
-    problems = list(opening or []) + approver_problems(root, record, gate, approvers, at)
+    problems = list(opening or []) + approver_problems(root, record, gate, approvers, at, writer)
     problems += timing_problems(root, record, gate, opened_at if opened_at is not None else at, at)
     if problems:
         raise ValueError(f"{gate} cannot be decided by these approvers: " + "; ".join(problems))
@@ -615,7 +751,7 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
     recorded = recorded_opening(writer, rid, "G1", gate_record_id)          # open_gate's time, if it opened
     opening = _opening_problems(writer, record, "G1", gate_record_id, opened_at) if recorded is None else []
     opened_at = recorded or opened_at
-    refuse_unauthorised_approvers(root, record, "G1", approvers, at, opened_at, opening)
+    refuse_unauthorised_approvers(root, record, "G1", approvers, at, opened_at, opening, writer)
     path = (root / invariants).resolve()
     if Path(invariants).is_absolute() or not path.is_relative_to(root.resolve()):
         # the file is rewritten with the signoffs, and the run record pins `invariants` as a path under the root

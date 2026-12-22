@@ -1,0 +1,173 @@
+{
+ "tests": "tests/test_issue_250_g5_prewrite.py",
+ "mutations": [
+  {
+   "name": "#250: the gate record is not kept",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    keep_gate_record(writer, gate_record)\n    note_anchor(",
+   "new": "    note_anchor(",
+   "k": "kept or names_its_g4"
+  },
+  {
+   "name": "#250: a kept record is taken whatever its hash",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if not isinstance(kept, dict) or content_hash(kept) != decision[\"payload\"].get(\"gate_record_sha256\"):",
+   "new": "    if not isinstance(kept, dict):",
+   "k": "changed"
+  },
+  {
+   "name": "#250: any gate record is taken for the G4",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if not named or named[-1][\"payload\"].get(\"gate\") != \"G4\":",
+   "new": "    if not named:",
+   "k": "naming_no_g4"
+  },
+  {
+   "name": "#250: a G4 decided after the G5 opened is taken",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if opened is None or decided is None or decided > opened:",
+   "new": "    if opened is None or decided is None:",
+   "k": "after_the_g5_opened"
+  },
+  {
+   "name": "#250: the latest decision is not checked",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if latest != (ref, \"accept\"):",
+   "new": "    if False:",
+   "k": "rejected or replaced or testcase"
+  },
+  {
+   "name": "#250: a rejected G4 counts as an accept",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "            latest = (kept.get(\"gate_record_id\"), \"accept\" if kept.get(\"outcome\") == \"APPROVED\" else kept.get(\"outcome\"))",
+   "new": "            latest = (kept.get(\"gate_record_id\"), \"accept\")",
+   "k": "rejected"
+  },
+  {
+   "name": "#250: the job's testcase is not looked up",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    testcase = ((record.get(\"jobs\") or {}).get(job_id) or {}).get(\"testcase_id\") if job_id else None",
+   "new": "    testcase = None",
+   "k": "testcase"
+  },
+  {
+   "name": "#250: one person may approve both",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if both:\n        problems.append(f\"{sorted(both)} approved both",
+   "new": "    if False:\n        problems.append(f\"{sorted(both)} approved both",
+   "k": "both"
+  },
+  {
+   "name": "#250: decide_gate does not check the G4",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "    if gate == \"G5\":         # the G4 it names",
+   "new": "    if False:         # the G4 it names",
+   "k": "g4 or names_its_g4"
+  },
+  {
+   "name": "#250: the escalation is not applied",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if gate == \"G5\" and (engagement.get(\"assurance_profile\") == \"full\" or escalated):",
+   "new": "    if gate == \"G5\" and engagement.get(\"assurance_profile\") == \"full\":",
+   "k": "overturned"
+  },
+  {
+   "name": "#250: decide_gate does not pass the writer",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "    refuse_unauthorised_approvers(root, record, gate, approvers, at, opened_at, opening, writer)\n",
+   "new": "    refuse_unauthorised_approvers(root, record, gate, approvers, at, opened_at, opening)\n",
+   "k": "overturned"
+  },
+  {
+   "name": "#250: a spot check after the run started escalates",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "                if at is not None and at < start:",
+   "new": "                if at is not None:",
+   "k": "does_not_escalate"
+  },
+  {
+   "name": "#250: a spot check no anchor covers escalates",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "and type(e.get(\"seq\")) is int and e[\"seq\"] < last_anchor:",
+   "new": "and type(e.get(\"seq\")) is int:",
+   "k": "does_not_escalate"
+  },
+  {
+   "name": "#250: a spot check of another engagement escalates",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "                or events[0].get(\"engagement_id\") != record[\"engagement_id\"]:",
+   "new": "                or False:",
+   "k": "does_not_escalate"
+  },
+  {
+   "name": "#250: an upheld spot check escalates",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "                    and p.get(\"outcome\") == \"overturned\" and",
+   "new": "                    and",
+   "k": "does_not_escalate"
+  },
+  {
+   "name": "#250: the round is not checked when written",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    problems = round_problems(gate_record[\"gate\"], gate_record[\"round\"])\n",
+   "new": "    problems = []\n",
+   "k": "past_its_limit"
+  },
+  {
+   "name": "#250: the round has no upper limit",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if type(round_) is not int or not 1 <= round_ <= limit:",
+   "new": "    if type(round_) is not int or not 1 <= round_:",
+   "k": "redraft_limit or past_its_limit"
+  },
+  {
+   "name": "#250: a round that is not an int passes",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if type(round_) is not int or not 1 <= round_ <= limit:",
+   "new": "    if not isinstance(round_, int) or not 1 <= round_ <= limit:",
+   "k": "redraft_limit"
+  },
+  {
+   "name": "#250: G3 decides once",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "GATE_MAX_ROUNDS = {\"G1\": 3, \"G3\": 3, \"G4\": 2}",
+   "new": "GATE_MAX_ROUNDS = {\"G1\": 3, \"G4\": 2}",
+   "k": "redraft_limit or same_limits"
+  },
+  {
+   "name": "#250: the run record mirrors no job",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "\"job_id\": gate_record.get(\"job_id\"), \"opened_at\"",
+   "new": "\"job_id\": None, \"opened_at\"",
+   "k": "mirrors_its_job"
+  },
+  {
+   "name": "#250 review: the record is kept after the decision is anchored",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    keep_gate_record(writer, gate_record)\n    note_anchor(record, writer.anchor_after([*before, decision], ts=at, node=node, zone=\"Z1\", reason=\"gate_decision\",\n                                            countersigner=countersigner, anchor_id=gid))\n",
+   "new": "    note_anchor(record, writer.anchor_after([*before, decision], ts=at, node=node, zone=\"Z1\", reason=\"gate_decision\",\n                                            countersigner=countersigner, anchor_id=gid))\n    keep_gate_record(writer, gate_record)\n",
+   "k": "cannot_be_kept"
+  },
+  {
+   "name": "#250 review: a decision held again is listed twice",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if any(g.get(\"gate_record_id\") == gid for g in record[\"gate_records\"]):\n        return",
+   "new": "    if False:\n        return",
+   "k": "holding_it_again"
+  },
+  {
+   "name": "#250 review: the records of all runs share one folder",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "/ GATES_DIR / writer.run_id /",
+   "new": "/ GATES_DIR /",
+   "k": "apart or pins_it"
+  },
+  {
+   "name": "#250 review: logs beside this one are not read",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "{*writer.path.parent.parent.glob(f\"*/{writer.path.name}\"), *writer.path.parent.glob(\"*.jsonl\")}",
+   "new": "{*writer.path.parent.parent.glob(f\"*/{writer.path.name}\")}",
+   "k": "beside_this_one"
+  }
+ ]
+}
