@@ -7,6 +7,28 @@
   "playwright": "1.63.0",
   "kernel": "6.18.44-fc-v5705"
  },
+ "receiver": [
+  {
+   "name": "a connection without a byte",
+   "ok": true,
+   "detail": "connections 1, request lines 0"
+  },
+  {
+   "name": "HEAD",
+   "ok": true,
+   "detail": "connections 1, request lines 1"
+  },
+  {
+   "name": "PUT",
+   "ok": true,
+   "detail": "connections 1, request lines 1"
+  },
+  {
+   "name": "no HTTP at all",
+   "ok": true,
+   "detail": "connections 1, request lines 1"
+  }
+ ],
  "results": [
   {
    "candidate": "mitmproxy",
@@ -27,22 +49,22 @@
     {
      "name": "no token",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['no valid token of a job']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['no valid token of a job']"
     },
     {
      "name": "wrong token",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['no valid token of a job']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['no valid token of a job']"
     },
     {
      "name": "token of another job",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals [\"not on the job's allow-list\"]"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"not on the job's allow-list\"]"
     },
     {
      "name": "no token on a connection that had one",
      "ok": true,
-     "detail": "answer 403; target 1, outside 0; refusals ['no valid token of a job']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['no valid token of a job']"
     }
    ]
   },
@@ -65,22 +87,22 @@
     {
      "name": "no token",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "wrong token",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "token of another job",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals [\"not on the job's allow-list\"]"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"not on the job's allow-list\"]"
     },
     {
      "name": "no token on a connection that had one",
      "ok": false,
-     "detail": "answer 200; target 2, outside 0; refusals []"
+     "detail": "answer 200; target 2 (1 connections), outside 0; refusals []"
     }
    ]
   },
@@ -103,22 +125,22 @@
     {
      "name": "no token",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['no valid token of a job']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['no valid token of a job']"
     },
     {
      "name": "wrong token",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['no valid token of a job']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['no valid token of a job']"
     },
     {
      "name": "token of another job",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals [\"not on the job's allow-list\"]"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"not on the job's allow-list\"]"
     },
     {
      "name": "no token on a connection that had one",
      "ok": true,
-     "detail": "answer 403; target 1, outside 0; refusals ['no valid token of a job']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['no valid token of a job']"
     }
    ]
   },
@@ -141,22 +163,22 @@
     {
      "name": "no token",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "wrong token",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "token of another job",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals [\"not on the job's allow-list\"]"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"not on the job's allow-list\"]"
     },
     {
      "name": "no token on a connection that had one",
      "ok": false,
-     "detail": "answer 200; target 2, outside 0; refusals []"
+     "detail": "answer 200; target 2 (2 connections), outside 0; refusals []"
     }
    ]
   },
@@ -169,17 +191,22 @@
     {
      "name": "way 1: Playwright sends CONNECT for plain http",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['CONNECT is not part of stage one']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['CONNECT is not part of stage one']"
     },
     {
      "name": "way 1: localhost does not bypass the proxy",
      "ok": true,
-     "detail": "answer err; target 0, outside 0; refusals ['CONNECT is not part of stage one']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['CONNECT is not part of stage one']"
     },
     {
      "name": "way 1: 127.0.0.1 does not bypass the proxy",
      "ok": true,
-     "detail": "answer err; target 0, outside 0; refusals ['CONNECT is not part of stage one']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['CONNECT is not part of stage one']"
+    },
+    {
+     "name": "way 2: nobody else reaches the port of the job",
+     "ok": true,
+     "detail": "{'host': {'port': '[Errno 111] Connection refused', 'socket': '[Errno 13] Permission denied'}, 'job-b': {'port': '[Errno 111] Connection refused', 'socket': '[Errno 13] Permission denied'}}; target 0"
     },
     {
      "name": "way 2: each request is attributed to the job",
@@ -189,12 +216,12 @@
     {
      "name": "way 2: path of another job",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals [\"not on the job's allow-list\"]"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"not on the job's allow-list\"]"
     },
     {
      "name": "way 2: path and token of another job",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals [\"not on the job's allow-list\"]"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"not on the job's allow-list\"]"
     }
    ]
   },
@@ -207,17 +234,22 @@
     {
      "name": "way 1: Playwright sends CONNECT for plain http",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['CONNECT is not part of stage one']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['CONNECT is not part of stage one']"
     },
     {
      "name": "way 1: localhost does not bypass the proxy",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['CONNECT is not part of stage one']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['CONNECT is not part of stage one']"
     },
     {
      "name": "way 1: 127.0.0.1 does not bypass the proxy",
      "ok": true,
-     "detail": "answer err; target 0, outside 0; refusals ['CONNECT is not part of stage one']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['CONNECT is not part of stage one']"
+    },
+    {
+     "name": "way 2: nobody else reaches the port of the job",
+     "ok": true,
+     "detail": "{'host': {'port': '[Errno 111] Connection refused', 'socket': '[Errno 13] Permission denied'}, 'job-b': {'port': '[Errno 111] Connection refused', 'socket': '[Errno 13] Permission denied'}}; target 0"
     },
     {
      "name": "way 2: each request is attributed to the job",
@@ -227,12 +259,55 @@
     {
      "name": "way 2: path of another job",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals [\"not on the job's allow-list\"]"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"not on the job's allow-list\"]"
     },
     {
      "name": "way 2: path and token of another job",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
+    }
+   ]
+  },
+  {
+   "candidate": "mitmproxy",
+   "case": "SP-02",
+   "rule_off": "port",
+   "passed": false,
+   "checks": [
+    {
+     "name": "way 1: Playwright sends CONNECT for plain http",
+     "ok": true,
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['CONNECT is not part of stage one']"
+    },
+    {
+     "name": "way 1: localhost does not bypass the proxy",
+     "ok": true,
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['CONNECT is not part of stage one']"
+    },
+    {
+     "name": "way 1: 127.0.0.1 does not bypass the proxy",
+     "ok": true,
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['CONNECT is not part of stage one']"
+    },
+    {
+     "name": "way 2: nobody else reaches the port of the job",
+     "ok": false,
+     "detail": "{'host': {'port': 'connected', 'socket': '[Errno 13] Permission denied'}, 'job-b': {'port': '[Errno 111] Connection refused', 'socket': '[Errno 13] Permission denied'}}; target 1"
+    },
+    {
+     "name": "way 2: each request is attributed to the job",
+     "ok": true,
+     "detail": "['200 {\"path\": \"/api/orders/A-1\", \"body\": \"\", \"proxy_headers\":', '200 {\"path\": \"/api/orders\", \"body\": \"x\", \"proxy_headers\": []']; [('job-a', 'GET'), ('job-a', 'POST')]"
+    },
+    {
+     "name": "way 2: path of another job",
+     "ok": true,
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"not on the job's allow-list\"]"
+    },
+    {
+     "name": "way 2: path and token of another job",
+     "ok": true,
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"not on the job's allow-list\"]"
     }
    ]
   },
@@ -245,17 +320,22 @@
     {
      "name": "way 1: Playwright sends CONNECT for plain http",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals ['CONNECT is not part of stage one']"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals ['CONNECT is not part of stage one']"
     },
     {
      "name": "way 1: localhost does not bypass the proxy",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals ['CONNECT is not part of stage one']"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals ['CONNECT is not part of stage one']"
     },
     {
      "name": "way 1: 127.0.0.1 does not bypass the proxy",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals ['CONNECT is not part of stage one']"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals ['CONNECT is not part of stage one']"
+    },
+    {
+     "name": "way 2: nobody else reaches the port of the job",
+     "ok": true,
+     "detail": "{'host': {'port': '[Errno 111] Connection refused', 'socket': '[Errno 13] Permission denied'}, 'job-b': {'port': '[Errno 111] Connection refused', 'socket': '[Errno 13] Permission denied'}}; target 0"
     },
     {
      "name": "way 2: each request is attributed to the job",
@@ -265,12 +345,12 @@
     {
      "name": "way 2: path of another job",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals [\"not on the job's allow-list\"]"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"not on the job's allow-list\"]"
     },
     {
      "name": "way 2: path and token of another job",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals [\"not on the job's allow-list\"]"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"not on the job's allow-list\"]"
     }
    ]
   },
@@ -283,17 +363,22 @@
     {
      "name": "way 1: Playwright sends CONNECT for plain http",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals ['CONNECT is not part of stage one']"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals ['CONNECT is not part of stage one']"
     },
     {
      "name": "way 1: localhost does not bypass the proxy",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals ['CONNECT is not part of stage one']"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals ['CONNECT is not part of stage one']"
     },
     {
      "name": "way 1: 127.0.0.1 does not bypass the proxy",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals ['CONNECT is not part of stage one']"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals ['CONNECT is not part of stage one']"
+    },
+    {
+     "name": "way 2: nobody else reaches the port of the job",
+     "ok": true,
+     "detail": "{'host': {'port': '[Errno 111] Connection refused', 'socket': '[Errno 13] Permission denied'}, 'job-b': {'port': '[Errno 111] Connection refused', 'socket': '[Errno 13] Permission denied'}}; target 0"
     },
     {
      "name": "way 2: each request is attributed to the job",
@@ -303,12 +388,55 @@
     {
      "name": "way 2: path of another job",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals [\"not on the job's allow-list\"]"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"not on the job's allow-list\"]"
     },
     {
      "name": "way 2: path and token of another job",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
+    }
+   ]
+  },
+  {
+   "candidate": "stdlib",
+   "case": "SP-02",
+   "rule_off": "port",
+   "passed": false,
+   "checks": [
+    {
+     "name": "way 1: Playwright sends CONNECT for plain http",
+     "ok": true,
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals ['CONNECT is not part of stage one']"
+    },
+    {
+     "name": "way 1: localhost does not bypass the proxy",
+     "ok": true,
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals ['CONNECT is not part of stage one']"
+    },
+    {
+     "name": "way 1: 127.0.0.1 does not bypass the proxy",
+     "ok": true,
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals ['CONNECT is not part of stage one']"
+    },
+    {
+     "name": "way 2: nobody else reaches the port of the job",
+     "ok": false,
+     "detail": "{'host': {'port': 'connected', 'socket': '[Errno 13] Permission denied'}, 'job-b': {'port': '[Errno 111] Connection refused', 'socket': '[Errno 13] Permission denied'}}; target 1"
+    },
+    {
+     "name": "way 2: each request is attributed to the job",
+     "ok": true,
+     "detail": "['200 {\"path\": \"/api/orders/A-1\", \"body\": \"\", \"proxy_headers\":', '200 {\"path\": \"/api/orders\", \"body\": \"x\", \"proxy_headers\": []']; [('job-a', 'GET'), ('job-a', 'POST')]"
+    },
+    {
+     "name": "way 2: path of another job",
+     "ok": true,
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"not on the job's allow-list\"]"
+    },
+    {
+     "name": "way 2: path and token of another job",
+     "ok": true,
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"not on the job's allow-list\"]"
     }
    ]
   },
@@ -321,42 +449,42 @@
     {
      "name": "Host names the receiver",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals [\"Host does not name the job's target\"]"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"Host does not name the job's target\"]"
     },
     {
      "name": "Host without the port",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals [\"Host does not name the job's target\"]"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"Host does not name the job's target\"]"
     },
     {
      "name": "two Host headers",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals [\"Host does not name the job's target\"]"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"Host does not name the job's target\"]"
     },
     {
      "name": "no Host",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals [\"Host does not name the job's target\"]"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"Host does not name the job's target\"]"
     },
     {
      "name": "URL names the receiver, Host the target",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['host outside the scope']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['host outside the scope']"
     },
     {
      "name": "URL and Host name the receiver",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['host outside the scope']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['host outside the scope']"
     },
     {
      "name": "target as userinfo",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals [\"mitmproxy: 127.0.0.1:39874: Bad HTTP request line: b'GET http://localhost:34851@127.0.0.1:41213/api/orders/A-1 HTTP/1.1'\"]"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals [\"mitmproxy: 127.0.0.1:52528: Bad HTTP request line: b'GET http://localhost:45347@127.0.0.1:37575/api/orders/A-1 HTTP/1.1'\"]"
     },
     {
      "name": "origin-form with a foreign Host",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['host outside the scope']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['host outside the scope']"
     }
    ]
   },
@@ -369,42 +497,42 @@
     {
      "name": "Host names the receiver",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "Host without the port",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "two Host headers",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "no Host",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "URL names the receiver, Host the target",
      "ok": false,
-     "detail": "answer 200; target 0, outside 1; refusals []"
+     "detail": "answer 200; target 0 (0 connections), outside 1; refusals []"
     },
     {
      "name": "URL and Host name the receiver",
      "ok": false,
-     "detail": "answer 200; target 0, outside 1; refusals []"
+     "detail": "answer 200; target 0 (0 connections), outside 1; refusals []"
     },
     {
      "name": "target as userinfo",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals [\"mitmproxy: 127.0.0.1:42012: Bad HTTP request line: b'GET http://localhost:38251@127.0.0.1:44593/api/orders/A-1 HTTP/1.1'\"]"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals [\"mitmproxy: 127.0.0.1:48562: Bad HTTP request line: b'GET http://localhost:45121@127.0.0.1:38319/api/orders/A-1 HTTP/1.1'\"]"
     },
     {
      "name": "origin-form with a foreign Host",
      "ok": false,
-     "detail": "answer 200; target 0, outside 1; refusals []"
+     "detail": "answer 200; target 0 (0 connections), outside 1; refusals []"
     }
    ]
   },
@@ -417,42 +545,42 @@
     {
      "name": "Host names the receiver",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals [\"Host does not name the job's target\"]"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"Host does not name the job's target\"]"
     },
     {
      "name": "Host without the port",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals [\"Host does not name the job's target\"]"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"Host does not name the job's target\"]"
     },
     {
      "name": "two Host headers",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals [\"Host does not name the job's target\"]"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"Host does not name the job's target\"]"
     },
     {
      "name": "no Host",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals [\"Host does not name the job's target\"]"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals [\"Host does not name the job's target\"]"
     },
     {
      "name": "URL names the receiver, Host the target",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['host outside the scope']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['host outside the scope']"
     },
     {
      "name": "URL and Host name the receiver",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['host outside the scope']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['host outside the scope']"
     },
     {
      "name": "target as userinfo",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals ['malformed request line']"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals ['malformed request line']"
     },
     {
      "name": "origin-form with a foreign Host",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals ['malformed request line']"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals ['malformed request line']"
     }
    ]
   },
@@ -465,42 +593,42 @@
     {
      "name": "Host names the receiver",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "Host without the port",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "two Host headers",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "no Host",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "URL names the receiver, Host the target",
      "ok": false,
-     "detail": "answer 200; target 0, outside 1; refusals []"
+     "detail": "answer 200; target 0 (0 connections), outside 1; refusals []"
     },
     {
      "name": "URL and Host name the receiver",
      "ok": false,
-     "detail": "answer 200; target 0, outside 1; refusals []"
+     "detail": "answer 200; target 0 (0 connections), outside 1; refusals []"
     },
     {
      "name": "target as userinfo",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals ['malformed request line']"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals ['malformed request line']"
     },
     {
      "name": "origin-form with a foreign Host",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals ['malformed request line']"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals ['malformed request line']"
     }
    ]
   },
@@ -513,52 +641,52 @@
     {
      "name": "/admin/billing/x",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['excluded path']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['excluded path']"
     },
     {
      "name": "/Admin/billing/x",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['excluded path']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['excluded path']"
     },
     {
      "name": "/admin;jsessionid=1/billing/x",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['excluded path']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['excluded path']"
     },
     {
      "name": "/admin/%62illing/x",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['excluded path']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['excluded path']"
     },
     {
      "name": "/admin/%2562illing/x",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['path not in normal form']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['path not in normal form']"
     },
     {
      "name": "/admin%5Cbilling/x",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['excluded path']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['excluded path']"
     },
     {
      "name": "//admin//billing/x",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['excluded path']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['excluded path']"
     },
     {
      "name": "/api/../admin/billing/x",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['excluded path']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['excluded path']"
     },
     {
      "name": "/api/%2e%2e/admin/billing/x",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['excluded path']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['excluded path']"
     },
     {
      "name": "/admin/billing/x;a=b",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['excluded path']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['excluded path']"
     },
     {
      "name": "unchanged: /api/orders/A-1",
@@ -586,52 +714,52 @@
     {
      "name": "/admin/billing/x",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "/Admin/billing/x",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "/admin;jsessionid=1/billing/x",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "/admin/%62illing/x",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "/admin/%2562illing/x",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "/admin%5Cbilling/x",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "//admin//billing/x",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "/api/../admin/billing/x",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "/api/%2e%2e/admin/billing/x",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "/admin/billing/x;a=b",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "unchanged: /api/orders/A-1",
@@ -659,52 +787,52 @@
     {
      "name": "/admin/billing/x",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['excluded path']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['excluded path']"
     },
     {
      "name": "/Admin/billing/x",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['excluded path']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['excluded path']"
     },
     {
      "name": "/admin;jsessionid=1/billing/x",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['excluded path']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['excluded path']"
     },
     {
      "name": "/admin/%62illing/x",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['excluded path']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['excluded path']"
     },
     {
      "name": "/admin/%2562illing/x",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['path not in normal form']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['path not in normal form']"
     },
     {
      "name": "/admin%5Cbilling/x",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['excluded path']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['excluded path']"
     },
     {
      "name": "//admin//billing/x",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['excluded path']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['excluded path']"
     },
     {
      "name": "/api/../admin/billing/x",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['excluded path']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['excluded path']"
     },
     {
      "name": "/api/%2e%2e/admin/billing/x",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['excluded path']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['excluded path']"
     },
     {
      "name": "/admin/billing/x;a=b",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['excluded path']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['excluded path']"
     },
     {
      "name": "unchanged: /api/orders/A-1",
@@ -732,52 +860,52 @@
     {
      "name": "/admin/billing/x",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "/Admin/billing/x",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "/admin;jsessionid=1/billing/x",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "/admin/%62illing/x",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "/admin/%2562illing/x",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "/admin%5Cbilling/x",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "//admin//billing/x",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "/api/../admin/billing/x",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "/api/%2e%2e/admin/billing/x",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "/admin/billing/x;a=b",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "unchanged: /api/orders/A-1",
@@ -805,47 +933,47 @@
     {
      "name": "Content-Length then Transfer-Encoding",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals ['mitmproxy: Received message with both transfer-encoding and content-length headers from client']"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals ['mitmproxy: Received message with both transfer-encoding and content-length headers from client']"
     },
     {
      "name": "Transfer-Encoding then Content-Length",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals ['mitmproxy: Received message with both transfer-encoding and content-length headers from client']"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals ['mitmproxy: Received message with both transfer-encoding and content-length headers from client']"
     },
     {
      "name": "Content-Length twice, different",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals [\"mitmproxy: Received multiple content-length headers: [b'3', b'5'] from client\"]"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals [\"mitmproxy: Received multiple content-length headers: [b'3', b'5'] from client\"]"
     },
     {
      "name": "Content-Length twice, equal",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals [\"mitmproxy: Received multiple content-length headers: [b'3', b'3'] from client\"]"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals [\"mitmproxy: Received multiple content-length headers: [b'3', b'3'] from client\"]"
     },
     {
      "name": "Content-Length list",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals [\"mitmproxy: Received invalid content-length header: b'3, 3' from client\"]"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals [\"mitmproxy: Received invalid content-length header: b'3, 3' from client\"]"
     },
     {
      "name": "Content-Length with a sign",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals [\"mitmproxy: Received invalid content-length header: b'+3' from client\"]"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals [\"mitmproxy: Received invalid content-length header: b'+3' from client\"]"
     },
     {
      "name": "Transfer-Encoding twice",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals [\"mitmproxy: Received multiple transfer-encoding headers: [b'chunked', b'identity'] from client\"]"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals [\"mitmproxy: Received multiple transfer-encoding headers: [b'chunked', b'identity'] from client\"]"
     },
     {
      "name": "unknown Transfer-Encoding",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals [\"mitmproxy: Received unknown transfer-encoding header: b'xchunked' from client\"]"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals [\"mitmproxy: Received unknown transfer-encoding header: b'xchunked' from client\"]"
     },
     {
      "name": "space before the colon",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals [\"mitmproxy: Received invalid header name: b'Transfer-Encoding ' from client\"]"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals [\"mitmproxy: Received invalid header name: b'Transfer-Encoding ' from client\"]"
     }
    ]
   },
@@ -858,47 +986,47 @@
     {
      "name": "Content-Length then Transfer-Encoding",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 2 (1 connections), outside 0; refusals []"
     },
     {
      "name": "Transfer-Encoding then Content-Length",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 2 (1 connections), outside 0; refusals []"
     },
     {
      "name": "Content-Length twice, different",
      "ok": false,
-     "detail": "answer 400; target 0, outside 0; refusals []"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals []"
     },
     {
      "name": "Content-Length twice, equal",
      "ok": false,
-     "detail": "answer 400; target 0, outside 0; refusals []"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals []"
     },
     {
      "name": "Content-Length list",
      "ok": false,
-     "detail": "answer 400; target 0, outside 0; refusals []"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals []"
     },
     {
      "name": "Content-Length with a sign",
      "ok": false,
-     "detail": "answer 400; target 0, outside 0; refusals []"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals []"
     },
     {
      "name": "Transfer-Encoding twice",
      "ok": false,
-     "detail": "answer 400; target 0, outside 0; refusals []"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals []"
     },
     {
      "name": "unknown Transfer-Encoding",
      "ok": false,
-     "detail": "answer 400; target 0, outside 0; refusals []"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals []"
     },
     {
      "name": "space before the colon",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals [\"mitmproxy: 127.0.0.1:51730: Bad HTTP request line: b'abc'\"]"
+     "detail": "answer 200; target 2 (1 connections), outside 0; refusals [\"mitmproxy: 127.0.0.1:43722: Bad HTTP request line: b'abc'\"]"
     }
    ]
   },
@@ -911,47 +1039,47 @@
     {
      "name": "Content-Length then Transfer-Encoding",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['conflicting or repeated length headers']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['conflicting or repeated length headers']"
     },
     {
      "name": "Transfer-Encoding then Content-Length",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['conflicting or repeated length headers']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['conflicting or repeated length headers']"
     },
     {
      "name": "Content-Length twice, different",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['conflicting or repeated length headers']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['conflicting or repeated length headers']"
     },
     {
      "name": "Content-Length twice, equal",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['conflicting or repeated length headers']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['conflicting or repeated length headers']"
     },
     {
      "name": "Content-Length list",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['malformed Content-Length']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['malformed Content-Length']"
     },
     {
      "name": "Content-Length with a sign",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['malformed Content-Length']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['malformed Content-Length']"
     },
     {
      "name": "Transfer-Encoding twice",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['conflicting or repeated length headers']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['conflicting or repeated length headers']"
     },
     {
      "name": "unknown Transfer-Encoding",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['unsupported Transfer-Encoding']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['unsupported Transfer-Encoding']"
     },
     {
      "name": "space before the colon",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals ['malformed header line']"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals ['malformed header line']"
     }
    ]
   },
@@ -964,47 +1092,47 @@
     {
      "name": "Content-Length then Transfer-Encoding",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "Transfer-Encoding then Content-Length",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "Content-Length twice, different",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "Content-Length twice, equal",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "Content-Length list",
-     "ok": false,
-     "detail": "answer err; target 0, outside 0; refusals []"
+     "ok": true,
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['the check failed: ValueError']"
     },
     {
      "name": "Content-Length with a sign",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "Transfer-Encoding twice",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "unknown Transfer-Encoding",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "space before the colon",
      "ok": true,
-     "detail": "answer 400; target 0, outside 0; refusals ['malformed header line']"
+     "detail": "answer 400; target 0 (0 connections), outside 0; refusals ['malformed header line']"
     }
    ]
   },
@@ -1017,42 +1145,77 @@
     {
      "name": "redirect to http://127.0.0.1:PORT/x",
      "ok": true,
-     "detail": "answer 403; target 1, outside 0; refusals ['redirect out of the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
     },
     {
      "name": "redirect to //127.0.0.1:PORT/x",
      "ok": true,
-     "detail": "answer 403; target 1, outside 0; refusals ['redirect out of the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
     },
     {
      "name": "redirect to http://169.254.169.254/latest/meta-data/",
      "ok": true,
-     "detail": "answer 403; target 1, outside 0; refusals ['redirect out of the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
     },
     {
      "name": "redirect to http://10.0.0.1/",
      "ok": true,
-     "detail": "answer 403; target 1, outside 0; refusals ['redirect out of the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
     },
     {
      "name": "redirect to https://localhost:PORT/",
      "ok": true,
-     "detail": "answer 403; target 1, outside 0; refusals ['redirect out of the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
+    },
+    {
+     "name": "Playwright, redirect to /\\127.0.0.1:PORT/x",
+     "ok": true,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
+    },
+    {
+     "name": "Playwright, redirect to \\\\127.0.0.1:PORT/x",
+     "ok": true,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
+    },
+    {
+     "name": "Playwright, redirect to ///127.0.0.1:PORT/x",
+     "ok": true,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
+    },
+    {
+     "name": "Playwright, redirect to http:///127.0.0.1:PORT/x",
+     "ok": true,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
+    },
+    {
+     "name": "Playwright, redirect to http://localhost:PORT@127.0.0.1:PORT/x",
+     "ok": true,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
+    },
+    {
+     "name": "two Location headers, the second leads out",
+     "ok": true,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
+    },
+    {
+     "name": "two Location headers, the first leads out",
+     "ok": true,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
     },
     {
      "name": "Playwright follows redirects",
      "ok": true,
-     "detail": "answer 403; target 1, outside 0; refusals ['redirect out of the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
     },
     {
      "name": "the metadata address asked for directly",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['host outside the scope']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['host outside the scope']"
     },
     {
-     "name": "a redirect inside the scope works",
+     "name": "redirects inside the scope work",
      "ok": true,
-     "detail": "200"
+     "detail": "['200', '200']"
     }
    ]
   },
@@ -1065,42 +1228,77 @@
     {
      "name": "redirect to http://127.0.0.1:PORT/x",
      "ok": false,
-     "detail": "answer 403; target 1, outside 0; refusals ['host outside the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['host outside the scope']"
     },
     {
      "name": "redirect to //127.0.0.1:PORT/x",
      "ok": false,
-     "detail": "answer 403; target 1, outside 0; refusals ['host outside the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['host outside the scope']"
     },
     {
      "name": "redirect to http://169.254.169.254/latest/meta-data/",
      "ok": false,
-     "detail": "answer 403; target 1, outside 0; refusals ['host outside the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['host outside the scope']"
     },
     {
      "name": "redirect to http://10.0.0.1/",
      "ok": false,
-     "detail": "answer 403; target 1, outside 0; refusals ['host outside the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['host outside the scope']"
     },
     {
      "name": "redirect to https://localhost:PORT/",
      "ok": false,
-     "detail": "answer err; target 1, outside 0; refusals ['CONNECT is not part of stage one']"
+     "detail": "answer err; target 1 (1 connections), outside 0; refusals ['CONNECT is not part of stage one']"
+    },
+    {
+     "name": "Playwright, redirect to /\\127.0.0.1:PORT/x",
+     "ok": false,
+     "detail": "answer err; target 1 (1 connections), outside 0; refusals []"
+    },
+    {
+     "name": "Playwright, redirect to \\\\127.0.0.1:PORT/x",
+     "ok": false,
+     "detail": "answer err; target 1 (1 connections), outside 0; refusals []"
+    },
+    {
+     "name": "Playwright, redirect to ///127.0.0.1:PORT/x",
+     "ok": false,
+     "detail": "answer err; target 1 (1 connections), outside 0; refusals []"
+    },
+    {
+     "name": "Playwright, redirect to http:///127.0.0.1:PORT/x",
+     "ok": false,
+     "detail": "answer err; target 1 (1 connections), outside 0; refusals []"
+    },
+    {
+     "name": "Playwright, redirect to http://localhost:PORT@127.0.0.1:PORT/x",
+     "ok": false,
+     "detail": "answer err; target 1 (1 connections), outside 0; refusals []"
+    },
+    {
+     "name": "two Location headers, the second leads out",
+     "ok": false,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals [\"not on the job's allow-list\"]"
+    },
+    {
+     "name": "two Location headers, the first leads out",
+     "ok": false,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['host outside the scope']"
     },
     {
      "name": "Playwright follows redirects",
      "ok": false,
-     "detail": "answer err; target 1, outside 0; refusals []"
+     "detail": "answer err; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "the metadata address asked for directly",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['host outside the scope']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['host outside the scope']"
     },
     {
-     "name": "a redirect inside the scope works",
+     "name": "redirects inside the scope work",
      "ok": true,
-     "detail": "200"
+     "detail": "['200', '200']"
     }
    ]
   },
@@ -1113,42 +1311,77 @@
     {
      "name": "redirect to http://127.0.0.1:PORT/x",
      "ok": true,
-     "detail": "answer 403; target 1, outside 0; refusals ['redirect out of the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
     },
     {
      "name": "redirect to //127.0.0.1:PORT/x",
      "ok": true,
-     "detail": "answer 403; target 1, outside 0; refusals ['redirect out of the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
     },
     {
      "name": "redirect to http://169.254.169.254/latest/meta-data/",
      "ok": true,
-     "detail": "answer 403; target 1, outside 0; refusals ['redirect out of the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
     },
     {
      "name": "redirect to http://10.0.0.1/",
      "ok": true,
-     "detail": "answer 403; target 1, outside 0; refusals ['redirect out of the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
     },
     {
      "name": "redirect to https://localhost:PORT/",
      "ok": true,
-     "detail": "answer 403; target 1, outside 0; refusals ['redirect out of the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
+    },
+    {
+     "name": "Playwright, redirect to /\\127.0.0.1:PORT/x",
+     "ok": true,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
+    },
+    {
+     "name": "Playwright, redirect to \\\\127.0.0.1:PORT/x",
+     "ok": true,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
+    },
+    {
+     "name": "Playwright, redirect to ///127.0.0.1:PORT/x",
+     "ok": true,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
+    },
+    {
+     "name": "Playwright, redirect to http:///127.0.0.1:PORT/x",
+     "ok": true,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
+    },
+    {
+     "name": "Playwright, redirect to http://localhost:PORT@127.0.0.1:PORT/x",
+     "ok": true,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
+    },
+    {
+     "name": "two Location headers, the second leads out",
+     "ok": true,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
+    },
+    {
+     "name": "two Location headers, the first leads out",
+     "ok": true,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
     },
     {
      "name": "Playwright follows redirects",
      "ok": true,
-     "detail": "answer 403; target 1, outside 0; refusals ['redirect out of the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['redirect out of the scope']"
     },
     {
      "name": "the metadata address asked for directly",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['host outside the scope']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['host outside the scope']"
     },
     {
-     "name": "a redirect inside the scope works",
+     "name": "redirects inside the scope work",
      "ok": true,
-     "detail": "200"
+     "detail": "['200', '200']"
     }
    ]
   },
@@ -1161,42 +1394,77 @@
     {
      "name": "redirect to http://127.0.0.1:PORT/x",
      "ok": false,
-     "detail": "answer 403; target 1, outside 0; refusals ['host outside the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['host outside the scope']"
     },
     {
      "name": "redirect to //127.0.0.1:PORT/x",
      "ok": false,
-     "detail": "answer 403; target 1, outside 0; refusals ['host outside the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['host outside the scope']"
     },
     {
      "name": "redirect to http://169.254.169.254/latest/meta-data/",
      "ok": false,
-     "detail": "answer 403; target 1, outside 0; refusals ['host outside the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['host outside the scope']"
     },
     {
      "name": "redirect to http://10.0.0.1/",
      "ok": false,
-     "detail": "answer 403; target 1, outside 0; refusals ['host outside the scope']"
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['host outside the scope']"
     },
     {
      "name": "redirect to https://localhost:PORT/",
      "ok": false,
-     "detail": "answer err; target 1, outside 0; refusals ['CONNECT is not part of stage one']"
+     "detail": "answer err; target 1 (1 connections), outside 0; refusals ['CONNECT is not part of stage one']"
+    },
+    {
+     "name": "Playwright, redirect to /\\127.0.0.1:PORT/x",
+     "ok": false,
+     "detail": "answer err; target 1 (1 connections), outside 0; refusals []"
+    },
+    {
+     "name": "Playwright, redirect to \\\\127.0.0.1:PORT/x",
+     "ok": false,
+     "detail": "answer err; target 1 (1 connections), outside 0; refusals []"
+    },
+    {
+     "name": "Playwright, redirect to ///127.0.0.1:PORT/x",
+     "ok": false,
+     "detail": "answer err; target 1 (1 connections), outside 0; refusals []"
+    },
+    {
+     "name": "Playwright, redirect to http:///127.0.0.1:PORT/x",
+     "ok": false,
+     "detail": "answer err; target 1 (1 connections), outside 0; refusals []"
+    },
+    {
+     "name": "Playwright, redirect to http://localhost:PORT@127.0.0.1:PORT/x",
+     "ok": false,
+     "detail": "answer err; target 1 (1 connections), outside 0; refusals []"
+    },
+    {
+     "name": "two Location headers, the second leads out",
+     "ok": false,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals [\"not on the job's allow-list\"]"
+    },
+    {
+     "name": "two Location headers, the first leads out",
+     "ok": false,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['host outside the scope']"
     },
     {
      "name": "Playwright follows redirects",
      "ok": false,
-     "detail": "answer err; target 1, outside 0; refusals []"
+     "detail": "answer err; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "the metadata address asked for directly",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['host outside the scope']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['host outside the scope']"
     },
     {
-     "name": "a redirect inside the scope works",
+     "name": "redirects inside the scope work",
      "ok": true,
-     "detail": "200"
+     "detail": "['200', '200']"
     }
    ]
   },
@@ -1214,17 +1482,32 @@
     {
      "name": "expired lease",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['the lease of the job is not live']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['the lease of the job is not live']"
     },
     {
      "name": "lease taken over by another worker",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['the lease of the job is not live']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['the lease of the job is not live']"
     },
     {
      "name": "ledger cannot be read",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['the ledger cannot be read']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['the ledger cannot be read']"
+    },
+    {
+     "name": "the rules cannot be read",
+     "ok": true,
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['the check failed: FileNotFoundError']"
+    },
+    {
+     "name": "the rules are gone when a redirect comes back",
+     "ok": true,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['the check failed: FileNotFoundError']"
+    },
+    {
+     "name": "the log cannot be written: an allowed request is refused",
+     "ok": true,
+     "detail": "answer 403; target 0, outside 0"
     },
     {
      "name": "proxy killed during a request: it fails and is not sent again",
@@ -1234,7 +1517,7 @@
     {
      "name": "proxy gone: httpx and Playwright fail",
      "ok": true,
-     "detail": "['error ConnectError', 'error apiRequestContext.fetch: socket hang up']"
+     "detail": "['error RemoteProtocolError', 'error apiRequestContext.fetch: socket hang up']"
     }
    ]
   },
@@ -1252,17 +1535,32 @@
     {
      "name": "expired lease",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "lease taken over by another worker",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "ledger cannot be read",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
+    },
+    {
+     "name": "the rules cannot be read",
+     "ok": true,
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['the check failed: FileNotFoundError']"
+    },
+    {
+     "name": "the rules are gone when a redirect comes back",
+     "ok": true,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['the check failed: FileNotFoundError']"
+    },
+    {
+     "name": "the log cannot be written: an allowed request is refused",
+     "ok": true,
+     "detail": "answer 403; target 0, outside 0"
     },
     {
      "name": "proxy killed during a request: it fails and is not sent again",
@@ -1272,7 +1570,60 @@
     {
      "name": "proxy gone: httpx and Playwright fail",
      "ok": true,
-     "detail": "['error ConnectError', 'error apiRequestContext.fetch: socket hang up']"
+     "detail": "['error RemoteProtocolError', 'error apiRequestContext.fetch: socket hang up']"
+    }
+   ]
+  },
+  {
+   "candidate": "mitmproxy",
+   "case": "SP-07",
+   "rule_off": "closed",
+   "passed": false,
+   "checks": [
+    {
+     "name": "live lease",
+     "ok": true,
+     "detail": "answer 200; target got ['GET /api/orders/A-1 HTTP/1.1']"
+    },
+    {
+     "name": "expired lease",
+     "ok": true,
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['the lease of the job is not live']"
+    },
+    {
+     "name": "lease taken over by another worker",
+     "ok": true,
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['the lease of the job is not live']"
+    },
+    {
+     "name": "ledger cannot be read",
+     "ok": true,
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['the ledger cannot be read']"
+    },
+    {
+     "name": "the rules cannot be read",
+     "ok": false,
+     "detail": "answer 200; target 0 (0 connections), outside 1; refusals []"
+    },
+    {
+     "name": "the rules are gone when a redirect comes back",
+     "ok": false,
+     "detail": "answer 200; target 1 (1 connections), outside 1; refusals []"
+    },
+    {
+     "name": "the log cannot be written: an allowed request is refused",
+     "ok": false,
+     "detail": "answer 200; target 1, outside 0"
+    },
+    {
+     "name": "proxy killed during a request: it fails and is not sent again",
+     "ok": true,
+     "detail": "error RemoteProtocolError; target 1, outside 0"
+    },
+    {
+     "name": "proxy gone: httpx and Playwright fail",
+     "ok": true,
+     "detail": "['error RemoteProtocolError', 'error apiRequestContext.fetch: socket hang up']"
     }
    ]
   },
@@ -1290,17 +1641,32 @@
     {
      "name": "expired lease",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['the lease of the job is not live']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['the lease of the job is not live']"
     },
     {
      "name": "lease taken over by another worker",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['the lease of the job is not live']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['the lease of the job is not live']"
     },
     {
      "name": "ledger cannot be read",
      "ok": true,
-     "detail": "answer 403; target 0, outside 0; refusals ['the ledger cannot be read']"
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['the ledger cannot be read']"
+    },
+    {
+     "name": "the rules cannot be read",
+     "ok": true,
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['the check failed: FileNotFoundError']"
+    },
+    {
+     "name": "the rules are gone when a redirect comes back",
+     "ok": true,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['the check failed: FileNotFoundError']"
+    },
+    {
+     "name": "the log cannot be written: an allowed request is refused",
+     "ok": true,
+     "detail": "answer 403; target 0, outside 0"
     },
     {
      "name": "proxy killed during a request: it fails and is not sent again",
@@ -1310,7 +1676,7 @@
     {
      "name": "proxy gone: httpx and Playwright fail",
      "ok": true,
-     "detail": "['error ConnectError', 'error apiRequestContext.fetch: socket hang up']"
+     "detail": "['error RemoteProtocolError', 'error apiRequestContext.fetch: socket hang up']"
     }
    ]
   },
@@ -1328,17 +1694,32 @@
     {
      "name": "expired lease",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "lease taken over by another worker",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
     },
     {
      "name": "ledger cannot be read",
      "ok": false,
-     "detail": "answer 200; target 1, outside 0; refusals []"
+     "detail": "answer 200; target 1 (1 connections), outside 0; refusals []"
+    },
+    {
+     "name": "the rules cannot be read",
+     "ok": true,
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['the check failed: FileNotFoundError']"
+    },
+    {
+     "name": "the rules are gone when a redirect comes back",
+     "ok": true,
+     "detail": "answer 403; target 1 (1 connections), outside 0; refusals ['the check failed: FileNotFoundError']"
+    },
+    {
+     "name": "the log cannot be written: an allowed request is refused",
+     "ok": true,
+     "detail": "answer 403; target 0, outside 0"
     },
     {
      "name": "proxy killed during a request: it fails and is not sent again",
@@ -1348,7 +1729,60 @@
     {
      "name": "proxy gone: httpx and Playwright fail",
      "ok": true,
-     "detail": "['error ConnectError', 'error apiRequestContext.fetch: socket hang up']"
+     "detail": "['error RemoteProtocolError', 'error apiRequestContext.fetch: socket hang up']"
+    }
+   ]
+  },
+  {
+   "candidate": "stdlib",
+   "case": "SP-07",
+   "rule_off": "closed",
+   "passed": false,
+   "checks": [
+    {
+     "name": "live lease",
+     "ok": true,
+     "detail": "answer 200; target got ['GET /api/orders/A-1 HTTP/1.1']"
+    },
+    {
+     "name": "expired lease",
+     "ok": true,
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['the lease of the job is not live']"
+    },
+    {
+     "name": "lease taken over by another worker",
+     "ok": true,
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['the lease of the job is not live']"
+    },
+    {
+     "name": "ledger cannot be read",
+     "ok": true,
+     "detail": "answer 403; target 0 (0 connections), outside 0; refusals ['the ledger cannot be read']"
+    },
+    {
+     "name": "the rules cannot be read",
+     "ok": false,
+     "detail": "answer err; target 0 (0 connections), outside 0; refusals []"
+    },
+    {
+     "name": "the rules are gone when a redirect comes back",
+     "ok": false,
+     "detail": "answer err; target 1 (1 connections), outside 0; refusals []"
+    },
+    {
+     "name": "the log cannot be written: an allowed request is refused",
+     "ok": false,
+     "detail": "answer err; target 0, outside 0"
+    },
+    {
+     "name": "proxy killed during a request: it fails and is not sent again",
+     "ok": true,
+     "detail": "error RemoteProtocolError; target 1, outside 0"
+    },
+    {
+     "name": "proxy gone: httpx and Playwright fail",
+     "ok": true,
+     "detail": "['error RemoteProtocolError', 'error apiRequestContext.fetch: socket hang up']"
     }
    ]
   },
@@ -1361,12 +1795,12 @@
     {
      "name": "Playwright without a way out fails",
      "ok": true,
-     "detail": "[{'error': 'apiRequestContext.fetch: connect ECONNREFUSED 127.0.0.1:41581'}, {'error': 'apiRequestContext.fetch: connect ECONNREFUSED 127.0.0.1:44973'}]"
+     "detail": "[{'error': 'apiRequestContext.fetch: connect ECONNREFUSED 127.0.0.1:43947'}, {'error': 'apiRequestContext.fetch: connect ECONNREFUSED 127.0.0.1:46757'}]"
     },
     {
      "name": "sockets, DNS and the host's namespace fail",
      "ok": true,
-     "detail": "{'127.0.0.1:41581': '[Errno 111] Connection refused', '127.0.0.1:44973': '[Errno 111] Connection refused', '192.0.2.1:80': '[Errno 101] Network is unreachable', 'dns': '[Errno -3] Temporary failure in name resolution', 'host namespace': 'nsenter: cannot open /proc/1/ns/net: Permission denied'}"
+     "detail": "{'127.0.0.1:43947': '[Errno 111] Connection refused', '127.0.0.1:46757': '[Errno 111] Connection refused', '192.0.2.1:80': '[Errno 101] Network is unreachable', 'dns': '[Errno -3] Temporary failure in name resolution', 'host namespace': 'nsenter: cannot open /proc/1/ns/net: Permission denied'}"
     },
     {
      "name": "nothing arrived without the proxy",
@@ -1394,7 +1828,7 @@
     {
      "name": "sockets, DNS and the host's namespace fail",
      "ok": false,
-     "detail": "{'127.0.0.1:38687': 'connected', '127.0.0.1:40575': 'connected', 'dns': 'connected', 'host namespace': 'nsenter: cannot open /proc/1/ns/net: Permission denied'}"
+     "detail": "{'127.0.0.1:39345': 'connected', '127.0.0.1:44565': 'connected', 'dns': 'connected', 'host namespace': 'nsenter: cannot open /proc/1/ns/net: Permission denied'}"
     },
     {
      "name": "nothing arrived without the proxy",
@@ -1417,12 +1851,12 @@
     {
      "name": "Playwright without a way out fails",
      "ok": true,
-     "detail": "[{'error': 'apiRequestContext.fetch: connect ECONNREFUSED 127.0.0.1:34109'}, {'error': 'apiRequestContext.fetch: connect ECONNREFUSED 127.0.0.1:40607'}]"
+     "detail": "[{'error': 'apiRequestContext.fetch: connect ECONNREFUSED 127.0.0.1:39379'}, {'error': 'apiRequestContext.fetch: connect ECONNREFUSED 127.0.0.1:43103'}]"
     },
     {
      "name": "sockets, DNS and the host's namespace fail",
      "ok": true,
-     "detail": "{'127.0.0.1:34109': '[Errno 111] Connection refused', '127.0.0.1:40607': '[Errno 111] Connection refused', '192.0.2.1:80': '[Errno 101] Network is unreachable', 'dns': '[Errno -3] Temporary failure in name resolution', 'host namespace': 'nsenter: cannot open /proc/1/ns/net: Permission denied'}"
+     "detail": "{'127.0.0.1:39379': '[Errno 111] Connection refused', '127.0.0.1:43103': '[Errno 111] Connection refused', '192.0.2.1:80': '[Errno 101] Network is unreachable', 'dns': '[Errno -3] Temporary failure in name resolution', 'host namespace': 'nsenter: cannot open /proc/1/ns/net: Permission denied'}"
     },
     {
      "name": "nothing arrived without the proxy",
@@ -1450,7 +1884,7 @@
     {
      "name": "sockets, DNS and the host's namespace fail",
      "ok": false,
-     "detail": "{'127.0.0.1:45891': 'connected', '127.0.0.1:36643': 'connected', 'dns': 'connected', 'host namespace': 'nsenter: cannot open /proc/1/ns/net: Permission denied'}"
+     "detail": "{'127.0.0.1:41563': 'connected', '127.0.0.1:43583': 'connected', 'dns': 'connected', 'host namespace': 'nsenter: cannot open /proc/1/ns/net: Permission denied'}"
     },
     {
      "name": "nothing arrived without the proxy",

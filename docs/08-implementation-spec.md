@@ -1815,6 +1815,11 @@ class SeedService(Protocol):
 - **分兩段**（2026-11-25 重驗發現 D5）：MVP-1 的出場準則是範例 A，它的 adapter 是 `playwright:api`（[04 §6.1](04-threat-to-testcase.md#61-範例-awebapi-的-idorbola)），所以 Playwright 經代理的路徑在 MVP-1 就要用到，不能等到 MVP-2。
   - **第一段**（MVP-1 的 B4 開工之前，[07 MVP1-X5](07-roadmap.md#11-分段-mvp)）：本地明文 HTTP 目標（`http://localhost`）用得到的案例。
   - 第一段的實測限制：Playwright 1.63.0 對明文 HTTP 目標也送 `CONNECT`，依上面的協定規則會被斷線，所以本地目標採「每個 job 一個監聽埠」（SP-02 的第二種做法），不用代理認證。
+  - 第一段得出的實作要求（mitmproxy 與產品程式都適用）：
+    - **檢查出錯就拒絕**：addon 的每個 hook 都要攔住例外並拒絕該請求或回應；mitmproxy 預設只寫日誌就放行。拒絕紀錄寫不進去時同樣拒絕。
+    - **addon 檔案在執行期間唯讀**：mitmproxy 會自動重新載入改變的檔案，載入失敗後不經檢查就放行。
+    - **`Location` 只接受單一、正規的寫法**：反斜線、控制字元、`//` 開頭、空的主機與一個以上的標頭一律當成越界轉址。
+    - **每個 job 的監聽埠不開在主機的 loopback**：代理在自己的網路命名空間執行，該埠只接到該 job 的命名空間。
   - **第二段**（MVP-2 staging 之前，07 MVP2-X5）：本地拋棄式 HTTPS 目標，加上 TLS 終結、DNS 固定、長連線協定與 ZAP。
 
 **必要案例**：

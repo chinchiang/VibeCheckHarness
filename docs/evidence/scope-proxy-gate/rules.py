@@ -7,14 +7,16 @@ are switched off: the control runs use it to prove that a case notices when its 
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import json
 import os
+import re
 import sqlite3
 import threading
 from pathlib import Path
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import unquote, urlsplit
 
 from vibecheck.errors import StaleLease
 from vibecheck.executor.ledger import JobLease, SqliteJobLedger
@@ -25,6 +27,7 @@ CONFIG = Path(os.environ["VCH_GATE_CONFIG"])
 LOG = Path(os.environ["VCH_GATE_LOG"])
 HOP_BY_HOP = frozenset({"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection",
                         "te", "trailer", "transfer-encoding", "upgrade"})
+LOCATION = re.compile(r"(?:/|http://(?!/))[!-\[\]-~]*", re.I)                # no backslash, blank, control or non-ASCII character
 _lock = threading.Lock()
 Headers = list[tuple[str, str]]
 
@@ -33,6 +36,14 @@ def record(allowed: bool, reason: str, job: str | None, method: str, url: str) -
     line = json.dumps({"allowed": allowed, "reason": reason, "job": job, "method": method, "url": url})
     with _lock, LOG.open("a", encoding="utf-8") as f:
         f.write(line + "\n")
+
+
+def crashed(error: Exception) -> str:
+    """The refusal of a request whose check failed itself: recorded if the log still works, and refused either way."""
+    problem = f"the check failed: {type(error).__name__}"
+    with contextlib.suppress(OSError):
+        record(False, problem, None, "-", "-")
+    return problem
 
 
 def _values(headers: Headers, name: str) -> list[str]:
@@ -114,16 +125,26 @@ def decide(method: str, scheme: str, host: str, port: int, target: str, headers:
     return name, problem
 
 
-def redirect_problem(job_name: str, status: int, url: str, location: str | None) -> str | None:
-    """A 30x answer that leads out of the job's target is not handed to the tool."""
-    if not (300 <= status <= 399 and location) or "redirect" in OFF:
-        return None
-    job, to = json.loads(CONFIG.read_text(encoding="utf-8"))["jobs"][job_name], urlsplit(urljoin(url, location))
+def _stays_inside(location: str, target: list) -> bool:
+    """Python and the tools (WHATWG URL) read odd spellings differently: "/\\host" and "///host" are a path for one and
+    another host for the other. So only two forms pass: an absolute path, and http:// with the job's own target."""
+    if not LOCATION.fullmatch(location) or location.startswith("//"):
+        return False
+    if location.startswith("/"):
+        return True
     try:
-        port = to.port or {"http": 80, "https": 443}.get(to.scheme)
+        to = urlsplit(location)
+        return "@" not in to.netloc and [to.hostname, to.port or 80] == target
     except ValueError:
-        port = None
-    if [to.scheme, to.hostname, port] == ["http", *job["target"]]:
+        return False
+
+
+def redirect_problem(job_name: str, status: int, locations: list[str]) -> str | None:
+    """A 30x answer that leads out of the job's target, or names more than one place, is not handed to the tool."""
+    if not (300 <= status <= 399 and locations) or "redirect" in OFF:
         return None
-    record(False, "redirect out of the scope", job_name, "-", location)
+    job = json.loads(CONFIG.read_text(encoding="utf-8"))["jobs"][job_name]
+    if len(locations) == 1 and _stays_inside(locations[0], job["target"]):
+        return None
+    record(False, "redirect out of the scope", job_name, "-", " | ".join(locations))
     return "redirect out of the scope"

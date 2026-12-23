@@ -98,6 +98,12 @@ class Handler(socketserver.StreamRequestHandler):
         except Refused as error:
             rules.record(False, str(error), rules.job_of(headers), "-", line)
             return self._answer(400, [], str(error).encode(), close=True)
+        except (ConnectionError, TimeoutError):                                                     # the client is gone
+            raise
+        except Exception as error:
+            if "closed" in rules.OFF:
+                raise
+            return self._answer(403, [], rules.crashed(error).encode(), close=True)
         return self._forward(str(job), method, host, int(port or 80), target, headers, body)
 
     def _forward(self, job: str, method: str, host: str, port: int, target: str, headers: rules.Headers, body: bytes) -> bool:
@@ -116,7 +122,12 @@ class Handler(socketserver.StreamRequestHandler):
             return self._answer(502, [], str(error).encode(), close=True)
         finally:
             upstream.close()
-        problem = rules.redirect_problem(job, answer.status, f"http://{host}:{port}{target}", answer.getheader("Location"))
+        try:
+            problem = rules.redirect_problem(job, answer.status, answer.headers.get_all("Location") or [])
+        except Exception as error:
+            if "closed" in rules.OFF:
+                raise
+            problem = rules.crashed(error)
         if problem:
             return self._answer(403, [], problem.encode(), close=True)
         kept = [(k, v) for k, v in answer.getheaders() if k.lower() not in rules.HOP_BY_HOP | {"content-length"}]

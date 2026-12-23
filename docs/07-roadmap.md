@@ -221,6 +221,7 @@ Lite 號稱「一個人就能用」，但目前的設計要求單人開發者自
 | **M1 前** | Anthropic API 條款 [V][E:providers-43][E:providers-44] | legal_reviewer | M1 不受影響；M2 的 `claude_*` 別名不啟用 |
 | | TruffleHog（AGPL，`trufflehog:scan`）[V][E:whitebox-51]～[E:blackbox-61] | legal_reviewer | `trufflehog:scan` 不註冊；W0 只用 `betterleaks:scan`／`gitleaks:scan` |
 | | psycopg（LGPL-3.0）的散布形式 [V][E:orchestration-42] | legal_reviewer | 只做內部部署，不對外散布 `vibecheck-z1` 映像 |
+| | mitmproxy 的 LGPL 相依套件（`ldap3`、`urwid`）的散布形式（[2026-12-23 報告 §6](evidence/scope-proxy-gate-2026-12-23.md#6-mitmproxy-1232-相依套件的授權)） | legal_reviewer | 只做內部部署，不對外散布含 mitmproxy 的映像 |
 | | Semgrep 官方規則（`semgrep:scan`）、CodeQL CLI（`codeql:analyze`）用於私有碼（閘門未結案時，這兩個 adapter 的 SARIF 也不算佐證：validator 回報 `E-SARIF-REF`）。CodeQL 條款允許在 GitHub.com 上託管與維護的開源碼庫做 CI／CD 的資料庫產生，限制只及於其他情境 [P][E:whitebox-04][E:whitebox-07][E:whitebox-53] | legal_reviewer | 兩者不註冊（`tools.yaml` 已登錄、受 `licenses.yaml` 法務閘門控制）；W1 只用 Opengrep＋自有規則。CodeQL 只可用於符合上述條件的開源 repo |
 | | nftables 授權（未查） | toolkit_maintainer | 補查完成前，Z2／Z3 的出站規則由容器執行環境的網路政策負責 |
 | | E2B 的授權依據 [V][E:blackbox-57] | toolkit_maintainer | 寫進 `licenses.yaml`（不阻擋） |

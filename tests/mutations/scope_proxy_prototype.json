@@ -242,7 +242,7 @@
   {
    "name": "the report claims other controls",
    "file": "docs/evidence/scope-proxy-gate-2026-12-23.md",
-   "old": "16 次都偵測到案例失敗",
+   "old": "18 次都偵測到案例失敗",
    "new": "沒有執行",
    "k": "control_run"
   },
@@ -286,6 +286,104 @@
    "file": "docs/06-security-legal-limitations.md",
    "old": "**法務閘門**：把它打包散布之前由法務確認兩個 LGPL 套件，未確認則只在內部部署、不散布映像",
    "new": "OK",
+   "k": "lgpl_packages"
+  },
+  {
+   "name": "a backslash is let through",
+   "file": "docs/evidence/scope-proxy-gate/rules.py",
+   "old": "[!-\\[\\]-~]*\"",
+   "new": "[!-~]*\"",
+   "k": "every_other_location"
+  },
+  {
+   "name": "two slashes are let through",
+   "file": "docs/evidence/scope-proxy-gate/rules.py",
+   "old": " or location.startswith(\"//\")",
+   "new": "",
+   "k": "every_other_location"
+  },
+  {
+   "name": "the host of a redirect is not compared",
+   "file": "docs/evidence/scope-proxy-gate/rules.py",
+   "old": "and [to.hostname, to.port or 80] == target",
+   "new": "",
+   "k": "every_other_location"
+  },
+  {
+   "name": "userinfo in a redirect is let through",
+   "file": "docs/evidence/scope-proxy-gate/rules.py",
+   "old": "\"@\" not in to.netloc and ",
+   "new": "",
+   "k": "every_other_location"
+  },
+  {
+   "name": "only the first Location is checked",
+   "file": "docs/evidence/scope-proxy-gate/rules.py",
+   "old": "if len(locations) == 1 and _stays",
+   "new": "if _stays",
+   "k": "every_other_location"
+  },
+  {
+   "name": "a refused redirect is not logged",
+   "file": "docs/evidence/scope-proxy-gate/rules.py",
+   "old": "    record(False, \"redirect out of the scope\", job_name, \"-\", \" | \".join(locations))\n",
+   "new": "",
+   "k": "every_other_location"
+  },
+  {
+   "name": "every redirect is refused",
+   "file": "docs/evidence/scope-proxy-gate/rules.py",
+   "old": "    if location.startswith(\"/\"):\n        return True\n",
+   "new": "",
+   "k": "inside_the_scope"
+  },
+  {
+   "name": "a broken log breaks the refusal",
+   "file": "docs/evidence/scope-proxy-gate/rules.py",
+   "old": "    with contextlib.suppress(OSError):\n        record(False, problem",
+   "new": "    with contextlib.suppress(KeyError):\n        record(False, problem",
+   "k": "even_without_a_log"
+  },
+  {
+   "name": "a failed check is not logged",
+   "file": "docs/evidence/scope-proxy-gate/rules.py",
+   "old": "        record(False, problem, None, \"-\", \"-\")\n",
+   "new": "        pass\n",
+   "k": "even_without_a_log"
+  },
+  {
+   "name": "the receivers miss a bare connection",
+   "file": "docs/evidence/scope-proxy-gate/results-2026-12-23.json",
+   "old": "   \"name\": \"a connection without a byte\",\n   \"ok\": true",
+   "new": "   \"name\": \"a connection without a byte\",\n   \"ok\": false",
+   "k": "gaps_of_the_first_run"
+  },
+  {
+   "name": "a crashing addon may let requests pass",
+   "file": "docs/08-implementation-spec.md",
+   "old": "addon 的每個 hook 都要攔住例外並拒絕該請求或回應；",
+   "new": "",
+   "k": "spec_requires"
+  },
+  {
+   "name": "the addon file may change",
+   "file": "docs/08-implementation-spec.md",
+   "old": "**addon 檔案在執行期間唯讀**",
+   "new": "addon 檔案",
+   "k": "spec_requires"
+  },
+  {
+   "name": "the port of a job may be on the host",
+   "file": "docs/08-implementation-spec.md",
+   "old": "**每個 job 的監聽埠不開在主機的 loopback**：",
+   "new": "",
+   "k": "spec_requires"
+  },
+  {
+   "name": "the roadmap loses the LGPL gate",
+   "file": "docs/07-roadmap.md",
+   "old": "| | mitmproxy 的 LGPL 相依套件（`ldap3`、`urwid`）",
+   "new": "| | mitmproxy 的相依套件",
    "k": "lgpl_packages"
   }
  ]

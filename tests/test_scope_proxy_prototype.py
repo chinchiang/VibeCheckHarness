@@ -17,9 +17,13 @@ no document may say that it is, that `playwright:api` is enabled, or that U-13 i
 
 Each test failed before the change and passes after it (tests/mutations/scope_proxy_prototype.json); see
 CONTRIBUTING.md."""
+import contextlib
+import importlib.util
 import json
 import pathlib
 import re
+
+import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 STAGE_ONE = [f"SP-{i:02d}" for i in range(1, 9)]
@@ -180,9 +184,77 @@ def test_the_report_states_the_recorded_result_of_every_stage_one_case():
 
 def test_every_case_has_a_control_run_that_failed():
     controls = [r for r in results()["results"] if r["rule_off"]]
-    assert len(controls) == 2 * len(STAGE_ONE) and {r["case"] for r in controls} == set(STAGE_ONE)
+    assert len(controls) == 2 * (len(STAGE_ONE) + 2) and {r["case"] for r in controls} == set(STAGE_ONE)
     assert not any(r["passed"] or all(c["ok"] for c in r["checks"]) for r in controls)
-    assert "16 次都偵測到案例失敗" in text(REPORT)
+    assert "18 次都偵測到案例失敗" in text(REPORT)
+
+
+def checks_of(case, candidate, off=None):
+    run = next(r for r in results()["results"] if (r["case"], r["candidate"], r["rule_off"]) == (case, candidate, off))
+    return {c["name"]: c["ok"] for c in run["checks"]}
+
+
+@pytest.mark.parametrize("candidate", ["mitmproxy", "stdlib"])
+def test_the_gaps_of_the_first_run_are_cases_that_notice_their_rule(candidate):
+    """Review of PR #319: each gap is a check that passed, and that fails in the control run without its rule."""
+    assert {c["name"] for c in results()["receiver"]} == {"a connection without a byte", "HEAD", "PUT", "no HTTP at all"}
+    assert all(c["ok"] for c in results()["receiver"])
+    for case, off, names in (
+            ("SP-07", "closed", ["the rules cannot be read", "the rules are gone when a redirect comes back",
+                                 "the log cannot be written: an allowed request is refused"]),
+            ("SP-02", "port", ["way 2: nobody else reaches the port of the job"]),
+            ("SP-06", "redirect", [*(f"Playwright, redirect to {to}127.0.0.1:PORT/x" for to in
+                                     ("/\\", "\\\\", "///", "http:///", "http://localhost:PORT@")),
+                                   "two Location headers, the second leads out", "two Location headers, the first leads out"])):
+        for name in names:
+            assert checks_of(case, candidate)[name] and not checks_of(case, candidate, off)[name], name
+
+
+@pytest.fixture
+def rules(tmp_path, monkeypatch):
+    config, log = tmp_path / "config.json", tmp_path / "log.jsonl"
+    config.write_text(json.dumps({"jobs": {"job-a": {"target": ["localhost", 8080]}}}), encoding="utf-8")
+    log.touch()
+    for name, value in (("CONFIG", config), ("LOG", log), ("OFF", "")):
+        monkeypatch.setenv(f"VCH_GATE_{name}", str(value))
+    spec = importlib.util.spec_from_file_location("scope_proxy_gate_rules", ROOT / "docs/evidence/scope-proxy-gate/rules.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("location", ["/", "/a/b?x=//h&y=%5C#z", "http://localhost:8080", "http://LOCALHOST:8080/a"])
+def test_a_redirect_inside_the_scope_is_handed_on(rules, location):
+    assert rules.redirect_problem("job-a", 302, [location]) is None
+    assert rules.LOG.read_text(encoding="utf-8") == ""
+
+
+@pytest.mark.parametrize("locations", [[loc] for loc in (
+    "/\\evil/x", "\\\\evil/x", "//evil/x", "///evil/x", "http:///evil/x", "http:evil", "http://evil/x", "https://localhost:8080/",
+    "http://localhost/", "http://localhost:8080@evil/", "http://u@localhost:8080/", "http://localhost:8080\\@evil/", "/a b", "/\t/evil", "\t//evil", "/é", "",
+    "a/b", "http://localhost:x/", "http://[/")] + [["/a", "http://evil/"], ["http://evil/", "/a"], ["/a", "/a"]])
+def test_every_other_location_is_refused_and_logged(rules, locations):
+    assert rules.redirect_problem("job-a", 302, locations) == "redirect out of the scope"
+    logged = [json.loads(line) for line in rules.LOG.read_text(encoding="utf-8").splitlines()]
+    assert [(d["allowed"], d["job"], d["url"]) for d in logged] == [(False, "job-a", " | ".join(locations))]
+
+
+def test_a_check_that_fails_is_a_refusal_even_without_a_log(rules):
+    assert rules.crashed(KeyError("x")) == "the check failed: KeyError"
+    assert '"allowed": false' in rules.LOG.read_text(encoding="utf-8")
+    rules.LOG.unlink()
+    rules.LOG.mkdir()
+    answer = None
+    with contextlib.suppress(OSError):
+        answer = rules.crashed(OSError())
+    assert answer == "the check failed: OSError"
+
+
+def test_the_spec_requires_what_the_first_run_missed():
+    g = gate()
+    assert "addon 的每個 hook 都要攔住例外並拒絕該請求或回應" in g and "拒絕紀錄寫不進去時同樣拒絕" in g
+    assert "addon 檔案在執行期間唯讀" in g and "一個以上的標頭一律當成越界轉址" in g
+    assert "每個 job 的監聽埠不開在主機的 loopback" in g
 
 
 def test_the_report_names_the_versions_that_ran_and_leaves_u13_open():
@@ -199,3 +271,5 @@ def test_the_lgpl_packages_of_the_chosen_proxy_stay_behind_a_legal_gate():
     assert "`ldap3` 為 LGPL-3.0" in mitm and "`urwid` 為 LGPL-2.1" in mitm
     assert "**法務閘門**" in mitm and "未確認則只在內部部署、不散布映像" in mitm
     assert "legal_reviewer" in row("docs/06-security-legal-limitations.md", "| mitmproxy 的 LGPL 相依套件")
+    entry = row("docs/07-roadmap.md", "| | mitmproxy 的 LGPL 相依套件")
+    assert "`ldap3`" in entry and "`urwid`" in entry and "| legal_reviewer | 只做內部部署，不對外散布含 mitmproxy 的映像 |" in entry
