@@ -5,7 +5,7 @@
 compare checksums); S2 freshness is judged from that record, never from a timestamp the caller supplies. restore()
 answers True/False as docs/03 section 15 defines it; restore_snapshot() retries it twice and only then raises
 RestoreFailed (docs/08 error table). Not here: oracle_capture / oracle_diff / oracle_count / reset_seeds, persistence
-of the records, and the restore_drill audit event.
+of the records; the restore_drill audit event is written by runs.target_checks (#302).
 """
 
 from __future__ import annotations
@@ -72,9 +72,12 @@ class SnapshotService:
     ) -> RestoreDrillRecord:
         """Run "snapshot -> change one seed row -> restore -> compare checksums" and record the outcome. A step that
         raises, a change the checksum does not see, or a checksum that differs after the restore is a failed drill
-        (recorded, not raised): the drill then proves nothing about restoring this target."""
+        (recorded, not raised): the drill then proves nothing about restoring this target. Once the snapshot was taken, a
+        step that fails is followed by one more restore, so that the drill's own change is not left in the target; the
+        detail says whether the checksum is the first one again (#302)."""
         if parse_dt(at) is None:
             raise ValueError(f"invalid RFC 3339 drill time: {at!r}")
+        before = snapshot_ref = None
         try:
             before = checksum_fn()
             snapshot_ref = snapshot_fn()
@@ -84,17 +87,31 @@ class SnapshotService:
             after = checksum_fn()
         except Exception as exc:  # noqa: BLE001 -- any failing step is a failed drill
             ok, detail = False, f"{type(exc).__name__}: {exc}"
+            if snapshot_ref is not None:
+                detail += self._put_back(snapshot_ref, before, restore_fn, checksum_fn)
         else:
             if changed == before:
                 ok, detail = False, "the drill's change did not alter the checksum, so the restore was not tested"
             elif after != before:
                 ok, detail = False, "checksum after the restore differs from the checksum before the snapshot"
+                detail += self._put_back(snapshot_ref, before, restore_fn, checksum_fn)
             else:
                 ok, detail = True, "restored state has the checksum of the snapshot"
         drills = self._drills.setdefault(target_id, [])
         record = RestoreDrillRecord(f"drill-{target_id}-{len(drills) + 1:04d}", target_id, at, ok, detail)
         drills.append(record)
         return record
+
+    @staticmethod
+    def _put_back(snapshot_ref: str, before: str | None, restore_fn: Callable[[str], None], checksum_fn: Callable[[], str]) -> str:
+        """Restore the target once more after a failed drill; what that did, for the drill's detail."""
+        try:
+            restore_fn(snapshot_ref)
+            again = checksum_fn()
+        except Exception as exc:  # noqa: BLE001 -- the drill has failed already; this says what state it left
+            return f"; the target was NOT restored ({type(exc).__name__}: {exc})"
+        return "; the target was restored afterwards" if again == before else \
+            "; the target was NOT restored (its checksum still differs)"
 
     def last_restore_drill(self, target_id: str) -> RestoreDrillRecord | None:
         """The most recent drill this service ran for `target_id` (by drill time), or None."""

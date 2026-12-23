@@ -166,6 +166,26 @@ def main(argv: list[str] | None = None) -> int:
     job_plan.add_argument("--inventory", default=None, help="W0 inventory, a path relative to --root (the reads it "
                           "proves, D5)")
 
+    own_check = run.add_parser("ownership-check", help="check the ownership of the ROE's targets and record it "
+                               "(ownership_check); refused until a verifier is available (docs/08 section 2.3; #302, #304)")
+    drill = run.add_parser("restore-drill", help="run the restore drill of the ROE's database and record it "
+                           "(restore_drill); refused until a driver is available (docs/08 section 2.3; #302, #304)")
+    for check, id_flag, id_help in ((own_check, "--batch-id", "name of this batch of checks"),
+                                    (drill, "--drill-id", "name of this drill")):
+        check.add_argument("--root", type=Path, required=True, help="bundle repository root")
+        check.add_argument("--run", dest="run_path", type=Path, required=True, help="path to the run record JSON")
+        check.add_argument("--audit-log", type=Path, required=True)
+        check.add_argument("--z3-key", type=Path, required=True, help="PEM of the Z3 executor key: signs the results and "
+                           "countersigns the anchor")
+        check.add_argument("--anchor-state", type=Path, required=True)
+        check.add_argument(id_flag, dest="step_id", required=True, help=id_help)
+        check.add_argument("--out", type=Path, required=True, help="where the signed results are written; the same path "
+                           "finishes a step that stopped half way, without touching the target again")
+        check.add_argument("--at", help="ISO 8601 timestamp (default: now)")
+        check.add_argument("--allow-test-keys", action="store_true")
+    own_check.add_argument("--target", dest="target_ids", action="append", default=[], help="a ROE target id, repeatable "
+                           "(default: every target)")
+
     unsuspend = run.add_parser("unsuspend", help="let a SUSPENDED run go on: the signed run_resume of its run_owner or an "
                                "initiator (docs/03 section 5.6); G0a, then G0b, are verified again after it")
     unsuspend.add_argument("--root", type=Path, required=True, help="bundle repository root")
@@ -742,6 +762,54 @@ def main(argv: list[str] | None = None) -> int:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 6
         print(json.dumps(job, ensure_ascii=False))
+    elif args.command == "run" and args.action in ("ownership-check", "restore-drill"):
+        import json
+
+        from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
+        from .keys import jsonstrict
+        from .keys.registry import parse_dt
+        from .models import RecordInvalid
+        from .runs import target_checks
+        from .runs.manifest import write_run
+
+        if args.at is not None and parse_dt(args.at) is None:
+            parser.error(f"--at: not a valid RFC 3339 date-time with timezone offset: {args.at!r}")
+        verifier, driver = target_checks.configured_verifier(), target_checks.configured_drill_driver()
+        if (verifier if args.action == "ownership-check" else driver) is None:
+            print(f"vibecheck: run {args.action} has nothing yet that may touch the target: it waits for the Scope Proxy gate "
+                  "(BL-32) and the exclusive restore scope (BL-28), see issue #304; nothing was written", file=sys.stderr)
+            return 3
+        try:
+            z3_key, _ = load_key(args.z3_key, parser)
+            record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
+            writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
+                                 data_class=record["data_class"])
+            z3 = LocalCountersigner(args.anchor_state, z3_key)
+            at = _step_at(args.at, writer, countersigner=z3)
+            if verifier is not None and args.action == "ownership-check":
+                rows = target_checks.check_ownership(
+                    args.root, writer, record, verifier=verifier, batch_id=args.step_id, out=args.out, at=at, z3_key=z3_key,
+                    countersigner=z3, target_ids=args.target_ids, allow_test_keys=args.allow_test_keys)
+            else:
+                assert driver is not None
+                rows = [target_checks.run_restore_drill(
+                    args.root, writer, record, driver=driver, drill_id=args.step_id, out=args.out, at=at, z3_key=z3_key,
+                    countersigner=z3, allow_test_keys=args.allow_test_keys)]
+            write_run(args.run_path, record)
+        except (RecordInvalid, ValueError) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        except AuditConflict as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 7
+        except (AnchorRejected, AuditUnavailable, Z3Unavailable) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 9
+        print(json.dumps(rows, ensure_ascii=False))
+        return 0 if all(row["ok"] for row in rows) else 4
     elif args.command == "run" and args.action == "claim":
         from datetime import datetime, timezone
 

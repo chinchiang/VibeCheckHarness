@@ -16,7 +16,7 @@ exclusions, time windows, the engagement's retention) stay there.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 from . import safety
@@ -164,6 +164,25 @@ def platform_problems(roe: dict[str, Any], persons: set[str]) -> list[str]:
                             f"({list(TECHNICAL_PROOFS.get(str(kind), ()))}) (E-ROE-PLATFORM)")
     return problems
 
+
+
+def cname_platform_problem(roe: dict[str, Any], target: dict[str, Any], chain: Sequence[str]) -> str | None:
+    """Why a target whose host resolved through `chain` cannot be ok (the reference `cname_platform_problems`; docs/08
+    section 11.9), or None: a name of a shared platform in the chain needs platform_project of that platform and the
+    platform's accepted platform_policies entry."""
+    proof = _section(target, "ownership_proof")
+    policies = {p.get("platform") for p in _dicts(roe.get("platform_policies"))}
+    for name in chain:
+        platform = platform_of(name)
+        if platform is None:
+            continue
+        if not (proof.get("method") == "platform_project" and proof.get("platform") == platform):
+            return (f"{target.get('id')}: its host resolves through {name} (a shared {platform} domain): the ROE must declare "
+                    f"platform_project with platform {platform} (E-ROE-PLATFORM)")
+        if policies.isdisjoint({platform}):
+            return (f"{target.get('id')}: its host resolves through {name} (a shared {platform} domain) but the ROE has no "
+                    f"platform_policies entry for {platform} (E-ROE-PLATFORM)")
+    return None
 
 
 def whoami_problems(roe: dict[str, Any], testcase: dict[str, Any]) -> list[str]:

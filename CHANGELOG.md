@@ -6,6 +6,17 @@
 
 
 
+## 執行期：所有權驗證與還原演練的紀錄（2026-12-23，#302）
+
+- **問題**：沒有任何執行期程式寫入 `ownership_check`、`restore_drill` 事件，也不填 `ownership_results` 與 `restore_drill_ref`；B4 執行 job 後，驗證器必報 `E-RUN-OWNERSHIP`，S2 job 另報 `E-RUN-RESTORE-DRILL`。
+- **決定**（使用者，2026-12-23）：第一版只做「介面＋假實作」。真正的實作需要 Scope Proxy 關卡（BL-32）與還原範圍排他權（BL-28），併入 #304；在那之前兩個指令明確拒絕。
+- **新增**：
+  - `runs/target_checks.py`：`check_ownership`、`run_restore_drill` 與兩個介面；CLI `run ownership-check`、`run restore-drill`（docs/08 §2.3）；
+  - `roe_rules.cname_platform_problem`：驗證器 `cname_platform_problems` 的執行期版本。
+- **修正**：`SnapshotService.restore_drill` 在修改種子資料之後的步驟失敗時，原本直接記為失敗，修改留在資料庫裡；現在會再還原一次，並在 `detail` 寫明結果。
+- **已知限制**：事件時間是檢查開始的時間，檢查跨過時間窗結尾時紀錄看不出來。依結果略過 job、全部目標失敗時 `STOPPED`、演練 7 天新鮮度的執行期檢查屬於 #303。
+- **測試**：`tests/test_issue_302_target_checks.py`；突變清單 `tests/mutations/issue_302_target_checks.json`（28 個）。
+
 ## `sandbox_job_end` 的結果 pin 去掉 B5 解讀欄位（2026-12-23，#301，使用者決定，`rule_version 05-v0.19`）
 
 - **問題**（BL-59，實作 B4 時發現的矛盾）：docs/08 §11.18 規定 `result_sha256` 釘的是去掉 `interpreted_by`／`interpretation` 的測試結果 hash。驗證器的 `derive.execution_pins` 卻釘整份結果（`content_hash`）。`sandbox_job_end` 在 job 結束時寫入，那時 B5 還沒有解讀；B5 填入解讀後，結果就對不上執行它的那筆 `sandbox_job_end`，驗證器報 `E-JOB-AUDIT`，`pinned_job_end` 也找不到執行紀錄，結果不能當證據。範例是事後一起簽的，所以先前看不出這個問題。

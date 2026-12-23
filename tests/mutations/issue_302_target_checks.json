@@ -1,0 +1,201 @@
+{
+ "tests": "tests/test_issue_302_target_checks.py",
+ "mutations": [
+  {
+   "name": "#302: a run that is not running is touched",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    if record.get(\"status\") not in PLANNABLE_STATES:\n",
+   "new": "    if False:\n",
+   "k": "refused_ownership_check"
+  },
+  {
+   "name": "#302: no G0b is asked for after a resume",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    if len(since) != len(events) and not any(",
+   "new": "    if False and not any(",
+   "k": "refused_ownership_check"
+  },
+  {
+   "name": "#302: the ROE time windows are not asked",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "            or not timeutil.in_any_window(when, validity.get(\"windows\") or []):",
+   "new": "            or False:",
+   "k": "refused_ownership_check or outside_the_window"
+  },
+  {
+   "name": "#302: the ROE validity is not asked",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "not not_before <= when <= not_after \\\n",
+   "new": "False \\\n",
+   "k": "refused_ownership_check"
+  },
+  {
+   "name": "#302: the log's order is found out afterwards",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    if last is not None and when is not None and when < last:\n",
+   "new": "    if False:\n",
+   "k": "refused_ownership_check"
+  },
+  {
+   "name": "#302: a request in flight is found out afterwards",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    if flight is not None:\n",
+   "new": "    if False:\n",
+   "k": "in_flight"
+  },
+  {
+   "name": "#302: a TEST ONLY key signs",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    name = None if allow_test_keys else test_only_private_name(key)\n",
+   "new": "    name = None\n",
+   "k": "refused_ownership_check"
+  },
+  {
+   "name": "#302: a target outside the ROE is left out silently",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    if unknown:\n",
+   "new": "    chosen = [t for t in chosen if t in targets]\n    if False:\n",
+   "k": "refused_ownership_check"
+  },
+  {
+   "name": "#302: a shared platform in the chain is ignored",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    if problem is not None:\n",
+   "new": "    if False:\n",
+   "k": "undeclared_shared_platform"
+  },
+  {
+   "name": "#302: a verifier that raises is ok",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "        seen = OwnershipObservation(False, (), f",
+   "new": "        seen = OwnershipObservation(True, (), f",
+   "k": "cannot_be_checked"
+  },
+  {
+   "name": "#302: results are used unsigned",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "or not all(_is_signed(r, key) for r in results):",
+   "new": "or False:",
+   "k": "not_this_steps"
+  },
+  {
+   "name": "#302: results of another step are used",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "        if other:\n",
+   "new": "        if False:\n",
+   "k": "not_this_steps or not_an_ownership_result"
+  },
+  {
+   "name": "#302: results of other targets are used",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    if [r[\"target_id\"] for r in results] != chosen:\n",
+   "new": "    if False:\n",
+   "k": "not_this_steps"
+  },
+  {
+   "name": "#302: a redo touches the target again",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    results = _stored(out, key, expected)\n",
+   "new": "    results = None\n",
+   "k": "finished_without_touching or only_filled_in"
+  },
+  {
+   "name": "#302: a batch in the log is checked again",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "        if _event_of(events, event_type, step_id) is not None:\n",
+   "new": "        if False:\n",
+   "k": "into_another_file"
+  },
+  {
+   "name": "#302: a drill needs no ownership",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "        if not _owned_now(events, target_id):\n",
+   "new": "        if False:\n",
+   "k": "whose_ownership_holds"
+  },
+  {
+   "name": "#302: any ok ownership check will do",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    return bool(found) and found[-1] is True\n",
+   "new": "    return True in found\n",
+   "k": "whose_ownership_holds"
+  },
+  {
+   "name": "#302: the ownership from before a resume holds",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    found = [r.get(\"ok\") for e in _since_resume(events)",
+   "new": "    found = [r.get(\"ok\") for e in events",
+   "k": "checked_again_before_a_drill"
+  },
+  {
+   "name": "#302: the drill is not kept in the run",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    record[\"restore_drill_ref\"] = ref\n",
+   "new": "",
+   "k": "a_drill_is_recorded or an_s2_job_that_ran"
+  },
+  {
+   "name": "#302: the batch is not kept in the run",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    record[\"ownership_results\"].extend(row for row in rows if row not in record[\"ownership_results\"])\n",
+   "new": "",
+   "k": "a_batch_records or an_s2_job_that_ran"
+  },
+  {
+   "name": "#302: a redo keeps the batch twice",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "for row in rows if row not in record[\"ownership_results\"])",
+   "new": "for row in rows)",
+   "k": "only_filled_in"
+  },
+  {
+   "name": "#302: every batch is B0's",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "        \"B4\" if any(",
+   "new": "        \"B0\" if any(",
+   "k": "later_batch"
+  },
+  {
+   "name": "#302: a drill that raised is not put back",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "            if snapshot_ref is not None:\n",
+   "new": "            if False:\n",
+   "k": "after_its_change"
+  },
+  {
+   "name": "#302: a failed put-back reads as restored",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "if again == before else",
+   "new": "if True else",
+   "k": "failed_drill_is_recorded"
+  },
+  {
+   "name": "#302: a platform without a policy is let through",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "        if policies.isdisjoint({platform}):\n",
+   "new": "        if False:\n",
+   "k": "its_project_and_its_policy"
+  },
+  {
+   "name": "#302: a project of another platform is let through",
+   "file": "src/vibecheck/roe_rules.py",
+   "old": "        if not (proof.get(\"method\") == \"platform_project\" and proof.get(\"platform\") == platform):\n            return",
+   "new": "        if proof.get(\"method\") != \"platform_project\":\n            return",
+   "k": "its_project_and_its_policy"
+  },
+  {
+   "name": "#302: the command goes on without an implementation",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        if (verifier if args.action == \"ownership-check\" else driver) is None:\n",
+   "new": "        if False:\n",
+   "k": "without_a_real_implementation"
+  },
+  {
+   "name": "#302: a failed check exits 0",
+   "file": "src/vibecheck/__main__.py",
+   "old": "return 0 if all(row[\"ok\"] for row in rows) else 4",
+   "new": "return 0",
+   "k": "commands_record"
+  }
+ ]
+}

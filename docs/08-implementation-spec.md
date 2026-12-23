@@ -584,6 +584,13 @@ class AnchorCountersigner(Protocol):
       不寫稽核事件：`sandbox_job_start` 是 B4 執行 job 時的事件。
     - **G5**（`gates.writer.g5_job_problems`，`E-G5-JOB`）：`open_gate` 與 `decide_gate` 開 G5 前，要求 `job_id` 是 run 紀錄中 `AWAITING_G5` 的 S2 job，而且沒有被另一個 G5 決定過；同一個 G5 重做（#269）不在此限。G5 紀錄的決定項目是 job 的測試案例（`item_sha256` 取 `artifact_hashes`），artifact 是 `content_hash({job_id, testcase_sha256})`，同驗證器。決定後（`note_g5_decision`）：`APPROVED` → job 的 `g5_record_id` 是這個 G5，仍為 `AWAITING_G5` 等 B4；`REJECTED` → `SKIPPED`、`skip_reason: g5_rejected`；`NEEDS_INFO` 不改。
     - **threat 的 `review`**（#298，2026-12-23）：G3 紀錄錨定之後，`decide_gate` 改寫每個決定到的 threat 檔的 `review`：accept 寫 `ACCEPTED`，reject／over_cap 寫 `REJECTED`，其他寫 `NEEDS_INFO`；`gate_record_id` 寫該 G3（有 `carried_from` 時寫來源紀錄），檔案格式（JSON／YAML）不變（`E-TRACE-THREAT-REVIEW`）。`review` 不在核准雜湊內，所以 G3 的 `item_sha256` 與 artifact 不受影響。被拒絕的 G3 不改動任何 threat 檔。同一 threat 被兩次 G3 決定時，檔案只記錄較晚的那次。
+    - **目標的所有權驗證與還原演練**（`runs.target_checks`，#302；CLI `run ownership-check --batch-id … [--target …]`、`run restore-drill --drill-id …`，兩者都要 `--root --run --audit-log --z3-key --anchor-state --out`）：B4 執行 job 之前需要的兩種紀錄。
+      - 碰目標的部分是兩個介面：`OwnershipVerifier`（逐目標驗證，方法一律取自 ROE）與 `DrillDriver`（快照、修改一筆種子資料、還原、checksum）。**目前沒有真正的實作**：要先有 Scope Proxy 關卡（BL-32）與還原範圍排他權（BL-28），見 #304。沒有實作時兩個指令以結束碼 3 拒絕，什麼都不寫。
+      - 碰目標之前先檢查，任一項不符就以結束碼 3 拒絕：run 為 `RUNNING` 或 `WAITING_GATE`；ROE 是最後一次 G0b 驗過的那一份，`run_resume` 之後要有新的 `VERIFIED` G0b；時間在 ROE 有效期間與時間窗內、不早於稽核紀錄最後一行；沒有別的錨點請求在送簽中。還原演練另外要求 ROE 有 `db_access`，且該資料庫目標最近一次（`run_resume` 之後）的所有權驗證為 `ok`。
+      - `ownership_check` 事件與錨點一次寫入，再附加到 `ownership_results`；`run_resume` 之後的第一批是 `B0`，其餘是 `B4`。單一目標驗證失敗或驗證器丟例外時，該目標記 `ok: false`，其他目標照做；CNAME 鏈指向 ROE 沒有宣告的共享平台時，不論驗證器結果都記 `ok: false`（§11.9）。
+      - 還原演練寫入 `restore_drill` 事件與錨點，再設定 `restore_drill_ref`；失敗的演練同樣記錄，`ok` 為 false。快照之後任何一步失敗，都會再還原一次，並在結果的 `detail` 寫明資料是否已還原。
+      - 結果由 Z3 金鑰簽署（網域 `vibecheck/ownership_result/v1`、`vibecheck/restore_drill/v1`），`signed_result_ref`／`restore_drill_ref` 是整份簽署結果的 hash。結果先寫到 `--out`，再寫稽核紀錄與 run 紀錄；中途中斷時以同一個 `--out` 重做，沿用已簽的結果與時間，不再碰目標。
+      - 有目標未通過或演練失敗時，紀錄照寫，結束碼為 4。
     - **尚未做**：B4 執行 job（快照、`sandbox_job_start`／`sandbox_job_end`、還原、`executed_jobs`、testresult），見 #299。
 - **尚未做**：`STOPPED` 的 resume（需要 ROE 的 `test_lead`；逐步指令目前不會產生 `STOPPED`）；圖的 W 與 B 階段節點（`B0_ownership_verify` 起）；`E-SEED-SIDE-EFFECT`（#236）；GateRecord 的允許工具清單欄位。
 
