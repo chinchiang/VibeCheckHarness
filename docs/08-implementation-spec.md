@@ -583,7 +583,8 @@ class AnchorCountersigner(Protocol):
       - 測試案例自填的 `safety_class_computed` 不是 B3 算出的等級（驗證器比對兩者，`E-RUN-JOB`）。
       不寫稽核事件：`sandbox_job_start` 是 B4 執行 job 時的事件。
     - **G5**（`gates.writer.g5_job_problems`，`E-G5-JOB`）：`open_gate` 與 `decide_gate` 開 G5 前，要求 `job_id` 是 run 紀錄中 `AWAITING_G5` 的 S2 job，而且沒有被另一個 G5 決定過；同一個 G5 重做（#269）不在此限。G5 紀錄的決定項目是 job 的測試案例（`item_sha256` 取 `artifact_hashes`），artifact 是 `content_hash({job_id, testcase_sha256})`，同驗證器。決定後（`note_g5_decision`）：`APPROVED` → job 的 `g5_record_id` 是這個 G5，仍為 `AWAITING_G5` 等 B4；`REJECTED` → `SKIPPED`、`skip_reason: g5_rejected`；`NEEDS_INFO` 不改。
-    - **尚未做**：B4 執行 job（快照、`sandbox_job_start`／`sandbox_job_end`、還原、`executed_jobs`、testresult）要等 B 階段接進 run 的圖；B2 寫出的 threat 檔，其 `review` 仍是 B2 寫的值，驗證器會對它報 `E-TRACE-THREAT-REVIEW`。
+    - **threat 的 `review`**（#298，2026-12-23）：G3 紀錄錨定之後，`decide_gate` 改寫每個決定到的 threat 檔的 `review`：accept 寫 `ACCEPTED`，reject／over_cap 寫 `REJECTED`，其他寫 `NEEDS_INFO`；`gate_record_id` 寫該 G3（有 `carried_from` 時寫來源紀錄），檔案格式（JSON／YAML）不變（`E-TRACE-THREAT-REVIEW`）。`review` 不在核准雜湊內，所以 G3 的 `item_sha256` 與 artifact 不受影響。被拒絕的 G3 不改動任何 threat 檔。同一 threat 被兩次 G3 決定時，檔案只記錄較晚的那次。
+    - **尚未做**：B4 執行 job（快照、`sandbox_job_start`／`sandbox_job_end`、還原、`executed_jobs`、testresult），見 #299。
 - **尚未做**：`STOPPED` 的 resume（需要 ROE 的 `test_lead`；逐步指令目前不會產生 `STOPPED`）；圖的 W 與 B 階段節點（`B0_ownership_verify` 起）；`E-SEED-SIDE-EFFECT`（#236）；GateRecord 的允許工具清單欄位。
 
 

@@ -6,6 +6,14 @@
 
 
 
+## 執行期：G3 決定後改寫 threat 檔的 `review`（2026-12-23，#298）
+
+- **問題**：#295 讓 G3 逐 threat 決定，但 threat 檔的 `review` 仍是 B2 寫入的 `PENDING`，驗證器對執行期寫的每一筆 G3 都報 `E-TRACE-THREAT-REVIEW`；`B3_derive` 只認 `ACCEPTED` 的 threat，也讀不到 G3 的結果。
+- **決定**（使用者，2026-12-23）：#298 只處理這一項；B4 執行 job 拆到 #299，採逐步 CLI 指令，BL-59 依 docs/08 處理。
+- **修正**：`gates/decide.py` 新增 `note_g3_reviews`，在 G3 紀錄錨定之後、與 `threat_model_ref` 同一處呼叫。依驗證器的對照改寫每個 threat 檔的 `review`（accept → `ACCEPTED`，reject／over_cap → `REJECTED`，其他 → `NEEDS_INFO`；`gate_record_id` 為該 G3，有 `carried_from` 時為來源紀錄）。寫入前先以 schema 驗過，以原子寫入保留原檔格式（JSON／YAML）。`review` 在 `APPROVAL_EXCLUDED` 內，G3 的項目雜湊與 artifact 不變。
+- **已知限制**：同一 threat 被兩次 G3 決定時，檔案只記錄較晚那次，驗證器對較早那筆仍會報錯（驗證器原有的語意）。G3 紀錄錨定後、threat 檔寫入前若程序中斷，`review` 會停在舊值。
+- **測試**：`tests/test_issue_298_g3_threat_review.py`（6 個），其中 5 個在修正前失敗；第 6 個（被拒絕的 G3 不改動 threat 檔）是防止寫得太早的守門測試。突變清單 `tests/mutations/issue_298_g3_threat_review.json`（5 個）全部 CAUGHT。
+
 ## 執行期：G3／G4 逐項決定、S2 job 先登記在 run 紀錄、G5 決定那個 job（2026-12-22，#295）
 
 - **問題**：執行期寫的 G5，驗證器都報 `E-G5-JOB`、`E-G5-G4`，G4 報 `E-RUN-G4`。根本原因：`decide_gate` 對 G3／G4 只寫一筆以 subject 檔名為項目的決定，驗證器找不到任何 threat／testcase；執行期從不寫 `testcase_ids`、`approved_testcase_ids`、`jobs`；G5 在沒有 job 時退而看 run 最新的 `APPROVED` G4。

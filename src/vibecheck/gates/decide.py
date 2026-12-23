@@ -4,14 +4,18 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 from ..audit import AnchorCountersigner, AuditWriter
 from ..keys import crypto, jsonstrict, yamlstrict
 from ..keys.canonical import approval_hash, content_hash, set_digest
 from ..models import validate_record
+from ..runs.atomic import write_text_atomic
 from .decisions import validate_decisions
 from .writer import (GATE_SERVICE, Approver, _decide, _initiator, _job_problems, _local_key, _opening_key,
                      _opening_problems, _refuse_test_keys, g4_threat_problems, g5_g4_problems, g5_job_problems, note_g4_decision,
@@ -27,6 +31,8 @@ _GATE_ARTIFACT_KIND: dict[str, str] = {
 # E-RUN-G3, E-RUN-G4, E-G5-G4); a decision on the subject file's name matched none of them
 _GATE_ITEMS: dict[str, tuple[str, str]] = {"G3": ("threat", "threat_id"), "G4": ("testcase", "testcase_id")}
 _DECISION = {"APPROVED": "accept", "REJECTED": "reject", "NEEDS_INFO": "needs_info"}
+# a threat's review after the G3 that decided it (#298; checks_gates E-TRACE-THREAT-REVIEW, docs/02 over_cap: rejected)
+_REVIEW = {"accept": "ACCEPTED", "reject": "REJECTED", "over_cap": "REJECTED"}
 
 
 def _inside(root: Path, rel: str, what: str) -> Path:
@@ -51,6 +57,26 @@ def gate_items(root: Path, gate: str, items: Sequence[str]) -> list[tuple[str, s
             raise ValueError(f"{kind} {doc[key]} is named twice")
         out.append((str(doc[key]), approval_hash(doc), doc))
     return out
+
+
+def note_g3_reviews(root: Path, items: Sequence[str], decided_items: list[tuple[str, str, dict[str, Any]]],
+                    gate_record: dict[str, Any]) -> None:
+    """Each threat file a G3 decided, its review set by the decision (#298): accept ACCEPTED, reject and over_cap
+    REJECTED, anything else NEEDS_INFO, by the record that reviewed it (a carried decision's carried_from record, as
+    checks_gates E-TRACE-THREAT-REVIEW wants). Written once the G3 record is anchored, so a G3 refused changes no threat
+    file; review is outside the approval hash (APPROVAL_EXCLUDED), so the G3's item hashes and artifact hold. The file
+    keeps its format (JSON or YAML)."""
+    rows = {x["item_id"]: x for x in gate_record["decisions"]}
+    for rel, (iid, _, doc) in zip(items, decided_items, strict=True):
+        row = rows[iid]
+        owner = (row.get("carried_from") or {}).get("gate_record_id") or gate_record["gate_record_id"]
+        threat = {**doc, "review": {"status": _REVIEW.get(row["decision"], "NEEDS_INFO"), "gate_record_id": owner}}
+        validate_record("threat", threat)
+        if rel.endswith(".json"):
+            text = json.dumps(threat, ensure_ascii=False, indent=2) + "\n"
+        else:
+            text = yaml.safe_dump(threat, allow_unicode=True, sort_keys=False)
+        write_text_atomic(_inside(root, rel, "threat file"), text)
 
 
 def item_decisions(gate: str, gate_record_id: str, run_id: str, items: list[tuple[str, str]], outcome: str,
@@ -184,6 +210,7 @@ def decide_gate(
     _decide(writer, record, gate_record, node=gate, at=at, countersigner=countersigner)
     if gate == "G3":
         record["threat_model_ref"] = subject_sha                   # the run's latest G3 artifact (expectations)
+        note_g3_reviews(root, items, decided_items, gate_record)
     elif gate == "G4":
         note_g4_decision(writer, record, gate_record)
     elif gate == "G5":
