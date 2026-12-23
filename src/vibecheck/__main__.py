@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import getpass
 import os
 import sys
@@ -165,6 +166,21 @@ def main(argv: list[str] | None = None) -> int:
     job_plan.add_argument("--target", dest="target_id", required=True, help="one of the testcase's target_ids")
     job_plan.add_argument("--inventory", default=None, help="W0 inventory, a path relative to --root (the reads it "
                           "proves, D5)")
+
+    execute = run.add_parser("execute-job", help="run a planned B4 job and record it, or finish one that stopped half way; "
+                             "refused until an executor is available (docs/08 section 2.3; #303, #304)")
+    execute.add_argument("--root", type=Path, required=True, help="bundle repository root")
+    execute.add_argument("--run", dest="run_path", type=Path, required=True, help="path to the run record JSON")
+    execute.add_argument("--audit-log", type=Path, required=True)
+    execute.add_argument("--z3-key", type=Path, required=True, help="PEM of the Z3 executor key: signs the job ledger and the "
+                         "job's progress, and countersigns the anchors")
+    execute.add_argument("--anchor-state", type=Path, required=True)
+    execute.add_argument("--job-ledger", type=Path, required=True, help="the Z3 job ledger (SQLite)")
+    execute.add_argument("--job-id", required=True)
+    execute.add_argument("--testcase", required=True, help="the job's testcase file, a path relative to --root")
+    execute.add_argument("--out", type=Path, required=True, help="where the testresult is written; the same path finishes a "
+                         "job that stopped half way (<out>.progress), without running it again")
+    execute.add_argument("--allow-test-keys", action="store_true")
 
     own_check = run.add_parser("ownership-check", help="check the ownership of the ROE's targets and record it "
                                "(ownership_check); refused until a verifier is available (docs/08 section 2.3; #302, #304)")
@@ -576,6 +592,11 @@ def main(argv: list[str] | None = None) -> int:
     mvp0a_scan.add_argument("--json", dest="as_json", action="store_true", help="emit machine-readable status JSON")
     mvp0a_web.add_argument("--no-open", action="store_true", help="print local URL without opening browser")
     args = parser.parse_args(argv)
+    with contextlib.ExitStack() as held:            # the run record a command writes is held until the command ends
+        return _dispatch(args, parser, held)
+
+
+def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: contextlib.ExitStack[bool | None]) -> int:
     if args.command == "run" and args.action in ("init", "whitebox"):
         from .runs.manifest import config_path
 
@@ -744,14 +765,14 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "run" and args.action == "plan-job":
         import json
 
-        from .keys import jsonstrict
+        from .audit import AuditConflict, AuditUnavailable
         from .models import RecordInvalid
         from .runs.artifacts import ArtifactBlocked
         from .runs.jobs import plan_job
-        from .runs.manifest import write_run
+        from .runs.manifest import run_to_write, write_run
 
         try:
-            record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
+            record = held.enter_context(run_to_write(args.run_path))
             job = plan_job(args.root, record, job_id=args.job_id, testcase=args.testcase, target_id=args.target_id,
                            inventory=args.inventory)
             write_run(args.run_path, record)
@@ -761,16 +782,75 @@ def main(argv: list[str] | None = None) -> int:
         except FileNotFoundError as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 6
+        except AuditConflict as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 7
+        except AuditUnavailable as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 9
         print(json.dumps(job, ensure_ascii=False))
+    elif args.command == "run" and args.action == "execute-job":
+        import json
+        from datetime import datetime, timezone
+
+        from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
+        from .errors import IntegrityError
+        from .executor import JobAlreadyExecuted, SignedJobLedger, StaleLease
+        from .models import RecordInvalid
+        from .runs import execute_job as jobs_run
+        from .runs.artifacts import ArtifactBlocked
+        from .runs.manifest import run_to_write, write_run
+
+        executor, state = jobs_run.configured_executor(), jobs_run.configured_target_state()
+        if executor is None or state is None:
+            print("vibecheck: run execute-job has nothing yet that may touch the target: it waits for the Scope Proxy gate "
+                  "(BL-32) and the exclusive restore scope (BL-28), see issue #304; nothing was written", file=sys.stderr)
+            return 3
+        try:
+            z3_key, _ = load_key(args.z3_key, parser)
+            record = held.enter_context(run_to_write(args.run_path))
+            writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
+                                 data_class=record["data_class"])
+            job = jobs_run.execute_job(
+                args.root, writer, record, executor=executor, state=state, job_id=args.job_id, testcase=args.testcase,
+                out=args.out, clock=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"), z3_key=z3_key,
+                countersigner=LocalCountersigner(args.anchor_state, z3_key),
+                ledger=SignedJobLedger(args.job_ledger, lease_seconds=jobs_run.LEASE_SECONDS, z3_key=z3_key),
+                persist=lambda: write_run(args.run_path, record), allow_test_keys=args.allow_test_keys)
+        except (RecordInvalid, ValueError, ArtifactBlocked) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        except (AuditConflict, StaleLease, JobAlreadyExecuted) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 7
+        except IntegrityError as exc:       # the log does not verify: nothing is taken from it (PR #308)
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 8
+        except jobs_run.TargetNotRestored as exc:
+            print(f"vibecheck: {exc}; tell the ROE's contacts now: {jobs_run.stop_contacts(args.root, record)}", file=sys.stderr)
+            return 9
+        except (AnchorRejected, AuditUnavailable, Z3Unavailable, OSError) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 9
+        print(json.dumps({**job, "run_status": record["status"]}, ensure_ascii=False))
+        if record["status"] == "FAILED":
+            contacts = jobs_run.stop_contacts(args.root, record)
+            print(f"vibecheck: the target was NOT restored and the run is FAILED; tell the ROE's contacts now: {contacts}", file=sys.stderr)
+        reset_failed = any(e["event_type"] == "seed_reset_failed" and e["payload"].get("job_id") == args.job_id for e in writer.events())
+        if reset_failed:
+            print("vibecheck: the seeds could not be reset after the job: later jobs that use them are skipped", file=sys.stderr)
+        return 0 if job["status"] in ("EXECUTED", "RESTORED") and not reset_failed else 4
     elif args.command == "run" and args.action in ("ownership-check", "restore-drill"):
         import json
 
         from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
-        from .keys import jsonstrict
         from .keys.registry import parse_dt
         from .models import RecordInvalid
         from .runs import target_checks
-        from .runs.manifest import write_run
+        from .runs.manifest import run_to_write, write_run
 
         if args.at is not None and parse_dt(args.at) is None:
             parser.error(f"--at: not a valid RFC 3339 date-time with timezone offset: {args.at!r}")
@@ -781,7 +861,7 @@ def main(argv: list[str] | None = None) -> int:
             return 3
         try:
             z3_key, _ = load_key(args.z3_key, parser)
-            record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
+            record = held.enter_context(run_to_write(args.run_path))
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])
             z3 = LocalCountersigner(args.anchor_state, z3_key)
@@ -814,11 +894,10 @@ def main(argv: list[str] | None = None) -> int:
         from datetime import datetime, timezone
 
         from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
-        from .keys import jsonstrict
         from .keys.registry import parse_dt
         from .models import RecordInvalid
         from .runs.claim import claim_run
-        from .runs.manifest import write_run
+        from .runs.manifest import run_to_write, write_run
 
         if args.at is not None and parse_dt(args.at) is None:
             parser.error(f"--at: not a valid RFC 3339 date-time with timezone offset: {args.at!r}")
@@ -829,7 +908,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             z3_key, _ = load_key(args.z3_key, parser)
             claim_key, _ = load_key(claim_key_path, parser)
-            record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
+            record = held.enter_context(run_to_write(args.run_path))
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])
             z3 = LocalCountersigner(args.anchor_state, z3_key)
@@ -856,9 +935,8 @@ def main(argv: list[str] | None = None) -> int:
         from datetime import datetime, timezone
 
         from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
-        from .keys import jsonstrict
         from .keys.registry import parse_dt
-        from .runs.manifest import write_run
+        from .runs.manifest import run_to_write, write_run
         from .runs.resume import resume_suspended_run
 
         if args.at is not None and parse_dt(args.at) is None:
@@ -869,7 +947,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             z3_key, _ = load_key(args.z3_key, parser)
             signer_key, _ = load_key(Path(signer_key_path), parser)
-            record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
+            record = held.enter_context(run_to_write(args.run_path))
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])
             z3 = LocalCountersigner(args.anchor_state, z3_key)
@@ -895,18 +973,17 @@ def main(argv: list[str] | None = None) -> int:
         from datetime import datetime, timezone
 
         from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
-        from .keys import jsonstrict
         from .keys.registry import parse_dt
         from .keys.yamlstrict import StrictYAMLError
         from .models import RecordInvalid
         from .ops import OpsError, expire_resumable_run
-        from .runs.manifest import write_run
+        from .runs.manifest import run_to_write, write_run
 
         if args.at is not None and parse_dt(args.at) is None:
             parser.error(f"--at: not a valid RFC 3339 date-time with timezone offset: {args.at!r}")
         try:
             z3_key, _ = load_key(args.z3_key, parser)
-            record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
+            record = held.enter_context(run_to_write(args.run_path))
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])
             z3 = LocalCountersigner(args.anchor_state, z3_key)
@@ -1114,18 +1191,18 @@ def main(argv: list[str] | None = None) -> int:
 
         from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
         from .gates import Approver, anchored_decision_time, decide_g1, decide_gate, verify_g0a, verify_g0b
-        from .keys import jsonstrict, yamlstrict
+        from .keys import yamlstrict
         from .keys.registry import parse_dt
         from .keys.yamlstrict import StrictYAMLError
         from .models import RecordInvalid
         from .runs.atomic import write_text_atomic
-        from .runs.manifest import write_run
+        from .runs.manifest import run_to_write, write_run
 
         if args.at is not None and parse_dt(args.at) is None:
             parser.error(f"--at: not a valid RFC 3339 date-time with timezone offset: {args.at!r}")
         try:
             z3_key, _ = load_key(args.z3_key, parser)
-            record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
+            record = held.enter_context(run_to_write(args.run_path))
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])
             # #266: a step Z3 signed is held again at its time; #269: a gate decided in the log, at the time it was

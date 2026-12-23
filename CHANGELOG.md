@@ -6,6 +6,27 @@
 
 
 
+## 執行期：執行 B4 job 並記錄（2026-12-23，#303）
+
+- **問題**：G5 核准後的 S2 job 停在 `AWAITING_G5`，S0／S1 停在 `PENDING`；沒有程式寫入 `snapshot_created`、`sandbox_job_*`、`snapshot_restored`／`restore_failed`、testresult、`executed_jobs` 與 `testresults`。
+- **決定**（使用者，2026-12-23）：第一版只附介面與測試用的假實作（真正的執行器為 #304）；沒有白箱來源的威脅，結果先寫入保留的叢集編號；前置檢查只略過或拒絕，不轉 `STOPPED`（#307）；會寫入的 S1 結束後重置種子。
+- **新增**：`runs/execute_job.py` 與 CLI `run execute-job`（docs/08 §2.3）；`runs/jobs.py` 的 `approved_testcase`，由 `plan_job` 與執行前的檢查共用。
+- **驗證器修正**（`E-RUN-OWNERSHIP`）：原本每一筆所有權結果都必須早於對該目標的第一個 B4 job，所以依 docs/03 §5.5 每批重驗、或 resume 後重驗的 run 一定被判錯；最近一次驗證失敗後才開始的 job 反而沒有報錯。現在改為：每個 B4 job 開始前，對其每個目標的最近一次 `ownership_check` 必須是 ok。不影響裁決，`rule_version` 不變。
+- **程式碼審查的 10 個發現**（PR #308，合併前修正）：
+  - 改寫 run 紀錄的指令從讀取到寫回都持有每個 run 一把的檔案鎖；原本 job 執行期間別的指令寫入的內容會被蓋掉，同一個 run 的兩個 job 也能同時執行；
+  - `run abort` 之後不再執行 job；原本只看 run 紀錄的 `kill_switch`，而沒有程式會把它設成 true；
+  - 前置檢查的略過先存進度再寫紀錄；原本 Z3 簽署後寫不進去時，稽核紀錄永久卡住；
+  - `MANUAL` 與沒有 `artifact_sha256` 的測試案例不送到執行器；
+  - 先領取租約才寫進度；原本第二個程序會洗掉執行中 job 的進度；
+  - 續租結束後才在帳本標記完成；原本兩個執行緒可能簽同一列，留下沒有簽章的列；
+  - 失去租約的程序不再還原，也不再寫紀錄；
+  - 還原失敗又寫不進紀錄時，指令會說明並列出聯絡人；
+  - S2 之後的 S0／S1 要重新驗證所有權；
+  - 帳本一次沒有回應不會停止續租。
+- **資安審查的 2 個漏洞**（PR #308，合併前修正；攻擊者能寫入狀態目錄但沒有金鑰）：
+  - 授權取自沒有簽章的 run 紀錄：把 S2 job 的 `safety_class` 改成 `S0`，就在沒有 G5、演練、快照與還原的情況下執行。現在與紀錄所釘、有簽章的 G4 比對；`roe_ref` 與 `repo_commit` 也與紀錄比對；
+  - 稽核紀錄沒有驗證就採信：偽造的「演練成功」或所有權結果能讓 job 執行，截短紀錄能讓已中止的 run 繼續。現在先驗證整份紀錄，讓 job 執行的行必須有自己步驟的錨點，每個 job 開始前先取得 Z3 的錨點。
+
 ## 執行期：所有權驗證與還原演練的紀錄（2026-12-23，#302）
 
 - **問題**：沒有任何執行期程式寫入 `ownership_check`、`restore_drill` 事件，也不填 `ownership_results` 與 `restore_drill_ref`；B4 執行 job 後，驗證器必報 `E-RUN-OWNERSHIP`，S2 job 另報 `E-RUN-RESTORE-DRILL`。
