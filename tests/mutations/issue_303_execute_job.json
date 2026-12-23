@@ -473,8 +473,8 @@
   {
    "name": "#303: the progress is saved before the lease is claimed",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    lease = ledger.claim(record[\"run_id\"], job_id, \"z3-executor\", job[\"g5_record_id\"])\n",
-   "new": "    if ready is not None:\n        it.save(testcase_sha256=\"x\", writes=ready.writes)\n    lease = ledger.claim(record[\"run_id\"], job_id, \"z3-executor\", job[\"g5_record_id\"])\n",
+   "old": "        lease = ledger.claim(record[\"run_id\"], job_id, \"z3-executor\", job[\"g5_record_id\"])\n",
+   "new": "        if ready is not None:\n            it.save(testcase_sha256=\"x\", writes=ready.writes)\n        lease = ledger.claim(record[\"run_id\"], job_id, \"z3-executor\", job[\"g5_record_id\"])\n",
    "k": "progress_of_the_first"
   },
   {
