@@ -1,0 +1,47 @@
+{
+ "tests": "tests/test_issue_301_result_pin.py",
+ "mutations": [
+  {
+   "name": "#301: the pin is the whole result again",
+   "file": "tools/vchlib/derive.py",
+   "old": "\"result_sha256\": result_pin_hash(tr)}",
+   "new": "\"result_sha256\": content_hash(tr)}",
+   "k": "keeps_the_pin or without_its_interpretation"
+  },
+  {
+   "name": "#301: interpreted_by is pinned",
+   "file": "tools/vchlib/canonical.py",
+   "old": "RESULT_PIN_EXCLUDED = (\"interpreted_by\", \"interpretation\")",
+   "new": "RESULT_PIN_EXCLUDED = (\"interpretation\",)",
+   "k": "keeps_the_pin or without_its_interpretation"
+  },
+  {
+   "name": "#301: interpretation is pinned",
+   "file": "tools/vchlib/canonical.py",
+   "old": "RESULT_PIN_EXCLUDED = (\"interpreted_by\", \"interpretation\")",
+   "new": "RESULT_PIN_EXCLUDED = (\"interpreted_by\",)",
+   "k": "keeps_the_pin or without_its_interpretation"
+  },
+  {
+   "name": "#301: the pin also leaves out what was observed",
+   "file": "tools/vchlib/canonical.py",
+   "old": "RESULT_PIN_EXCLUDED = (\"interpreted_by\", \"interpretation\")",
+   "new": "RESULT_PIN_EXCLUDED = (\"interpreted_by\", \"interpretation\", \"request_count\", \"oracle_observations\")",
+   "k": "still_breaks_the_pin"
+  },
+  {
+   "name": "#301: the runtime pins the whole result",
+   "file": "src/vibecheck/keys/canonical.py",
+   "old": "    return content_hash(strip(tr, RESULT_PIN_EXCLUDED))",
+   "new": "    return content_hash(tr)",
+   "k": "without_its_interpretation"
+  },
+  {
+   "name": "#301: the rule version is not bumped",
+   "file": "tools/vchlib/adjudicate.py",
+   "old": "RULE_VERSION = \"05-v0.19\"",
+   "new": "RULE_VERSION = \"05-v0.18\"",
+   "k": "rule_version_is_05_v0_19"
+  }
+ ]
+}

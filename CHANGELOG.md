@@ -2,9 +2,21 @@
 
 格式參考 [Keep a Changelog](https://keepachangelog.com/)；版本是設計文件的版本，不是軟體發行版本。
 
-**版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.18`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）。
+**版本規則**（v0.7 補，審查 r8）：設計文件版本（v0.x）只在整套文件重寫或合併分支時升；裁決規則版本（`rule_version 05-v0.x`，`vchlib.adjudicate.RULE_VERSION`）在任何改變裁決語意的變更時升，與文件版本無關；程式與 schema 註解中的「v0.7」指第八、九輪審查這一批變更（第九輪的註解另標 review r9）。目前：設計文件 v0.5，`rule_version 05-v0.19`，`toolkit_version` 與 `pyproject` 版本 0.5.0。歷程：`05-v0.4`（v0.4）→ `05-v0.5`（v0.5 第 2 組）→ `05-v0.6`（第七輪第 3 組）→ `05-v0.7`（第八輪第 3 組）→ `05-v0.8`（第九輪 PR2）→ `05-v0.9`（第十輪 PR2）→ `05-v0.10`（第十一輪 PR2）→ `05-v0.11`（第十二輪 PR2）→ `05-v0.12`（第十二輪外部審查，PR5）→ `05-v0.13`（第十二輪第二次外部審查，PR6）→ `05-v0.14`（第十三輪外部審查，PR1）→ `05-v0.15`（第十四輪內部審查，PR2）→ `05-v0.16`（2026-11-22 內部審查，使用者決定 D2／D4／D6）→ `05-v0.17`（同一次審查，使用者決定 D3）→ `05-v0.18`（2026-12-09，使用者決定）→ `05-v0.19`（2026-12-23，#301，使用者決定：`sandbox_job_end` 的結果 pin 去掉 B5 解讀欄位）。
 
 
+
+## `sandbox_job_end` 的結果 pin 去掉 B5 解讀欄位（2026-12-23，#301，使用者決定，`rule_version 05-v0.19`）
+
+- **問題**（BL-59，實作 B4 時發現的矛盾）：docs/08 §11.18 規定 `result_sha256` 釘的是去掉 `interpreted_by`／`interpretation` 的測試結果 hash。驗證器的 `derive.execution_pins` 卻釘整份結果（`content_hash`）。`sandbox_job_end` 在 job 結束時寫入，那時 B5 還沒有解讀；B5 填入解讀後，結果就對不上執行它的那筆 `sandbox_job_end`，驗證器報 `E-JOB-AUDIT`，`pinned_job_end` 也找不到執行紀錄，結果不能當證據。範例是事後一起簽的，所以先前看不出這個問題。
+- **決定**（使用者，2026-12-23）：依 docs/08 修正；#299 拆成 #301–#304，本項先做。
+- **修正**：
+  - `tools/vchlib/canonical.py` 與 `src/vibecheck/keys/canonical.py` 新增 `RESULT_PIN_EXCLUDED` 與 `result_pin_hash`；
+  - `derive.execution_pins` 改用 `result_pin_hash`，四個檢查點（`checks`、`checks_audit` 的 `E-JOB-AUDIT`、`checks_w4`、`expectations`）與 `pinned_job_end` 一起生效；
+  - `RULE_VERSION`（`vchlib.adjudicate`、`vibecheck.aggregator.rules`）升為 `05-v0.19`。
+- **範例**：`rule_version` 改為 `05-v0.19`，以 `sign_examples.py` 重算到穩定。`audit-event.run-2026-09-23-001` 的 5 個 `result_sha256` 由 expectations 重新推導，四個變體重建。
+- **文件**：各文件陳述「目前規則版本」的句子（`check_rule_version.py`）、docs/08 §11.18、docs/09 BL-59 的狀態。BL-59 另一半（W4 的 MANUAL 需求在 G4 逐項核准）仍未實作。
+- **測試**：`tests/test_issue_301_result_pin.py`。修正前有 3 個失敗；另 2 個（解讀以外的欄位被改動時仍報錯）是守門測試，修正前後都通過。
 
 ## 執行期：G3 決定後改寫 threat 檔的 `review`（2026-12-23，#298）
 
