@@ -19,10 +19,12 @@ The Z3 executor's own key revoked as compromised is not taken so: Z3 would count
 from __future__ import annotations
 
 import copy
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from ..errors import IntegrityError
+from ..keys import jsonstrict
 from ..keys.registry import registry_problems, test_only_keys
 from .countersign import sha256_text
 from .verify import verify_audit_log
@@ -111,3 +113,41 @@ def verified_tail(path: Path, *, run_id: str, engagement_id: str, registry: dict
     return tail_of(run_id, verified_bytes(path, run_id=run_id, engagement_id=engagement_id, registry=registry,
                                           toolkit=toolkit, allow_test_keys=allow_test_keys,
                                           compromised_ends_aborted=compromised_ends_aborted))
+
+
+@dataclass(frozen=True)
+class VerifiedLog:
+    """A run's audit log, read once and verified. `own`: the seqs of the lines that have an anchor of their own."""
+
+    events: list[dict[str, Any]]
+    tail: str
+    own: frozenset[int]
+
+
+def has_own_anchor(events: list[dict[str, Any]], i: int) -> bool:
+    """Whether the anchor of line i's own step is the line after it (AuditWriter.anchor_after writes the two together).
+
+    A line that nobody signed (`actor.kind: system`) and that some later anchor covers proves nothing: who can write the
+    state directory puts it in, and the next step of the run has Z3 countersign it with its own lines. The reason and the
+    idempotency key of an anchor are what Z3 countersigned, and they name the step it was made for."""
+    if i + 1 >= len(events) or events[i + 1].get("event_type") != "audit_anchor":
+        return False
+    event, anchor = events[i], events[i + 1]
+    kind, base = str(event["event_type"]), f"{event['run_id']}:{event['node']}:"
+    step = str(event.get("idempotency_key")).removeprefix(base)
+    if kind == "run_status_changed":                # the one change that lets a run go on is written with its run_resume
+        kind, step = "run_resume", step.replace("run_status_changed:", "run_resume:", 1)
+    elif kind != "gate_decision":                   # a gate's anchor is named after the gate record alone
+        step = step.replace(f"{kind}:", f"{kind}-", 1)
+    return bool(anchor["payload"].get("reason") == kind and anchor.get("idempotency_key") == f"{base}audit_anchor:{step}")
+
+
+def verified_log(path: Path, *, run_id: str, engagement_id: str, registry: dict[str, Any], toolkit: dict[str, Any],
+                 allow_test_keys: bool) -> VerifiedLog:
+    """Verify the log (verified_bytes), and return its events, the hash it ends with (for anchor_after) and which lines
+    have an anchor of their own (has_own_anchor)."""
+    data = verified_bytes(path, run_id=run_id, engagement_id=engagement_id, registry=registry, toolkit=toolkit,
+                          allow_test_keys=allow_test_keys)
+    events = [dict(jsonstrict.loads(line)) for line in data.decode("utf-8").split("\n") if line.strip()]
+    return VerifiedLog(events, tail_of(run_id, data),
+                       frozenset(int(e["seq"]) for i, e in enumerate(events) if has_own_anchor(events, i)))

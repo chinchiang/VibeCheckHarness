@@ -598,6 +598,12 @@ class AnchorCountersigner(Protocol):
       - 碰目標的部分是兩個介面：`Executor`（讀 build ID、執行 job）與 `TargetState`（快照、還原、checksum、重置種子）。**目前沒有真正的實作**（#304）；沒有時以結束碼 3 拒絕，什麼都不寫。沒有 `--at`：事件一律用各步驟的實際時間。
       - 順序：S2 為 `snapshot_created` → `sandbox_job_start` → 執行 → `sandbox_job_end` → `snapshot_restored`／`restore_failed`；S0／S1 沒有快照與還原。會寫入的 job 結束後重置種子；沒有證實是讀取的 GET 也算寫入，多重置一次無害。
       - **拒絕**（結束碼 3，不碰目標、不寫入）：run 不是 `RUNNING`；`kill_switch` 為 true，或 run 已中止（稽核紀錄有 `kill_switch` 事件、紀錄中的狀態不是 `RUNNING`，或稽核紀錄旁有 `run abort` 寫的 `kill_switch.json`；送出 job 前再查一次，此時中止就不執行並還原目標）；測試案例是 `MANUAL` 或沒有 `artifact_sha256`；job 已不在 `PENDING`／`AWAITING_G5`；另一個 job 還沒收尾；ROE 不是最後一次 G0b 驗過的那份，或以現在的金鑰登錄重驗不過，或不在有效期與時間窗內；測試案例不是 G4 現在核准的內容；所有權沒驗過、全部失敗或已超過本批；S2 沒有 `APPROVED` 的 G5、G5 之後測試案例換過、已離開 G5 決定時的時間窗、沒有還原演練或演練超過 `restore_drill_interval_days`。
+      - **狀態目錄不可信**（PR #308 資安審查）：能寫入 run 紀錄與稽核紀錄、但沒有金鑰的人，不能讓 job 執行。
+        - 整份稽核紀錄先以 `audit.trust.verified_log` 驗證；驗不過 → 結束碼 8，不碰目標、不寫入。
+        - 讓 job 可以執行的行（所有權通過、演練成功、快照已還原、resume 回到 `RUNNING`、G0b／G4／G5 的決定）必須有**自己的錨點**：緊接的下一行是同一步驟的錨點（`reason` 與 `idempotency_key`）。只被後來的錨點涵蓋不算，因為 Z3 副簽時分辨不出偽造的系統行。阻止執行的行（中止、檢查失敗、種子重置失敗、已開始的 job）不論有沒有錨點都算數。
+        - 不採信 run 紀錄的授權欄位：測試案例的核准與 hash 取自紀錄所釘的 G4 GateRecord，並驗證 `security_reviewer` 的簽章；job 的 `safety_class` 必須等於該測試案例的 `safety_class_computed`；`roe_ref` 必須是最後一次 G0b 驗過的 ROE；`repo_commit` 必須等於 `run_created` 的 commit；job 是否已執行、是否為 S2、快照是否已還原由紀錄判斷。
+        - `sandbox_job_start` 連同 Z3 錨點一起寫入，Z3 簽了才呼叫執行器：紀錄被截到較早的錨點時，Z3 拒絕（`counter_regression`），job 不執行。送簽前重新驗證紀錄，之後才插入的行會讓送簽失敗。Z3 沒有回應時 job 也不執行，標 `INTERRUPTED`。
+        - 限制：`run abort` 沒帶副簽器時，中止那一行沒有錨點；同時刪掉那一行與 `kill_switch.json`，Z3 無從得知。安全等級以 G4 簽過的內容為準，執行前不重跑 B3；標錯等級的測試案例由 `run plan-job` 與參考驗證器（`E-TC-SAFETY`）攔下。`ownership-check`、`restore-drill` 與 `plan-job` 仍直接讀紀錄。
       - **本批**：S0／S1 共用一次所有權驗證，至多 `b4_batch.max_jobs` 個 job、`b4_batch.max_minutes` 分鐘；S2 自成一批，驗證之後不能有別的 job，S2 之後的 job 也要重新驗證，而且資料庫目標也要通過。
       - **略過**（`SKIPPED`、`job_skipped` 事件、`gaps`；結束碼 4）：該 job 的目標失去所有權（`ownership_failed`）；最近一次演練失敗或快照失敗（`no_snapshot`）；版本不符或讀不到（`build_mismatch`）；種子重置曾失敗（`seed_reset_failed`）。
       - **testresult 由執行期組成**，不採信執行器的推導值：任一對照不是 `PASS` 就是 `INVALID`；`precondition_reached`、`positive_control` 由對照算出；次數、oracle 或請求數不符合測試案例的回覆，視同沒有執行完。沒有白箱來源的威脅，`cluster_ids` 是由 run 與威脅算出的保留編號（`K-` 加 12 位數字），B5 以它建立 `black_box` 叢集；在那之前驗證器對該結果報 `E-CLUSTER-ORIGIN` 與 `E-TRACE`。

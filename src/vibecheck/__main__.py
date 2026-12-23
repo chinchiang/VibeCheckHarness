@@ -794,6 +794,7 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
         from datetime import datetime, timezone
 
         from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
+        from .errors import IntegrityError
         from .executor import JobAlreadyExecuted, SignedJobLedger, StaleLease
         from .models import RecordInvalid
         from .runs import execute_job as jobs_run
@@ -825,6 +826,9 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
         except (AuditConflict, StaleLease, JobAlreadyExecuted) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 7
+        except IntegrityError as exc:       # the log does not verify: nothing is taken from it (PR #308)
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 8
         except jobs_run.TargetNotRestored as exc:
             print(f"vibecheck: {exc}; tell the ROE's contacts now: {jobs_run.stop_contacts(args.root, record)}", file=sys.stderr)
             return 9

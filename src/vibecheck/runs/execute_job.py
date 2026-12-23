@@ -13,6 +13,11 @@ in the Z3 job ledger while it runs. A job that stopped half way is finished with
 never run again, its snapshot is restored, and what happened is logged. The target is put back before anything is logged
 about it, so a log that cannot be written does not leave it changed.
 
+Who can write the state directory, and holds no key, gets no job to run (the security review of PR #308). The log is
+verified before anything is taken from it, a line that lets a job run counts only with an anchor of its own (_believed),
+and Z3 countersigns the start of every job before the executor is called: a log that was cut back is refused there. The
+run record is not signed: the approval, the safety class, the ROE and the commit are compared with what the log pins.
+
 Not here: STOPPED and its resume (#307: the kill switch, or every target failing its ownership check, refuses the job),
 whoami, the budget and the latency baseline (#304), and the black-box cluster of a threat with no white-box source: B5
 makes it under the id the result names already (reserved_cluster_id).
@@ -34,11 +39,12 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from .. import policy, timeutil
 from ..audit import AnchorCountersigner, AuditConflict, AuditWriter, PendingEvent
+from ..audit.trust import VerifiedLog, verified_log
 from ..errors import BuildMismatch, PolicyDenied
 from ..executor import JobLease, SignedJobLedger, StaleLease
 from ..keys import jsonstrict, yamlstrict
-from ..keys.canonical import content_hash, result_pin_hash
-from ..keys.registry import parse_dt
+from ..keys.canonical import approval_hash, content_hash, result_pin_hash, signing_payload
+from ..keys.registry import by_fingerprint, parse_dt, signature_ok
 from ..models import validate_record
 from ..safety import is_mutation
 from ..snapshot import RESTORE_RETRIES
@@ -128,10 +134,9 @@ def stop_contacts(root: Path, record: dict[str, Any]) -> list[str]:
     return list((roe.get("stop_conditions") or {}).get("contacts") or [])
 
 
-def _aborted(writer: AuditWriter) -> str | None:
+def _aborted(writer: AuditWriter, events: list[dict[str, Any]]) -> str | None:
     """How the run was stopped, or None. `run abort` writes kill_switch.json beside the log and its line in the log; the
-    run record a job works on does not have it."""
-    events = writer.events()
+    run record a job works on does not have it. `events`: the verified log (_believed)."""
     if any(e.get("event_type") == "kill_switch" for e in events):
         return "the log has a kill_switch line"
     if (writer.path.parent / "kill_switch.json").exists():
@@ -145,6 +150,87 @@ def _logged_status(events: list[dict[str, Any]]) -> str:
 
 
 # ------------------------------------------------------------------ before the target is touched
+
+def _read_log(root: Path, writer: AuditWriter, record: dict[str, Any], allow_test_keys: bool) -> VerifiedLog:
+    """The run's log, verified against its key registry and toolkit now; IntegrityError when it does not verify."""
+    base = config_path(root, config_dir_of(record))
+    registry, toolkit = (yamlstrict.load((base / name).read_text(encoding="utf-8")) for name in ("key-registry.yaml", "toolkit.yaml"))
+    return verified_log(writer.path, run_id=writer.run_id, engagement_id=writer.engagement_id, registry=registry, toolkit=toolkit,
+                        allow_test_keys=allow_test_keys)
+
+
+def _believed(log: VerifiedLog) -> list[dict[str, Any]]:
+    """The log without the lines that would let a job run and have no anchor of their own: an ownership check that passed, a
+    restore drill that worked, a snapshot put back, a run that goes on. What stops a job counts whoever wrote it; a gate
+    decision stays, and refuses the job when it is the one that counts and has no anchor of its own (_decided)."""
+    kept = []
+    for e in log.events:
+        kind, payload = e["event_type"], e["payload"]
+        if e["seq"] not in log.own:
+            if kind == "ownership_check":
+                e = {**e, "payload": {**payload, "results": [r for r in payload["results"] if not r["ok"]]}}
+            elif (kind == "restore_drill" and payload.get("ok") is True) or kind == "snapshot_restored" \
+                    or (kind == "run_status_changed" and payload.get("to") == "RUNNING"):
+                continue
+        kept.append(e)
+    return kept
+
+
+def _decided(writer: AuditWriter, log: VerifiedLog, decision: dict[str, Any]) -> dict[str, Any]:
+    """The gate record of a gate_decision of the log, or ValueError: the decision needs the anchor written with it."""
+    from ..gates.writer import decided_gate_record          # gates import runs: imported where they are used
+
+    if decision["seq"] not in log.own:
+        raise ValueError(f"the decision {decision['payload'].get('gate_record_id')} (seq {decision['seq']}) has no anchor of its "
+                         "own: Z3 countersigned no such decision")
+    kept, why = decided_gate_record(writer, decision)
+    if kept is None:
+        raise ValueError(f"the gate record of a decision cannot be read: {why}")
+    return kept
+
+
+def _refuse_other_run(writer: AuditWriter, log: VerifiedLog, record: dict[str, Any]) -> None:
+    """The run record names the ROE the last G0b verified and the commit the run was created for, as the log pins them."""
+    rid = record["run_id"]
+    if log.events[0]["payload"].get("repo_commit") != record["repo_commit"]:
+        raise ValueError(f"run {rid} was created for commit {log.events[0]['payload'].get('repo_commit')}, its record says "
+                         f"{record['repo_commit']}: it was changed")
+    g0b = [e for e in log.events if e["event_type"] == "gate_decision" and e["payload"].get("gate") == "G0b"]
+    kept = _decided(writer, log, g0b[-1]) if g0b else {}
+    if kept.get("outcome") != "VERIFIED" or kept["artifact"]["sha256"] != record["roe_ref"]:
+        raise ValueError(f"the ROE of run {rid} (roe_ref {record['roe_ref']}) is not the one its last G0b verified in the log")
+
+
+def _refuse_g4(root: Path, writer: AuditWriter, log: VerifiedLog, record: dict[str, Any], tc: dict[str, Any]) -> None:
+    """The last G4 decision on the testcase accepts it as it is now, and a security reviewer signed it: read from the gate
+    records the log pins, not from the run record (approved_testcase)."""
+    tcid, last = tc["testcase_id"], None
+    for e in log.events:
+        if e["event_type"] == "gate_decision" and e["payload"].get("gate") == "G4" and e["payload"].get("outcome") != "EXPIRED":
+            kept = _decided(writer, log, e)
+            last = next(((e, kept, d) for d in kept["decisions"] if d["item_id"] == tcid), last)
+    if last is None or last[2]["decision"] != "accept":
+        raise ValueError(f"the log has no G4 that approves testcase {tcid} now (E-RUN-JOB)")
+    decision, kept, item = last
+    if item["item_sha256"] != approval_hash(tc):
+        raise ValueError(f"testcase {tcid} is not as {kept['gate_record_id']} approved it: it is approved again before a job runs it")
+    registry = yamlstrict.load((config_path(root, config_dir_of(record)) / "key-registry.yaml").read_text(encoding="utf-8"))
+    keys, payload, when = by_fingerprint(registry), signing_payload(kept), parse_dt(decision["ts"])
+    if not any("security_reviewer" in (keys.get(str(s.get("key_fingerprint"))) or {}).get("roles", [])
+               and signature_ok(registry, payload, s, when) for s in kept["signatures"]):
+        raise ValueError(f"{kept['gate_record_id']} has no valid signature of a security reviewer: testcase {tcid} is not approved")
+
+
+def _refuse_unrestored(events: list[dict[str, Any]], jid: str) -> None:
+    """No job of the run has touched the target and left it, as the log tells: this one never, another one restored."""
+    of = {kind: {e["payload"].get("job_id") for e in events if e["event_type"] == kind}
+          for kind in ("snapshot_created", "snapshot_restored", "sandbox_job_start", "job_skipped")}
+    if jid in of["snapshot_created"] | of["sandbox_job_start"] | of["job_skipped"]:
+        raise ValueError(f"the log has job {jid} already: a job runs once")
+    unfinished = sorted(of["snapshot_created"] - of["snapshot_restored"])
+    if unfinished:
+        raise ValueError(f"{unfinished}: not finished, the log does not say that the snapshot was restored: finish it first")
+
 
 @dataclass(frozen=True)
 class _Ready:
@@ -174,23 +260,21 @@ def _verify_roe_again(root: Path, record: dict[str, Any], at: str, manifest: Pin
         raise ValueError(f"the ROE does not verify now ({check.outcome}): " + "; ".join(check.result.problems))
 
 
-def _refuse_g5(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[str, Any], roe: dict[str, Any], at: str) -> None:
+def _refuse_g5(root: Path, writer: AuditWriter, log: VerifiedLog, record: dict[str, Any], job: dict[str, Any], tc: dict[str, Any],
+               roe: dict[str, Any], at: str) -> None:
     """The job's G5 approved it, as the log pins it, its signatures verify now, and `at` is in the window it was decided in."""
     from ..gates.g5_policy import verify_g5_gate_record          # gates import runs: imported where they are used
-    from ..gates.writer import decided_gate_record
 
     jid, gid, rid = job["job_id"], job.get("g5_record_id"), record["run_id"]
-    decision = next((e for e in reversed(writer.events()) if e.get("event_type") == "gate_decision"
+    decision = next((e for e in reversed(log.events) if e.get("event_type") == "gate_decision"
                      and (e["payload"].get("gate"), e["payload"].get("gate_record_id")) == ("G5", gid)), None)
     if gid is None or decision is None:
         raise ValueError(f"S2 job {jid} has no G5 decision: it does not run before one approves it (E-RUN-S2)")
-    kept, why = decided_gate_record(writer, decision)
-    if kept is None:
-        raise ValueError(f"the G5 of job {jid} cannot be read: {why}")
+    kept = _decided(writer, log, decision)
     if kept.get("outcome") != "APPROVED" or kept.get("job_id") != jid:
         raise ValueError(f"{gid} is not an approval of job {jid} ({kept.get('outcome')}, job {kept.get('job_id')}) (E-RUN-S2)")
     shown = {d.get("item_id"): d.get("item_sha256") for d in kept.get("decisions") or []}
-    if shown.get(job["testcase_id"]) != record["artifact_hashes"].get(job["testcase_id"]):
+    if shown.get(tc["testcase_id"]) != approval_hash(tc):
         raise ValueError(f"testcase {job['testcase_id']} changed after {gid} approved job {jid}: the job needs a new G5")
     base = config_path(root, config_dir_of(record))
     registry, engagement = (yamlstrict.load((base / name).read_text(encoding="utf-8")) for name in ("key-registry.yaml", "engagement.yaml"))
@@ -205,7 +289,7 @@ def _refuse_g5(root: Path, writer: AuditWriter, record: dict[str, Any], job: dic
         raise ValueError(f"the testing window {gid} was decided in has ended ({end}): the job needs a new G5 (E-RESULT-G5)")
 
 
-def _ownership(events: list[dict[str, Any]], jobs: dict[str, Any], needed: list[str], *, s2: bool, batch: dict[str, Any],
+def _ownership(events: list[dict[str, Any]], needed: list[str], *, s2: bool, batch: dict[str, Any],
                at: str) -> str | None:
     """Why the job is skipped (a target of it failed its last ownership check), or None. ValueError when the targets were
     not checked for this batch: an S2 job is a batch of its own, the others share one of b4_batch's size (docs/03 5.5)."""
@@ -221,9 +305,10 @@ def _ownership(events: list[dict[str, Any]], jobs: dict[str, Any], needed: list[
     if missing:
         raise ValueError(f"{missing}: no ownership check since the last G0b: run ownership-check first (E-RUN-OWNERSHIP)")
     first, event, _ = min((last[t] for t in needed), key=lambda seen: seen[0])
-    ran = [jobs[e["payload"]["job_id"]] for e in since[first:] if e.get("event_type") == "sandbox_job_start" and e.get("zone") == "Z3"]
+    snapshots = {e["payload"].get("job_id") for e in events if e.get("event_type") == "snapshot_created"}      # the S2 jobs
+    ran = [e["payload"].get("job_id") for e in since[first:] if e.get("event_type") == "sandbox_job_start" and e.get("zone") == "Z3"]
     started = len(ran)
-    if started and (s2 or any(j["safety_class"] == "S2" for j in ran)):
+    if started and (s2 or snapshots & set(ran)):
         raise ValueError("a job ran since the ownership check, and an S2 job is a batch of its own: check the targets again")
     if started >= batch["max_jobs"] or _seconds(event["ts"], at) > 60 * batch["max_minutes"]:
         raise ValueError(f"the batch checked at {event['ts']} is over ({started} jobs; at most {batch['max_jobs']} jobs and "
@@ -247,13 +332,16 @@ def _drill(events: list[dict[str, Any]], db: str, days: float, at: str) -> str |
 
 def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[str, Any], testcase: str, at: str,
            countersigner: AnchorCountersigner, allow_test_keys: bool) -> _Ready:
-    """What the job needs to run now, or ValueError: nothing is written and the target is not touched."""
+    """What the job needs to run now, or ValueError (IntegrityError: the log does not verify): nothing is written and the
+    target is not touched."""
     jid, rid, s2 = job["job_id"], record["run_id"], job["safety_class"] == "S2"
     if record["status"] != "RUNNING":
         raise ValueError(f"run {rid} is {record['status']}: a job runs while the run is RUNNING (E-RUN-STATUS)")
     if record.get("kill_switch"):
         raise ValueError(f"the kill switch of run {rid} is set: no job runs")
-    aborted = _aborted(writer)
+    log = _read_log(root, writer, record, allow_test_keys)
+    events = _believed(log)
+    aborted = _aborted(writer, events)
     if aborted is not None:
         raise ValueError(f"run {rid} was stopped ({aborted}): no job runs")
     waiting = "AWAITING_G5" if s2 else "PENDING"
@@ -263,7 +351,8 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
         if other["status"] in ("SNAPSHOTTED", "EXECUTING") or (other["snapshot_ref"] and not other["restore_verified"]):
             raise ValueError(f"job {other['job_id']} is not finished ({other['status']}, its snapshot not restored): finish it "
                              "first, with its own command")
-    events = writer.events()
+    _refuse_unrestored(events, jid)
+    _refuse_other_run(writer, log, record)
     roe = _roe_in_force(root, record, events)
     _refuse_time(roe, at)
     _refuse_unwritable(writer, events, at, countersigner)
@@ -278,20 +367,24 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
         raise ValueError(f"testcase {tc['testcase_id']} is MANUAL: a person does it, it is never sent to B4")
     if tc["artifact_sha256"] is None:
         raise ValueError(f"testcase {tc['testcase_id']} has no artifact (artifact_sha256 is null): there is nothing to run")
+    _refuse_g4(root, writer, log, record, tc)
+    if job["safety_class"] != tc["safety_class_computed"]:
+        raise ValueError(f"job {jid} says {job['safety_class']}, the testcase G4 approved is {tc['safety_class_computed']}: the run "
+                         "record was changed (E-RUN-JOB)")
     needed = list(tc["target_ids"])
     toolkit = yamlstrict.load((config_path(root, config_dir_of(record)) / "toolkit.yaml").read_text(encoding="utf-8"))
     windows, not_after = roe["validity"].get("windows") or [], timeutil.parse_dt(roe["validity"]["not_after"])
     end = timeutil.window_end(timeutil.parse_dt(at), windows)
     skip = None
     if s2:
-        _refuse_g5(root, writer, record, job, roe, at)
+        _refuse_g5(root, writer, log, record, job, tc, roe, at)
         access = roe.get("db_access") or {}
         if not access.get("target_id") or access.get("snapshot_method") == "none":
             raise ValueError("the ROE allows no snapshot of a database (db_access): no S2 job runs under it")
         needed += [access["target_id"]] if access["target_id"] not in needed else []
         drill = _drill(events, access["target_id"], toolkit["restore_drill_interval_days"], at)
         skip = ("no_snapshot", drill) if drill else None
-    unowned = _ownership(events, record["jobs"], needed, s2=s2, batch=toolkit["b4_batch"], at=at)
+    unowned = _ownership(events, needed, s2=s2, batch=toolkit["b4_batch"], at=at)
     if unowned:
         skip = ("ownership_failed", unowned)
     elif tc.get("seed_manifest_ref") and any(e.get("event_type") == "seed_reset_failed" for e in events):
@@ -461,11 +554,12 @@ class _Job:
         return PendingEvent(event_type, _event_time(events, earlier, at), actor, "B4", zone, key,
                             {"job_id": self.job["job_id"], **payload}, payload_refs=refs)
 
-    def _anchored(self, event: PendingEvent) -> None:
+    def _anchored(self, event: PendingEvent, tail: str | None = None) -> None:
         self.still_ours()
         note_anchor(self.record, self.writer.anchor_after(
             [event], ts=event.ts, node="B4", zone="Z1", reason=event.event_type,
-            anchor_id=f"{event.event_type}-{self.job['job_id']}", countersigner=self.countersigner))
+            anchor_id=f"{event.event_type}-{self.job['job_id']}", countersigner=self.countersigner,
+            verified_tail=tail))
 
     def log_snapshot(self) -> None:
         snapshot = self.done["snapshot"]
@@ -473,10 +567,11 @@ class _Job:
         self.job.update(status="SNAPSHOTTED", snapshot_ref=snapshot["ref"])
         self.persist()
 
-    def log_start(self) -> str:
+    def log_start(self, tail: str | None = None) -> str:
+        """The start, countersigned: Z3 refuses it when the log was cut back to an earlier anchor. `tail`: the hash the log
+        ended with when it was verified for this start."""
         event = self._event("sandbox_job_start", self.done["started_at"], {})
-        self.writer.append(event.event_type, ts=event.ts, actor=event.actor, node=event.node, zone=event.zone,
-                           idempotency_key=event.idempotency_key, payload=event.payload)
+        self._anchored(event, tail)
         self.job["status"] = "EXECUTING"
         self.persist()
         return event.ts
@@ -620,7 +715,7 @@ def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, exec
                         **({"skipped": [*ready.skip, at]} if ready.skip is not None else {}))
                 if ready.skip is None:
                     try:
-                        _run(it, ready, executor, state)
+                        _run(it, ready, executor, state, lambda: _read_log(root, writer, record, allow_test_keys))
                     except StaleLease:
                         raise
                     except Exception:               # a step that could not be saved or logged: the target is put back first
@@ -642,7 +737,7 @@ def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, exec
     return job
 
 
-def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState) -> None:
+def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState, read_log: Callable[[], VerifiedLog]) -> None:
     """The job itself: its build, its snapshot, the start in the log, the executor's answer."""
     try:
         build = _build_id(executor, ready.targets, it.record["repo_commit"])
@@ -659,7 +754,8 @@ def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState) -> Non
             return
         it.save(snapshot={"ref": ref, "checksum": checksum, "at": it.clock()})
         it.log_snapshot()
-    aborted = _aborted(it.writer)                   # it may have been aborted since the checks
+    log = read_log()
+    aborted = _aborted(it.writer, _believed(log))   # it may have been aborted since the checks
     if aborted is not None:
         it.save(failed=f"the run was stopped before the job started ({aborted})")
         return
@@ -668,7 +764,7 @@ def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState) -> Non
         it.save(failed=f"the testing window ended at {ready.deadline}, before the job started")
         return
     it.save(started_at=now)
-    started = it.log_start()
+    started = it.log_start(log.tail)                # Z3 answers before the executor is called
     try:
         seen = executor.run(dict(it.job), ready.testcase, ready.targets, ready.deadline)
         result = testresult_of(seen, ready.testcase, run_id=it.record["run_id"], job_id=it.job["job_id"], executed_at=started,

@@ -18,20 +18,23 @@ from datetime import datetime, timedelta
 import pytest
 from s2chain import EXAMPLES, ITEMS, JOB, S0_CASE, TESTCASE, plan
 from test_audit_log import ROOT, Z3_KEY, z3
-from test_g0b_gate_writer import COMMIT, RUN_ID, rewrite
+from test_g0b_gate_writer import COMMIT, RUN_ID, key, rewrite
 from test_gate_timing_check import MON, t
 from test_issue_302_target_checks import API, DB, Verifier, done, drill, events, own
 from test_roe_gate_approver_check import ERIN, FRANK, HEIDI, decide, g4, verified
 
 from vibecheck import __main__ as cli
-from vibecheck.audit import AuditConflict, AuditUnavailable, Z3Unavailable
+from vibecheck.audit import AnchorRejected, AuditConflict, AuditUnavailable, Z3Unavailable
+from vibecheck.errors import IntegrityError
 from vibecheck.executor import SignedJobLedger, StaleLease
-from vibecheck.keys import crypto
-from vibecheck.keys.canonical import content_hash, result_pin_hash
+from vibecheck.gates import writer as gates
+from vibecheck.keys import crypto, yamlstrict
+from vibecheck.keys.canonical import approval_hash, content_hash, result_pin_hash
 from vibecheck.runs import execute_job as ex
 from vibecheck.runs import target_checks as checks
 from vibecheck.runs.artifacts import ArtifactBlocked
 from vibecheck.runs.manifest import run_to_write, write_run
+from vibecheck.runs.resume import resume_suspended_run
 
 Z3 = crypto.load_private_pem(Z3_KEY)
 S1_CASE = EXAMPLES + "testcase.idor.example.json"
@@ -43,7 +46,7 @@ LOG = "sha256:" + "ab" * 32
 UNTIL_B5 = {"E-CLUSTER-ORIGIN", "E-TRACE", "E-SCHEMA-NO-EXAMPLE"}
 # said of these test runs before any job is run: the inventory is pinned without W0, and erin's claim (s2chain, verified)
 SHORTCUTS = {("E-AUDIT-ARTIFACT", "inventory.example.json"), ("E-RUN-CLAIM", "example.jsonl")}
-REFUSED = (ValueError, ArtifactBlocked, AuditConflict, Z3Unavailable, AuditUnavailable, StaleLease, OSError, ex.TargetNotRestored)
+REFUSED = (ValueError, IntegrityError, AnchorRejected, ArtifactBlocked, AuditConflict, Z3Unavailable, AuditUnavailable, StaleLease, OSError, ex.TargetNotRestored)
 
 
 class Died(BaseException):
@@ -159,11 +162,12 @@ def s2_ready(tmp_path, *, owned=True, drilled=True, g5=True, driver=None):
     return run
 
 
-def low_ready(tmp_path, monkeypatch, *cases):
+def low_ready(tmp_path, monkeypatch, *cases, owned=True):
     """A run whose G4 approved the S0 and S1 testcases, their jobs planned."""
     cases = cases or ((S0_CASE, S0_JOB),)
     run = verified(tmp_path)
-    done(own(run))
+    if owned:
+        done(own(run))
     rels = list(dict.fromkeys(rel for rel, _ in cases))
     monkeypatch.setitem(ITEMS, "G4", rels)
     g4(run, at=G4_AT)
@@ -246,8 +250,8 @@ def test_a_fail_keeps_its_oracles(tmp_path):
 
 # ------------------------------------------------------------------ refused: the target is not touched, nothing is written
 
-def edit(name, change):
-    return lambda run: rewrite(run.root / "docs/examples" / name, change)
+def edit(name, change, *signers):
+    return lambda run: rewrite(run.root / "docs/examples" / name, change, signers)
 
 
 def put(**fields):
@@ -258,10 +262,12 @@ def job_put(**fields):
     return lambda run: run.record["jobs"][JOB].update(**fields)
 
 
-def revoke_frank(doc):
+def revoke_carol(doc):
+    """She signed the ROE and no line of the log: the log verifies, the ROE does not."""
     for k in doc["entries"]:
-        if k["person_id"] == "frank":
+        if k["person_id"] == "carol":
             k.update(revoked_at=t(MON, "21:35:00"), revocation_reason="compromised")
+    doc["issued_at"] = t(MON, "21:36:00")
 
 
 def changed_testcase(run):
@@ -294,7 +300,7 @@ def out_exists(run):
     (another_job(status="EXECUTING"), {}, "job-other is not finished"),
     (another_job(status="INTERRUPTED", snapshot_ref="snap-9"), {}, "job-other is not finished"),
     (edit("roe.yaml", lambda d: d["rate_limits"].update(max_concurrency=1)), {}, "no ROE its last G0b verified"),
-    (edit("key-registry.yaml", revoke_frank), {}, "does not verify now"),
+    (edit("key-registry.yaml", revoke_carol, "org_root"), {}, "does not verify now"),
     (None, {"clock": Clock(t(MON, "23:30:00"))}, "E-RUN-WINDOW"),
     (None, {"clock": Clock(t(MON, "21:29:00"))}, "E-AUDIT-TS"),
     (changed_testcase, {}, "changed since"),
@@ -336,9 +342,7 @@ def test_a_rejected_s2_job_does_not_run(tmp_path):
 
 
 def test_an_unchecked_target_refuses_an_s0_job(tmp_path, monkeypatch):
-    run = low_ready(tmp_path, monkeypatch)
-    real = run.writer.events
-    run.writer.events = lambda: [e for e in real() if e["event_type"] != "ownership_check"]
+    run = low_ready(tmp_path, monkeypatch, owned=False)
     assert "run ownership-check first" in str(execute(run, Target(), S0_JOB, testcase=S0_CASE))
 
 
@@ -442,6 +446,251 @@ def test_a_job_after_an_s2_job_needs_its_own_ownership_check(tmp_path, monkeypat
     target = Target()
     assert "a batch of its own" in str(execute(run, target, S0_JOB, testcase=S0_CASE, clock=Clock(t(MON, "21:45:00"))))
     assert target.calls == []
+
+
+# ------------------------------------------------------------------ who can write the state directory, and holds no key
+
+def forge(run, event_type, payload, step="forged", *, node="B4", at="21:35:00", **options):
+    """A line nobody signed, in the log's chain."""
+    run.writer.append(event_type, ts=t(MON, at), actor=ex.RUN_CONTROLLER, node=node, zone="Z1", payload=payload,
+                      idempotency_key=f"{RUN_ID}:{node}:{step if event_type == 'gate_decision' else event_type + ':' + step}", **options)
+
+
+def cover(run, reason, anchor_id, node="B4"):
+    """Z3 countersigns the lines so far with another step of the run: it cannot tell what a line without a signature is."""
+    run.writer.anchor(ts=t(MON, "21:36:00"), node=node, zone="Z1", reason=reason, anchor_id=anchor_id, countersigner=z3(run.root))
+
+
+COVERS = [None, ("ownership_check", "ownership_check-other"), ("restore_drill", "restore_drill-other"),
+          ("gate_decision", "GR-other"), ("run_resume", "run_resume:9"), ("snapshot_restored", "snapshot_restored-other")]
+
+
+def forged_drill(run):
+    forge(run, "restore_drill", {"target_id": DB, "ok": True})
+
+
+def forged_ownership(run):
+    forge(run, "ownership_check", {"batch_id": "forged", "results": [{"target_id": x, "method": "dns_txt", "ok": True}
+                                                                       for x in (API, DB)], "ok": True})
+
+
+def forged_resume(run):
+    forge(run, "run_status_changed", {"from": "RUNNING", "to": "SUSPENDED"}, "1", node="END")
+    forge(run, "run_status_changed", {"from": "SUSPENDED", "to": "RUNNING"}, "1", node="resume")
+
+
+def forged_gate(run, gate, change):
+    """A copy of the run's decision of `gate`, changed, with a line that pins it; the run record says it is the gate's."""
+    path = next(run.examples.glob(f"gate-record.gr-{gate.lower()}-roe.*"))
+    kept = json.loads(path.read_text(encoding="utf-8"))
+    kept["gate_record_id"] = f"GR-{gate}-forged"
+    change(kept)
+    gates.keep_gate_record(run.writer, kept)
+    forge(run, "gate_decision", {"gate": gate, "gate_record_id": kept["gate_record_id"], "outcome": kept["outcome"],
+                                 "gate_record_sha256": content_hash(kept)}, kept["gate_record_id"], node=gate)
+
+
+def forged_g4(run):
+    changed_testcase(run)
+    now = approval_hash(json.loads((run.root / TESTCASE).read_text(encoding="utf-8")))
+    run.record["artifact_hashes"]["TC-027-01"] = now
+    forged_gate(run, "G4", lambda kept: kept["decisions"][0].update(item_sha256=now))
+
+
+@pytest.mark.parametrize("covered", COVERS)
+@pytest.mark.parametrize("ready, line, says", [
+    ({"drilled": False}, forged_drill, "no restore drill"), ({}, forged_resume, "the log says SUSPENDED"),
+    ({}, forged_g4, "no anchor of its own"),
+])
+def test_a_forged_line_lets_no_s2_job_run(tmp_path, ready, line, says, covered):
+    """A later step's anchor covers the line all the same: only the anchor written with it is the word of its own step."""
+    run, target = s2_ready(tmp_path, **ready), Target()
+    line(run)
+    if covered:
+        cover(run, *covered)
+    before = state(run)
+    refusal = execute(run, target)
+    assert says in str(refusal) and target.calls == [] and state(run) == before
+
+
+@pytest.mark.parametrize("covered", COVERS)
+def test_a_forged_ownership_check_lets_no_job_run(tmp_path, monkeypatch, covered):
+    run, target = low_ready(tmp_path, monkeypatch, owned=False), Target()
+    forged_ownership(run)
+    if covered:
+        cover(run, *covered)
+    assert "run ownership-check first" in str(execute(run, target, S0_JOB, testcase=S0_CASE)) and target.calls == []
+
+
+def test_a_forged_line_that_stops_a_job_counts(tmp_path):
+    run, target = s2_ready(tmp_path), Target()
+    forge(run, "ownership_check", {"batch_id": "x", "results": [{"target_id": API, "method": "dns_txt", "ok": False}], "ok": False})
+    assert execute(run, target)["skip_reason"] == "ownership_failed" and target.calls == []
+
+
+def test_a_resumed_run_goes_on(tmp_path):
+    run = s2_ready(tmp_path)
+    run.record["status"] = "SUSPENDED"
+    forge(run, "run_status_changed", {"from": "RUNNING", "to": "SUSPENDED"}, "1", node="END")
+    resume_suspended_run(run.root, run.writer, run.record, person_id="alice", key=key("alice"), at=t(MON, "21:36:00"),
+                         countersigner=z3(run.root), allow_test_keys=True)
+    log = ex._read_log(run.root, run.writer, run.record, True)
+    assert ex._aborted(run.writer, ex._believed(log)) is None
+
+
+def decided_by_z3_alone(run, change):
+    """A G4 of the changed testcase that has its anchor, and no signature of a security reviewer that holds."""
+    changed_testcase(run)
+    now = approval_hash(json.loads((run.root / TESTCASE).read_text(encoding="utf-8")))
+    kept = json.loads(next(run.examples.glob("gate-record.gr-g4-roe.*")).read_text(encoding="utf-8"))
+    kept.update(gate_record_id="GR-G4-alone", timestamp=t(MON, "21:35:00"))
+    kept["decisions"][0].update(item_sha256=now)
+    change(kept)
+    gates._decide(run.writer, run.record, kept, node="G4", at=t(MON, "21:35:00"), countersigner=z3(run.root))
+    run.record["artifact_hashes"]["TC-027-01"] = now
+
+
+@pytest.mark.parametrize("change", [
+    lambda kept: kept.update(signatures=[]), lambda kept: None,
+    lambda kept: kept.update(signatures=[crypto.sign_document(kept, "frank", key("frank"))]),       # an app_owner
+])
+def test_a_g4_needs_the_signature_of_a_security_reviewer(tmp_path, change):
+    run, target = s2_ready(tmp_path), Target()
+    decided_by_z3_alone(run, change)
+    assert "no valid signature of a security reviewer" in str(execute(run, target)) and target.calls == []
+
+
+def replayed_roe(run):
+    """Another ROE the same people signed (the one before, say), which no G0b of this run verified."""
+    edit("roe.yaml", lambda d: d["rate_limits"].update(max_concurrency=1), "alice", "carol", "dave")(run)
+    run.record["roe_ref"] = content_hash(yamlstrict.load((run.root / "docs/examples/roe.yaml").read_text(encoding="utf-8")))
+
+
+def rejected_since(run):
+    kept = json.loads(next(run.examples.glob("gate-record.gr-g4-roe.*")).read_text(encoding="utf-8"))
+    kept.update(gate_record_id="GR-G4-no", outcome="REJECTED")
+    kept["decisions"][0].update(decision="reject")
+    gates._decide(run.writer, run.record, kept, node="G4", at=t(MON, "21:35:00"), countersigner=z3(run.root))
+
+
+def other_hash(run):
+    changed_testcase(run)
+    run.record["artifact_hashes"]["TC-027-01"] = approval_hash(json.loads((run.root / TESTCASE).read_text(encoding="utf-8")))
+
+
+@pytest.mark.parametrize("change, build, says", [
+    (job_put(safety_class="S0", status="PENDING"), COMMIT[:12], "the testcase G4 approved is S2"),
+    (other_hash, COMMIT[:12], "is not as GR-G4-roe approved it"), (rejected_since, COMMIT[:12], "no G4 that approves"),
+    (replayed_roe, COMMIT[:12], "is not the one its last G0b verified in the log"),
+    (put(repo_commit="f" * 40), "f" * 12, "was created for commit"),
+])
+def test_a_run_record_that_was_changed_lets_no_job_run(tmp_path, change, build, says):
+    run, target = s2_ready(tmp_path), Target(build=build)
+    change(run)
+    before = state(run)
+    assert says in str(execute(run, target)) and target.calls == [] and state(run) == before
+
+
+def test_a_job_that_ran_is_known_from_the_log(tmp_path):
+    """The record, the progress and the ledger are put back as they were before the job."""
+    run = s2_ready(tmp_path)
+    planned = json.dumps(run.record)
+    done(execute(run, Target()))
+    done(own(run, batch="own-2", at=t(MON, "21:45:00")))
+    run.record.clear()
+    run.record.update(json.loads(planned))
+    for path in (out_of(run, JOB), ex.progress_path(out_of(run, JOB)), run.root / "ledger.sqlite"):
+        path.unlink()
+    target = Target()
+    assert "the log has job" in str(execute(run, target, clock=Clock(t(MON, "21:50:00")))) and target.calls == []
+
+
+def test_an_s2_job_is_known_from_the_log(tmp_path, monkeypatch):
+    run = low_ready(tmp_path, monkeypatch, (S0_CASE, S0_JOB), (TESTCASE, JOB))
+    done(drill(run, at=t(MON, "21:25:00")))
+    assert not isinstance(decide(run, "G5", HEIDI, FRANK, at=G5_AT), ValueError)
+    done(execute(run, Target()))
+    run.record["jobs"][JOB]["safety_class"] = "S0"
+    target = Target()
+    assert "a batch of its own" in str(execute(run, target, S0_JOB, testcase=S0_CASE, clock=Clock(t(MON, "21:45:00"))))
+    assert target.calls == []
+
+
+@pytest.mark.parametrize("covered", [None, ("restore_drill", "restore_drill-other")])
+def test_a_snapshot_that_was_not_restored_is_known_from_the_log(tmp_path, monkeypatch, covered):
+    run = low_ready(tmp_path, monkeypatch, (S0_CASE, S0_JOB), (TESTCASE, JOB))
+    done(drill(run, at=t(MON, "21:25:00")))
+    assert not isinstance(decide(run, "G5", HEIDI, FRANK, at=G5_AT), ValueError)
+    dies(run, Target(), 3, monkeypatch)
+    run.record["jobs"][JOB].update(status="INTERRUPTED", snapshot_ref=None)
+    forge(run, "snapshot_restored", {"job_id": JOB, "verified": True}, JOB, at="21:41:00")
+    if covered:
+        run.writer.anchor(ts=t(MON, "21:42:00"), node="B4", zone="Z1", reason=covered[0], anchor_id=covered[1], countersigner=z3(run.root))
+    target = Target()
+    said = str(execute(run, target, S0_JOB, testcase=S0_CASE, clock=Clock(t(MON, "21:45:00"))))
+    assert "the log does not say that the snapshot was restored" in said and target.calls == []
+
+
+def cut_back(run):
+    """`run abort` ended the run, countersigned; the log is cut back to before it and kill_switch.json is gone."""
+    before = run.log.read_bytes()
+    abort_line(run)
+    run.writer.anchor(ts=t(MON, "21:35:00"), node="END", zone="Z1", reason="run_end", countersigner=z3(run.root))
+    run.log.write_bytes(before)
+
+
+def test_a_log_that_was_cut_back_starts_no_job(tmp_path, monkeypatch):
+    run, target = low_ready(tmp_path, monkeypatch), Target()
+    cut_back(run)
+    refusal = execute(run, target, S0_JOB, testcase=S0_CASE)
+    assert isinstance(refusal, AnchorRejected) and "already anchored" in str(refusal) and "run" not in target.calls
+    assert events(run, "sandbox_job_start") == []
+
+
+def test_a_log_that_was_cut_back_leaves_the_target_restored(tmp_path):
+    run, target = s2_ready(tmp_path), Target()
+    cut_back(run)
+    assert isinstance(execute(run, target), AnchorRejected)
+    assert "run" not in target.calls and "restore" in target.calls and target.row == "seed"
+
+
+def test_a_line_put_in_after_the_log_was_verified_starts_no_job(tmp_path, monkeypatch):
+    run, target, real, count = s2_ready(tmp_path), Target(), ex.verified_log, [0]
+
+    def verified_log(*args, **options):
+        log = real(*args, **options)
+        count[0] += 1
+        if count[0] == 2:                           # the one the start is countersigned over
+            forge(run, "kill_switch", {"reason": "stop", "signer": "heidi"}, at="21:41:00")
+        return log
+
+    monkeypatch.setattr(ex, "verified_log", verified_log)
+    refusal = execute(run, target)
+    assert "changed after it was verified" in str(refusal) and "run" not in target.calls and target.row == "seed"
+    assert "restore" in target.calls and events(run, "sandbox_job_start") == []
+
+
+def test_a_log_that_does_not_verify_is_not_believed(tmp_path, monkeypatch, capsys):
+    run, target = s2_ready(tmp_path), Target()
+    real = run.writer.events()[-1]                  # an anchor of one's own over a forged line, with a signature of another
+    forge(run, "restore_drill", {"target_id": DB, "ok": True})
+    run.writer.append("audit_anchor", ts=t(MON, "21:35:00"), actor=real["actor"], node="B4", zone="Z1", payload={
+        **real["payload"], "reason": "restore_drill", "anchor_counter": real["payload"]["anchor_counter"] + 1},
+        idempotency_key=f"{RUN_ID}:B4:audit_anchor:restore_drill-forged")
+    before = state(run)
+    refusal = execute(run, target)
+    assert isinstance(refusal, IntegrityError) and "does not verify" in str(refusal) and target.calls == [] and state(run) == before
+    path, args = command(run)
+    monkeypatch.setattr(ex, "configured_executor", lambda: target)
+    monkeypatch.setattr(ex, "configured_target_state", lambda: target)
+    assert cli.main(args) == 8 and "does not verify" in capsys.readouterr().err
+
+
+def test_z3_countersigns_the_start_before_the_executor_is_called(tmp_path, monkeypatch):
+    run = low_ready(tmp_path, monkeypatch)
+    seen = []
+    done(execute(run, Target(in_run=lambda: seen.extend(run.writer.events()[-2:])), S0_JOB, testcase=S0_CASE))
+    assert [e["event_type"] for e in seen] == ["sandbox_job_start", "audit_anchor"]
 
 
 # ------------------------------------------------------------------ skipped: recorded, with its gap
@@ -620,7 +869,7 @@ def test_the_command_of_a_finished_job_changes_nothing(tmp_path):
     assert done(execute(run, Target()))["status"] == "RESTORED" and path.read_bytes() == before
 
 
-@pytest.mark.parametrize("nth, status", [(1, "INTERRUPTED"), (2, "RESTORED"), (3, "RESTORED")])
+@pytest.mark.parametrize("nth, status", [(1, "INTERRUPTED"), (2, "INTERRUPTED"), (3, "RESTORED"), (4, "RESTORED")])
 def test_a_log_that_cannot_be_written_leaves_the_target_restored(tmp_path, nth, status):
     run, target, real, count = s2_ready(tmp_path), Target(), None, [0]
     real = run.writer.anchor_after
@@ -635,7 +884,7 @@ def test_a_log_that_cannot_be_written_leaves_the_target_restored(tmp_path, nth, 
     assert isinstance(execute(run, target), Z3Unavailable) and target.row == "seed" and "restore" in target.calls
     expire(run)
     job = done(execute(run, target, clock=Clock(t(MON, "21:50:00"))))
-    assert (job["status"], target.calls.count("run")) == (status, 0 if nth == 1 else 1) and problems(run) == []
+    assert (job["status"], target.calls.count("run")) == (status, 0 if nth <= 2 else 1) and problems(run) == []
 
 
 def test_a_job_another_process_has_is_left_alone(tmp_path):

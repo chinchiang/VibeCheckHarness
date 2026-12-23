@@ -67,14 +67,14 @@
   {
    "name": "#303: the G5 is not looked at",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "        _refuse_g5(root, writer, record, job, roe, at)\n",
+   "old": "        _refuse_g5(root, writer, log, record, job, tc, roe, at)\n",
    "new": "",
    "k": "needs_its_gate or refused_job"
   },
   {
    "name": "#303: the G5's testcase may differ",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "if shown.get(job[\"testcase_id\"]) != record[\"artifact_hashes\"].get(job[\"testcase_id\"]):",
+   "old": "if shown.get(tc[\"testcase_id\"]) != approval_hash(tc):",
    "new": "if False:",
    "k": "refused_job"
   },
@@ -95,8 +95,8 @@
   {
    "name": "#303: an S2 job shares a batch",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "if started and (s2 or any(j[\"safety_class\"] == \"S2\" for j in ran)):",
-   "new": "if started and any(j[\"safety_class\"] == \"S2\" for j in ran):",
+   "old": "if started and (s2 or snapshots & set(ran)):",
+   "new": "if started and snapshots & set(ran):",
    "k": "batch"
   },
   {
@@ -410,7 +410,7 @@
   {
    "name": "#303: a job after an S2 job shares its batch",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "if started and (s2 or any(j[\"safety_class\"] == \"S2\" for j in ran)):",
+   "old": "if started and (s2 or snapshots & set(ran)):",
    "new": "if started and s2:",
    "k": "after_an_s2_job"
   },
@@ -438,7 +438,7 @@
   {
    "name": "#303: an abort after the checks is not seen",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    aborted = _aborted(it.writer)                   # it",
+   "old": "    aborted = _aborted(it.writer, _believed(log))   # it",
    "new": "    aborted = None  # it",
    "k": "aborted_after"
   },
@@ -494,8 +494,8 @@
   {
    "name": "#303: a late line in the log",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    def _anchored(self, event: PendingEvent) -> None:\n        self.still_ours()\n",
-   "new": "    def _anchored(self, event: PendingEvent) -> None:\n",
+   "old": "    def _anchored(self, event: PendingEvent, tail: str | None = None) -> None:\n        self.still_ours()\n",
+   "new": "    def _anchored(self, event: PendingEvent, tail: str | None = None) -> None:\n",
    "k": "logs_nothing_more"
   },
   {
@@ -546,6 +546,174 @@
    "old": "    if not path.is_file():",
    "new": "    if False:",
    "k": "not_made"
+  },
+  {
+   "name": "#303: a job's own safety class is believed",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if job[\"safety_class\"] != tc[\"safety_class_computed\"]:",
+   "new": "if False:",
+   "k": "record_that_was_changed"
+  },
+  {
+   "name": "#303: the G4 in the log is not looked at",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    _refuse_g4(root, writer, log, record, tc)\n",
+   "new": "",
+   "k": "record_that_was_changed or forged_line"
+  },
+  {
+   "name": "#303: a later reject does not count",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if last is None or last[2][\"decision\"] != \"accept\":",
+   "new": "if last is None:",
+   "k": "record_that_was_changed"
+  },
+  {
+   "name": "#303: the G4's hash may differ",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if item[\"item_sha256\"] != approval_hash(tc):",
+   "new": "if False:",
+   "k": "record_that_was_changed"
+  },
+  {
+   "name": "#303: a G4 nobody signed",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if not any(\"security_reviewer\" in",
+   "new": "    if kept[\"signatures\"] and not any(\"security_reviewer\" in",
+   "k": "security_reviewer"
+  },
+  {
+   "name": "#303: a G4 signature is not verified",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "               and signature_ok(registry, payload, s, when) for s",
+   "new": "               for s",
+   "k": "security_reviewer"
+  },
+  {
+   "name": "#303: a G4 signed in any role",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "any(\"security_reviewer\" in (keys.get(str(s.get(\"key_fingerprint\"))) or {}).get(\"roles\", [])",
+   "new": "any(str(s.get(\"key_fingerprint\")) in keys",
+   "k": "security_reviewer"
+  },
+  {
+   "name": "#303: a decision without its own anchor",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if decision[\"seq\"] not in log.own:",
+   "new": "if False:",
+   "k": "forged_line_lets"
+  },
+  {
+   "name": "#303: a drill without its own anchor",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "(kind == \"restore_drill\" and payload.get(\"ok\") is True) or kind",
+   "new": "kind",
+   "k": "forged_line_lets"
+  },
+  {
+   "name": "#303: an ownership check without its own anchor",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if kind == \"ownership_check\":\n                e =",
+   "new": "if False:\n                e =",
+   "k": "forged_ownership"
+  },
+  {
+   "name": "#303: a forged failed check does not count",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "[r for r in payload[\"results\"] if not r[\"ok\"]]",
+   "new": "[]",
+   "k": "stops_a_job"
+  },
+  {
+   "name": "#303: a restored snapshot without its own anchor",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": " or kind == \"snapshot_restored\" \\\n                    or (kind",
+   "new": " \\\n                    or (kind",
+   "k": "snapshot_that_was_not"
+  },
+  {
+   "name": "#303: a resume without its own anchor",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "or (kind == \"run_status_changed\" and payload.get(\"to\") == \"RUNNING\")",
+   "new": "or False",
+   "k": "forged_line_lets"
+  },
+  {
+   "name": "#303: a job that ran is run again",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if jid in of[\"snapshot_created\"] | of[\"sandbox_job_start\"] | of[\"job_skipped\"]:",
+   "new": "if False:",
+   "k": "job_that_ran_is_known"
+  },
+  {
+   "name": "#303: a snapshot that was not restored",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if unfinished:\n",
+   "new": "    if False:\n",
+   "k": "snapshot_that_was_not"
+  },
+  {
+   "name": "#303: the commit of the run record is believed",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if log.events[0][\"payload\"].get(\"repo_commit\") != record[\"repo_commit\"]:",
+   "new": "if False:",
+   "k": "record_that_was_changed"
+  },
+  {
+   "name": "#303: the ROE of the run record is believed",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "or kept[\"artifact\"][\"sha256\"] != record[\"roe_ref\"]:",
+   "new": "or False:",
+   "k": "record_that_was_changed"
+  },
+  {
+   "name": "#303: the start is not countersigned over the verified log",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "started = it.log_start(log.tail) ",
+   "new": "started = it.log_start() ",
+   "k": "put_in_after"
+  },
+  {
+   "name": "#303: the executor is called before Z3 answers",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        self._anchored(event, tail)\n",
+   "new": "        self.writer.append(event.event_type, ts=event.ts, actor=event.actor, node=event.node, zone=event.zone,\n                           idempotency_key=event.idempotency_key, payload=event.payload)\n",
+   "k": "cut_back_starts or before_the_executor"
+  },
+  {
+   "name": "#303: any anchor after a line is its own",
+   "file": "src/vibecheck/audit/trust.py",
+   "old": "return bool(anchor[\"payload\"].get(\"reason\") == kind and anchor.get(\"idempotency_key\") == f\"{base}audit_anchor:{step}\")",
+   "new": "return True",
+   "k": "forged_line_lets"
+  },
+  {
+   "name": "#303: an anchor of the same kind is a line's own",
+   "file": "src/vibecheck/audit/trust.py",
+   "old": " and anchor.get(\"idempotency_key\") == f\"{base}audit_anchor:{step}\")",
+   "new": ")",
+   "k": "forged_line_lets"
+  },
+  {
+   "name": "#303: a resume is not known by its anchor",
+   "file": "src/vibecheck/audit/trust.py",
+   "old": "kind, step = \"run_resume\", step.replace(\"run_status_changed:\", \"run_resume:\", 1)",
+   "new": "pass",
+   "k": "resumed_run"
+  },
+  {
+   "name": "#303: the log is not verified",
+   "file": "src/vibecheck/audit/trust.py",
+   "old": "    data = verified_bytes(path, run_id=run_id, engagement_id=engagement_id, registry=registry, toolkit=toolkit,\n                          allow_test_keys=allow_test_keys)\n    events",
+   "new": "    data = Path(path).read_bytes()\n    events",
+   "k": "does_not_verify"
+  },
+  {
+   "name": "#303: a log that does not verify is another exit code",
+   "file": "src/vibecheck/__main__.py",
+   "old": "# the log does not verify: nothing is taken from it (PR #308)\n            print(f\"vibecheck: {exc}\", file=sys.stderr)\n            return 8",
+   "new": "# the log does not verify: nothing is taken from it (PR #308)\n            print(f\"vibecheck: {exc}\", file=sys.stderr)\n            return 9",
+   "k": "does_not_verify"
   }
  ]
 }
