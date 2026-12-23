@@ -1,0 +1,425 @@
+{
+ "tests": "tests/test_issue_303_execute_job.py",
+ "mutations": [
+  {
+   "name": "#303: a job runs while the run waits for a gate",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if record[\"status\"] != \"RUNNING\":",
+   "new": "if record[\"status\"] == \"SUSPENDED\":",
+   "k": "refused_job"
+  },
+  {
+   "name": "#303: the kill switch is not looked at",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if record.get(\"kill_switch\"):",
+   "new": "if False:",
+   "k": "refused_job"
+  },
+  {
+   "name": "#303: a job runs in any state",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if job[\"status\"] != waiting:",
+   "new": "    if False:",
+   "k": "refused_job or rejected"
+  },
+  {
+   "name": "#303: another unfinished job does not matter",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if other[\"status\"] in (\"SNAPSHOTTED\", \"EXECUTING\") or (",
+   "new": "if (",
+   "k": "refused_job"
+  },
+  {
+   "name": "#303: another job's snapshot does not matter",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "or (other[\"snapshot_ref\"] and not other[\"restore_verified\"])",
+   "new": "",
+   "k": "refused_job"
+  },
+  {
+   "name": "#303: the time is not checked",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    _refuse_time(roe, at)\n",
+   "new": "",
+   "k": "refused_job"
+  },
+  {
+   "name": "#303: the log's last line is not checked",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    _refuse_unwritable(writer, events, at, countersigner)\n",
+   "new": "",
+   "k": "refused_job"
+  },
+  {
+   "name": "#303: two jobs start at one time",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "and _seconds(e[\"ts\"], at) == 0 for e",
+   "new": "and False for e",
+   "k": "same_time"
+  },
+  {
+   "name": "#303: the ROE's signatures are not verified again",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    _verify_roe_again(root, record, at, manifest, allow_test_keys)\n",
+   "new": "",
+   "k": "refused_job"
+  },
+  {
+   "name": "#303: the G5 is not looked at",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        _refuse_g5(root, writer, record, job, roe, at)\n",
+   "new": "",
+   "k": "needs_its_gate or refused_job"
+  },
+  {
+   "name": "#303: the G5's testcase may differ",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if shown.get(job[\"testcase_id\"]) != record[\"artifact_hashes\"].get(job[\"testcase_id\"]):",
+   "new": "if False:",
+   "k": "refused_job"
+  },
+  {
+   "name": "#303: every target failing is a skip",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if last and not any(ok for _, _, ok in last.values()):",
+   "new": "if False:",
+   "k": "every_target"
+  },
+  {
+   "name": "#303: an unchecked target is not refused",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "missing = [t for t in needed if t not in last]",
+   "new": "missing = []; needed = [t for t in needed if t in last] or list(last)[:1]",
+   "k": "unchecked_target"
+  },
+  {
+   "name": "#303: an S2 job shares a batch",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if s2 and started:",
+   "new": "    if False:",
+   "k": "batch"
+  },
+  {
+   "name": "#303: a batch has no size",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if started >= batch[\"max_jobs\"] or",
+   "new": "if",
+   "k": "batch"
+  },
+  {
+   "name": "#303: a batch lasts for ever",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": " or _seconds(event[\"ts\"], at) > 60 * batch[\"max_minutes\"]:",
+   "new": ":",
+   "k": "refused_job"
+  },
+  {
+   "name": "#303: a target that failed its check is used",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    failed = [t for t in needed if not last[t][2]]",
+   "new": "    failed = []",
+   "k": "is_skipped"
+  },
+  {
+   "name": "#303: the database is not among the targets",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "needed += [access[\"target_id\"]] if access[\"target_id\"] not in needed else []",
+   "new": "needed += []",
+   "k": "is_skipped"
+  },
+  {
+   "name": "#303: a failed drill does not matter",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if drills[-1][\"payload\"].get(\"ok\") is not True:",
+   "new": "    if False:",
+   "k": "is_skipped"
+  },
+  {
+   "name": "#303: an old drill will do",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if _seconds(drills[-1][\"ts\"], at) > days * 86400:",
+   "new": "if False:",
+   "k": "drill_is_at_most"
+  },
+  {
+   "name": "#303: seeds that were not reset are used",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "elif tc.get(\"seed_manifest_ref\") and any(e.get(\"event_type\") == \"seed_reset_failed\" for e in events):",
+   "new": "elif False:",
+   "k": "is_skipped or later_jobs"
+  },
+  {
+   "name": "#303: a job that writes is not told",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "writes = job[\"safety_class\"] != \"S0\" and any(",
+   "new": "writes = False and any(",
+   "k": "s1_job_that or later_jobs"
+  },
+  {
+   "name": "#303: an S0 job has its seeds reset",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "writes = job[\"safety_class\"] != \"S0\" and any(",
+   "new": "writes = any(",
+   "k": "s0_job_has"
+  },
+  {
+   "name": "#303: a failed control keeps its outcome",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "invalid = len(passed) < len(kinds)",
+   "new": "invalid = False",
+   "k": "makes_the_result_invalid"
+  },
+  {
+   "name": "#303: INVALID with every control passed",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if len(passed) == len(kinds) and seen.outcome == \"INVALID\":",
+   "new": "if False:",
+   "k": "no_result"
+  },
+  {
+   "name": "#303: controls that are not the testcase's",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if set(seen.controls) != set(kinds):",
+   "new": "if False:",
+   "k": "no_result"
+  },
+  {
+   "name": "#303: the trials may not add up",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if not 0 <= seen.k <= seen.n_effective <= trials[\"n\"]:",
+   "new": "if False:",
+   "k": "no_result"
+  },
+  {
+   "name": "#303: a PASS with failed trials",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if outcome in (\"PASS\", \"FAIL\") and (outcome == \"FAIL\") != fails:",
+   "new": "if False:",
+   "k": "no_result"
+  },
+  {
+   "name": "#303: a FAIL needs no oracle",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if (outcome == \"FAIL\") != bool(oracles) or not set",
+   "new": "if not set",
+   "k": "no_result"
+  },
+  {
+   "name": "#303: an oracle the testcase has not",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": " or not set(oracles) <= set(testcase[\"oracle\"][\"types\"]):",
+   "new": ":",
+   "k": "no_result"
+  },
+  {
+   "name": "#303: any number of replays",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if seen.replays not in (0, trials[\"replay_n\"]) or not 0 <= seen.replay_k <= seen.replays:",
+   "new": "if False:",
+   "k": "no_result"
+  },
+  {
+   "name": "#303: more requests than allowed",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if seen.request_count > limit:",
+   "new": "    if False:",
+   "k": "no_result"
+  },
+  {
+   "name": "#303: a result without a request log",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if seen.request_log_sha256 is None:",
+   "new": "    if False:",
+   "k": "no_result"
+  },
+  {
+   "name": "#303: a build that differs is tested",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        check_build_identity(got, commit)\n",
+   "new": "",
+   "k": "is_skipped"
+  },
+  {
+   "name": "#303: one try to restore",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "for _ in range(1 + RESTORE_RETRIES):",
+   "new": "for _ in range(1):",
+   "k": "three_times"
+  },
+  {
+   "name": "#303: the restore is not verified",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "ok = state.checksum() == snapshot[\"checksum\"]",
+   "new": "ok = True",
+   "k": "failed_restore"
+  },
+  {
+   "name": "#303: a log line that fails leaves the target",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "                ledger.check(lease)\n                it.put_back(state)\n                raise",
+   "new": "                raise",
+   "k": "cannot_be_written"
+  },
+  {
+   "name": "#303: an interrupted job is called restored",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "**({\"status\": \"RESTORED\"} if \"result\" in self.done else {})",
+   "new": "status=\"RESTORED\"",
+   "k": "no_result or stopped_is"
+  },
+  {
+   "name": "#303: the run goes on after a failed restore",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "self.record.update(status=\"FAILED\", current_node=None,",
+   "new": "self.record.update(current_node=None,",
+   "k": "failed_restore"
+  },
+  {
+   "name": "#303: a gap is not listed",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            self.record[\"gaps\"].append(gap)",
+   "new": "            pass",
+   "k": "is_skipped or no_result or makes_the"
+  },
+  {
+   "name": "#303: the result is not listed",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "                self.record[name].append(value)",
+   "new": "                pass",
+   "k": "between_its or s0_job_has"
+  },
+  {
+   "name": "#303: the result pins its interpretation",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "\"result_sha256\": result_pin_hash(result)",
+   "new": "\"result_sha256\": content_hash(result)",
+   "k": "between_its"
+  },
+  {
+   "name": "#303: a job that stopped starts afresh",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "begun = bool(it.done.keys() & {\"snapshot\", \"started_at\", \"skipped\"})",
+   "new": "begun = bool(it.done.keys() & {\"result\", \"skipped\"})",
+   "k": "stopped_is"
+  },
+  {
+   "name": "#303: a job of another progress file is run",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if not held and ledger.lookup(record[\"run_id\"], job_id) is not None:",
+   "new": "if False:",
+   "k": "left_alone"
+  },
+  {
+   "name": "#303: the progress is not verified",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if not _is_signed(doc, self.key) or {",
+   "new": "if {",
+   "k": "progress_file"
+  },
+  {
+   "name": "#303: a lost lease writes a result",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    ledger.check(lease)                             # a worker",
+   "new": "    # a worker",
+   "k": "lease_ran_out"
+  },
+  {
+   "name": "#303: the lease is not renewed",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "                ledger.renew(lease)",
+   "new": "                pass",
+   "k": "lease_is_renewed"
+  },
+  {
+   "name": "#303: the job is not completed in the ledger",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        ledger.complete(lease, content_hash(it.done))\n",
+   "new": "",
+   "k": "lease_is_renewed"
+  },
+  {
+   "name": "#303: lines after the run ended",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if self.record[\"status\"] in ENDED_RUN_STATES \\\n",
+   "new": "if False \\\n",
+   "k": "ended_meanwhile"
+  },
+  {
+   "name": "#303: a job starts after its window",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if _seconds(now, ready.deadline) <= 0:",
+   "new": "    if False:",
+   "k": "after_its_window"
+  },
+  {
+   "name": "#303: a skip in the log is decided again",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if skipped is not None and not begun:",
+   "new": "if False:",
+   "k": "empty_progress"
+  },
+  {
+   "name": "#303: the reserved cluster is one for all runs",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "f\"{run_id}\\n{threat_id}\"",
+   "new": "f\"{threat_id}\"",
+   "k": "reserved_cluster"
+  },
+  {
+   "name": "#303: the white-box source is not named",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "testcase.get(\"source_cluster_id\") or reserved",
+   "new": "None or reserved",
+   "k": "s1_job_that"
+  },
+  {
+   "name": "#303: the command's code for a job that did not finish",
+   "file": "src/vibecheck/__main__.py",
+   "old": "return 0 if job[\"status\"] in (\"EXECUTED\", \"RESTORED\") and not reset_failed else 4",
+   "new": "return 0",
+   "k": "writes_the_run"
+  },
+  {
+   "name": "#303: the command runs without an executor",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        if executor is None or state is None:\n            print(\"vibecheck: run execute-job",
+   "new": "        if False:\n            print(\"vibecheck: run execute-job",
+   "k": "without_an_executor"
+  },
+  {
+   "name": "#303: the validator does not ask for a check",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "R.check(bool(before) and before[-1] is True, \"E-RUN-OWNERSHIP\"",
+   "new": "R.check(True, \"E-RUN-OWNERSHIP\"",
+   "k": "validator_judges"
+  },
+  {
+   "name": "#303: the validator takes any ok check",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "R.check(bool(before) and before[-1] is True,",
+   "new": "R.check(any(before),",
+   "k": "validator_judges"
+  },
+  {
+   "name": "#303: the validator counts the checks after the job",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "before = [r.get(\"ok\") for k, x in checks_ if k - 1 < i for r",
+   "new": "before = [r.get(\"ok\") for k, x in checks_ for r",
+   "k": "validator_judges"
+  },
+  {
+   "name": "#303: a skip next to an empty progress file is decided again",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if skipped is not None and not begun:",
+   "new": "if skipped is not None and not held:",
+   "k": "empty_progress"
+  },
+  {
+   "name": "#303: a finished job is recorded again",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if it.done.get(\"sealed\"):",
+   "new": "if False:",
+   "k": "of_a_finished_job"
+  }
+ ]
+}

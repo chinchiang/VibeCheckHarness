@@ -166,6 +166,21 @@ def main(argv: list[str] | None = None) -> int:
     job_plan.add_argument("--inventory", default=None, help="W0 inventory, a path relative to --root (the reads it "
                           "proves, D5)")
 
+    execute = run.add_parser("execute-job", help="run a planned B4 job and record it, or finish one that stopped half way; "
+                             "refused until an executor is available (docs/08 section 2.3; #303, #304)")
+    execute.add_argument("--root", type=Path, required=True, help="bundle repository root")
+    execute.add_argument("--run", dest="run_path", type=Path, required=True, help="path to the run record JSON")
+    execute.add_argument("--audit-log", type=Path, required=True)
+    execute.add_argument("--z3-key", type=Path, required=True, help="PEM of the Z3 executor key: signs the job ledger and the "
+                         "job's progress, and countersigns the anchors")
+    execute.add_argument("--anchor-state", type=Path, required=True)
+    execute.add_argument("--job-ledger", type=Path, required=True, help="the Z3 job ledger (SQLite)")
+    execute.add_argument("--job-id", required=True)
+    execute.add_argument("--testcase", required=True, help="the job's testcase file, a path relative to --root")
+    execute.add_argument("--out", type=Path, required=True, help="where the testresult is written; the same path finishes a "
+                         "job that stopped half way (<out>.progress), without running it again")
+    execute.add_argument("--allow-test-keys", action="store_true")
+
     own_check = run.add_parser("ownership-check", help="check the ownership of the ROE's targets and record it "
                                "(ownership_check); refused until a verifier is available (docs/08 section 2.3; #302, #304)")
     drill = run.add_parser("restore-drill", help="run the restore drill of the ROE's database and record it "
@@ -762,6 +777,54 @@ def main(argv: list[str] | None = None) -> int:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 6
         print(json.dumps(job, ensure_ascii=False))
+    elif args.command == "run" and args.action == "execute-job":
+        import json
+        from datetime import datetime, timezone
+
+        from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
+        from .executor import JobAlreadyExecuted, SignedJobLedger, StaleLease
+        from .keys import jsonstrict
+        from .models import RecordInvalid
+        from .runs import execute_job as jobs_run
+        from .runs.artifacts import ArtifactBlocked
+        from .runs.manifest import write_run
+
+        executor, state = jobs_run.configured_executor(), jobs_run.configured_target_state()
+        if executor is None or state is None:
+            print("vibecheck: run execute-job has nothing yet that may touch the target: it waits for the Scope Proxy gate "
+                  "(BL-32) and the exclusive restore scope (BL-28), see issue #304; nothing was written", file=sys.stderr)
+            return 3
+        try:
+            z3_key, _ = load_key(args.z3_key, parser)
+            record = jsonstrict.loads(args.run_path.read_text(encoding="utf-8"))
+            writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
+                                 data_class=record["data_class"])
+            job = jobs_run.execute_job(
+                args.root, writer, record, executor=executor, state=state, job_id=args.job_id, testcase=args.testcase,
+                out=args.out, clock=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"), z3_key=z3_key,
+                countersigner=LocalCountersigner(args.anchor_state, z3_key),
+                ledger=SignedJobLedger(args.job_ledger, lease_seconds=jobs_run.LEASE_SECONDS, z3_key=z3_key),
+                persist=lambda: write_run(args.run_path, record), allow_test_keys=args.allow_test_keys)
+        except (RecordInvalid, ValueError, ArtifactBlocked) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        except (AuditConflict, StaleLease, JobAlreadyExecuted) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 7
+        except (AnchorRejected, AuditUnavailable, Z3Unavailable, OSError) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 9
+        print(json.dumps({**job, "run_status": record["status"]}, ensure_ascii=False))
+        if record["status"] == "FAILED":
+            contacts = jobs_run.stop_contacts(args.root, record)
+            print(f"vibecheck: the target was NOT restored and the run is FAILED; tell the ROE's contacts now: {contacts}", file=sys.stderr)
+        reset_failed = any(e["event_type"] == "seed_reset_failed" and e["payload"].get("job_id") == args.job_id for e in writer.events())
+        if reset_failed:
+            print("vibecheck: the seeds could not be reset after the job: later jobs that use them are skipped", file=sys.stderr)
+        return 0 if job["status"] in ("EXECUTED", "RESTORED") and not reset_failed else 4
     elif args.command == "run" and args.action in ("ownership-check", "restore-drill"):
         import json
 

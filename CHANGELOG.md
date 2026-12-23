@@ -6,6 +6,13 @@
 
 
 
+## 執行期：執行 B4 job 並記錄（2026-12-23，#303）
+
+- **問題**：G5 核准後的 S2 job 停在 `AWAITING_G5`，S0／S1 停在 `PENDING`；沒有程式寫入 `snapshot_created`、`sandbox_job_*`、`snapshot_restored`／`restore_failed`、testresult、`executed_jobs` 與 `testresults`。
+- **決定**（使用者，2026-12-23）：第一版只附介面與測試用的假實作（真正的執行器為 #304）；沒有白箱來源的威脅，結果先寫入保留的叢集編號；前置檢查只略過或拒絕，不轉 `STOPPED`（#307）；會寫入的 S1 結束後重置種子。
+- **新增**：`runs/execute_job.py` 與 CLI `run execute-job`（docs/08 §2.3）；`runs/jobs.py` 的 `approved_testcase`，由 `plan_job` 與執行前的檢查共用。
+- **驗證器修正**（`E-RUN-OWNERSHIP`）：原本每一筆所有權結果都必須早於對該目標的第一個 B4 job，所以依 docs/03 §5.5 每批重驗、或 resume 後重驗的 run 一定被判錯；最近一次驗證失敗後才開始的 job 反而沒有報錯。現在改為：每個 B4 job 開始前，對其每個目標的最近一次 `ownership_check` 必須是 ok。不影響裁決，`rule_version` 不變。
+
 ## 執行期：所有權驗證與還原演練的紀錄（2026-12-23，#302）
 
 - **問題**：沒有任何執行期程式寫入 `ownership_check`、`restore_drill` 事件，也不填 `ownership_results` 與 `restore_drill_ref`；B4 執行 job 後，驗證器必報 `E-RUN-OWNERSHIP`，S2 job 另報 `E-RUN-RESTORE-DRILL`。

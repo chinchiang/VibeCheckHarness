@@ -240,12 +240,13 @@ def report_events(R: Report, c: Ctx, rid, evs: list):
 def ownership_events(R: Report, c: Ctx, w: str, rid, run: dict, evs: list):
     """v0.7 (review r10 ownership; docs/02 B0, 08 §11.9): every run.ownership_results entry is backed by the Z3
     executor's anchored ownership_check event of the same batch, which lists the target with the same method and
-    outcome. checked_at is not later than the event's receive time, and the event is received before the first B4 job
-    against that target starts. v0.7 r9 compared the results with the ROE only, so a batch no event names, dated after
-    every job, passed."""
+    outcome, and checked_at is not later than the event's receive time. Every B4 job starts after an ownership_check of
+    each of its targets, and the last one before it is ok. v0.7 r9 compared the results with the ROE only, so a batch no
+    event names, dated after every job, passed. Until #303 every result had to come before the FIRST job against its
+    target, so a run that checked its targets again for a later batch (docs/03 §5.5: every batch) or after a resume was
+    rejected, and a job started after a later check had failed was not."""
     last = anchored_seqs(evs)
     checks_ = [(i + 1, e) for i, e in enumerate(evs) if isinstance(e, dict) and e.get("event_type") == "ownership_check"]
-    first_job: dict = {}
     jobs = run.get("jobs") or {}
     resumes = [i for i, e in enumerate(evs) if isinstance(e, dict) and e.get("event_type") == "run_resume"]
     for i, e in enumerate(evs):
@@ -253,7 +254,12 @@ def ownership_events(R: Report, c: Ctx, w: str, rid, run: dict, evs: list):
             job = jobs.get((e.get("payload") or {}).get("job_id"))
             tc = c.ix.first("testcase", testcase_id=job.get("testcase_id")) if isinstance(job, dict) else None
             for tid in (tc.data if tc else {}).get("target_ids") or []:
-                first_job.setdefault(tid, e)
+                before = [r.get("ok") for k, x in checks_ if k - 1 < i for r in (x.get("payload") or {}).get("results") or []
+                          if isinstance(r, dict) and r.get("target_id") == tid]
+                R.check(bool(before) and before[-1] is True, "E-RUN-OWNERSHIP", f"{w} seq {e.get('seq')}",
+                        f"{tid}: job {(e.get('payload') or {}).get('job_id')} started at {e.get('ts')}, and "
+                        + ("the last ownership_check of the target before it failed" if before else "no ownership_check of the target precedes it")
+                        + " (B4_preflight checks every batch before its jobs, docs/03 §5.5)")
                 # r14 (internal review A7; docs/03 §5.6): a resume in the B phase re-checks ownership before the next job
                 # against each target; r10-r13 only tied the FIRST job per target to a check
                 since = max((r for r in resumes if r < i), default=None)
@@ -281,12 +287,6 @@ def ownership_events(R: Report, c: Ctx, w: str, rid, run: dict, evs: list):
         at, recv = ts(R, o.get("checked_at"), w), ts(R, ev.get("ts"), w)
         R.check(at is not None and recv is not None and at <= recv + MAX_CLOCK_SKEW, "E-RUN-OWNERSHIP", w,
                 f"{tid}: checked_at {o.get('checked_at')} is after the ownership_check event was received ({ev.get('ts')})")
-        job = first_job.get(tid)
-        if job is not None:
-            start = ts(R, job.get("ts"), w)
-            R.check(recv is not None and start is not None and recv <= start, "E-RUN-OWNERSHIP", w,
-                    f"{tid}: ownership was checked at {ev.get('ts')}, after the first B4 job against it started "
-                    f"(seq {job.get('seq')}, {job.get('ts')}); B4_preflight checks before the job")
 
 
 def run_log_state(R: Report, c: Ctx, w: str, rid, run: dict, evs: list):

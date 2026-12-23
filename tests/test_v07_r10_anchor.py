@@ -14,7 +14,7 @@ The bypasses need no key unless a test says so: they edit unsigned Z1 documents,
   W4         once a run is COMPLETED every w4-testcase has a W4 result, and every W4 sandbox_job_end names a W4 result
              (E-W4-COVERAGE, E-W4-AUDIT): a test on paper does not cover an invariant;
   ownership  every run.ownership_results entry is backed by an anchored ownership_check event of the same batch that
-             lists the target, method and outcome, received before the first B4 job against that target (E-RUN-OWNERSHIP);
+             lists the target, method and outcome, and an ok one precedes every B4 job against that target (E-RUN-OWNERSHIP);
   robust     the anchor-counter gap check does not enumerate the gap; a non-ASCII digit in an inventory reference is
              not an internal error.
 """

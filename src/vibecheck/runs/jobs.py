@@ -6,7 +6,7 @@ for it (nodes.validate_b3_artifact). An S2 job waits for its G5 (AWAITING_G5): t
 approved its testcase, and the validator reads the testcase from the job (E-G5-JOB, E-G5-G4). S0 / S1 jobs are PENDING.
 
 What B4 does with the job afterwards (snapshot, sandbox_job_start / _end, restore, executed_jobs, the testresult) is
-not here: B4 is not in the run's graph yet.
+runs.execute_job (#303): B4 is not in the run's graph yet.
 """
 
 from __future__ import annotations
@@ -34,6 +34,21 @@ def _doc(root: Path, rel: str, what: str) -> dict[str, Any]:
     return doc
 
 
+def approved_testcase(root: Path, record: dict[str, Any], testcase: str) -> dict[str, Any]:
+    """The testcase file `testcase` (a path under `root`), if it is one the run's G4 approves now and as G4 approved it;
+    otherwise ValueError. A job is planned on it, and B4 checks it again before the job runs (#303)."""
+    rid = record["run_id"]
+    tc = _doc(root, testcase, "testcase")
+    validate_record("testcase", tc)
+    tcid = tc["testcase_id"]
+    if tcid not in (record.get("approved_testcase_ids") or []):
+        raise ValueError(f"testcase {tcid} is not one the G4 of run {rid} approves now (E-RUN-JOB)")
+    if approval_hash(tc) != (record.get("artifact_hashes") or {}).get(tcid):
+        raise ValueError(f"{testcase} is not testcase {tcid} as the G4 of run {rid} approved it (artifact_hashes): it "
+                         "changed since, and is approved again before a job runs it")
+    return tc
+
+
 def plan_job(root: Path, record: dict[str, Any], *, job_id: str, testcase: str, target_id: str,
              inventory: str | None = None) -> dict[str, Any]:
     """Plan `job_id` on the testcase file `testcase` (a path under `root`) against `target_id`, in the run record, and
@@ -50,14 +65,8 @@ def plan_job(root: Path, record: dict[str, Any], *, job_id: str, testcase: str, 
     jobs = record.setdefault("jobs", {})
     if job_id in jobs:
         raise ValueError(f"job {job_id} is planned already in run {rid} (E-RUN-JOB)")
-    tc = _doc(root, testcase, "testcase")
-    validate_record("testcase", tc)
+    tc = approved_testcase(root, record, testcase)
     tcid = tc["testcase_id"]
-    if tcid not in (record.get("approved_testcase_ids") or []):
-        raise ValueError(f"testcase {tcid} is not one the G4 of run {rid} approves now (E-RUN-JOB)")
-    if approval_hash(tc) != (record.get("artifact_hashes") or {}).get(tcid):
-        raise ValueError(f"{testcase} is not testcase {tcid} as the G4 of run {rid} approved it (artifact_hashes): it "
-                         "changed since, and is approved again before a job runs it")
     if target_id not in tc["target_ids"]:
         raise ValueError(f"target {target_id} is not one of testcase {tcid}'s targets {tc['target_ids']} (E-RUN-JOB)")
     config = config_path(root, config_dir_of(record))
