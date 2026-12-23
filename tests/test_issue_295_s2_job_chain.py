@@ -80,8 +80,9 @@ def planning(run, job_id=JOB, **options):
 
 def chain_errors(run):
     """What the validator says of this run's gate records, run record and audit log, in the codes the chain was
-    reported with before #295. The threat's own review (E-TRACE-THREAT-REVIEW) is the threat file's, which B2 writes:
-    the example names the example run's G3."""
+    reported with before #295. The threat's own review (E-TRACE-THREAT-REVIEW) is left out: these runs decide the
+    threats at two G3s (verified()'s and the chain's), and a threat file holds the later one's review (#298, tested in
+    test_issue_298_g3_threat_review)."""
     return sorted((code, where, message) for code, where, message in run.own_errors() if code in CHAIN_CODES)
 
 

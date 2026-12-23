@@ -1,0 +1,40 @@
+{
+ "tests": "tests/test_issue_298_g3_threat_review.py",
+ "mutations": [
+  {
+   "name": "#298: a G3 writes no threat's review",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "        note_g3_reviews(root, items, decided_items, gate_record)\n",
+   "new": "",
+   "k": "accepts or rejects or validator_finds or yaml or anew"
+  },
+  {
+   "name": "#298: a rejected threat is reviewed ACCEPTED",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "_REVIEW = {\"accept\": \"ACCEPTED\", \"reject\": \"REJECTED\", \"over_cap\": \"REJECTED\"}",
+   "new": "_REVIEW = {\"accept\": \"ACCEPTED\", \"reject\": \"ACCEPTED\", \"over_cap\": \"REJECTED\"}",
+   "k": "rejects or validator_finds or anew"
+  },
+  {
+   "name": "#298: a threat left open is reviewed ACCEPTED",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "_REVIEW.get(row[\"decision\"], \"NEEDS_INFO\")",
+   "new": "_REVIEW.get(row[\"decision\"], \"ACCEPTED\")",
+   "k": "rejects"
+  },
+  {
+   "name": "#298: the review names no gate record",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "\"gate_record_id\": owner}}",
+   "new": "\"gate_record_id\": None}}",
+   "k": "accepts or rejects or validator_finds or yaml or anew"
+  },
+  {
+   "name": "#298: a YAML threat is written as JSON",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "        if rel.endswith(\".json\"):\n",
+   "new": "        if True:\n",
+   "k": "yaml"
+  }
+ ]
+}

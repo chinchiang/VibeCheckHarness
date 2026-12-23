@@ -401,7 +401,7 @@ python tools/validate_schemas.py --real-run    # 正式執行前：代理可達�
 | `E-TRACE-INVARIANT` | invariants.yaml 每條不變量的 `signoff`（`gate_record_id` 與狀態）必須與 G1 紀錄的決定相符；以 `carried_from` 沿用的決定，`signoff` 指向來源紀錄 | `test_bl66_pipeline` |
 | `E-TRACE-REQUIREMENT` | `source: invariant` 的 requirement 必須與 invariants.yaml 的項目完全相同；其他 requirement 的 source、ref、level 必須與 baseline 項目相符 | `test_bl66_pipeline` |
 | `E-TRACE-SEED` | seed-threats 每個種子的叢集、裁決、威脅、狀態與 CWE 桶必須互相相符；來源叢集屬於種子文件的 run | `test_v07_r9_anchor` |
-| `E-TRACE-THREAT-REVIEW` | 威脅的 `review.status` 與 `gate_record_id` 必須與決定它的 G3 紀錄相符（accept → ACCEPTED，reject／over_cap → REJECTED，其他 → NEEDS_INFO）；以 `carried_from` 沿用的決定指向來源紀錄 | `test_v07_r8_validator`、`test_v05_round6_group4` |
+| `E-TRACE-THREAT-REVIEW` | 威脅的 `review.status` 與 `gate_record_id` 必須與決定它的 G3 紀錄相符（accept → ACCEPTED，reject／over_cap → REJECTED，其他 → NEEDS_INFO）；以 `carried_from` 沿用的決定指向來源紀錄 | `test_v07_r8_validator`、`test_issue_298_g3_threat_review`、`test_v05_round6_group4` |
 | `E-XWALK-DUP` | crosswalk.yaml 的連結（from_scheme、from_id、target_scheme、target_id）不能重複 | `test_bl66_pipeline` |
 | `E-XWALK-OWASP` | crosswalk 的 `owasp_llm_default` 必須等於 toolkit；`owasp-llm@` 的版本只能是 2025 或 2026；威脅的 `owasp-llm@` 分類版本必須等於 initial run 的 `owasp_llm_version` | `test_bl66_pipeline` |
 | `E-XWALK-REVIEW` | crosswalk 與威脅的對照連結：curated 必須有 `reviewed_by`，llm-suggested 不得有 | `test_bl66_pipeline` |
