@@ -597,12 +597,13 @@ class AnchorCountersigner(Protocol):
     - **執行 B4 job**（`runs.execute_job`，#303；CLI `run execute-job --root --run --audit-log --z3-key --anchor-state --job-ledger --job-id --testcase --out`）：推進一個已登記的 job，寫入事件、testresult 與 run 紀錄。
       - 碰目標的部分是兩個介面：`Executor`（讀 build ID、執行 job）與 `TargetState`（快照、還原、checksum、重置種子）。**目前沒有真正的實作**（#304）；沒有時以結束碼 3 拒絕，什麼都不寫。沒有 `--at`：事件一律用各步驟的實際時間。
       - 順序：S2 為 `snapshot_created` → `sandbox_job_start` → 執行 → `sandbox_job_end` → `snapshot_restored`／`restore_failed`；S0／S1 沒有快照與還原。會寫入的 job 結束後重置種子；沒有證實是讀取的 GET 也算寫入，多重置一次無害。
-      - **拒絕**（結束碼 3，不碰目標、不寫入）：run 不是 `RUNNING`；`kill_switch` 為 true；job 已不在 `PENDING`／`AWAITING_G5`；另一個 job 還沒收尾；ROE 不是最後一次 G0b 驗過的那份，或以現在的金鑰登錄重驗不過，或不在有效期與時間窗內；測試案例不是 G4 現在核准的內容；所有權沒驗過、全部失敗或已超過本批；S2 沒有 `APPROVED` 的 G5、G5 之後測試案例換過、已離開 G5 決定時的時間窗、沒有還原演練或演練超過 `restore_drill_interval_days`。
-      - **本批**：S0／S1 共用一次所有權驗證，至多 `b4_batch.max_jobs` 個 job、`b4_batch.max_minutes` 分鐘；S2 自成一批，驗證之後不能有別的 job，而且資料庫目標也要通過。
+      - **拒絕**（結束碼 3，不碰目標、不寫入）：run 不是 `RUNNING`；`kill_switch` 為 true，或 run 已中止（稽核紀錄有 `kill_switch` 事件、紀錄中的狀態不是 `RUNNING`，或稽核紀錄旁有 `run abort` 寫的 `kill_switch.json`；送出 job 前再查一次，此時中止就不執行並還原目標）；測試案例是 `MANUAL` 或沒有 `artifact_sha256`；job 已不在 `PENDING`／`AWAITING_G5`；另一個 job 還沒收尾；ROE 不是最後一次 G0b 驗過的那份，或以現在的金鑰登錄重驗不過，或不在有效期與時間窗內；測試案例不是 G4 現在核准的內容；所有權沒驗過、全部失敗或已超過本批；S2 沒有 `APPROVED` 的 G5、G5 之後測試案例換過、已離開 G5 決定時的時間窗、沒有還原演練或演練超過 `restore_drill_interval_days`。
+      - **本批**：S0／S1 共用一次所有權驗證，至多 `b4_batch.max_jobs` 個 job、`b4_batch.max_minutes` 分鐘；S2 自成一批，驗證之後不能有別的 job，S2 之後的 job 也要重新驗證，而且資料庫目標也要通過。
       - **略過**（`SKIPPED`、`job_skipped` 事件、`gaps`；結束碼 4）：該 job 的目標失去所有權（`ownership_failed`）；最近一次演練失敗或快照失敗（`no_snapshot`）；版本不符或讀不到（`build_mismatch`）；種子重置曾失敗（`seed_reset_failed`）。
       - **testresult 由執行期組成**，不採信執行器的推導值：任一對照不是 `PASS` 就是 `INVALID`；`precondition_reached`、`positive_control` 由對照算出；次數、oracle 或請求數不符合測試案例的回覆，視同沒有執行完。沒有白箱來源的威脅，`cluster_ids` 是由 run 與威脅算出的保留編號（`K-` 加 12 位數字），B5 以它建立 `black_box` 叢集；在那之前驗證器對該結果報 `E-CLUSTER-ORIGIN` 與 `E-TRACE`。
-      - **先復原目標，再寫紀錄**：還原失敗重試 2 次；仍失敗時 job 為 `RESTORE_FAILED`，`restore_failed`、run 轉 `FAILED` 與 `run_end` 錨點一次寫入，指令列出 ROE 的聯絡人（結束碼 4；不會自動通知）。還原不受時間窗限制，超出時照實記錄（`E-RUN-WINDOW`）。
-      - **中斷後重做**：進度以 Z3 金鑰簽署，存在 `<out>.progress`（網域 `vibecheck/job_progress/v1`）；執行期間以 `SignedJobLedger` 持有並續租。以同一個指令重做時只補完剩下的步驟，已開始的 job 不會再執行；沒有結果的 job 標 `INTERRUPTED`，目標照樣還原。要重跑時登記新的 job（S2 需要新的 G5）。租約還沒到期時以結束碼 7 拒絕。
+      - **先復原目標，再寫紀錄**：還原失敗重試 2 次；仍失敗時 job 為 `RESTORE_FAILED`，`restore_failed`、run 轉 `FAILED` 與 `run_end` 錨點一次寫入，指令列出 ROE 的聯絡人（結束碼 4；不會自動通知）。還原失敗又寫不進紀錄時（結束碼 9），錯誤訊息同樣說明目標沒有還原並列出聯絡人。還原不受時間窗限制，超出時照實記錄（`E-RUN-WINDOW`）。
+      - **中斷後重做**：進度以 Z3 金鑰簽署，存在 `<out>.progress`（網域 `vibecheck/job_progress/v1`）；執行期間以 `SignedJobLedger` 持有並續租。以同一個指令重做時只補完剩下的步驟，已開始的 job 不會再執行；沒有結果的 job 標 `INTERRUPTED`，目標照樣還原。要重跑時登記新的 job（S2 需要新的 G5）。租約還沒到期時以結束碼 7 拒絕。每次還原嘗試、存進度與寫錨點之前都檢查租約：失去租約的程序不再還原，也不再寫入。
+      - **每個 run 一把鎖**（`runs.manifest.run_to_write`）：`run plan-job`、`execute-job`、`ownership-check`、`restore-drill`、`claim`、`unsuspend`、`expire` 與 `gate verify`／`approve` 從讀取 run 紀錄到寫回為止都持有 `<run>.lock`；拿不到時立刻以結束碼 7 拒絕，不排隊。`run abort` 不取這把鎖，不會被執行中的 job 擋住。這是檔案鎖，只在同一台主機上有效；docs/03 §5.8 的 PostgreSQL advisory lock 用在圖的執行。
       - **限制**：`INTERRUPTED` 的 S2 即使已還原，run 進入終止狀態後驗證器仍報 `E-RUN-S2`（它要求 `RESTORED` 或 `RESTORE_FAILED`，兩者都要有測試結果）。B5 填入解讀後要一併更新 `result_ref` 與 `testresults`。whoami、預算與延遲基準留給 #304；`STOPPED` 見 #307。
 - **尚未做**：`STOPPED` 的 resume（需要 ROE 的 `test_lead`；逐步指令目前不會產生 `STOPPED`）；圖的 W 與 B 階段節點（`B0_ownership_verify` 起）；`E-SEED-SIDE-EFFECT`（#236）；GateRecord 的允許工具清單欄位。
 

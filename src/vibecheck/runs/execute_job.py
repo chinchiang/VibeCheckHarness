@@ -97,6 +97,10 @@ class TargetState(Protocol):
     def reset_seeds(self) -> None: ...
 
 
+class TargetNotRestored(Exception):
+    """The snapshot could not be restored, and that could not be logged either: the target is still changed."""
+
+
 def configured_executor() -> Executor | None:
     """The executor `run execute-job` uses: none until #304."""
     return None
@@ -122,6 +126,22 @@ def stop_contacts(root: Path, record: dict[str, Any]) -> list[str]:
     """Who the ROE says to tell when the target could not be restored (stop_conditions.contacts)."""
     roe = yamlstrict.load((config_path(root, config_dir_of(record)) / "roe.yaml").read_text(encoding="utf-8"))
     return list((roe.get("stop_conditions") or {}).get("contacts") or [])
+
+
+def _aborted(writer: AuditWriter) -> str | None:
+    """How the run was stopped, or None. `run abort` writes kill_switch.json beside the log and its line in the log; the
+    run record a job works on does not have it."""
+    events = writer.events()
+    if any(e.get("event_type") == "kill_switch" for e in events):
+        return "the log has a kill_switch line"
+    if (writer.path.parent / "kill_switch.json").exists():
+        return "kill_switch.json is set"
+    status = _logged_status(events)
+    return None if status == "RUNNING" else f"the log says {status}"
+
+
+def _logged_status(events: list[dict[str, Any]]) -> str:
+    return next((e["payload"]["to"] for e in reversed(events) if e.get("event_type") == "run_status_changed"), "RUNNING")
 
 
 # ------------------------------------------------------------------ before the target is touched
@@ -185,7 +205,7 @@ def _refuse_g5(root: Path, writer: AuditWriter, record: dict[str, Any], job: dic
         raise ValueError(f"the testing window {gid} was decided in has ended ({end}): the job needs a new G5 (E-RESULT-G5)")
 
 
-def _ownership(events: list[dict[str, Any]], roe: dict[str, Any], needed: list[str], *, s2: bool, batch: dict[str, Any],
+def _ownership(events: list[dict[str, Any]], jobs: dict[str, Any], needed: list[str], *, s2: bool, batch: dict[str, Any],
                at: str) -> str | None:
     """Why the job is skipped (a target of it failed its last ownership check), or None. ValueError when the targets were
     not checked for this batch: an S2 job is a batch of its own, the others share one of b4_batch's size (docs/03 5.5)."""
@@ -201,9 +221,10 @@ def _ownership(events: list[dict[str, Any]], roe: dict[str, Any], needed: list[s
     if missing:
         raise ValueError(f"{missing}: no ownership check since the last G0b: run ownership-check first (E-RUN-OWNERSHIP)")
     first, event, _ = min((last[t] for t in needed), key=lambda seen: seen[0])
-    started = sum(1 for e in since[first:] if e.get("event_type") == "sandbox_job_start" and e.get("zone") == "Z3")
-    if s2 and started:
-        raise ValueError("a job ran since the ownership check: an S2 job is a batch of its own, check its targets again")
+    ran = [jobs[e["payload"]["job_id"]] for e in since[first:] if e.get("event_type") == "sandbox_job_start" and e.get("zone") == "Z3"]
+    started = len(ran)
+    if started and (s2 or any(j["safety_class"] == "S2" for j in ran)):
+        raise ValueError("a job ran since the ownership check, and an S2 job is a batch of its own: check the targets again")
     if started >= batch["max_jobs"] or _seconds(event["ts"], at) > 60 * batch["max_minutes"]:
         raise ValueError(f"the batch checked at {event['ts']} is over ({started} jobs; at most {batch['max_jobs']} jobs and "
                          f"{batch['max_minutes']} minutes): check the targets again")
@@ -232,6 +253,9 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
         raise ValueError(f"run {rid} is {record['status']}: a job runs while the run is RUNNING (E-RUN-STATUS)")
     if record.get("kill_switch"):
         raise ValueError(f"the kill switch of run {rid} is set: no job runs")
+    aborted = _aborted(writer)
+    if aborted is not None:
+        raise ValueError(f"run {rid} was stopped ({aborted}): no job runs")
     waiting = "AWAITING_G5" if s2 else "PENDING"
     if job["status"] != waiting:
         raise ValueError(f"job {jid} is {job['status']}, not {waiting}: a job runs once")
@@ -250,6 +274,10 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
     tc = approved_testcase(root, record, testcase)
     if tc["testcase_id"] != job["testcase_id"]:
         raise ValueError(f"{testcase} is testcase {tc['testcase_id']}, job {jid} is planned on {job['testcase_id']}")
+    if tc["tool_binding"]["kind"] == "MANUAL":
+        raise ValueError(f"testcase {tc['testcase_id']} is MANUAL: a person does it, it is never sent to B4")
+    if tc["artifact_sha256"] is None:
+        raise ValueError(f"testcase {tc['testcase_id']} has no artifact (artifact_sha256 is null): there is nothing to run")
     needed = list(tc["target_ids"])
     toolkit = yamlstrict.load((config_path(root, config_dir_of(record)) / "toolkit.yaml").read_text(encoding="utf-8"))
     windows, not_after = roe["validity"].get("windows") or [], timeutil.parse_dt(roe["validity"]["not_after"])
@@ -263,7 +291,7 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
         needed += [access["target_id"]] if access["target_id"] not in needed else []
         drill = _drill(events, access["target_id"], toolkit["restore_drill_interval_days"], at)
         skip = ("no_snapshot", drill) if drill else None
-    unowned = _ownership(events, roe, needed, s2=s2, batch=toolkit["b4_batch"], at=at)
+    unowned = _ownership(events, record["jobs"], needed, s2=s2, batch=toolkit["b4_batch"], at=at)
     if unowned:
         skip = ("ownership_failed", unowned)
     elif tc.get("seed_manifest_ref") and any(e.get("event_type") == "seed_reset_failed" for e in events):
@@ -358,6 +386,7 @@ class _Job:
         self.writer, self.record, self.job, self.out, self.key = writer, record, job, out, key
         self.countersigner, self.clock, self.persist = countersigner, clock, persist
         self.done: dict[str, Any] = {}
+        self.still_ours: Callable[[], None] = lambda: None      # raises StaleLease once another process may have the job
 
     @property
     def names(self) -> dict[str, str]:
@@ -382,6 +411,7 @@ class _Job:
         return True
 
     def save(self, **step: Any) -> None:
+        self.still_ours()
         self.done = {**self.done, **self.names, **step}
         write_text_atomic(progress_path(self.out), json.dumps(_signed(self.done, self.key), ensure_ascii=False, indent=2) + "\n")
 
@@ -402,6 +432,7 @@ class _Job:
         if snapshot and "restored" not in self.done:
             ok, detail = False, ""
             for _ in range(1 + RESTORE_RETRIES):
+                self.still_ours()                   # a late restore would undo the work of the job after this one
                 try:
                     state.restore(snapshot["ref"])
                     ok = state.checksum() == snapshot["checksum"]
@@ -415,9 +446,10 @@ class _Job:
                 and self.done.get("restored", {"ok": True})["ok"]:
             try:
                 state.reset_seeds()
-                self.save(seeds={"ok": True, "detail": "", "at": self.clock()})
+                detail = ""
             except Exception as error:  # noqa: BLE001 -- a reset that failed, whatever it raised
-                self.save(seeds={"ok": False, "detail": _text(f"{type(error).__name__}: {error}"), "at": self.clock()})
+                detail = _text(f"{type(error).__name__}: {error}") or "it failed"
+            self.save(seeds={"ok": not detail, "detail": detail, "at": self.clock()})
 
     # -- the log and the run record
 
@@ -430,6 +462,7 @@ class _Job:
                             {"job_id": self.job["job_id"], **payload}, payload_refs=refs)
 
     def _anchored(self, event: PendingEvent) -> None:
+        self.still_ours()
         note_anchor(self.record, self.writer.anchor_after(
             [event], ts=event.ts, node="B4", zone="Z1", reason=event.event_type,
             anchor_id=f"{event.event_type}-{self.job['job_id']}", countersigner=self.countersigner))
@@ -491,6 +524,7 @@ class _Job:
         # the state of the target is unknown: the run is FAILED, and ends with its run_end anchor in the same write
         event, rid, jid = self._event("restore_failed", restored["at"], {"detail": restored["detail"]}, actor=SNAPSHOT_SERVICE), \
             self.record["run_id"], self.job["job_id"]
+        self.still_ours()
         if self.record["status"] != "FAILED":
             changed = PendingEvent("run_status_changed", event.ts, RUN_CONTROLLER, "END", "Z1",
                                    f"{rid}:END:run_status_changed:restore_failed-{jid}", {"from": self.record["status"], "to": "FAILED"})
@@ -505,9 +539,10 @@ class _Job:
     def record_all(self) -> None:
         """Log what the progress holds, in order; what is in the log already is not written again."""
         own_end = f"{self.record['run_id']}:B4:restore_failed:{self.job['job_id']}"
-        if self.record["status"] in ENDED_RUN_STATES \
-                and not any(e.get("idempotency_key") == own_end for e in self.writer.events()):
-            raise AuditConflict(f"run {self.record['run_id']} ended {self.record['status']} while job {self.job['job_id']} was not "
+        events = self.writer.events()
+        status = next((s for s in (self.record["status"], _logged_status(events)) if s in ENDED_RUN_STATES), None)
+        if status and not any(e.get("idempotency_key") == own_end for e in events):
+            raise AuditConflict(f"run {self.record['run_id']} ended {status} while job {self.job['job_id']} was not "
                                 f"finished; its target was put back ({self.done.get('restored')}), and the log takes no more lines")
         if "skipped" in self.done:
             self.log_skip(*self.done["skipped"])
@@ -527,15 +562,18 @@ class _Job:
 
 @contextmanager
 def _renewed(ledger: SignedJobLedger, lease: JobLease, seconds: int) -> Iterator[None]:
-    """Keep the job's lease alive while the target is worked on; a renewal that fails lets it run out."""
+    """Keep the job's lease alive while the target is worked on. A renewal the ledger could not answer (locked, an I/O
+    error) is tried again at the next turn; only a lease that is lost ends it."""
     stop = threading.Event()
 
     def renew() -> None:
         while not stop.wait(seconds / 4):
             try:
                 ledger.renew(lease)
-            except Exception:  # noqa: BLE001 -- ledger.check() says so before anything is written
+            except StaleLease:                      # ledger.check() says so before anything is written
                 return
+            except Exception:  # noqa: BLE001 -- three more turns before the lease runs out
+                continue
 
     thread = threading.Thread(target=renew, daemon=True)
     thread.start()
@@ -563,10 +601,6 @@ def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, exec
     if it.done.get("sealed"):                       # everything was done, and the run record written before the seal
         return job
     begun = bool(it.done.keys() & {"snapshot", "started_at", "skipped"})
-    skipped = next((e for e in writer.events() if e.get("event_type") == "job_skipped" and e["payload"].get("job_id") == job_id), None)
-    if skipped is not None and not begun:           # only the run record is behind
-        it.log_skip(skipped["payload"]["reason"], skipped["payload"]["detail"], skipped["ts"])
-        return job
     ready = None
     if not begun:
         if not held and ledger.lookup(record["run_id"], job_id) is not None:
@@ -574,34 +608,41 @@ def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, exec
                              "the --out it was started with")
         at = clock()
         ready = _ready(root, writer, record, job, testcase, at, countersigner, allow_test_keys)
-        if ready.skip is not None:
-            it.log_skip(*ready.skip, at)
-            return job
         if not held:
             it.create()
-        it.save(testcase_sha256=content_hash(ready.testcase), writes=ready.writes)
     lease = ledger.claim(record["run_id"], job_id, "z3-executor", job["g5_record_id"])
-    with _renewed(ledger, lease, lease_seconds):
-        it.load()                                   # another process may have gone on until its lease ran out
-        if ready is not None and not it.done.keys() & {"snapshot", "started_at", "skipped"}:
-            try:
-                _run(it, ready, executor, state, ledger, lease)
-            except StaleLease:
-                raise
-            except Exception:                       # a step that could not be saved or logged: the target is put back first
-                ledger.check(lease)
+    it.still_ours = lambda: ledger.check(lease)
+    try:
+        with _renewed(ledger, lease, lease_seconds):
+            it.load()                               # another process may have gone on until its lease ran out
+            if ready is not None and not it.done.keys() & {"snapshot", "started_at", "skipped"}:
+                it.save(testcase_sha256=content_hash(ready.testcase), writes=ready.writes,
+                        **({"skipped": [*ready.skip, at]} if ready.skip is not None else {}))
+                if ready.skip is None:
+                    try:
+                        _run(it, ready, executor, state)
+                    except StaleLease:
+                        raise
+                    except Exception:               # a step that could not be saved or logged: the target is put back first
+                        it.put_back(state)
+                        raise
+            if "skipped" not in it.done:
                 it.put_back(state)
-                raise
-        ledger.check(lease)
-        if "skipped" not in it.done:
-            it.put_back(state)
-        it.record_all()
-        it.save(sealed=True)
-        ledger.complete(lease, content_hash(it.done))
+            it.record_all()
+            it.save(sealed=True)
+    except StaleLease:
+        raise
+    except Exception as error:
+        restored = it.done.get("restored")
+        if restored is not None and not restored["ok"]:
+            raise TargetNotRestored(f"{error}; and the target was NOT restored to {it.done['snapshot']['ref']}: {restored['detail']}; "
+                                    "run the command again to record it") from error
+        raise
+    ledger.complete(lease, content_hash(it.done))   # after the last renewal: two rows at once would be signed as one
     return job
 
 
-def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState, ledger: SignedJobLedger, lease: JobLease) -> None:
+def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState) -> None:
     """The job itself: its build, its snapshot, the start in the log, the executor's answer."""
     try:
         build = _build_id(executor, ready.targets, it.record["repo_commit"])
@@ -618,6 +659,10 @@ def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState, ledger
             return
         it.save(snapshot={"ref": ref, "checksum": checksum, "at": it.clock()})
         it.log_snapshot()
+    aborted = _aborted(it.writer)                   # it may have been aborted since the checks
+    if aborted is not None:
+        it.save(failed=f"the run was stopped before the job started ({aborted})")
+        return
     now = it.clock()
     if _seconds(now, ready.deadline) <= 0:
         it.save(failed=f"the testing window ended at {ready.deadline}, before the job started")
@@ -631,5 +676,4 @@ def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState, ledger
         step: dict[str, Any] = {"result": result, "ended_at": it.clock()}
     except Exception as error:  # noqa: BLE001 -- the job did not finish, whatever was raised; the target is put back
         step = {"failed": _text(f"{type(error).__name__}: {error}")}
-    ledger.check(lease)                             # a worker whose lease ran out writes no result (docs/03 section 5.8)
-    it.save(**step)
+    it.save(**step)                                 # refused to a worker whose lease ran out (docs/03 section 5.8)

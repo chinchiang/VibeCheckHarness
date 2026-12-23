@@ -10,13 +10,15 @@ before it is written.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-
 from ..aggregator.rules import RULE_VERSION
-from ..audit import AnchorCountersigner, AuditWriter, PendingEvent
-from ..keys import yamlstrict
+from ..audit import AnchorCountersigner, AuditConflict, AuditUnavailable, AuditWriter, PendingEvent
+from ..audit.writer import _try_lock, _unlock
+from ..keys import jsonstrict, yamlstrict
 from ..keys.canonical import content_hash
 from ..keys.registry import test_only_private_name
 from ..models import validate_record
@@ -172,3 +174,29 @@ def write_run(path: Path, record: dict[str, Any]) -> None:
     written, whichever node produced it."""
     validate_record("run", record)
     write_text_atomic(path, json.dumps(record, ensure_ascii=False, indent=2) + "\n")
+
+
+class RunBusy(AuditConflict):
+    """Another command holds the run record: nothing was read or written."""
+
+
+@contextmanager
+def run_to_write(path: Path) -> Iterator[dict[str, Any]]:
+    """The run record at `path`, held until the command has written it back (docs/03 section 5.8: one lock per run). A
+    command that reads the record and writes it later would otherwise write over what another command wrote between.
+    RunBusy at once when another command holds it; `run abort` never takes it. The lock works on one host only."""
+    if not path.is_file():
+        raise FileNotFoundError(f"{path}: no such run record")
+    try:
+        handle = path.with_name(path.name + ".lock").open("a+b")
+    except OSError as error:
+        raise AuditUnavailable(f"{path}: cannot open its lock file: {error}") from error
+    with handle:
+        try:
+            _try_lock(handle)
+        except OSError as error:
+            raise RunBusy(f"{path}: another command is working on this run: run this one again when it has finished") from error
+        try:
+            yield dict(jsonstrict.loads(path.read_text(encoding="utf-8")))
+        finally:
+            _unlock(handle)

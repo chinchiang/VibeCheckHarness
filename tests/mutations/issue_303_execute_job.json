@@ -95,8 +95,8 @@
   {
    "name": "#303: an S2 job shares a batch",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    if s2 and started:",
-   "new": "    if False:",
+   "old": "if started and (s2 or any(j[\"safety_class\"] == \"S2\" for j in ran)):",
+   "new": "if started and any(j[\"safety_class\"] == \"S2\" for j in ran):",
    "k": "batch"
   },
   {
@@ -256,8 +256,8 @@
   {
    "name": "#303: a log line that fails leaves the target",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "                ledger.check(lease)\n                it.put_back(state)\n                raise",
-   "new": "                raise",
+   "old": "                        it.put_back(state)\n                        raise",
+   "new": "                        raise",
    "k": "cannot_be_written"
   },
   {
@@ -319,8 +319,8 @@
   {
    "name": "#303: a lost lease writes a result",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    ledger.check(lease)                             # a worker",
-   "new": "    # a worker",
+   "old": "        self.still_ours()\n        self.done = ",
+   "new": "        self.done = ",
    "k": "lease_ran_out"
   },
   {
@@ -333,15 +333,15 @@
   {
    "name": "#303: the job is not completed in the ledger",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "        ledger.complete(lease, content_hash(it.done))\n",
-   "new": "",
+   "old": "    ledger.complete(lease, content_hash(it.done))   # after",
+   "new": "    # after",
    "k": "lease_is_renewed"
   },
   {
    "name": "#303: lines after the run ended",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "if self.record[\"status\"] in ENDED_RUN_STATES \\\n",
-   "new": "if False \\\n",
+   "old": "        if status and not any(",
+   "new": "        if False and not any(",
    "k": "ended_meanwhile"
   },
   {
@@ -350,13 +350,6 @@
    "old": "    if _seconds(now, ready.deadline) <= 0:",
    "new": "    if False:",
    "k": "after_its_window"
-  },
-  {
-   "name": "#303: a skip in the log is decided again",
-   "file": "src/vibecheck/runs/execute_job.py",
-   "old": "if skipped is not None and not begun:",
-   "new": "if False:",
-   "k": "empty_progress"
   },
   {
    "name": "#303: the reserved cluster is one for all runs",
@@ -408,18 +401,151 @@
    "k": "validator_judges"
   },
   {
-   "name": "#303: a skip next to an empty progress file is decided again",
-   "file": "src/vibecheck/runs/execute_job.py",
-   "old": "if skipped is not None and not begun:",
-   "new": "if skipped is not None and not held:",
-   "k": "empty_progress"
-  },
-  {
    "name": "#303: a finished job is recorded again",
    "file": "src/vibecheck/runs/execute_job.py",
    "old": "if it.done.get(\"sealed\"):",
    "new": "if False:",
    "k": "of_a_finished_job"
+  },
+  {
+   "name": "#303: a job after an S2 job shares its batch",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if started and (s2 or any(j[\"safety_class\"] == \"S2\" for j in ran)):",
+   "new": "if started and s2:",
+   "k": "after_an_s2_job"
+  },
+  {
+   "name": "#303: the log's kill_switch line does not stop a job",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if any(e.get(\"event_type\") == \"kill_switch\" for e in events):",
+   "new": "    if False:",
+   "k": "aborted_run"
+  },
+  {
+   "name": "#303: kill_switch.json does not stop a job",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if (writer.path.parent / \"kill_switch.json\").exists():",
+   "new": "    if False:",
+   "k": "aborted_run"
+  },
+  {
+   "name": "#303: the log's status does not stop a job",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "return None if status == \"RUNNING\" else",
+   "new": "return None if True else",
+   "k": "aborted_run"
+  },
+  {
+   "name": "#303: an abort after the checks is not seen",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    aborted = _aborted(it.writer)                   # it",
+   "new": "    aborted = None  # it",
+   "k": "aborted_after"
+  },
+  {
+   "name": "#303: lines after a run the log ended",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "for s in (self.record[\"status\"], _logged_status(events))",
+   "new": "for s in (self.record[\"status\"],)",
+   "k": "aborted_after"
+  },
+  {
+   "name": "#303: a skip is decided again when it was not logged",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "**({\"skipped\": [*ready.skip, at]} if ready.skip is not None else {}))",
+   "new": "**({\"skipped\": [*ready.skip, clock()]} if False else {}))",
+   "k": "could_not_be_logged"
+  },
+  {
+   "name": "#303: a MANUAL testcase is sent",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if tc[\"tool_binding\"][\"kind\"] == \"MANUAL\":",
+   "new": "if False:",
+   "k": "nothing_can_run"
+  },
+  {
+   "name": "#303: a testcase without an artifact is sent",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if tc[\"artifact_sha256\"] is None:",
+   "new": "if False:",
+   "k": "nothing_can_run"
+  },
+  {
+   "name": "#303: the progress is saved before the lease is claimed",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    lease = ledger.claim(record[\"run_id\"], job_id, \"z3-executor\", job[\"g5_record_id\"])\n",
+   "new": "    if ready is not None:\n        it.save(testcase_sha256=\"x\", writes=ready.writes)\n    lease = ledger.claim(record[\"run_id\"], job_id, \"z3-executor\", job[\"g5_record_id\"])\n",
+   "k": "progress_of_the_first"
+  },
+  {
+   "name": "#303: the job is completed while its lease is renewed",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            it.save(sealed=True)\n",
+   "new": "            it.save(sealed=True)\n            ledger.complete(lease, content_hash(it.done))\n            return job\n",
+   "k": "last_renewal"
+  },
+  {
+   "name": "#303: a late restore",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "                self.still_ours()                   # a late",
+   "new": "                # a late",
+   "k": "restore_again"
+  },
+  {
+   "name": "#303: a late line in the log",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    def _anchored(self, event: PendingEvent) -> None:\n        self.still_ours()\n",
+   "new": "    def _anchored(self, event: PendingEvent) -> None:\n",
+   "k": "logs_nothing_more"
+  },
+  {
+   "name": "#303: a late end of the run",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        self.still_ours()\n        if self.record[\"status\"] != \"FAILED\":",
+   "new": "        if self.record[\"status\"] != \"FAILED\":",
+   "k": "logs_nothing_more"
+  },
+  {
+   "name": "#303: a failed restore that cannot be logged is not told",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if restored is not None and not restored[\"ok\"]:",
+   "new": "if False:",
+   "k": "told_when or names_the_contacts"
+  },
+  {
+   "name": "#303: the command does not name the contacts",
+   "file": "src/vibecheck/__main__.py",
+   "old": "; tell the ROE's contacts now: {jobs_run.stop_contacts(args.root, record)}\"",
+   "new": "\"",
+   "k": "names_the_contacts"
+  },
+  {
+   "name": "#303: one ledger error ends the renewal",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            except Exception:  # noqa: BLE001 -- three more turns before the lease runs out\n                continue",
+   "new": "            except Exception:  # noqa: BLE001 -- three more turns before the lease runs out\n                return",
+   "k": "answer_once"
+  },
+  {
+   "name": "#303: the run record is not held",
+   "file": "src/vibecheck/runs/manifest.py",
+   "old": "            _try_lock(handle)\n",
+   "new": "            pass\n",
+   "k": "another_one_holds"
+  },
+  {
+   "name": "#303: the run record is let go before the command ends",
+   "file": "src/vibecheck/__main__.py",
+   "old": "    with contextlib.ExitStack() as held:            # the run record a command writes is held until the command ends\n        return _dispatch(args, parser, held)",
+   "new": "    held = contextlib.ExitStack()\n    held.__exit__(None, None, None)\n    held.enter_context = lambda cm: (cm.__enter__(), cm.__exit__(None, None, None))[0]  # type: ignore[method-assign]\n    return _dispatch(args, parser, held)",
+   "k": "is_held_while"
+  },
+  {
+   "name": "#303: a run record that is not there is made",
+   "file": "src/vibecheck/runs/manifest.py",
+   "old": "    if not path.is_file():",
+   "new": "    if False:",
+   "k": "not_made"
   }
  ]
 }

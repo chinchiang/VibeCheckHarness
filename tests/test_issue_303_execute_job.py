@@ -10,6 +10,8 @@ the example bundle, as in the tests of the two checks a job needs (#302).
 import json
 import shutil
 import sqlite3
+import threading
+import time
 from contextlib import closing
 from datetime import datetime, timedelta
 
@@ -22,14 +24,14 @@ from test_issue_302_target_checks import API, DB, Verifier, done, drill, events,
 from test_roe_gate_approver_check import ERIN, FRANK, HEIDI, decide, g4, verified
 
 from vibecheck import __main__ as cli
-from vibecheck.audit import AuditConflict, Z3Unavailable
+from vibecheck.audit import AuditConflict, AuditUnavailable, Z3Unavailable
 from vibecheck.executor import SignedJobLedger, StaleLease
 from vibecheck.keys import crypto
 from vibecheck.keys.canonical import content_hash, result_pin_hash
 from vibecheck.runs import execute_job as ex
 from vibecheck.runs import target_checks as checks
 from vibecheck.runs.artifacts import ArtifactBlocked
-from vibecheck.runs.manifest import write_run
+from vibecheck.runs.manifest import run_to_write, write_run
 
 Z3 = crypto.load_private_pem(Z3_KEY)
 S1_CASE = EXAMPLES + "testcase.idor.example.json"
@@ -41,7 +43,7 @@ LOG = "sha256:" + "ab" * 32
 UNTIL_B5 = {"E-CLUSTER-ORIGIN", "E-TRACE", "E-SCHEMA-NO-EXAMPLE"}
 # said of these test runs before any job is run: the inventory is pinned without W0, and erin's claim (s2chain, verified)
 SHORTCUTS = {("E-AUDIT-ARTIFACT", "inventory.example.json"), ("E-RUN-CLAIM", "example.jsonl")}
-REFUSED = (ValueError, ArtifactBlocked, AuditConflict, Z3Unavailable, StaleLease, OSError)
+REFUSED = (ValueError, ArtifactBlocked, AuditConflict, Z3Unavailable, AuditUnavailable, StaleLease, OSError, ex.TargetNotRestored)
 
 
 class Died(BaseException):
@@ -379,6 +381,69 @@ def test_a_drill_is_at_most_as_old_as_the_toolkit_says():
             ex._drill(drills, db, days, JOB_AT)
 
 
+def abort_line(run):
+    run.writer.append("kill_switch", ts=t(MON, "21:35:00"), actor=ex.RUN_CONTROLLER, node="abort_handler", zone="Z1",
+                      idempotency_key=f"{RUN_ID}:abort_handler:kill_switch:aborted", payload={"reason": "stop", "signer": "heidi"})
+
+
+def abort_status(run):
+    run.writer.append("run_status_changed", ts=t(MON, "21:35:00"), actor=ex.RUN_CONTROLLER, node="END", zone="Z1",
+                      idempotency_key=f"{RUN_ID}:END:run_status_changed:1", payload={"from": "RUNNING", "to": "ABORTED"})
+
+
+def abort_file(run):
+    (run.log.parent / "kill_switch.json").write_text(json.dumps({"reason": "stop", "signer": "heidi"}), encoding="utf-8")
+
+
+@pytest.mark.parametrize("abort, says", [(abort_line, "a kill_switch line"), (abort_status, "ABORTED"), (abort_file, "kill_switch.json")])
+def test_an_aborted_run_runs_no_job(tmp_path, abort, says):
+    """`run abort` writes its line and kill_switch.json; the run record still says RUNNING and kill_switch false."""
+    run, target = s2_ready(tmp_path), Target()
+    abort(run)
+    before = state(run)
+    refusal = execute(run, target)
+    assert says in str(refusal) and "no job runs" in str(refusal) and target.calls == [] and state(run) == before
+
+
+@pytest.mark.parametrize("abort, recorded", [(abort_file, True), (abort_status, False)])
+def test_a_run_aborted_after_the_checks_does_not_start_the_job(tmp_path, abort, recorded):
+    run, target = s2_ready(tmp_path), Target()
+    snapshot = target.snapshot
+    target.snapshot = lambda: (abort(run), snapshot())[1]
+    said = execute(run, target)
+    assert "run" not in target.calls and "restore" in target.calls and events(run, "sandbox_job_start") == []
+    if recorded:
+        assert (said["status"], said["restore_verified"]) == ("INTERRUPTED", True)
+    else:
+        assert isinstance(said, AuditConflict) and "ended ABORTED" in str(said) and events(run, "snapshot_restored") == []
+
+
+@pytest.mark.parametrize("change, says", [
+    (lambda tc: tc["tool_binding"].update(kind="MANUAL"), "MANUAL"), (lambda tc: tc.update(artifact_sha256=None), "no artifact"),
+])
+def test_a_testcase_nothing_can_run_is_not_sent(tmp_path, monkeypatch, change, says):
+    run, target, real = s2_ready(tmp_path), Target(), ex.approved_testcase
+
+    def approved(*args):
+        tc = json.loads(json.dumps(real(*args)))
+        change(tc)
+        return tc
+
+    monkeypatch.setattr(ex, "approved_testcase", approved)
+    before = state(run)
+    assert says in str(execute(run, target)) and target.calls == [] and state(run) == before
+
+
+def test_a_job_after_an_s2_job_needs_its_own_ownership_check(tmp_path, monkeypatch):
+    run = low_ready(tmp_path, monkeypatch, (S0_CASE, S0_JOB), (TESTCASE, JOB))
+    done(drill(run, at=t(MON, "21:25:00")))
+    assert not isinstance(decide(run, "G5", HEIDI, FRANK, at=G5_AT), ValueError)
+    done(execute(run, Target()))
+    target = Target()
+    assert "a batch of its own" in str(execute(run, target, S0_JOB, testcase=S0_CASE, clock=Clock(t(MON, "21:45:00"))))
+    assert target.calls == []
+
+
 # ------------------------------------------------------------------ skipped: recorded, with its gap
 
 def unowned(run):
@@ -415,22 +480,27 @@ def test_a_job_that_cannot_run_is_skipped_with_its_gap(tmp_path, change, target,
     assert events(run, "job_skipped")[0]["payload"]["reason"] == reason and events(run, "sandbox_job_start") == []
     assert (reason, "TC-027-01") in {(g["kind"], g["ref"]) for g in run.record["gaps"]} and problems(run) == []
     before = run.log.read_bytes()
-    if not calls:                                   # logged before any step: the process may end before the run record is written
-        run.record["jobs"][JOB].update(status="AWAITING_G5", skip_reason=None)
     again = Target()
     assert done(execute(run, again, clock=Clock(t(MON, "21:50:00"))))["skip_reason"] == reason
     assert again.calls == [] and run.log.read_bytes() == before
 
 
-def test_a_skip_in_the_log_stands_next_to_an_empty_progress_file(tmp_path):
-    """The process ended right after it had made the progress file, and the next one between the log and the run record."""
+def test_a_skip_that_could_not_be_logged_is_logged_with_the_same_request(tmp_path):
+    """Z3 signed the anchor and the log could not be written: the request is in flight, and only the same one, with the same
+    time, can follow it. The targets pass their next check by then; the skip stands."""
     run, target = s2_ready(tmp_path), Target()
-    ex.progress_path(out_of(run, JOB)).touch()
     unowned(run)
-    assert done(execute(run, target))["skip_reason"] == "ownership_failed"
-    run.record["jobs"][JOB].update(status="AWAITING_G5", skip_reason=None)
-    done(own(run, batch="own-3", at=t(MON, "21:45:00")))
-    assert done(execute(run, target, clock=Clock(t(MON, "21:50:00"))))["status"] == "SKIPPED" and target.calls == []
+
+    def full(events):
+        del run.writer._write_all
+        raise AuditUnavailable("the disk is full")
+
+    run.writer._write_all = full
+    assert isinstance(execute(run, target), AuditUnavailable) and run.writer.in_flight() is not None
+    expire(run)
+    job = execute(run, target, clock=Clock(t(MON, "21:50:00")))
+    assert not isinstance(job, REFUSED), job
+    assert (job["skip_reason"], run.writer.in_flight(), target.calls) == ("ownership_failed", None, []) and problems(run) == []
 
 
 # ------------------------------------------------------------------ what goes wrong while it runs
@@ -586,8 +656,98 @@ def test_a_worker_whose_lease_ran_out_writes_no_result(tmp_path):
     assert (job["status"], target.row, target.calls.count("run")) == ("INTERRUPTED", "seed", 1)
 
 
+def test_a_worker_whose_lease_ran_out_does_not_restore_again(tmp_path):
+    """The next restore would undo the work of the process that has the job now."""
+    run, target = s2_ready(tmp_path), Target()
+
+    def restore(ref):
+        target.calls.append("restore")
+        expire(run)
+        raise OSError("slow")
+
+    target.restore = restore
+    assert isinstance(execute(run, target), StaleLease) and target.calls.count("restore") == 1
+
+
+@pytest.mark.parametrize("fails", [0, 3])
+def test_a_worker_whose_lease_ran_out_logs_nothing_more(tmp_path, fails):
+    run, real = s2_ready(tmp_path), None
+    real = run.writer.anchor_after
+
+    def anchor_after(events_, **options):
+        line = real(events_, **options)
+        if events_[0].event_type == "sandbox_job_end":
+            expire(run)
+        return line
+
+    run.writer.anchor_after = anchor_after
+    assert isinstance(execute(run, Target(fail={"restore": fails})), StaleLease)
+    assert run.writer.events()[-2]["event_type"] == "sandbox_job_end" and run.record["status"] == "RUNNING"
+
+
+def test_a_second_process_leaves_the_progress_of_the_first_alone(tmp_path, monkeypatch):
+    run, target, real = s2_ready(tmp_path), Target(), ex._ready
+    progress = ex.progress_path(out_of(run, JOB))
+    progress.touch()
+
+    def ready(*args):                               # the first process gets on while the second is still checking
+        got = real(*args)
+        ledger_of(run).claim(run.record["run_id"], JOB, "z3-executor", None)
+        progress.write_text("the first one's snapshot", encoding="utf-8")
+        return got
+
+    monkeypatch.setattr(ex, "_ready", ready)
+    assert isinstance(execute(run, target), StaleLease) and progress.read_text(encoding="utf-8") == "the first one's snapshot"
+
+
+def test_a_job_is_completed_after_its_last_renewal(tmp_path):
+    """The ledger adds a row and signs the latest one in two steps: two threads at once would sign one row twice."""
+    run, before, seen = s2_ready(tmp_path), set(threading.enumerate()), []
+    ledger = ledger_of(run)
+    real = ledger.complete
+    ledger.complete = lambda *args: (seen.append(set(threading.enumerate()) - before), real(*args))[1]
+    done(execute(run, Target(), ledger=ledger))
+    assert seen == [set()] and ledger.verify_all() > 0
+
+
+def test_a_ledger_that_does_not_answer_once_does_not_end_the_renewal(tmp_path):
+    run, renewed = s2_ready(tmp_path), []
+    ledger = ledger_of(run)
+    real = ledger.renew
+
+    def renew(lease):
+        renewed.append(lease)
+        if len(renewed) == 1:
+            raise sqlite3.OperationalError("database is locked")
+        return real(lease)
+
+    def wait():
+        until = time.monotonic() + 10
+        while len(renewed) < 3 and time.monotonic() < until:
+            time.sleep(0.05)
+
+    ledger.renew = renew
+    done(execute(run, Target(in_run=wait), ledger=ledger, lease_seconds=1))
+    assert len(renewed) >= 3
+
+
+def test_a_restore_that_failed_is_told_when_it_cannot_be_logged(tmp_path):
+    run, target = s2_ready(tmp_path), Target(fail={"restore": 3})
+    real = run.writer.anchor_after
+
+    def down(*args, **options):
+        raise Z3Unavailable("no answer")
+
+    run.writer.anchor_after = down
+    refusal = execute(run, target)
+    assert "no answer" in str(refusal) and "NOT restored to snap-1" in str(refusal) and run.record["status"] == "RUNNING"
+    run.writer.anchor_after = real
+    expire(run)
+    assert done(execute(run, target, clock=Clock(t(MON, "21:50:00"))))["snapshot_ref"] == "snap-1"
+    assert run.record["status"] == "FAILED" and len(events(run, "restore_failed")) == 1
+
+
 def test_the_lease_is_renewed_while_the_job_runs(tmp_path):
-    import time
     run = s2_ready(tmp_path)
 
     def rows():
@@ -683,3 +843,78 @@ def test_the_command_writes_the_run_record(tmp_path, monkeypatch, capsys, target
     before = path.read_bytes(), run.log.read_bytes()
     if code == 0:
         assert cli.main(args) == 0 and (path.read_bytes(), run.log.read_bytes()) == before
+
+
+def test_the_command_names_the_contacts_when_a_failed_restore_cannot_be_logged(tmp_path, monkeypatch, capsys):
+    run, target = s2_ready(tmp_path), Target(fail={"restore": 3})
+    path, args = command(run)
+    clock = Clock()
+    monkeypatch.setattr(ex, "configured_executor", lambda: target)
+    monkeypatch.setattr(ex, "configured_target_state", lambda: target)
+    real = ex.execute_job
+
+    def execute_job(root, writer, record, **options):
+        writer.anchor_after = lambda *a, **o: (_ for _ in ()).throw(Z3Unavailable("no answer"))
+        return real(root, writer, record, **{**options, "clock": clock})
+
+    monkeypatch.setattr(ex, "execute_job", execute_job)
+    assert cli.main(args) == 9
+    said = capsys.readouterr().err
+    assert "NOT restored" in said and "oncall-staging@example.com" in said
+
+
+def writers(run, path):
+    """Every command that writes a run record there is already."""
+    z3_args = ["--z3-key", str(Z3_KEY), "--anchor-state", str(z3(run.root)._path)]
+    common = ["--root", str(run.root), "--run", str(path)]
+    logged = [*common, "--audit-log", str(run.log), *z3_args]
+    out = ["--out", str(run.root / "x.json")]
+    return {
+        "plan-job": ["run", "plan-job", *common, "--job-id", "job-x", "--testcase", S0_CASE, "--target", API,
+                     "--inventory", EXAMPLES + "inventory.example.json"],
+        "execute-job": command(run)[1],
+        "ownership-check": ["run", "ownership-check", *logged, "--batch-id", "own-x", *out],
+        "restore-drill": ["run", "restore-drill", *logged, "--drill-id", "drill-x", *out],
+        "claim": ["run", "claim", "--run", str(path), "--audit-log", str(run.log), *z3_args, "--claimant", f"erin:security_reviewer:{Z3_KEY}"],
+        "unsuspend": ["run", "unsuspend", *logged, "--signer", f"erin:{Z3_KEY}"],
+        "expire": ["run", "expire", *logged],
+        "gate approve": ["gate", "approve", *logged, "--gate", "G4", "--item", S0_CASE, "--gate-record-id", "GR-x", *out,
+                         "--approver", f"heidi:test_lead:{Z3_KEY}"],
+        "gate verify": ["gate", "verify", *logged, "--gate", "G0b", "--gate-record-id", "GR-x", *out],
+    }
+
+
+@pytest.mark.parametrize("name", ["plan-job", "execute-job", "ownership-check", "restore-drill", "claim", "unsuspend", "expire",
+                                  "gate approve", "gate verify"])
+def test_no_command_writes_a_run_record_another_one_holds(tmp_path, monkeypatch, capsys, name):
+    """docs/03 section 5.8: a job writes its run record after each step, over what another command wrote meanwhile."""
+    run, target = s2_ready(tmp_path), Target()
+    path, _ = command(run)
+    args = writers(run, path)[name]
+    for module, configured in ((ex, "configured_executor"), (ex, "configured_target_state"), (checks, "configured_verifier"),
+                               (checks, "configured_drill_driver")):
+        monkeypatch.setattr(module, configured, lambda: target)
+    before = path.read_bytes(), run.log.read_bytes()
+    with run_to_write(path):
+        assert cli.main(args) == 7
+    assert "another command is working on this run" in capsys.readouterr().err
+    assert (path.read_bytes(), run.log.read_bytes()) == before and target.calls == []
+
+
+def test_the_run_record_is_held_while_a_job_runs(tmp_path, monkeypatch, capsys):
+    run, codes = s2_ready(tmp_path), []
+    path, args = command(run)
+    target = Target(in_run=lambda: codes.append(cli.main(writers(run, path)["plan-job"])))
+    clock, real = Clock(), ex.execute_job
+    monkeypatch.setattr(ex, "configured_executor", lambda: target)
+    monkeypatch.setattr(ex, "configured_target_state", lambda: target)
+    monkeypatch.setattr(ex, "execute_job", lambda *a, **o: real(*a, **{**o, "clock": clock}))
+    assert (cli.main(args), codes) == (0, [7]), capsys.readouterr().err
+    with run_to_write(path) as record:
+        assert record["jobs"][JOB]["status"] == "RESTORED"
+
+
+def test_a_run_record_that_is_not_there_is_not_made(tmp_path):
+    with pytest.raises(FileNotFoundError), run_to_write(tmp_path / "run.json"):
+        pass
+    assert list(tmp_path.iterdir()) == []
