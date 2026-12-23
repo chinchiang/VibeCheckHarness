@@ -1277,7 +1277,7 @@ $VIBECHECK_AUDIT_ROOT/<engagement_id>/
 | U-10 | Calibration 語料的標註人力（兩位標註者＋仲裁者）與預算（05 §5.1） | 使用者 | M2 的出口準則 M2-X1 無法完成 | M2 |
 | U-11 | **已決定（2026-09-25，使用者）**：`claude_haiku`（Claude Haiku 4.5，最早 2026-10-15 退役 [V][E:providers-49]）換成 `claude_opus_48`（`claude-opus-4-8`，legacy 但仍為 Active，最早 2027-05-28 退役，1M context，每百萬 token $5／$25 [V][單源][E:providers-52]）；reporter、Lane A 與 `claude_sonnet` 的 fallback 改用它 | `toolkit_maintainer`＋使用者 | 單價是 Haiku 4.5 的 5 倍，reporter 與 Lane A 的成本上升 [V][單源][E:providers-52]；替代模型仍要先完成 05 §5.8 的最小重跑；Opus 4.8 已是 legacy，2027-05-28 前要再選後繼版本 | M2 |
 | U-12 | **已決定（2026-09-25，使用者）**：`gpt_flagship` 綁 GPT-6 Sol（`openai/gpt-6-sol` [V][E:providers-46]；1,050,000 context [V][E:providers-46]）；走 Responses API，因為 Chat Completions 只有 `reasoning_effort=none` 時才能 function calling [P][E:providers-47] | 使用者 | OpenAI 模型頁目前沒有列退役日；C 級使用前仍需確認 GPT-6 的 ZDR 資格 [V][E:providers-48]；M2 的 manual 線仍要驗證 structured outputs 與工具呼叫 | M2 |
-| U-13 | M4 黑箱工具使用的 HTTP 攔截式 proxy 實作（ZAP、Playwright 等工具要經 Scope Proxy） | `toolkit_maintainer`，依 §11.7 的原型報告 | M1 的 Scope Proxy 只服務 Executor 自己的 HTTP 用戶端（httpx 0.28.1，BSD-3-Clause [V][E:orchestration-57]；DNS 使用 dnspython 2.8.0，ISC [V][E:orchestration-58]）；MVP-1 的 `playwright:api` 只在 §11.7 原型關卡第一段（SP-01–SP-08）通過後啟用，其他工具與 TLS 終結等第二段 | M4 |
+| U-13 | M4 黑箱工具使用的 HTTP 攔截式 proxy 實作（ZAP、Playwright 等工具要經 Scope Proxy） | **已選定 mitmproxy（2026-12-23，使用者）**，尚未結案：依 §11.7 的原型報告（第一段：[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)，SP-08 的容器部分與第二段未執行） | M1 的 Scope Proxy 只服務 Executor 自己的 HTTP 用戶端（httpx 0.28.1，BSD-3-Clause [V][E:orchestration-57]；DNS 使用 dnspython 2.8.0，ISC [V][E:orchestration-58]）；MVP-1 的 `playwright:api` 只在 §11.7 原型關卡第一段（SP-01–SP-08）通過後啟用，其他工具與 TLS 終結等第二段 | M4 |
 | U-14 | 鎖檔工具（pip 的 hash 檢查模式、或其他工具） | `toolkit_maintainer` | 以 pip 的 hash 檢查模式實作；它的行為以 T-01 的驗收測試證明，不另外引用文件 | M1 |
 | U-15 | `high_precision_min` 的值：掃描器規則要多準，才能單獨當強工具佐證（[05 §5.10](05-bias-calibration.md#510-掃描器規則的高精準名單high_precision_rules)、§11.2） | `toolkit_maintainer`＋校準負責人 | 0.90。校準前名單是空的，所以暫時不影響任何裁決 | M2 |
 | U-16 | 具名的 PII 偵測器：Presidio（presidio-analyzer 2.2.364 在 PyPI 標 MIT [V][E:whitebox-57]；相依的語言模型另有授權，未查證）或其他 | `toolkit_maintainer`、`legal_reviewer` | 工具包自己的規則式偵測器：email、電話、信用卡號（Luhn）、常見身分證號格式（檢查碼）（§11.17） | M4 |
@@ -1805,15 +1805,21 @@ class SeedService(Protocol):
 - 被擋下的請求照 [03 §7.3](03-system-architecture.md#73-限速與停止條件) 計數。觸發停止條件時，外部視角退回「只用 schema」，並列為缺口（[02 B1](02-methodology.md#b1-系統建模兩個獨立視角)）。
 - 預設值放在 `toolkit.yaml` 的 `b1_crawl`：schema 只允許 GET／HEAD／OPTIONS、`submit_forms: false`、`same_origin_only: true`、每個目標最多 200 個請求、深度最多 5；`skip_keywords` 必須包含上表的基本清單，可以再加不能刪（`E-TOOLKIT-B1`）。
 
-**攔截式 proxy 的選型**仍未決定（§10 U-13）。mitmproxy 12.2.3 的 PyPI classifier 為 MIT [V][E:blackbox-67]，是候選之一，**尚未選定**。不論選哪一個，本節的規則都由工具包自己的程式碼強制，並以 §8.2 的 N-17、N-18、N-32、N-33 驗證。
+**攔截式 proxy 的選型**（§10 U-13）：使用者於 2026-12-23 選定 mitmproxy（MIT [V][E:blackbox-67]），從 MVP-1 起使用；**尚未結案**，相容範圍以通過的案例為準，見[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)。它以獨立行程執行，相依套件另以 hash 鎖檔釘住，不進 `requirements.lock`。addon 必須檢查 `flow.error`，並記錄 mitmproxy 自己拒絕的請求。不論選哪一個，本節的規則都由工具包自己的程式碼強制，並以 §8.2 的 N-17、N-18、N-32、N-33 驗證。
 
 **`JobAllowlist` 的擴充欄位**（§2.3）：`protocols`、`job_token_id`、`fencing_token`、`edge_ip_ranges`（取自 ROE `targets[].edge_ip_ranges`）。
 
-**選型前的原型關卡**[H]：以本地拋棄式目標與「越界接收器」驗證候選代理；**本輪不選定產品，也不宣稱原型已通過，下表沒有任何一個案例執行過**。「要回答的問題」欄寫的都是待驗證的事，通過條件只引用本節上文已有的規則，不對任何代理或工具的行為做新的斷言。
+**選型前的原型關卡**[H]：以本地拋棄式目標與「越界接收器」驗證候選代理；**已選定 mitmproxy（使用者，2026-12-23），但第一段尚未全部通過**：SP-01–SP-07 在 mitmproxy 12.3.2 與自製代理上都通過；SP-08 只在網路命名空間裡通過，工具容器未執行；第二段沒有執行過。見[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)。下表本身只列待驗證的事，不記結果。「要回答的問題」欄寫的都是待驗證的事，通過條件只引用本節上文已有的規則，不對任何代理或工具的行為做新的斷言。
 
 - 做法：拋棄式程式，不進產品。每個允許的案例要收到預期回應；每個禁止的案例要有拒絕紀錄，且越界接收器零命中。報告記錄候選代理與各工具的實際版本、支援與拒絕情況。
 - **分兩段**（2026-11-25 重驗發現 D5）：MVP-1 的出場準則是範例 A，它的 adapter 是 `playwright:api`（[04 §6.1](04-threat-to-testcase.md#61-範例-awebapi-的-idorbola)），所以 Playwright 經代理的路徑在 MVP-1 就要用到，不能等到 MVP-2。
   - **第一段**（MVP-1 的 B4 開工之前，[07 MVP1-X5](07-roadmap.md#11-分段-mvp)）：本地明文 HTTP 目標（`http://localhost`）用得到的案例。
+  - 第一段的實測限制：Playwright 1.63.0 對明文 HTTP 目標也送 `CONNECT`，依上面的協定規則會被斷線，所以本地目標採「每個 job 一個監聽埠」（SP-02 的第二種做法），不用代理認證。
+  - 第一段得出的實作要求（mitmproxy 與產品程式都適用）：
+    - **檢查出錯就拒絕**：addon 的每個 hook 都要攔住例外並拒絕該請求或回應；mitmproxy 預設只寫日誌就放行。拒絕紀錄寫不進去時同樣拒絕。
+    - **addon 檔案在執行期間唯讀**：mitmproxy 會自動重新載入改變的檔案，載入失敗後不經檢查就放行。
+    - **`Location` 只接受單一、正規的寫法**：反斜線、控制字元、`//` 開頭、空的主機與一個以上的標頭一律當成越界轉址。
+    - **每個 job 的監聽埠不開在主機的 loopback**：代理在自己的網路命名空間執行，該埠只接到該 job 的命名空間。
   - **第二段**（MVP-2 staging 之前，07 MVP2-X5）：本地拋棄式 HTTPS 目標，加上 TLS 終結、DNS 固定、長連線協定與 ZAP。
 
 **必要案例**：

@@ -130,23 +130,23 @@
   {
    "name": "the section claims the prototype passed",
    "file": "docs/08-implementation-spec.md",
-   "old": "**本輪不選定產品，也不宣稱原型已通過，下表沒有任何一個案例執行過**",
+   "old": "**已選定 mitmproxy（使用者，2026-12-23），但第一段尚未全部通過**",
    "new": "原型已通過",
-   "k": "claims_no_result"
+   "k": "claims_no_complete"
   },
   {
    "name": "the prototype replaces the product tests",
    "file": "docs/08-implementation-spec.md",
    "old": "仍要在產品程式上執行，原型的結果不能代替它們。",
    "new": "由原型的結果代替。",
-   "k": "claims_no_result"
+   "k": "claims_no_complete"
   },
   {
    "name": "a case is marked passed",
    "file": "docs/08-implementation-spec.md",
    "old": "| 觸頂時連線被關閉並有紀錄；算一個請求 |",
    "new": "| 已通過 ✅ |",
-   "k": "claims_no_result"
+   "k": "claims_no_complete"
   },
   {
    "name": "MVP1-X5 is gone",
@@ -179,8 +179,8 @@
   {
    "name": "U-13 says decided",
    "file": "docs/08-implementation-spec.md",
-   "old": "| `toolkit_maintainer`，依 §11.7 的原型報告 |",
-   "new": "| **已決定**：mitmproxy |",
+   "old": "**已選定 mitmproxy（2026-12-23，使用者）**，尚未結案：",
+   "new": "**已決定**：mitmproxy，",
    "k": "u13_the_backlog"
   },
   {
@@ -198,10 +198,10 @@
    "k": "u13_the_backlog"
   },
   {
-   "name": "BL-32 says the prototype ran",
+   "name": "BL-32 says stage one is complete",
    "file": "docs/09-backlog.md",
-   "old": "MVP-2 之前 | 設計已補齊；原型未執行 |",
-   "new": "MVP-2 之前 | 設計已補齊；原型已執行 |",
+   "old": "，所以第一段尚未全部通過；第二段未執行；",
+   "new": "，第一段全部通過；第二段未執行；",
    "k": "u13_the_backlog"
   },
   {
@@ -217,6 +217,174 @@
    "old": "| 三點事實已對原文核對（08 §11.7、§10 U-13、09 BL-32）；沒有執行過任何代理或工具 |",
    "new": "| **[代理]** |",
    "k": "u13_the_backlog"
+  },
+  {
+   "name": "the report says SP-08 passed",
+   "file": "docs/evidence/scope-proxy-gate-2026-12-23.md",
+   "old": "| SP-08 | 網路命名空間：通過；容器：未執行 |",
+   "new": "| SP-08 | 通過 |",
+   "k": "report_states"
+  },
+  {
+   "name": "the report hides a case",
+   "file": "docs/evidence/scope-proxy-gate-2026-12-23.md",
+   "old": "| SP-05 | 通過 | 通過 | 9 |",
+   "new": "| — | 通過 | 通過 | 9 |",
+   "k": "report_states"
+  },
+  {
+   "name": "the report counts other checks",
+   "file": "docs/evidence/scope-proxy-gate-2026-12-23.md",
+   "old": "| SP-04 | 通過 | 通過 | 13 |",
+   "new": "| SP-04 | 通過 | 通過 | 14 |",
+   "k": "report_states"
+  },
+  {
+   "name": "the report claims other controls",
+   "file": "docs/evidence/scope-proxy-gate-2026-12-23.md",
+   "old": "18 次都偵測到案例失敗",
+   "new": "沒有執行",
+   "k": "control_run"
+  },
+  {
+   "name": "the report names another version",
+   "file": "docs/evidence/scope-proxy-gate-2026-12-23.md",
+   "old": "| Executor 的 HTTP 用戶端 | httpx 0.28.1 |\n",
+   "new": "",
+   "k": "names_the_versions"
+  },
+  {
+   "name": "the report enables playwright",
+   "file": "docs/evidence/scope-proxy-gate-2026-12-23.md",
+   "old": "所以第一段**尚未全部通過**，`playwright:api` 維持停用。",
+   "new": "`playwright:api` 可以啟用。",
+   "k": "names_the_versions"
+  },
+  {
+   "name": "the report closes U-13",
+   "file": "docs/evidence/scope-proxy-gate-2026-12-23.md",
+   "old": "§5）；尚未結案，SP-08",
+   "new": "§5）；已結案，SP-08",
+   "k": "names_the_versions"
+  },
+  {
+   "name": "the section says the container part ran",
+   "file": "docs/08-implementation-spec.md",
+   "old": "工具容器未執行；第二段沒有執行過",
+   "new": "第二段沒有執行過",
+   "k": "claims_no_complete"
+  },
+  {
+   "name": "the section closes the choice",
+   "file": "docs/08-implementation-spec.md",
+   "old": "**尚未結案**，相容範圍以通過的案例為準",
+   "new": "已結案",
+   "k": "claims_no_complete"
+  },
+  {
+   "name": "the legal gate of the proxy is gone",
+   "file": "docs/06-security-legal-limitations.md",
+   "old": "**法務閘門**：把它打包散布之前由法務確認兩個 LGPL 套件，未確認則只在內部部署、不散布映像",
+   "new": "OK",
+   "k": "lgpl_packages"
+  },
+  {
+   "name": "a backslash is let through",
+   "file": "docs/evidence/scope-proxy-gate/rules.py",
+   "old": "[!-\\[\\]-~]*\"",
+   "new": "[!-~]*\"",
+   "k": "every_other_location"
+  },
+  {
+   "name": "two slashes are let through",
+   "file": "docs/evidence/scope-proxy-gate/rules.py",
+   "old": " or location.startswith(\"//\")",
+   "new": "",
+   "k": "every_other_location"
+  },
+  {
+   "name": "the host of a redirect is not compared",
+   "file": "docs/evidence/scope-proxy-gate/rules.py",
+   "old": "and [to.hostname, to.port or 80] == target",
+   "new": "",
+   "k": "every_other_location"
+  },
+  {
+   "name": "userinfo in a redirect is let through",
+   "file": "docs/evidence/scope-proxy-gate/rules.py",
+   "old": "\"@\" not in to.netloc and ",
+   "new": "",
+   "k": "every_other_location"
+  },
+  {
+   "name": "only the first Location is checked",
+   "file": "docs/evidence/scope-proxy-gate/rules.py",
+   "old": "if len(locations) == 1 and _stays",
+   "new": "if _stays",
+   "k": "every_other_location"
+  },
+  {
+   "name": "a refused redirect is not logged",
+   "file": "docs/evidence/scope-proxy-gate/rules.py",
+   "old": "    record(False, \"redirect out of the scope\", job_name, \"-\", \" | \".join(locations))\n",
+   "new": "",
+   "k": "every_other_location"
+  },
+  {
+   "name": "every redirect is refused",
+   "file": "docs/evidence/scope-proxy-gate/rules.py",
+   "old": "    if location.startswith(\"/\"):\n        return True\n",
+   "new": "",
+   "k": "inside_the_scope"
+  },
+  {
+   "name": "a broken log breaks the refusal",
+   "file": "docs/evidence/scope-proxy-gate/rules.py",
+   "old": "    with contextlib.suppress(OSError):\n        record(False, problem",
+   "new": "    with contextlib.suppress(KeyError):\n        record(False, problem",
+   "k": "even_without_a_log"
+  },
+  {
+   "name": "a failed check is not logged",
+   "file": "docs/evidence/scope-proxy-gate/rules.py",
+   "old": "        record(False, problem, None, \"-\", \"-\")\n",
+   "new": "        pass\n",
+   "k": "even_without_a_log"
+  },
+  {
+   "name": "the receivers miss a bare connection",
+   "file": "docs/evidence/scope-proxy-gate/results-2026-12-23.json",
+   "old": "   \"name\": \"a connection without a byte\",\n   \"ok\": true",
+   "new": "   \"name\": \"a connection without a byte\",\n   \"ok\": false",
+   "k": "gaps_of_the_first_run"
+  },
+  {
+   "name": "a crashing addon may let requests pass",
+   "file": "docs/08-implementation-spec.md",
+   "old": "addon 的每個 hook 都要攔住例外並拒絕該請求或回應；",
+   "new": "",
+   "k": "spec_requires"
+  },
+  {
+   "name": "the addon file may change",
+   "file": "docs/08-implementation-spec.md",
+   "old": "**addon 檔案在執行期間唯讀**",
+   "new": "addon 檔案",
+   "k": "spec_requires"
+  },
+  {
+   "name": "the port of a job may be on the host",
+   "file": "docs/08-implementation-spec.md",
+   "old": "**每個 job 的監聽埠不開在主機的 loopback**：",
+   "new": "",
+   "k": "spec_requires"
+  },
+  {
+   "name": "the roadmap loses the LGPL gate",
+   "file": "docs/07-roadmap.md",
+   "old": "| | mitmproxy 的 LGPL 相依套件（`ldap3`、`urwid`）",
+   "new": "| | mitmproxy 的相依套件",
+   "k": "lgpl_packages"
   }
  ]
 }
