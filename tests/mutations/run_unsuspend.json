@@ -165,8 +165,8 @@
   {
    "name": "CLI: --signer without a key accepted",
    "file": "src/vibecheck/__main__.py",
-   "old": "        if not signer_id or not signer_key_path:",
-   "new": "        if False:",
+   "old": "        if not signer_id or not signer_key_path:\n            parser.error(\"--signer must be person_id:key_pem\")\n        try:\n            z3_key",
+   "new": "        if False:\n            parser.error(\"--signer must be person_id:key_pem\")\n        try:\n            z3_key",
    "k": "wants_a_person_and_a_key"
   },
   {

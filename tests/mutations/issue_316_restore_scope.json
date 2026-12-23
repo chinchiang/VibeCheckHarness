@@ -1,0 +1,446 @@
+{
+ "tests": "tests/test_issue_316_restore_scope.py",
+ "mutations": [
+  {
+   "name": "#316: a lease that ran out is free",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "if last is not None and last.event not in RELEASED:\n                live",
+   "new": "if last is not None and last.event not in RELEASED and self._live(db, last):\n                live",
+   "k": "ran_out"
+  },
+  {
+   "name": "#316: a live lease is taken",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "if live or not again or",
+   "new": "if not again or",
+   "k": "does_not_take_a_live"
+  },
+  {
+   "name": "#316: another run takes up a lease",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "!= (run_id, step_id):\n                    raise RestoreScopeHeld",
+   "new": ".__class__ is None:\n                    raise RestoreScopeHeld",
+   "k": "only_its_own_steps"
+  },
+  {
+   "name": "#316: a step takes up its lease unasked",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "if live or not again or",
+   "new": "if live or",
+   "k": "only_its_own_steps"
+  },
+  {
+   "name": "#316: the fencing token stays",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "else last.fencing_token + 1",
+   "new": "else last.fencing_token",
+   "k": "only_its_own_steps"
+  },
+  {
+   "name": "#316: the whole ledger is not verified",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "            self._verify_all(db)\n            last",
+   "new": "            last",
+   "k": "was_changed"
+  },
+  {
+   "name": "#316: a missing row is not seen",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "if self._verified(raw).seq != number:",
+   "new": "if self._verified(raw).seq < 0:",
+   "k": "was_changed"
+  },
+  {
+   "name": "#316: a signature is not checked",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "or not crypto.verify_bytes(self._public, self._payload(row), str(raw[11]))",
+   "new": "",
+   "k": "was_changed"
+  },
+  {
+   "name": "#316: the signer is not checked and the row neither",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "if raw[10] != self._fingerprint or not crypto.verify_bytes(self._public, self._payload(row), str(raw[11])):",
+   "new": "if False:",
+   "k": "another_key"
+  },
+  {
+   "name": "#316: a lease that ran out still counts",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "or (live and not self._live(db, last)):",
+   "new": "or False:",
+   "k": "let_a_write"
+  },
+  {
+   "name": "#316: an old token still counts",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "or last.lease != lease or",
+   "new": "or",
+   "k": "only_its_own_steps"
+  },
+  {
+   "name": "#316: a running step is released by hand",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "            if self._live(db, last):\n                raise",
+   "new": "            if False:\n                raise",
+   "k": "may_be_running"
+  },
+  {
+   "name": "#316: two claims at once",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "db.execute(\"BEGIN IMMEDIATE\")",
+   "new": "db.execute(\"BEGIN\")",
+   "k": "many_runs"
+  },
+  {
+   "name": "#316: rows can be changed",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "BEFORE UPDATE ON restore_scope\n    BEGIN SELECT RAISE(ABORT, 'restore_scope is append-only'); END;",
+   "new": "BEFORE UPDATE ON restore_scope\n    BEGIN SELECT 1; END;",
+   "k": "takes_no_change"
+  },
+  {
+   "name": "#316: rows can be deleted",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "BEFORE DELETE ON restore_scope\n    BEGIN SELECT RAISE(ABORT, 'restore_scope is append-only'); END;",
+   "new": "BEFORE DELETE ON restore_scope\n    BEGIN SELECT 1; END;",
+   "k": "takes_no_change"
+  },
+  {
+   "name": "#316: any name is a database",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "if not isinstance(name, str) or not _RESOURCE.fullmatch(name):",
+   "new": "if name is None:",
+   "k": "not_known"
+  },
+  {
+   "name": "#316: a name with a line end is a database",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "_RESOURCE.fullmatch(name)",
+   "new": "_RESOURCE.match(name)",
+   "k": "not_known"
+  },
+  {
+   "name": "#316: an unknown writer is nobody",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "if not isinstance(others, (list, tuple)) or not all(isinstance(o, str) and o for o in others):",
+   "new": "if False:",
+   "k": "must_be_known"
+  },
+  {
+   "name": "#316: other writers are let be",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "return f\"others write to {resource}: {list(others)}\" if others else None",
+   "new": "return None",
+   "k": "must_be_known"
+  },
+  {
+   "name": "#316: the database is not looked at again",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "    if now != resource:",
+   "new": "    if False:",
+   "k": "must_be_known"
+  },
+  {
+   "name": "#316: the lease length is not checked",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or lease_seconds < 0:",
+   "new": "if False:",
+   "k": "nobody_meant"
+  },
+  {
+   "name": "#316: an S2 job holds nothing",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "needs_scope = skip is None and (s2 or",
+   "new": "needs_scope = skip is None and (False and s2 or",
+   "k": "s2_job_that_only_reads"
+  },
+  {
+   "name": "#316: an S1 job holds nothing",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "(writes and bool((roe.get(\"db_access\") or {}).get(\"target_id\"))))",
+   "new": "False)",
+   "k": "s1_job_that_writes or another_run_waits"
+  },
+  {
+   "name": "#316: an S0 job waits",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "needs_scope = skip is None and (s2 or",
+   "new": "needs_scope = skip is None and (True or s2 or",
+   "k": "s0_job"
+  },
+  {
+   "name": "#316: others may write when the job starts",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "                if shared is not None:\n                    raise ValueError(f\"{shared}: it could",
+   "new": "                if False:\n                    raise ValueError(f\"{shared}: it could",
+   "k": "while_others_write"
+  },
+  {
+   "name": "#316: a refused job keeps the database",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "job[\"g5_record_id\"])\n    except Exception:\n        it.let_go(scopes)\n",
+   "new": "job[\"g5_record_id\"])\n    except Exception:\n",
+   "k": "while_others_write"
+  },
+  {
+   "name": "#316: others may write at the snapshot",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if shared is not None:\n            raise ValueError(f\"{shared}: no snapshot",
+   "new": "    if False:\n            raise ValueError(f\"{shared}: no snapshot",
+   "k": "before_the_snapshot"
+  },
+  {
+   "name": "#316: a failed job keeps the database",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    except Exception as error:\n        it.let_go(scopes)\n        restored",
+   "new": "    except Exception as error:\n        restored",
+   "k": "before_the_snapshot"
+  },
+  {
+   "name": "#316: a restore over other writers",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "after this one\n                self._refuse_shared(state)\n",
+   "new": "after this one\n",
+   "k": "before_the_restore"
+  },
+  {
+   "name": "#316: a reset by restore over other writers",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": ".get(\"reset_restores\"):\n                self._refuse_shared(state)\n",
+   "new": ".get(\"reset_restores\"):\n                pass\n",
+   "k": "need_the_database_alone"
+  },
+  {
+   "name": "#316: a reset by restore is a script's",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": ".get(\"method\") == \"snapshot_restore\"",
+   "new": ".get(\"method\") == \"none\"",
+   "k": "reset_by_a_restore or a_restore_did_not"
+  },
+  {
+   "name": "#316: a lost database is written to",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        if it.scope is not None:\n            scopes.check(it.scope)\n",
+   "new": "",
+   "k": "lost"
+  },
+  {
+   "name": "#316: a late reset",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            self.still_ours()                       # a late reset writes to what may be another job's\n",
+   "new": "",
+   "k": "resets_nothing"
+  },
+  {
+   "name": "#316: the database is not released",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            it.let_go(scopes)\n            it.record_all()",
+   "new": "            it.record_all()",
+   "k": "until_it_is_restored or no_lease_to_be_logged"
+  },
+  {
+   "name": "#316: a database is released changed",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if self.scope is not None and _as_it_was(self.done) and _as_it_was(self.saved):",
+   "new": "if self.scope is not None:",
+   "k": "stays_held or before_the_restore"
+  },
+  {
+   "name": "#316: the progress file is not looked at",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": " and _as_it_was(self.saved):",
+   "new": ":",
+   "k": "not_in_the_progress"
+  },
+  {
+   "name": "#316: a failed reset by restore frees it",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    whole = (",
+   "new": "    whole = False and (",
+   "k": "a_restore_did_not_reset"
+  },
+  {
+   "name": "#316: a failed reset by script holds it",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    whole = (done.get(\"scope\") or {}).get(\"reset_restores\") and",
+   "new": "    whole =",
+   "k": "a_script_did_not"
+  },
+  {
+   "name": "#316: a job released by hand restores",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            if released is not None:                #",
+   "new": "            if False:                #",
+   "k": "was_released"
+  },
+  {
+   "name": "#316: a job released by hand takes it up again",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if mine is None or self.given_up(scopes) or not",
+   "new": "if mine is None or not",
+   "k": "was_released"
+  },
+  {
+   "name": "#316: another ledger lets a restore through",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            if not _owed(self.done):\n                return\n            raise TargetNotRestored(",
+   "new": "            if True:\n                return\n            raise TargetNotRestored(",
+   "k": "own_database_and_ledger"
+  },
+  {
+   "name": "#316: another database is restored",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            if now != mine[\"resource\"]:",
+   "new": "            if False:",
+   "k": "in_another_database"
+  },
+  {
+   "name": "#316: the database is not renewed",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        scopes.renew(it.scope)\n",
+   "new": "",
+   "k": "is_renewed"
+  },
+  {
+   "name": "#316: a drill holds nothing after its results",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "        lease = scopes.claim(resource_of(driver), rid, step, SNAPSHOT_SERVICE[\"id\"])",
+   "new": "        lease = ScopeLease(resource_of(driver), rid, step, SNAPSHOT_SERVICE[\"id\"], 1)",
+   "k": "a_drill_waits"
+  },
+  {
+   "name": "#316: a drill starts while others write",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "            if shared is not None:\n                raise ValueError(f\"{shared}: a restore",
+   "new": "            if False:\n                raise ValueError(f\"{shared}: a restore",
+   "k": "drill_does_not_start"
+  },
+  {
+   "name": "#316: a refused drill keeps the database",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "        if lease is not None and clean:\n            _let_go(scopes, lease)\n",
+   "new": "",
+   "k": "drill_does_not_start"
+  },
+  {
+   "name": "#316: a drill restores over other writers",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "            if shared is not None:\n                raise ValueError(shared)\n",
+   "new": "",
+   "k": "once_others_write"
+  },
+  {
+   "name": "#316: a drill changes a database it lost",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "        def mutate() -> None:\n            scopes.check(held)\n",
+   "new": "        def mutate() -> None:\n",
+   "k": "lost_the_database_changes"
+  },
+  {
+   "name": "#316: a drill does not release",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    if results[0].get(\"restored\") is True:",
+   "new": "    if False:",
+   "k": "holds_the_database_and or after_its_results"
+  },
+  {
+   "name": "#316: a drill releases whatever it left",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    if results[0].get(\"restored\") is True:",
+   "new": "    if True:",
+   "k": "could_not_restore or once_others"
+  },
+  {
+   "name": "#316: a failed put-back is restored",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "return again == before, ",
+   "new": "return True, ",
+   "k": "as_it_was or could_not_restore"
+  },
+  {
+   "name": "#316: a put-back that raised is restored",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "return False, f\"; the target was NOT",
+   "new": "return True, f\"; the target was NOT",
+   "k": "as_it_was"
+  },
+  {
+   "name": "#316: a drill that failed early is not as it was",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "f\"{type(exc).__name__}: {exc}\", True      #",
+   "new": "f\"{type(exc).__name__}: {exc}\", False      #",
+   "k": "as_it_was"
+  },
+  {
+   "name": "#316: anyone releases",
+   "file": "src/vibecheck/runs/release_scope.py",
+   "old": ", need_role=RELEASE_ROLE):",
+   "new": "):",
+   "k": "nobody_may_make"
+  },
+  {
+   "name": "#316: a signature is not needed to release",
+   "file": "src/vibecheck/runs/release_scope.py",
+   "old": "    if not signature_ok(registry, payload, signature, parse_dt(at), need_role=RELEASE_ROLE):",
+   "new": "    if False:",
+   "k": "nobody_may_make or was_revoked"
+  },
+  {
+   "name": "#316: the registry is believed",
+   "file": "src/vibecheck/runs/release_scope.py",
+   "old": "    if problems:\n",
+   "new": "    if False:\n",
+   "k": "registry_that_was_changed"
+  },
+  {
+   "name": "#316: a release has no reason",
+   "file": "src/vibecheck/runs/release_scope.py",
+   "old": "    if not reason.strip():",
+   "new": "    if False:",
+   "k": "nobody_may_make"
+  },
+  {
+   "name": "#316: a release of another run's",
+   "file": "src/vibecheck/runs/release_scope.py",
+   "old": "    if last.run_id != rid:",
+   "new": "    if False:",
+   "k": "is_named"
+  },
+  {
+   "name": "#316: a test key releases",
+   "file": "src/vibecheck/runs/release_scope.py",
+   "old": "    _refuse_test_key(key, allow_test_keys, \"the signer's key\")\n",
+   "new": "",
+   "k": "nobody_may_make"
+  },
+  {
+   "name": "#316: a Z3 test key releases",
+   "file": "src/vibecheck/runs/release_scope.py",
+   "old": "    _refuse_test_key(z3_key, allow_test_keys)\n",
+   "new": "",
+   "k": "nobody_may_make"
+  },
+  {
+   "name": "#316: the release command makes a ledger",
+   "file": "src/vibecheck/__main__.py",
+   "old": "            if not args.job_ledger.exists():        #",
+   "new": "            if False:        #",
+   "k": "release_command"
+  },
+  {
+   "name": "#316: the drill command is silent",
+   "file": "src/vibecheck/__main__.py",
+   "old": "if args.action == \"restore-drill\" and not rows[0].get(\"restored\", True):",
+   "new": "if False:",
+   "k": "whom_to_call"
+  },
+  {
+   "name": "#316: a signer without a key",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        if not signer_id or not signer_key_path:\n            parser.error(\"--signer must be person_id:key_pem\")\n        try:\n            if not args.job_ledger",
+   "new": "        if False:\n            parser.error(\"--signer must be person_id:key_pem\")\n        try:\n            if not args.job_ledger",
+   "k": "wants_a_person"
+  }
+ ]
+}

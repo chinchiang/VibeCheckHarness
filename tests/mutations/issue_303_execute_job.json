@@ -326,8 +326,8 @@
   {
    "name": "#303: the lease is not renewed",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "                ledger.renew(lease)",
-   "new": "                pass",
+   "old": "renewed(lambda: ledger.renew(lease), lease_seconds)",
+   "new": "renewed(lambda: None, lease_seconds)",
    "k": "lease_is_renewed"
   },
   {
@@ -521,7 +521,7 @@
   },
   {
    "name": "#303: one ledger error ends the renewal",
-   "file": "src/vibecheck/runs/execute_job.py",
+   "file": "src/vibecheck/executor/restore_scope.py",
    "old": "            except Exception:  # noqa: BLE001 -- three more turns before the lease runs out\n                continue",
    "new": "            except Exception:  # noqa: BLE001 -- three more turns before the lease runs out\n                return",
    "k": "answer_once"

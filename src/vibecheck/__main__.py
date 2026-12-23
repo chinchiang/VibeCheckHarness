@@ -199,6 +199,18 @@ def main(argv: list[str] | None = None) -> int:
                            "finishes a step that stopped half way, without touching the target again")
         check.add_argument("--at", help="ISO 8601 timestamp (default: now)")
         check.add_argument("--allow-test-keys", action="store_true")
+    drill.add_argument("--job-ledger", type=Path, required=True, help="the Z3 job ledger (SQLite): the drill holds the database "
+                       "in it (#316)")
+    release = run.add_parser("release-scope", help="release a database that a job or a restore drill of the run left held, when "
+                             "its own command cannot put it back: signed by its infrastructure_owner (docs/03 section 5.8; #316)")
+    release.add_argument("--root", type=Path, required=True, help="bundle repository root")
+    release.add_argument("--run", dest="run_path", type=Path, required=True, help="the record of the run that holds it")
+    release.add_argument("--job-ledger", type=Path, required=True, help="the Z3 job ledger (SQLite)")
+    release.add_argument("--z3-key", type=Path, required=True, help="PEM of the Z3 executor key: signs the ledger row")
+    release.add_argument("--resource", required=True, help="the database, as the refusal named it")
+    release.add_argument("--reason", required=True, help="what the state of the database is, and how that is known")
+    release.add_argument("--signer", required=True, help="person_id:key_pem of an infrastructure_owner of the key registry")
+    release.add_argument("--allow-test-keys", action="store_true")
     own_check.add_argument("--target", dest="target_ids", action="append", default=[], help="a ROE target id, repeatable "
                            "(default: every target)")
 
@@ -795,7 +807,7 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
 
         from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
         from .errors import IntegrityError
-        from .executor import JobAlreadyExecuted, SignedJobLedger, StaleLease
+        from .executor import JobAlreadyExecuted, SignedJobLedger, SignedRestoreScopes, StaleLease
         from .models import RecordInvalid
         from .runs import execute_job as jobs_run
         from .runs.artifacts import ArtifactBlocked
@@ -803,8 +815,8 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
 
         executor, state = jobs_run.configured_executor(), jobs_run.configured_target_state()
         if executor is None or state is None:
-            print("vibecheck: run execute-job has nothing yet that may touch the target: it waits for the Scope Proxy gate "
-                  "(BL-32) and the exclusive restore scope (BL-28), see issue #304; nothing was written", file=sys.stderr)
+            print("vibecheck: run execute-job has nothing yet that may touch the target: it waits for the Scope Proxy "
+                  "and the real drivers, see issue #304; nothing was written", file=sys.stderr)
             return 3
         try:
             z3_key, _ = load_key(args.z3_key, parser)
@@ -816,6 +828,7 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
                 out=args.out, clock=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"), z3_key=z3_key,
                 countersigner=LocalCountersigner(args.anchor_state, z3_key),
                 ledger=SignedJobLedger(args.job_ledger, lease_seconds=jobs_run.LEASE_SECONDS, z3_key=z3_key),
+                scopes=SignedRestoreScopes(args.job_ledger, lease_seconds=jobs_run.LEASE_SECONDS, z3_key=z3_key),
                 persist=lambda: write_run(args.run_path, record), allow_test_keys=args.allow_test_keys)
         except (RecordInvalid, ValueError, ArtifactBlocked) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
@@ -838,7 +851,8 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
         print(json.dumps({**job, "run_status": record["status"]}, ensure_ascii=False))
         if record["status"] == "FAILED":
             contacts = jobs_run.stop_contacts(args.root, record)
-            print(f"vibecheck: the target was NOT restored and the run is FAILED; tell the ROE's contacts now: {contacts}", file=sys.stderr)
+            print(f"vibecheck: the target was NOT restored and the run is FAILED; tell the ROE's contacts now: {contacts}. "
+                  "Its database stays held until its owner releases it (run release-scope)", file=sys.stderr)
         reset_failed = any(e["event_type"] == "seed_reset_failed" and e["payload"].get("job_id") == args.job_id for e in writer.events())
         if reset_failed:
             print("vibecheck: the seeds could not be reset after the job: later jobs that use them are skipped", file=sys.stderr)
@@ -847,8 +861,11 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
         import json
 
         from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
+        from .errors import IntegrityError
+        from .executor import SignedRestoreScopes, StaleLease
         from .keys.registry import parse_dt
         from .models import RecordInvalid
+        from .runs import execute_job as jobs_run
         from .runs import target_checks
         from .runs.manifest import run_to_write, write_run
 
@@ -856,8 +873,8 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
             parser.error(f"--at: not a valid RFC 3339 date-time with timezone offset: {args.at!r}")
         verifier, driver = target_checks.configured_verifier(), target_checks.configured_drill_driver()
         if (verifier if args.action == "ownership-check" else driver) is None:
-            print(f"vibecheck: run {args.action} has nothing yet that may touch the target: it waits for the Scope Proxy gate "
-                  "(BL-32) and the exclusive restore scope (BL-28), see issue #304; nothing was written", file=sys.stderr)
+            print(f"vibecheck: run {args.action} has nothing yet that may touch the target: it waits for the Scope Proxy "
+                  "and the real drivers, see issue #304; nothing was written", file=sys.stderr)
             return 3
         try:
             z3_key, _ = load_key(args.z3_key, parser)
@@ -874,7 +891,8 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
                 assert driver is not None
                 rows = [target_checks.run_restore_drill(
                     args.root, writer, record, driver=driver, drill_id=args.step_id, out=args.out, at=at, z3_key=z3_key,
-                    countersigner=z3, allow_test_keys=args.allow_test_keys)]
+                    countersigner=z3, allow_test_keys=args.allow_test_keys, lease_seconds=target_checks.LEASE_SECONDS,
+                    scopes=SignedRestoreScopes(args.job_ledger, lease_seconds=target_checks.LEASE_SECONDS, z3_key=z3_key))]
             write_run(args.run_path, record)
         except (RecordInvalid, ValueError) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
@@ -882,14 +900,57 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
         except FileNotFoundError as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 6
-        except AuditConflict as exc:
+        except (AuditConflict, StaleLease) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 7
+        except IntegrityError as exc:       # the leases do not verify: nothing is taken from them
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 8
         except (AnchorRejected, AuditUnavailable, Z3Unavailable) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 9
         print(json.dumps(rows, ensure_ascii=False))
+        if args.action == "restore-drill" and not rows[0].get("restored", True):
+            print("vibecheck: the drill's change was NOT put back; tell the ROE's contacts now: "
+                  f"{jobs_run.stop_contacts(args.root, record)}. The database stays held until its owner releases it (run "
+                  "release-scope)", file=sys.stderr)
         return 0 if all(row["ok"] for row in rows) else 4
+    elif args.command == "run" and args.action == "release-scope":
+        import json
+        from datetime import datetime, timezone
+
+        from .errors import IntegrityError
+        from .executor import SignedRestoreScopes, StaleLease
+        from .runs.manifest import run_to_write
+        from .runs.release_scope import release_scope
+        from .runs.target_checks import LEASE_SECONDS
+
+        signer_id, _, signer_key_path = args.signer.partition(":")
+        if not signer_id or not signer_key_path:
+            parser.error("--signer must be person_id:key_pem")
+        try:
+            if not args.job_ledger.exists():        # opening it would make an empty one
+                raise FileNotFoundError(f"{args.job_ledger}: no such job ledger")
+            z3_key, _ = load_key(args.z3_key, parser)
+            signer_key, _ = load_key(Path(signer_key_path), parser)
+            record = held.enter_context(run_to_write(args.run_path))
+            signed = release_scope(
+                args.root, record, SignedRestoreScopes(args.job_ledger, lease_seconds=LEASE_SECONDS, z3_key=z3_key),
+                resource=args.resource, reason=args.reason, person_id=signer_id, key=signer_key, z3_key=z3_key,
+                at=datetime.now(timezone.utc).isoformat(timespec="seconds"), allow_test_keys=args.allow_test_keys)
+        except ValueError as exc:                   # StrictYAMLError and RecordInvalid are ValueErrors
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        except StaleLease as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 7
+        except IntegrityError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 8
+        print(json.dumps(signed, ensure_ascii=False))
     elif args.command == "run" and args.action == "claim":
         from datetime import datetime, timezone
 

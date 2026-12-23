@@ -6,6 +6,14 @@
 
 
 
+## 執行期：整庫還原的排他租約（2026-12-23，#316）
+
+- **問題**：整庫快照還原會連別人的寫入一起還原，而原本只有每個 run 一把檔案鎖，擋不住另一個 run、指向同一資料庫的另一個目標別名，或外部寫入（BL-28）。
+- **決定**（使用者，2026-12-23）：租約存在 Z3 的 SQLite 帳本；由程式檢查其他寫入者，不明就拒絕；還原並核對後才放行。
+- **新增**：`executor/restore_scope.py`（資料庫層級的租約，每列簽署）；`run execute-job` 與 `run restore-drill` 從快照前持有到還原完成；CLI `run release-scope`，由 `infrastructure_owner` 簽署解除。
+- **行為改變**：`run restore-drill` 必須給 `--job-ledger`；同一個資料庫上會寫入的 job 一次只能跑一個；`TargetState` 與 `DrillDriver` 新增 `resource()`、`other_writers()`；演練結果多了 `restored`、`resource` 與 `fencing_token`。
+- **限制**：只對使用同一份帳本的 run 有效；真正的資料庫驅動程式是 #317，在那之前兩個指令仍然拒絕。
+
 ## 證據：Scope Proxy 原型關卡第一段（2026-12-23，#309）
 
 - **執行**：SP-01–SP-08 在 mitmproxy 12.3.2 與自製的標準函式庫代理上逐案執行；報告在 `docs/evidence/scope-proxy-gate-2026-12-23.md`，原型程式與逐項紀錄在 `docs/evidence/scope-proxy-gate/`。不改產品程式。

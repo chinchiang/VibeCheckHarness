@@ -46,6 +46,7 @@ class RestoreDrillRecord:
     at: str
     ok: bool
     detail: str = ""
+    restored: bool = False      # the target is as it was before the drill, whether or not the drill worked (#316)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -74,7 +75,7 @@ class SnapshotService:
         raises, a change the checksum does not see, or a checksum that differs after the restore is a failed drill
         (recorded, not raised): the drill then proves nothing about restoring this target. Once the snapshot was taken, a
         step that fails is followed by one more restore, so that the drill's own change is not left in the target; the
-        detail says whether the checksum is the first one again (#302)."""
+        detail and `restored` say whether the checksum is the first one again (#302, #316)."""
         if parse_dt(at) is None:
             raise ValueError(f"invalid RFC 3339 drill time: {at!r}")
         before = snapshot_ref = None
@@ -86,31 +87,34 @@ class SnapshotService:
             restore_fn(snapshot_ref)
             after = checksum_fn()
         except Exception as exc:  # noqa: BLE001 -- any failing step is a failed drill
-            ok, detail = False, f"{type(exc).__name__}: {exc}"
+            ok, detail, restored = False, f"{type(exc).__name__}: {exc}", True      # nothing is changed before the snapshot
             if snapshot_ref is not None:
-                detail += self._put_back(snapshot_ref, before, restore_fn, checksum_fn)
+                restored, how = self._put_back(snapshot_ref, before, restore_fn, checksum_fn)
+                detail += how
         else:
+            restored = after == before
             if changed == before:
                 ok, detail = False, "the drill's change did not alter the checksum, so the restore was not tested"
             elif after != before:
                 ok, detail = False, "checksum after the restore differs from the checksum before the snapshot"
-                detail += self._put_back(snapshot_ref, before, restore_fn, checksum_fn)
+                restored, how = self._put_back(snapshot_ref, before, restore_fn, checksum_fn)
+                detail += how
             else:
                 ok, detail = True, "restored state has the checksum of the snapshot"
         drills = self._drills.setdefault(target_id, [])
-        record = RestoreDrillRecord(f"drill-{target_id}-{len(drills) + 1:04d}", target_id, at, ok, detail)
+        record = RestoreDrillRecord(f"drill-{target_id}-{len(drills) + 1:04d}", target_id, at, ok, detail, restored)
         drills.append(record)
         return record
 
     @staticmethod
-    def _put_back(snapshot_ref: str, before: str | None, restore_fn: Callable[[str], None], checksum_fn: Callable[[], str]) -> str:
-        """Restore the target once more after a failed drill; what that did, for the drill's detail."""
+    def _put_back(snapshot_ref: str, before: str | None, restore_fn: Callable[[str], None], checksum_fn: Callable[[], str]) -> tuple[bool, str]:
+        """Restore the target once more after a failed drill; whether that worked, and the words for the drill's detail."""
         try:
             restore_fn(snapshot_ref)
             again = checksum_fn()
         except Exception as exc:  # noqa: BLE001 -- the drill has failed already; this says what state it left
-            return f"; the target was NOT restored ({type(exc).__name__}: {exc})"
-        return "; the target was restored afterwards" if again == before else \
+            return False, f"; the target was NOT restored ({type(exc).__name__}: {exc})"
+        return again == before, "; the target was restored afterwards" if again == before else \
             "; the target was NOT restored (its checksum still differs)"
 
     def last_restore_drill(self, target_id: str) -> RestoreDrillRecord | None:

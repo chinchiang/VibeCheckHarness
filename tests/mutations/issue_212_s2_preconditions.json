@@ -67,8 +67,8 @@
   {
    "name": "#212 A5: a drill step that raises is recorded as a success",
    "file": "src/vibecheck/snapshot/service.py",
-   "old": "            ok, detail = False, f\"{type(exc).__name__}: {exc}\"",
-   "new": "            ok, detail = True, f\"{type(exc).__name__}: {exc}\"",
+   "old": "            ok, detail, restored = False, f\"{type(exc).__name__}: {exc}\"",
+   "new": "            ok, detail, restored = True, f\"{type(exc).__name__}: {exc}\"",
    "k": "drill_step_that_raises"
   },
   {
