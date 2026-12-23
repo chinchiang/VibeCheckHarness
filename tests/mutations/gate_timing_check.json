@@ -88,8 +88,8 @@
   {
    "name": "roe validity for G1 and G2 too",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    roe = None if gate in ENGAGEMENT_GATES else _verified_roe(root, record)\n",
-   "new": "    roe = _verified_roe(root, record)\n",
+   "old": "    roe = None if gate in ENGAGEMENT_GATES else verified_roe(root, record)\n",
+   "new": "    roe = verified_roe(root, record)\n",
    "k": "not_asked_of_g1"
   },
   {

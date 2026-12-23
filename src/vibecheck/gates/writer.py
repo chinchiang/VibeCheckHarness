@@ -588,7 +588,7 @@ GATE_ROLES = {"G1": ("app_owner",), "G2": ("security_reviewer",), "G3": ("securi
 ENGAGEMENT_GATES = ("G1", "G2")
 
 
-def _verified_roe(root: Path, record: dict[str, Any]) -> dict[str, Any] | None:
+def verified_roe(root: Path, record: dict[str, Any]) -> dict[str, Any] | None:
     """The ROE the run's last G0b verified and pinned (roe_ref), or None: a G0b that failed pins roe_ref all the same."""
     g0b = [g for g in record["gate_records"] if g["gate"] == "G0b"]
     if not g0b or g0b[-1]["outcome"] != "VERIFIED" or not record.get("roe_ref"):
@@ -612,7 +612,7 @@ def approver_problems(root: Path, record: dict[str, Any], gate: str, approvers: 
     if gate in ENGAGEMENT_GATES:
         allowed = (engagement.get("gate_approvers") or {}).get(gate) or []
     else:
-        roe = _verified_roe(root, record)
+        roe = verified_roe(root, record)
         if roe is None:
             return [f"{gate} is the ROE's gate: run {record['run_id']} has no ROE its last G0b verified"]
         roe_people = {(p.get("person_id"), p.get("key_fingerprint"))
@@ -676,7 +676,7 @@ def timing_problems(root: Path, record: dict[str, Any], gate: str, opened_at: st
     hours = (engagement.get("gate_timeouts_hours") or {}).get(gate)
     if hours is None:
         hours = (toolkit.get("gate_timeouts_hours") or {}).get(gate)
-    roe = None if gate in ENGAGEMENT_GATES else _verified_roe(root, record)
+    roe = None if gate in ENGAGEMENT_GATES else verified_roe(root, record)
     if roe is not None:            # no verified ROE is already a reason of approver_problems
         r_validity = roe.get("validity") or {}
         r_nb, r_na = parse_dt(r_validity.get("not_before")), parse_dt(r_validity.get("not_after"))
