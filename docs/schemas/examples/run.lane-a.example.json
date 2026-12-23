@@ -51,7 +51,7 @@
     }
   ],
   "tool_versions": [],
-  "rule_version": "05-v0.18",
+  "rule_version": "05-v0.19",
   "roe_ref": null,
   "repo_commit": "9b7e3d2f1a4c6e8b0d2f4a6c8e0b2d4f6a8c0e1b",
   "owasp_llm_version": "2026",
@@ -171,7 +171,7 @@
     },
     {
       "seq": 9,
-      "line_sha256": "sha256:7e33715d312e34bdc5273586aaa65c4d465dd4405dbbfa193658240a0dcc544b"
+      "line_sha256": "sha256:039eb6ecd00cad92a13b8b3db746d2db7f8bfa3e5416aeba0ca1684cdd0c0c20"
     }
   ],
   "errors": [],

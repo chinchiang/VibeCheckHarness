@@ -11,7 +11,7 @@ from typing import Any
 
 from . import timeutil
 from .bundle import Bundle, Doc
-from .canonical import approval_hash, content_hash, invariants_approval_hash, jcs, set_digest, sha256_ref
+from .canonical import approval_hash, content_hash, invariants_approval_hash, jcs, result_pin_hash, set_digest, sha256_ref
 
 ZERO = "sha256:" + "0" * 64
 
@@ -946,8 +946,8 @@ def job_end_of(e, tr: dict) -> bool:
 
 def execution_pins(tc: dict, tr: dict) -> dict:
     """v0.5 (review r7 1.10): hashes the executor records in sandbox_job_end: the testcase it ran, the artifact, and the
-    result it returned."""
-    return {"testcase_sha256": content_hash(tc), "artifact_sha256": tr.get("artifact_sha256"), "result_sha256": content_hash(tr)}
+    result it returned. 05-v0.19 (#301, BL-59): the result without B5's interpretation, which comes after the job."""
+    return {"testcase_sha256": content_hash(tc), "artifact_sha256": tr.get("artifact_sha256"), "result_sha256": result_pin_hash(tr)}
 
 
 # Second external review of r12 (05-v0.13): the M-2 evidence that splits one family into independent observations (docs/05

@@ -107,7 +107,7 @@
       "image_digest": "sha256:e2d8cec51f6bf7afe4163fff09ad5e4834df51b225b4018efd4d9fe69cd93878"
     }
   ],
-  "rule_version": "05-v0.18",
+  "rule_version": "05-v0.19",
   "roe_ref": "sha256:f5c5bf4e931362fa29f6dc7329fe8250ba427cab60fa85bd5123b88031dcf1c1",
   "repo_commit": "4f2a9c1e8b3d5f7a9c1e2d4b6f8a0c2e4d6b8f0a",
   "owasp_llm_version": "2026",
@@ -320,7 +320,7 @@
   "followup_drafts": [
     "FD-001"
   ],
-  "report_manifest_ref": "sha256:26ac3c985ce152c5ea568e3cae6f9f8d3790ff193665a8bdf944cedeef272fd7",
+  "report_manifest_ref": "sha256:de28babc58a6bcb40e768d80856100d499ae3a17ffb02d5f021eacb3b123bda8",
   "gate_records": [
     {
       "gate": "G0a",
@@ -456,39 +456,39 @@
     },
     {
       "seq": 27,
-      "line_sha256": "sha256:9d0855711789afccc160f2a4dae600be9146568ba8c482fb0b69c662841e18f2"
+      "line_sha256": "sha256:ce58f0a5043da44bdc6e372a584a8bc75deedceac0e01d6b38d80c977bd37f7a"
     },
     {
       "seq": 29,
-      "line_sha256": "sha256:1f13e712465d975fe6eeafa8b300b7a6eb7398a34b159b155c45376bc9ca9a48"
+      "line_sha256": "sha256:815b604cfee03b174db47ff1e89ae3f4b37c2541d74c25bd5ff71b27007f0c20"
     },
     {
       "seq": 34,
-      "line_sha256": "sha256:04c7f310824314e30c002ed321e688f14aa800d5f4e96cf081fe552d646cfa60"
+      "line_sha256": "sha256:3609320689edc6d55d4fe173e1d96b6a334cf8935cc90002c3f818d7d1653200"
     },
     {
       "seq": 37,
-      "line_sha256": "sha256:6b08d294f2d9bb0e4da86331b07f9815a4bd1817beb0c2da780c22fc208cf56c"
+      "line_sha256": "sha256:6c735e7e7a640422f2f26eb1fc3cb3c54489862649b8fc10dad0f2145b41af77"
     },
     {
       "seq": 43,
-      "line_sha256": "sha256:680f3c9d2f2f1efb05bd67c4c5583f7955dbeb6471add8fe83bb39d1976ecd07"
+      "line_sha256": "sha256:e8f911b6ba07e977bddf2eccb207d8ed2290a7d3bad5611ef69cb01a22fa0172"
     },
     {
       "seq": 48,
-      "line_sha256": "sha256:b03bdf9e33cdeff825a8e05171d84ce61dae8755d2fd884f21b894f6e3d4dbbf"
+      "line_sha256": "sha256:6f4204bf3afb95d1a4bb909fd8d0bf478a1b8c8ae78d14a7b676cd0d3264e92d"
     },
     {
       "seq": 57,
-      "line_sha256": "sha256:9fe5f07444cdfac3c6a38bf7baf867b459e18e8c32f010188c6f8f7ba6de9d73"
+      "line_sha256": "sha256:7d8b243cc9d3c80853d4114aeb5342159ee2f53b79ca672f01cf4054e98c52e3"
     },
     {
       "seq": 62,
-      "line_sha256": "sha256:81ad7c8a5caf26c98857c16dc6dbdab4489ed5224db93994cc4cb496889a8a0d"
+      "line_sha256": "sha256:16c3e686fd8028aee6a479e54ff248140cd436227652a238af64f532cb6bc651"
     },
     {
       "seq": 71,
-      "line_sha256": "sha256:aca600952dec0419f18da65b294ee460e752006c6f5975641b288a1c0a7a0234"
+      "line_sha256": "sha256:88c225cf31d35734b8f53ff499000ae67f2b07c0143dfda8d1a24445dff10951"
     }
   ],
   "errors": [],

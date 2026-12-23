@@ -13,7 +13,7 @@ from typing import Any
 
 from ..keys.canonical import jcs, sha256_ref
 
-RULE_VERSION = "05-v0.18"
+RULE_VERSION = "05-v0.19"
 _INDEX = re.compile(r"^\d+$")
 
 # docs/08 section 11.17 severity rubric, ported from tools/vchlib/derive.py

@@ -20,6 +20,8 @@ SIGNATURE_FIELDS = ("signatures",)
 # Fields that record the *outcome* of a gate on an item; they are excluded from the
 # "approval view" so that writing the decision back does not change the approved hash.
 APPROVAL_EXCLUDED = ("signatures", "review", "signoff")
+# what sandbox_job_end does not pin of a testresult: B5 fills them in after the job ended (#301, BL-59; docs/08 11.18)
+RESULT_PIN_EXCLUDED = ("interpreted_by", "interpretation")
 
 
 class CanonicalizationError(ValueError):
@@ -161,6 +163,12 @@ def content_hash(obj: Any) -> str:
 def approval_hash(obj: dict) -> str:
     """Hash of an item as shown at a gate (review/signoff/signatures excluded)."""
     return sha256_ref(jcs(strip(obj, APPROVAL_EXCLUDED)))
+
+
+def result_pin_hash(tr: dict) -> str:
+    """The result_sha256 sandbox_job_end pins: the testresult as the job ended, without B5's interpretation
+    (RESULT_PIN_EXCLUDED; #301, BL-59). B5 interprets it later; anything else changed breaks the pin."""
+    return content_hash(strip(tr, RESULT_PIN_EXCLUDED))
 
 
 def invariants_approval_hash(doc: dict) -> str:
