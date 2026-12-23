@@ -442,7 +442,7 @@ signatures:                       # 見 §1.6；value 是對移除 signatures �
 | Docker Sandboxes | sbx CLI 可免費商用；集中管理的網路、檔案系統、MCP 政策需付費訂閱 [V][單源：Docker 自家來源][E:blackbox-39] | — | Z2（選用） | 注意 |
 | E2B | repo（e2b-dev/E2B）的 LICENSE 為 Apache-2.0，PyPI／npm 2.51.0 的 metadata 為 MIT [V][E:blackbox-36]，2026-09-24 仍不一致 [V][E:blackbox-57]；自架後端 e2b-dev/infra 已改名為 e2b-dev/runtime，為 Apache-2.0 [V][E:blackbox-58] | **兩者都是寬鬆授權**：依兩者中較嚴格的一方遵守（保留 Apache-2.0 的 NOTICE 與聲明），並在 `licenses.yaml` 記錄依據與查詢日期 | 選用 | 注意（不再需要詢問上游） |
 | sandbox-runtime | Apache-2.0（research preview）[V][E:blackbox-40] | — | 選用 | OK |
-| mitmproxy | MIT（PyPI 12.2.3 的 classifier）[V][E:blackbox-67] | 12.3.2 套件內的 LICENSE 已讀，為 MIT 條文（[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)）；約 40 個相依套件的授權未查 | Z3 攔截式 proxy（**候選**，U-13 未決） | 待查：採用前查相依套件的授權 |
+| mitmproxy | MIT（PyPI 12.2.3 的 classifier）[V][E:blackbox-67] | 12.3.2 套件內的 LICENSE 已讀，為 MIT 條文（[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)）；41 個相依套件中 `ldap3` 為 LGPL-3.0、`urwid` 為 LGPL-2.1，`certifi`、`publicsuffix2` 含 MPL-2.0，其餘為寬鬆授權 | Z3 攔截式 proxy（已選定，U-13 未結案） | **法務閘門**：把它打包散布之前由法務確認兩個 LGPL 套件，未確認則只在內部部署、不散布映像 |
 | Presidio（presidio-analyzer） | MIT（PyPI 2.2.364 的 license expression）[V][E:whitebox-57] | 首頁連結指向 `data-privacy-stack/presidio`，與舊的 `microsoft/presidio` 不同；採用前確認維護者 | B5 回應中的 PII 偵測（**候選**，[08 §11.17](08-implementation-spec.md#1117-確定性輔助規則)） | 待查：採用前確認維護者 |
 | nftables | 未查 | 系統套件，不散布 | Z3 出站控制 | 待查：M1 前補查 |
 
@@ -588,4 +588,5 @@ signatures:                       # 見 §1.6；value 是對移除 signatures �
 | E2B 授權不一致 | 仍不一致，但兩者都是寬鬆授權 [V][E:blackbox-57] | 在 `licenses.yaml` 記錄依據；不再阻擋 | toolkit_maintainer | M1（登錄） |
 | Hypothesis、fast-check、PyRIT、garak 的授權 | **已結案**：已查並經獨立查核 [V][E:whitebox-47]～[E:reference_systems-56] | 無；已登錄於 §2.3 與 `licenses.yaml` | — | — |
 | OWASP API Security Top 10 2023 的授權 | 條目已查 [V][E:blackbox-65]；授權未查 | 補查；查證前只列 ID 與名稱 | toolkit_maintainer | M4 前 |
-| 候選工具 tree-sitter、mitmproxy、Presidio | 只查了 PyPI metadata [V][E:whitebox-58][E:blackbox-67][E:whitebox-57] | 採用前讀 repo 的 LICENSE、確認 grammar 授權與 Presidio 的維護者 | toolkit_maintainer | 採用前（mitmproxy 依 U-13） |
+| 候選工具 tree-sitter、Presidio | 只查了 PyPI metadata [V][E:whitebox-58][E:whitebox-57] | 採用前讀 repo 的 LICENSE、確認 grammar 授權與 Presidio 的維護者 | toolkit_maintainer | 採用前 |
+| mitmproxy 的 LGPL 相依套件（`ldap3`、`urwid`）的散布形式 | 已讀套件 metadata（[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)） | 法務確認 | legal_reviewer | 把工具包連同 mitmproxy 打包散布之前 |

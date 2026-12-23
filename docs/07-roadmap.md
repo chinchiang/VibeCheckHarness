@@ -237,7 +237,7 @@ Lite 號稱「一個人就能用」，但目前的設計要求單人開發者自
 | | OWASP LLM Top 10 預設版本：**已結案**。官方 PDF 的十項 ID 已查證 [V][E:threat_modeling-73]，新委任預設已切到 `owasp-llm@2026`（[04 §2.3](04-threat-to-testcase.md#23-owasp-llm-top-10-20252026-對照)）；資源頁標題為「OWASP GenAI LLM Top 10 2026」、PDF 封面為「OWASP Top 10 for LLM Applications 2026」[P][E:threat_modeling-72] | toolkit_maintainer | 不適用（已結案）；既有委任仍可沿用 2025 版並以對照表轉換 |
 | **M4 前** | k6（AGPL）[V][E:blackbox-25][E:blackbox-59] | legal_reviewer | 限流驗證改用其他工具；`k6:threshold` 不註冊 |
 | | OWASP API Security Top 10 2023 的授權（條目已查 [V][E:blackbox-65]；授權未查） | toolkit_maintainer | 查證前只列 ID 與名稱 |
-| **採用前** | 候選工具 tree-sitter、mitmproxy、Presidio（僅查 PyPI metadata [V][E:whitebox-58][E:blackbox-67][E:whitebox-57]） | toolkit_maintainer | 採用前讀 repo 的 LICENSE、確認 grammar 授權與 Presidio 的維護者（mitmproxy 依 U-13） |
+| **採用前** | 候選工具 tree-sitter、Presidio（僅查 PyPI metadata [V][E:whitebox-58][E:whitebox-57]） | toolkit_maintainer | 採用前讀 repo 的 LICENSE、確認 grammar 授權與 Presidio 的維護者 |
 | **M5 前** | promptfoo 部分策略繞過本地生成 [S-09] | toolkit_maintainer | 以出站紀錄實測之前，`promptfoo:*` 不能在真實 run 啟用。範例 `tools.yaml` 已登錄 `promptfoo:eval`／`redteam_local`、範例 ROE 也允許，是為了示範範例 B；實測結果是 M5 驗收的前提，實測前真實的 ROE 不得把 `promptfoo` 列入 `allowed_tools` |
 | | OWASP 內容（CC BY-SA 4.0；網站頁尾如此聲明，repo 的 LICENSE.md 只是 CC BY-SA 4.0 的摘要頁，不是完整授權條文）在報告中的引用 [P][E:threat_modeling-67][E:threat_modeling-68][E:threat_modeling-78] | legal_reviewer | 報告只列 ID 與連結 |
 

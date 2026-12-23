@@ -408,7 +408,7 @@ v0.1 寫「只找到廠商自述」；v0.2 找到下列非廠商來源，但**�
 |---|---|---|
 | [E:blackbox-65] | OWASP API Security Top 10 2023 的 10 個條目；API3:2023 合併了 2019 年的 Excessive Data Exposure 與 Mass Assignment | [04 §4.3](04-threat-to-testcase.md#43-binding-表) 的分類 |
 | [E:blackbox-66] | Schemathesis `ignored_auth` 只對 schema 宣告了認證的操作執行（401 或 403 算有強制）；`use_after_free` 在成功 DELETE 之後預期 404 | 04 binding 表、[08 §11.10](08-implementation-spec.md#1110-沒有-openapi-的應用) |
-| [E:blackbox-67] | mitmproxy 12.2.3 在 PyPI 的授權 classifier 為 MIT | U-13 的候選（未選定） |
+| [E:blackbox-67] | mitmproxy 12.2.3 在 PyPI 的授權 classifier 為 MIT | U-13（2026-12-23 選定 mitmproxy，未結案） |
 | [E:whitebox-56] | SARIF 2.1.0 官方 schema 中，`baselineState`、`kind`、`level`、`suppressions` 的列舉值，以及 `webRequest`、`partialFingerprints`、`logicalLocations` 等欄位 | [08 §11.16](08-implementation-spec.md#1116-sarif-輸出與報告回饋) |
 | [E:whitebox-57] | presidio-analyzer 2.2.364 在 PyPI 的授權為 MIT；首頁連結指向 `data-privacy-stack/presidio` | PII 偵測器的候選（未選定） |
 | [E:whitebox-58] | tree-sitter 的 Python binding 0.26.0 在 PyPI 的授權 classifier 為 MIT（各語言 grammar 另計） | W0 抽取器與 Slicer 的候選（未選定） |

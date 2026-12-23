@@ -130,7 +130,7 @@
   {
    "name": "the section claims the prototype passed",
    "file": "docs/08-implementation-spec.md",
-   "old": "**尚未選定產品，第一段也尚未全部通過**",
+   "old": "**已選定 mitmproxy（使用者，2026-12-23），但第一段尚未全部通過**",
    "new": "原型已通過",
    "k": "claims_no_complete"
   },
@@ -179,8 +179,8 @@
   {
    "name": "U-13 says decided",
    "file": "docs/08-implementation-spec.md",
-   "old": "| `toolkit_maintainer`，依 §11.7 的原型報告（第一段：",
-   "new": "| **已決定**：mitmproxy（第一段：",
+   "old": "**已選定 mitmproxy（2026-12-23，使用者）**，尚未結案：",
+   "new": "**已決定**：mitmproxy，",
    "k": "u13_the_backlog"
   },
   {
@@ -200,8 +200,8 @@
   {
    "name": "BL-32 says stage one is complete",
    "file": "docs/09-backlog.md",
-   "old": "，所以第一段尚未全部通過；第二段未執行。",
-   "new": "，第一段全部通過；第二段未執行。",
+   "old": "，所以第一段尚未全部通過；第二段未執行；",
+   "new": "，第一段全部通過；第二段未執行；",
    "k": "u13_the_backlog"
   },
   {
@@ -263,8 +263,8 @@
   {
    "name": "the report closes U-13",
    "file": "docs/evidence/scope-proxy-gate-2026-12-23.md",
-   "old": "- **U-13**：未結案",
-   "new": "- **U-13**：結案",
+   "old": "§5）；尚未結案，SP-08",
+   "new": "§5）；已結案，SP-08",
    "k": "names_the_versions"
   },
   {
@@ -273,6 +273,20 @@
    "old": "工具容器未執行；第二段沒有執行過",
    "new": "第二段沒有執行過",
    "k": "claims_no_complete"
+  },
+  {
+   "name": "the section closes the choice",
+   "file": "docs/08-implementation-spec.md",
+   "old": "**尚未結案**，相容範圍以通過的案例為準",
+   "new": "已結案",
+   "k": "claims_no_complete"
+  },
+  {
+   "name": "the legal gate of the proxy is gone",
+   "file": "docs/06-security-legal-limitations.md",
+   "old": "**法務閘門**：把它打包散布之前由法務確認兩個 LGPL 套件，未確認則只在內部部署、不散布映像",
+   "new": "OK",
+   "k": "lgpl_packages"
   }
  ]
 }

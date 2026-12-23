@@ -3,7 +3,7 @@
 - **日期**：2026-12-23
 - **依據規格**：[docs/08 §11.7](../08-implementation-spec.md#117-scope-proxy-實作) 的必要案例與決策規則
 - **結論**：兩個候選在 SP-01–SP-07 全部通過。SP-08 只在網路命名空間裡通過，**還沒有在工具容器裡執行**，所以第一段**尚未全部通過**，`playwright:api` 維持停用。
-- **U-13**：未結案，由 `toolkit_maintainer` 決定；本報告只提出建議（§5）。
+- **U-13**：已選定 mitmproxy（使用者，2026-12-23，§5）；尚未結案，SP-08 的容器部分與第二段未執行。
 - **性質**：拋棄式原型，不是產品程式。§8.2 的 N-17、N-18、N-32、N-33 仍要在產品程式上執行。
 
 ## 1. 版本與環境
@@ -16,7 +16,7 @@
 | `playwright:api` | Playwright 1.63.0（Node.js 22.24.0）的 `APIRequestContext` |
 | 系統 | Linux 6.18.44；沒有執行中的 Docker daemon |
 
-mitmproxy 12.3.2 套件內的 `LICENSE` 是 MIT 條文（已讀全文）；它的相依套件授權還沒有查。
+mitmproxy 12.3.2 套件內的 `LICENSE` 是 MIT 條文（已讀全文）；相依套件的授權見 §6。
 
 兩個候選呼叫同一份規則（[rules.py](scope-proxy-gate/rules.py)），規則重用產品的 `safety.allowlist_match`、`path_may_match`、`path_chars_ok` 與 `SqliteJobLedger.check`。
 
@@ -50,20 +50,35 @@ mitmproxy 12.3.2 套件內的 `LICENSE` 是 MIT 條文（已讀全文）；它�
 - 沒有測效能、大量並行，也沒有做模糊測試（fuzzing）；候選 B 的解析器只用上面的案例驗證過。
 - 規則是原型用的子集：body 與 query 的物件綁定、GraphQL、Server Action、method override 沒有納入，由 #310 實作。
 
-## 5. 對 U-13 的建議
+## 5. 比較與決定（U-13）
 
 | | mitmproxy | 自製代理 |
 |---|---|---|
 | 第一段 | 通過（SP-08 容器未執行） | 通過（SP-08 容器未執行） |
-| 新增相依套件 | 約 40 個，都要在 Z3 釘住版本並查授權 | 無 |
+| 新增相依套件 | 41 個，都要在 Z3 以 hash 釘住版本；授權見 §6 | 無 |
 | 第二段需要的 TLS 終結與 HTTP/2 | 產品本身支援，未驗證 | 要自己寫 |
 | 主要風險 | 供應鏈較大；拒絕紀錄要另外補齊 | 自己維護 HTTP 解析 |
 
-**建議**：MVP-1 的本地明文 HTTP 目標採用自製代理；U-13 維持未結案，第二段以 mitmproxy 為優先候選，跑完 SP-09–SP-16 再決定。MVP-1 不需要 TLS 終結，不必先承擔約 40 個套件的供應鏈。代價是第二段若改用 mitmproxy，代理的前端要換掉；規則程式兩者共用，可以留著。
+**決定**（使用者，2026-12-23）：**選定 mitmproxy**，從 MVP-1 起使用，不採用自製代理。報告原本建議 MVP-1 先用自製代理、第二段再評估 mitmproxy，以延後承擔相依套件；使用者選擇一開始就用同一個代理，日後不必更換前端。
+
+U-13 仍未結案：SP-08 的容器部分與第二段（SP-09–SP-16）還沒有執行，相容範圍要等這些案例通過才能宣稱。任何必要案例不通過時，依決策規則 4 換候選重跑。
 
 依決策規則 1，第一段沒有全部通過時，MVP-1 只能使用 Executor 自己的 HTTP 用戶端；它需要的 SP-01、SP-03–SP-07 已通過，#310 可以開工。
 
-## 6. 重現指令
+## 6. mitmproxy 12.3.2 相依套件的授權
+
+2026-12-23 在上面的環境逐一讀取已安裝套件的 metadata，共 41 個（Linux、Python 3.13）。這是套件自己的宣告，不是法務意見。
+
+| 授權 | 套件 |
+|---|---|
+| **LGPL-3.0** | `ldap3` 2.9.1（mitmproxy 的 `proxyauth` addon 會載入） |
+| **LGPL-2.1-only** | `urwid` 4.2.5（只有互動式介面 `mitmproxy` 使用；`mitmdump` 不需要，但仍會安裝） |
+| MPL-2.0（檔案層級 copyleft） | `certifi`；`publicsuffix2`（MIT 與 MPL-2.0） |
+| MIT、BSD、Apache-2.0、PSF-2.0 | 其餘 37 個；`mitmproxy_rs` 與 `mitmproxy_linux` 的 metadata 沒有標示，已讀 LICENSE，為 MIT 條文 |
+
+兩個 LGPL 套件比照 psycopg（[06 §2.3](../06-security-legal-limitations.md)）：內部部署只需保留授權聲明；把工具包連同它們打包散布（例如容器映像交給客戶）之前，要由法務確認。
+
+## 7. 重現指令
 
 需要 Linux、root（建立網路命名空間）、Node.js 與 Playwright。約 35 秒，不連任何外部主機。
 

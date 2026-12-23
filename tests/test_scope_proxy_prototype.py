@@ -13,7 +13,7 @@ document can fix:
 
 The gate is now sixteen numbered cases in two stages with a decision rule. On 2026-12-23 stage one was run on two
 candidates (issue #309). SP-08 ran in a network namespace and not in a tool container, so stage one is not complete:
-no document may say that it is, that `playwright:api` is enabled, or that a product is chosen.
+no document may say that it is, that `playwright:api` is enabled, or that U-13 is closed. The user chose mitmproxy.
 
 Each test failed before the change and passes after it (tests/mutations/scope_proxy_prototype.json); see
 CONTRIBUTING.md."""
@@ -113,15 +113,15 @@ def test_the_decision_rule_keeps_every_existing_requirement():
         assert "直連" not in cells[3] or "不得" in cells[3] or "不會" in cells[3], cid
 
 
-def test_the_section_claims_no_complete_stage_and_no_choice():
+def test_the_section_claims_no_complete_stage_and_no_closed_choice():
     g = gate()
-    assert "**尚未選定產品，第一段也尚未全部通過**" in g and "工具容器未執行；第二段沒有執行過" in g
+    assert "**已選定 mitmproxy（使用者，2026-12-23），但第一段尚未全部通過**" in g and "工具容器未執行；第二段沒有執行過" in g
     assert "evidence/scope-proxy-gate-2026-12-23.md" in g and "每個 job 一個監聽埠" in g
     assert "不對任何代理或工具的行為做新的斷言" in g
     assert "U-13 依這份證據結案，之後才能宣稱實際的相容範圍" in g
     assert "原型的結果不能代替它們" in g and "N-17、N-18、N-32、N-33" in g
     spec = text("docs/08-implementation-spec.md")
-    assert "**攔截式 proxy 的選型**仍未決定（§10 U-13）" in spec and "**尚未選定**" in spec
+    assert "使用者於 2026-12-23 選定 mitmproxy" in spec and "**尚未結案**，相容範圍以通過的案例為準" in spec
     for cells in cases().values():
         assert "已通過" not in " ".join(cells) and "✅" not in " ".join(cells)
 
@@ -143,7 +143,7 @@ def test_the_plan_puts_stage_one_before_the_black_box_work_of_mvp_1():
 
 def test_u13_the_backlog_and_the_findings_agree_and_none_says_done():
     u13 = row("docs/08-implementation-spec.md", "| U-13 |")
-    assert "已決定" not in u13 and "依 §11.7 的原型報告" in u13
+    assert "已決定" not in u13 and "尚未結案：依 §11.7 的原型報告" in u13 and "SP-08 的容器部分與第二段未執行" in u13
     assert "只服務 Executor 自己的 HTTP 用戶端" in u13
     assert "`playwright:api` 只在 §11.7 原型關卡第一段（SP-01–SP-08）通過後啟用" in u13
     bl = row("docs/09-backlog.md", "| BL-32 |")
@@ -191,4 +191,11 @@ def test_the_report_names_the_versions_that_ran_and_leaves_u13_open():
                         ("| Executor 的 HTTP 用戶端 |", "httpx"), ("| `playwright:api` |", "playwright")):
         assert versions[name] in row(REPORT, start), name
     assert f"mitmproxy=={versions['mitmproxy']} httpx=={versions['httpx']}" in s
-    assert "第一段**尚未全部通過**，`playwright:api` 維持停用" in s and "**U-13**：未結案" in s
+    assert "第一段**尚未全部通過**，`playwright:api` 維持停用" in s and "**U-13**：已選定 mitmproxy（使用者，2026-12-23，§5）；尚未結案" in s
+
+
+def test_the_lgpl_packages_of_the_chosen_proxy_stay_behind_a_legal_gate():
+    mitm = row("docs/06-security-legal-limitations.md", "| mitmproxy |")
+    assert "`ldap3` 為 LGPL-3.0" in mitm and "`urwid` 為 LGPL-2.1" in mitm
+    assert "**法務閘門**" in mitm and "未確認則只在內部部署、不散布映像" in mitm
+    assert "legal_reviewer" in row("docs/06-security-legal-limitations.md", "| mitmproxy 的 LGPL 相依套件")
