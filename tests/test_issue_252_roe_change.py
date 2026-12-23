@@ -43,7 +43,7 @@ class Resumed:
     def __init__(self, tmp_path, change=lambda doc: None):
         self.root = new_bundle(tmp_path)
         rewrite(self.root / ROE, set_in("validity", "not_after", value=FIRST_ENDS), ROE_SIGNERS)
-        self.run = run = verified(tmp_path, root=self.root)
+        self.run = run = verified(tmp_path, root=self.root, threat_accepted=False)   # its own G3, under the first ROE
         self.first = run.record["roe_ref"]
         g3 = decide(run, "G3", ERIN, FRANK, at=G3_AT)
         assert not isinstance(g3, Exception), g3
@@ -90,7 +90,7 @@ def test_the_archive_keeps_the_bytes_of_a_crlf_checkout(tmp_path):
     root = new_bundle(tmp_path)
     roe = root / ROE
     roe.write_bytes(roe.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
-    run = verified(tmp_path, root=root)
+    run = verified(tmp_path, root=root, threat_accepted=False)
     kept = archived(root) / f"{run.record['roe_ref'].removeprefix('sha256:')}.yaml"
     assert kept.is_file(), "no G0b kept the ROE it read"
     assert kept.read_bytes() == roe.read_bytes() and b"\r\n" in kept.read_bytes()

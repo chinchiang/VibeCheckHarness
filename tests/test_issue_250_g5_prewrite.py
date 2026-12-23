@@ -15,6 +15,8 @@ import json
 import shutil
 
 import pytest
+from s2chain import S0_CASE as OTHER                           # another testcase, which a later G4 may decide
+from s2chain import TESTCASE_ID, plan
 from test_audit_log import z3
 from test_g0b_gate_writer import EVENING, RUN_ID
 from test_gate_timing_check import MON, t
@@ -28,9 +30,12 @@ JOB = "job-s2-001"
 
 
 def g5(run, *specs, at=t(MON, "22:10:00"), g4_id="GR-G4-roe"):
-    """The stored G5 record, or the ValueError decide_gate refused it with."""
+    """The stored G5 record, or the ValueError decide_gate refused it with. Its S2 job is planned first when a G4
+    approves the testcase now and the job is not planned yet (#295)."""
+    if JOB not in run.record["jobs"] and TESTCASE_ID in run.record["approved_testcase_ids"]:
+        plan(run)
     try:
-        record = decide_gate(run.root, run.writer, run.record, gate="G5", subject=SUBJECT, approvers=people(*specs),
+        record = decide_gate(run.root, run.writer, run.record, gate="G5", approvers=people(*specs),
                              gate_record_id="GR-G5-roe", opened_at=at, at=at, countersigner=z3(run.root),
                              allow_test_keys=True, job_id=JOB, g4_gate_record_id=g4_id)
     except ValueError as refused:
@@ -53,8 +58,8 @@ def kept(run, gate_record_id):
     return kept_gate_record_path(run.writer, gate_record_id)
 
 
-def g4_as(run, outcome="APPROVED", at=t(MON, "21:20:00"), gate_record_id="GR-G4-roe", subject=SUBJECT):
-    gate_record = decide_gate(run.root, run.writer, run.record, gate="G4", subject=subject, approvers=people(ERIN),
+def g4_as(run, outcome="APPROVED", at=t(MON, "21:20:00"), gate_record_id="GR-G4-roe", item=SUBJECT):
+    gate_record = decide_gate(run.root, run.writer, run.record, gate="G4", items=[item], approvers=people(ERIN),
                               gate_record_id=gate_record_id, opened_at=at, at=at, countersigner=z3(run.root),
                               allow_test_keys=True, outcome=outcome)
     return run.store(gate_record)
@@ -95,6 +100,8 @@ def test_a_g5_naming_no_g4_of_the_run_is_refused(tmp_path):
 
 def test_a_g4_decided_after_the_g5_opened_is_refused(tmp_path):
     run = verified(tmp_path)
+    g4_as(run, at=t(MON, "21:20:00"), gate_record_id="GR-G4-first")      # the job is planned on an approved testcase
+    plan(run)
     assert open_gate(run.writer, run.record, gate="G5", gate_record_id="GR-G5-roe", at=t(MON, "21:30:00"),
                      job_id=JOB) == t(MON, "21:30:00")
     g4(run, at=t(MON, "21:40:00"))
@@ -105,10 +112,12 @@ def test_a_g4_decided_after_the_g5_opened_is_refused(tmp_path):
 
 def test_a_g4_that_rejected_is_refused(tmp_path):
     run = verified(tmp_path)
+    g4_as(run, at=t(MON, "21:15:00"), gate_record_id="GR-G4-first")      # the job is planned on an approved testcase
+    plan(run)
     g4_as(run, outcome="REJECTED")
     before = written(run)
-    refused(run, before, g5(run, HEIDI, FRANK), "GR-G4-roe is not the latest G4 decision on run",
-            "('GR-G4-roe', 'REJECTED')")
+    refused(run, before, g5(run, HEIDI, FRANK), f"GR-G4-roe is not the latest G4 decision on testcase {TESTCASE_ID}",
+            "('GR-G4-roe', 'reject')")
 
 
 def test_a_g4_a_later_g4_replaced_is_refused(tmp_path):
@@ -116,25 +125,24 @@ def test_a_g4_a_later_g4_replaced_is_refused(tmp_path):
     g4_as(run)
     g4_as(run, at=t(MON, "21:25:00"), gate_record_id="GR-G4-again")
     before = written(run)
-    refused(run, before, g5(run, HEIDI, FRANK), "GR-G4-roe is not the latest G4 decision on run",
+    refused(run, before, g5(run, HEIDI, FRANK), f"GR-G4-roe is not the latest G4 decision on testcase {TESTCASE_ID}",
             "('GR-G4-again', 'accept')")
     assert not isinstance(g5(run, HEIDI, FRANK, g4_id="GR-G4-again"), ValueError)
 
 
-def test_with_the_job_in_the_run_record_the_latest_decision_is_on_its_testcase(tmp_path):
+def test_the_latest_decision_is_the_one_on_the_jobs_testcase(tmp_path):
     run = verified(tmp_path)
-    (run.root / "docs" / "examples" / "other-plan.yaml").write_text("testcases: []\n", encoding="utf-8")
-    run.record["jobs"] = {JOB: {"testcase_id": SUBJECT.rsplit("/", 1)[-1]}}
     g4_as(run)
-    g4_as(run, at=t(MON, "21:25:00"), gate_record_id="GR-G4-other", subject="docs/examples/other-plan.yaml")
+    plan(run)
+    g4_as(run, at=t(MON, "21:25:00"), gate_record_id="GR-G4-other", item=OTHER)
     assert not isinstance(g5(run, HEIDI, FRANK), ValueError)     # the later G4 decides another testcase
 
     run = verified(tmp_path / "again")
-    run.record["jobs"] = {JOB: {"testcase_id": SUBJECT.rsplit("/", 1)[-1]}}
     g4_as(run)
+    plan(run)
     g4_as(run, at=t(MON, "21:25:00"), gate_record_id="GR-G4-same", outcome="REJECTED")
     before = written(run)
-    refused(run, before, g5(run, HEIDI, FRANK), "GR-G4-roe is not the latest G4 decision on testcase threat-model",
+    refused(run, before, g5(run, HEIDI, FRANK), f"GR-G4-roe is not the latest G4 decision on testcase {TESTCASE_ID}",
             "('GR-G4-same', 'reject')")
 
 

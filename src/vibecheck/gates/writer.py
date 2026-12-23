@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ..audit import AnchorCountersigner, AuditConflict, AuditWriter, PendingEvent
 from ..keys import crypto, yamlstrict
-from ..keys.canonical import approval_hash, content_hash, invariants_approval_hash, signing_payload
+from ..keys.canonical import approval_hash, content_hash, invariants_approval_hash, set_digest, signing_payload
 from ..keys.registry import (MAX_CLOCK_SKEW, by_fingerprint, parse_dt, registry_problems, signatory_problems, signature_ok, test_only_keys,
                              test_only_private_name)
 from .. import policy, timeutil
@@ -132,8 +132,8 @@ def g5_g4_problems(writer: AuditWriter, record: dict[str, Any], *, g4_gate_recor
     """Why a G5 opened at `opened_at` may not name `g4_gate_record_id` (E-G5-G4, checks_gates.g5_g4_link), found before
     it is written: the G4 is a G4 this run decided before the G5 opened, it is the latest G4 decision on the job's
     testcase when the G5 opened and accepts it, and nobody approves both. The testcase is the one the run record gives
-    the job (record["jobs"]); the runtime records no S2 job yet (#295), and without one the G4 is the run's latest
-    signed G4 when the G5 opened, and APPROVED."""
+    the job (record["jobs"], written by runs.jobs.plan_job); a G5 whose job is not there names no testcase and is refused
+    (#295: until then the run's latest APPROVED G4 stood in for it, which the validator never accepted)."""
     rid, ref = record["run_id"], g4_gate_record_id
     decisions = [e for e in writer.events() if e["event_type"] == "gate_decision"]
     named = [e for e in decisions if e["payload"].get("gate_record_id") == ref]
@@ -160,19 +160,85 @@ def g5_g4_problems(writer: AuditWriter, record: dict[str, Any], *, g4_gate_recor
         if kept is None:
             problems.append(f"{why} (E-G5-G4)")
             continue
-        if testcase is None:
-            latest = (kept.get("gate_record_id"), "accept" if kept.get("outcome") == "APPROVED" else kept.get("outcome"))
         for x in kept.get("decisions") or []:
             if testcase is not None and isinstance(x, dict) and x.get("item_id") == testcase:
                 latest = (kept.get("gate_record_id"), x.get("decision"))
     if latest != (ref, "accept"):
-        on = f"testcase {testcase}" if testcase is not None else f"run {rid} (job {job_id!r} is not in the run record)"
+        on = f"testcase {testcase}" if testcase is not None else f"job {job_id!r}, which names no testcase of the run"
         problems.append(f"{ref} is not the latest G4 decision on {on} when this G5 opened, or does not accept it "
                         f"(latest: {latest}) (E-G5-G4)")
     both = {a.person_id for a in approvers} & {a.get("person_id") for a in g4.get("approvers") or [] if isinstance(a, dict)}
     if both:
         problems.append(f"{sorted(both)} approved both the G4 {ref} and this G5 (E-G5-G4)")
     return problems
+
+
+def g5_job_problems(record: dict[str, Any], job_id: str | None, gate_record_id: str) -> list[str]:
+    """Why a G5 may not decide `job_id` (E-G5-JOB, checks_gates): the job is an S2 job of the run record, planned at
+    AWAITING_G5 (runs.jobs.plan_job) and not decided by another G5. A G5 held again for its own job (#269) is that job's
+    decision, whatever it made of the job."""
+    job = (record.get("jobs") or {}).get(job_id) if job_id else None
+    if not isinstance(job, dict) or job.get("safety_class") != "S2":
+        return [f"job {job_id!r} is not an S2 job of run {record['run_id']}: plan it first (vibecheck run plan-job) (E-G5-JOB)"]
+    if job.get("g5_record_id") not in (None, gate_record_id):
+        return [f"job {job_id} was decided by the G5 {job['g5_record_id']}: a G5 decides one job once (E-G5-JOB)"]
+    if job.get("g5_record_id") is None and job.get("status") != "AWAITING_G5":
+        return [f"job {job_id} is {job.get('status')}: a G5 decides an S2 job AWAITING_G5 (E-G5-JOB)"]
+    return []
+
+
+def note_g5_decision(record: dict[str, Any], gate_record: dict[str, Any]) -> None:
+    """The job a G5 decided, as the validator reads it (checks_runs.s2_not_run, G5_SKIP_OUTCOME): an APPROVED G5 is the
+    job's g5_record_id and the job waits for B4; a REJECTED one skips it (g5_rejected). NEEDS_INFO decides nothing yet."""
+    job = record["jobs"][gate_record["job_id"]]
+    if gate_record["outcome"] == "APPROVED":
+        job["g5_record_id"] = gate_record["gate_record_id"]
+    elif gate_record["outcome"] == "REJECTED":
+        job.update(g5_record_id=gate_record["gate_record_id"], status="SKIPPED", skip_reason="g5_rejected")
+
+
+def g4_threat_problems(writer: AuditWriter, record: dict[str, Any], threats: dict[str, Any]) -> list[str]:
+    """Why a G4 may not decide the testcases `threats` (testcase id -> its threat_id), found before it is written: a
+    testcase reaches G4 only after this run's G3 accepted its threat (E-RUN-G3, checks_runs; any accept in a G3 record of
+    the run that did not expire, read from the records the log pins). A G4 adds every testcase it decides to the run's
+    testcase_ids (#295), so one on a threat G3 did not accept would leave the run E-RUN-G3."""
+    accepted: set[Any] = set()
+    problems = []
+    for e in writer.events():
+        if e["event_type"] != "gate_decision" or e["payload"].get("gate") != "G3" or e["payload"].get("outcome") == "EXPIRED":
+            continue
+        kept, why = decided_gate_record(writer, e)
+        if kept is None:
+            problems.append(f"{why}: the threats the run's G3 accepted cannot be told (E-RUN-G3)")
+            continue
+        accepted |= {x.get("item_id") for x in kept.get("decisions") or [] if isinstance(x, dict) and x.get("decision") == "accept"}
+    problems += [f"testcase {tcid}'s threat {th} has no accept in a G3 of run {record['run_id']}: decide the threat at G3 "
+                 "first (E-RUN-G3)" for tcid, th in threats.items() if th not in accepted]
+    return problems
+
+
+def note_g4_decision(writer: AuditWriter, record: dict[str, Any], gate_record: dict[str, Any]) -> None:
+    """The run record after a G4: every testcase a G4 decided is one of the run's testcase_ids, and
+    approved_testcase_ids are those whose latest decision, over the G4 records the log pins, is accept (E-RUN-G4, the
+    rule of derive.g4_state; EXPIRED records decide nothing). artifact_hashes holds each testcase as G4 last showed it,
+    and testplan_ref their set digest (expectations: approval hash of each testcase, set digest of the run's
+    testcases)."""
+    ids = list(record.get("testcase_ids") or [])
+    ids += [x["item_id"] for x in gate_record["decisions"] if x["item_id"] not in ids]
+    latest: dict[str, Any] = {}
+    for e in writer.events():
+        if e["event_type"] != "gate_decision" or e["payload"].get("gate") != "G4" or e["payload"].get("outcome") == "EXPIRED":
+            continue
+        kept, why = decided_gate_record(writer, e)
+        if kept is None:
+            raise ValueError(f"{why}: the testcases the run's G4 approved cannot be told")
+        latest.update({x["item_id"]: x["decision"] for x in kept.get("decisions") or [] if isinstance(x, dict)})
+    record["testcase_ids"] = ids
+    record["approved_testcase_ids"] = [t for t in ids if latest.get(t) == "accept"]
+    hashes = dict(record.get("artifact_hashes") or {})
+    hashes.update({x["item_id"]: x["item_sha256"] for x in gate_record["decisions"]})
+    record["artifact_hashes"] = {t: hashes[t] for t in ids}
+    record["testplan_ref"] = set_digest([{"id": t, "sha256": hashes[t]} for t in ids])
 
 
 def g5_escalation(writer: AuditWriter, record: dict[str, Any], logs: Sequence[Path] | None = None) -> str | None:
@@ -712,6 +778,7 @@ def open_gate(writer: AuditWriter, record: dict[str, Any], *, gate: str, gate_re
            for e in writer.events()):
         raise ValueError(f"{gate_record_id} is decided already: it cannot be opened again")
     mismatch = _job_problems(writer, rid, gate, gate_record_id, job_id)
+    mismatch += g5_job_problems(record, job_id, gate_record_id) if gate == "G5" else []
     if mismatch:
         raise ValueError(f"{gate} cannot be opened: " + "; ".join(mismatch))
     opened = recorded_opening(writer, rid, gate, gate_record_id)

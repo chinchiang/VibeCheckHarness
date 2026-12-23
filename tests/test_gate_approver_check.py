@@ -11,6 +11,7 @@ tests/test_roe_gate_approver_check.py.
 """
 
 import pytest
+from s2chain import items_of, place
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from test_audit_log import Z3_KEY
 from test_gate_writer import INVARIANTS, T2, T3, Run, fresh_engagement, key, semantic_errors
@@ -53,6 +54,7 @@ class Gates(Run):
         self.claim()
         self.g0a()
         (self.root / SUBJECT).write_text("clusters: []\n", encoding="utf-8")
+        place(self.root)                      # the threat and testcase G3 / G4 decide (#295)
 
     def problems(self, gate, *specs, at=T3):
         return problems_of(self.root, self.record, gate, people(*specs), at)
@@ -64,7 +66,8 @@ class Gates(Run):
         try:
             if gate == "G1":
                 return self.store(decide_g1(self.root, self.writer, self.record, invariants=INVARIANTS, **common))
-            return self.store(decide_gate(self.root, self.writer, self.record, gate=gate, subject=SUBJECT, **common))
+            what = {"subject": SUBJECT} if gate == "G2" else {"items": items_of(gate)}
+            return self.store(decide_gate(self.root, self.writer, self.record, gate=gate, **what, **common))
         except ValueError as refused:
             return refused
         except Exception as error:
