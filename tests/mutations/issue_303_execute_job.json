@@ -333,8 +333,8 @@
   {
    "name": "#303: the job is not completed in the ledger",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    ledger.complete(lease, content_hash(it.done))   # after",
-   "new": "    # after",
+   "old": "        ledger.complete(lease, content_hash(it.done))",
+   "new": "        pass",
    "k": "lease_is_renewed"
   },
   {
