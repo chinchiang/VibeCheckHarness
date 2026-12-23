@@ -89,7 +89,8 @@ def test_only_g1_to_g5_with_a_time_are_opened(tmp_path):
     # a time that is not RFC 3339 is the audit writer's to refuse (the event's schema), as for every other event
     run = verified(tmp_path)
     before = written(run)
-    assert isinstance(open_at(run, "G0a", "GR-G0a-open", t(MON, "21:00:00")), ValueError)
+    g0a = open_at(run, "G0a", "GR-G0a-open", t(MON, "21:05:00"))    # after the log's last event (the shared G3)
+    assert isinstance(g0a, ValueError) and "open_gate opens" in str(g0a), g0a
     assert isinstance(open_at(run, "G4", "GR-G4-open", "2026-10-12 21:00"), ValueError)
     assert written(run) == before
 
