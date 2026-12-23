@@ -515,8 +515,8 @@
   {
    "name": "#303: the command does not name the contacts",
    "file": "src/vibecheck/__main__.py",
-   "old": "; tell the ROE's contacts now: {jobs_run.stop_contacts(args.root, record)}\"",
-   "new": "\"",
+   "old": "{exc}; tell the ROE's contacts now: {jobs_run.contacts_text(args.root, record)}\"",
+   "new": "{exc}\"",
    "k": "names_the_contacts"
   },
   {

@@ -179,8 +179,8 @@
   {
    "name": "#316: a refused job keeps the database",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "job[\"g5_record_id\"])\n    except Exception:\n        it.let_go(scopes)\n",
-   "new": "job[\"g5_record_id\"])\n    except Exception:\n",
+   "old": "job[\"g5_record_id\"])\n    except STOPS:\n        it.let_go(scopes)\n",
+   "new": "job[\"g5_record_id\"])\n    except STOPS:\n",
    "k": "while_others_write"
   },
   {
@@ -193,8 +193,8 @@
   {
    "name": "#316: a failed job keeps the database",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    except Exception as error:\n        it.let_go(scopes)\n        restored",
-   "new": "    except Exception as error:\n        restored",
+   "old": "    except STOPS as error:\n        it.let_go(scopes)\n        restored",
+   "new": "    except STOPS as error:\n        restored",
    "k": "before_the_snapshot"
   },
   {
@@ -333,8 +333,8 @@
   {
    "name": "#316: a drill changes a database it lost",
    "file": "src/vibecheck/runs/target_checks.py",
-   "old": "        def mutate() -> None:\n            scopes.check(held)\n",
-   "new": "        def mutate() -> None:\n",
+   "old": "            nonlocal clean\n            scopes.check(held)\n",
+   "new": "            nonlocal clean\n",
    "k": "lost_the_database_changes"
   },
   {
@@ -354,8 +354,8 @@
   {
    "name": "#316: a failed put-back is restored",
    "file": "src/vibecheck/snapshot/service.py",
-   "old": "return again == before, ",
-   "new": "return True, ",
+   "old": "        if again != before:\n",
+   "new": "        if False:\n",
    "k": "as_it_was or could_not_restore"
   },
   {
@@ -368,8 +368,8 @@
   {
    "name": "#316: a drill that failed early is not as it was",
    "file": "src/vibecheck/snapshot/service.py",
-   "old": "f\"{type(exc).__name__}: {exc}\", True      #",
-   "new": "f\"{type(exc).__name__}: {exc}\", False      #",
+   "old": "{exc}\", not touched\n",
+   "new": "{exc}\", False\n",
    "k": "as_it_was"
   },
   {
@@ -431,7 +431,7 @@
   {
    "name": "#316: the drill command is silent",
    "file": "src/vibecheck/__main__.py",
-   "old": "if args.action == \"restore-drill\" and not rows[0].get(\"restored\", True):",
+   "old": "if not rows[0].get(\"restored\", True):",
    "new": "if False:",
    "k": "whom_to_call"
   },
@@ -459,8 +459,8 @@
   {
    "name": "#316: a refused job frees its database whatever the log lacks",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "                refuse_cut_back(log.events, self.countersigner)\n",
-   "new": "",
+   "old": "            log = read_log()\n            refuse_cut_back(log.events, self.countersigner)\n",
+   "new": "            log = read_log()\n",
    "k": "frees_nothing_when_the_log"
   },
   {
@@ -557,8 +557,8 @@
   {
    "name": "#316: the command does not tell the contacts what was left",
    "file": "src/vibecheck/__main__.py",
-   "old": "        if left is not None:\n            try:\n                contacts",
-   "new": "        if False:\n            try:\n                contacts",
+   "old": "        if left is not None:\n            print(",
+   "new": "        if False:\n            print(",
    "k": "command_says_that_the_target"
   },
   {
@@ -606,9 +606,198 @@
   {
    "name": "#316: release-scope crashes when the lock of the run cannot be opened",
    "file": "src/vibecheck/__main__.py",
-   "old": "        except AuditUnavailable as exc:\n            print(f\"vibecheck: {exc}\", file=sys.stderr)\n            return 9\n        except sqlite3.Error",
-   "new": "        except sqlite3.Error",
+   "old": "except (AuditUnavailable, OSError) as exc:",
+   "new": "except OSError as exc:",
    "k": "waits_for_the_run"
+  },
+  {
+   "name": "#316: a drill goes on without a snapshot reference",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "snapshot_text(snapshot_fn(), \"reference\")",
+   "new": "snapshot_fn()",
+   "k": "without_a_snapshot_changes_nothing or says_so"
+  },
+  {
+   "name": "#316: a blank snapshot reference is one",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "not isinstance(value, str) or not value.strip()",
+   "new": "not isinstance(value, str) or not value",
+   "k": "without_a_snapshot_changes_nothing"
+  },
+  {
+   "name": "#316: a snapshot reference that is no text is one",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "not isinstance(value, str) or not value.strip()",
+   "new": "not str(value or '').strip()",
+   "k": "without_a_snapshot_changes_nothing"
+  },
+  {
+   "name": "#316: a drill that may have changed the target says it did not",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "{exc}\", not touched\n            if touched:",
+   "new": "{exc}\", not touched\n            if False:",
+   "k": "says_so"
+  },
+  {
+   "name": "#316: a change that was tried does not count",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "            touched = True\n",
+   "new": "",
+   "k": "never_calls_a_changed"
+  },
+  {
+   "name": "#316: a blind checksum proves the put-back",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "if changed is None or changed == before:",
+   "new": "if False:",
+   "k": "checksum_is_blind or never_calls_a_changed"
+  },
+  {
+   "name": "#316: a change that was never looked at proves the put-back",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "if changed is None or changed == before:",
+   "new": "if changed == before:",
+   "k": "did_not_answer_after"
+  },
+  {
+   "name": "#316: a half made change is not looked for",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "                if changed is None:  ",
+   "new": "                if False:  ",
+   "k": "half_made"
+  },
+  {
+   "name": "#316: a job runs without a snapshot reference",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "_text(snapshot_text(state.snapshot(), \"reference\"))",
+   "new": "_text(state.snapshot())",
+   "k": "job_without_a_snapshot"
+  },
+  {
+   "name": "#316: a job runs without a checksum",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "_text(snapshot_text(state.checksum(), \"checksum\"))",
+   "new": "_text(state.checksum())",
+   "k": "job_without_a_snapshot"
+  },
+  {
+   "name": "#316: a late refusal is a failed drill",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "raise DrillNotStarted from error",
+   "new": "raise",
+   "k": "refused_not_failed"
+  },
+  {
+   "name": "#316: a late refusal does not say why",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "                raise error.__cause__ from None\n",
+   "new": "                pass\n",
+   "k": "refused_not_failed"
+  },
+  {
+   "name": "#316: a refused drill leaves its note",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "                    out.unlink()\n",
+   "new": "                    pass\n",
+   "k": "refused_not_failed or stopped_before_its_change"
+  },
+  {
+   "name": "#316: a changed target loses its note",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "            if clean:                ",
+   "new": "            if True:                ",
+   "k": "stopped_after_its_change"
+  },
+  {
+   "name": "#316: a change is not known to be under way",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "            clean = False\n",
+   "new": "",
+   "k": "stopped_after_its_change"
+  },
+  {
+   "name": "#316: Ctrl-C is not cleaned up after",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "STOPS = (Exception, KeyboardInterrupt)",
+   "new": "STOPS = (Exception,)",
+   "k": "stopped"
+  },
+  {
+   "name": "#316: a job stopped before it began keeps the database",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "job[\"g5_record_id\"])\n    except STOPS:",
+   "new": "job[\"g5_record_id\"])\n    except Exception:",
+   "k": "job_stopped_before"
+  },
+  {
+   "name": "#316: a job stopped at its build keeps the database",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    except STOPS as error:\n        it.let_go",
+   "new": "    except Exception as error:\n        it.let_go",
+   "k": "job_stopped_before"
+  },
+  {
+   "name": "#316: a job is skipped while its own lease runs",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            scopes.release(scopes.claim(row.resource",
+   "new": "            with suppress(StaleLease):\n                scopes.release(scopes.claim(row.resource",
+   "k": "own_lease_still_runs"
+  },
+  {
+   "name": "#316: a ledger that fails at the end hides the target",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    with telling_what_is_left(it.left):\n        ledger.complete",
+   "new": "    if True:\n        ledger.complete",
+   "k": "failed_restore_is_told"
+  },
+  {
+   "name": "#316: a job whose restore failed is to be run again",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if _owed(self.done) else\n            \"it could",
+   "new": "if True else\n            \"it could",
+   "k": "failed_restore_is_told"
+  },
+  {
+   "name": "#316: a progress that cannot be read is not told",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        return f\"whether the target of job {job_id} is as",
+   "new": "        return None and f\"whether the target of job {job_id} is as",
+   "k": "cannot_be_opened"
+  },
+  {
+   "name": "#316: a ledger that cannot be opened hides the target",
+   "file": "src/vibecheck/__main__.py",
+   "old": "                with telling_what_is_left(left):\n                    scopes",
+   "new": "                if True:\n                    scopes",
+   "k": "cannot_be_opened"
+  },
+  {
+   "name": "#316: a ledger that does not say what is held hides the target",
+   "file": "src/vibecheck/__main__.py",
+   "old": "                with telling_what_is_left(left):\n                    still_held",
+   "new": "                if True:\n                    still_held",
+   "k": "failed_restore_is_told"
+  },
+  {
+   "name": "#316: the drill command crashes on a disk error",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        except (AnchorRejected, AuditUnavailable, Z3Unavailable, OSError) as exc:\n            print(f\"vibecheck: {exc}\", file=sys.stderr)\n            return 9\n        except sqlite3.Error as exc:\n            print(f\"vibecheck: the job ledger {args.job_ledger} does not answer: {exc}\", file=sys.stderr)\n            return 9\n        print(json.dumps(rows",
+   "new": "        except (AnchorRejected, AuditUnavailable, Z3Unavailable) as exc:\n            print(f\"vibecheck: {exc}\", file=sys.stderr)\n            return 9\n        except sqlite3.Error as exc:\n            print(f\"vibecheck: the job ledger {args.job_ledger} does not answer: {exc}\", file=sys.stderr)\n            return 9\n        print(json.dumps(rows",
+   "k": "before_the_run_record"
+  },
+  {
+   "name": "#316: release-scope crashes on a disk error",
+   "file": "src/vibecheck/__main__.py",
+   "old": "except (AuditUnavailable, OSError) as exc:",
+   "new": "except AuditUnavailable as exc:",
+   "k": "says_what_it_cannot_read"
+  },
+  {
+   "name": "#316: a ROE that cannot be read hides the target",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    try:\n        return str(stop_contacts(root, record))\n    except Exception as error:",
+   "new": "    try:\n        return str(stop_contacts(root, record))\n    except ValueError as error:",
+   "k": "roe_cannot_be_read"
   }
  ]
 }

@@ -13,6 +13,8 @@ the run record is filled in. A step that stopped after its results were written 
 are used and the target is not touched a second time. One that stopped before leaves the note, and is refused: what it
 did to the target is for a person to find out.
 
+A drill that is refused, or stopped with Ctrl-C, before it changed anything leaves neither the note nor the lease.
+
 A step on a log that is not the one Z3 signed last is refused: what the missing lines tell of the target is not known.
 
 A drill restores the whole database, so it holds it from before its snapshot until it is as it was, across runs, and
@@ -45,7 +47,7 @@ from ..keys import crypto, jsonstrict
 from ..keys.canonical import jcs, sha256_ref
 from ..keys.registry import parse_dt, test_only_private_name
 from ..roe_rules import cname_platform_problem
-from ..snapshot.service import SnapshotService
+from ..snapshot.service import DrillNotStarted, SnapshotService
 from .atomic import write_text_atomic
 from .jobs import PLANNABLE_STATES
 from .manifest import note_anchor
@@ -55,6 +57,7 @@ DRILL_DOMAIN = "vibecheck/restore_drill/v1"
 Z3_EXECUTOR = {"kind": "system", "id": "z3-executor"}
 SNAPSHOT_SERVICE = {"kind": "system", "id": "snapshot-service"}
 LEASE_SECONDS = 120                     # of a job and of a database; renewed every quarter of it while in use
+STOPS = (Exception, KeyboardInterrupt)    # what a step cleans up after; a process that is killed does not get to it
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _LEFT = "left changed: "                 # how the note of telling_what_is_left begins
 
@@ -213,7 +216,7 @@ def telling_what_is_left(what: Callable[[], str | None]) -> Iterator[None]:
         yield
     except RestoreScopeHeld:                                    # another process of the step may be putting it back
         raise
-    except Exception as error:
+    except STOPS as error:
         left = what()
         if left is not None:
             error.add_note(f"{_LEFT}{left}")
@@ -399,7 +402,7 @@ def run_restore_drill(root: Path, writer: AuditWriter, record: dict[str, Any], *
         nonlocal clean
         if lease is None:                                       # its results were there a moment ago
             raise ValueError(f"{out} is gone: run the command again")
-        held, clean = lease, False
+        held = lease
 
         def alone() -> None:
             scopes.check(held)
@@ -408,20 +411,33 @@ def run_restore_drill(root: Path, writer: AuditWriter, record: dict[str, Any], *
                 raise ValueError(shared)
 
         def snapshot() -> str:
-            alone()
+            try:
+                alone()
+            except Exception as error:              # found late, but nothing was changed: a refusal, not a failed drill
+                raise DrillNotStarted from error
             return driver.snapshot()
 
         def mutate() -> None:
+            nonlocal clean
             scopes.check(held)
+            clean = False
             driver.mutate()
 
         def restore(ref: str) -> None:
             alone()
             driver.restore(ref)
 
-        with renewed(lambda: scopes.renew(held), lease_seconds):
-            drill = SnapshotService().restore_drill(target_id, snapshot_fn=snapshot, mutate_fn=mutate, restore_fn=restore,
-                                                    checksum_fn=driver.checksum, at=at)
+        try:
+            with renewed(lambda: scopes.renew(held), lease_seconds):
+                drill = SnapshotService().restore_drill(target_id, snapshot_fn=snapshot, mutate_fn=mutate, restore_fn=restore,
+                                                        checksum_fn=driver.checksum, at=at)
+        except STOPS as error:
+            if clean:                               # the note says that the target may have been touched: it was not
+                with suppress(OSError):
+                    out.unlink()
+            if isinstance(error, DrillNotStarted) and error.__cause__ is not None:
+                raise error.__cause__ from None
+            raise
         clean = drill.restored
         return [{"ok": drill.ok, "detail": _text(drill.detail), "restored": drill.restored, "resource": held.resource,
                  "fencing_token": held.fencing_token}]
@@ -437,7 +453,7 @@ def run_restore_drill(root: Path, writer: AuditWriter, record: dict[str, Any], *
                 writer, events, roe, event_type="restore_drill", step_id=drill_id, out=out, key=z3_key, at=at,
                 expected={"domain": DRILL_DOMAIN, "run_id": rid, "roe_sha256": record["roe_ref"], "drill_id": drill_id,
                           "target_id": target_id}, countersigner=countersigner, touch=touch)
-        except Exception:
+        except STOPS:
             if lease is not None and clean:
                 _let_go(scopes, lease)
             raise

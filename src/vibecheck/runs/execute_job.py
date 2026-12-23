@@ -52,12 +52,13 @@ from ..keys.registry import by_fingerprint, parse_dt, signature_ok
 from ..models import validate_record
 from ..safety import is_mutation
 from ..snapshot import RESTORE_RETRIES
+from ..snapshot.service import snapshot_text
 from .artifacts import PinnedSeedManifest, load_pinned_seed_manifest, require, seed_manifest_doc
 from .atomic import write_text_atomic
 from .jobs import approved_testcase
 from .manifest import config_dir_of, config_path, note_anchor
 from .release_scope import who_released
-from .target_checks import (LEASE_SECONDS, SNAPSHOT_SERVICE, Z3_EXECUTOR, _event_time, _is_signed, _refuse_id, _refuse_test_key,
+from .target_checks import (LEASE_SECONDS, SNAPSHOT_SERVICE, STOPS, Z3_EXECUTOR, _event_time, _is_signed, _refuse_id, _refuse_test_key,
                             _refuse_time, _refuse_unwritable, _roe_in_force, _signed, _since_g0b, _text, refuse_cut_back,
                             telling_what_is_left)
 
@@ -138,6 +139,14 @@ def stop_contacts(root: Path, record: dict[str, Any]) -> list[str]:
     """Who the ROE says to tell when the target could not be restored (stop_conditions.contacts)."""
     roe = yamlstrict.load((config_path(root, config_dir_of(record)) / "roe.yaml").read_text(encoding="utf-8"))
     return list((roe.get("stop_conditions") or {}).get("contacts") or [])
+
+
+def contacts_text(root: Path, record: dict[str, Any]) -> str:
+    """The same, for a message: a target that was left changed is told of, whoever it is told to."""
+    try:
+        return str(stop_contacts(root, record))
+    except Exception as error:  # noqa: BLE001 -- whatever keeps the ROE from being read
+        return f"the ROE cannot be read ({error})"
 
 
 def _aborted(writer: AuditWriter, events: list[dict[str, Any]]) -> str | None:
@@ -557,20 +566,23 @@ class _Job:
     def free_untouched(self, scopes: SignedRestoreScopes, read_log: Callable[[], VerifiedLog]) -> None:
         """Release what an earlier try of this job held when it died before it changed anything: this one may be refused, or
         skipped, and nobody would. Z3 signs a job's start before the executor is called, so a log that is Z3's latest and
-        tells of no snapshot and no start of the job shows that. Without that proof, or while the lease is live, it stays held."""
+        tells of no snapshot and no start of the job shows that. Without that proof it stays held. RestoreScopeHeld while the
+        lease is live: a job that was skipped and sealed now would never free it."""
         for row in scopes.held_by(*self.step):
-            with suppress(StaleLease):
-                log = read_log()
-                refuse_cut_back(log.events, self.countersigner)
-                if any(e["event_type"] in ("snapshot_created", "sandbox_job_start") and e["payload"].get("job_id") == self.job["job_id"]
-                       for e in log.events):
-                    return
-                scopes.release(scopes.claim(row.resource, *self.step, Z3_EXECUTOR["id"], again=True))
+            log = read_log()
+            refuse_cut_back(log.events, self.countersigner)
+            if any(e["event_type"] in ("snapshot_created", "sandbox_job_start") and e["payload"].get("job_id") == self.job["job_id"]
+                   for e in log.events):
+                return
+            scopes.release(scopes.claim(row.resource, *self.step, Z3_EXECUTOR["id"], again=True))
 
     def left(self) -> str | None:
         """What to tell of the target while it is not as it was before the job."""
-        return None if _as_it_was(self.done) else \
-            f"the target of job {self.job['job_id']} is NOT as it was before the job: run the same command again once its leases have run out"
+        if _as_it_was(self.done):
+            return None
+        return f"the target of job {self.job['job_id']} is NOT as it was before the job: " + (
+            "run the same command again once its leases have run out" if _owed(self.done) else
+            "it could not be put back, and its database stays held until its infrastructure_owner releases it (run release-scope)")
 
     def hold_again(self, scopes: SignedRestoreScopes, state: TargetState) -> None:
         """The lease of a job that stopped half way: taken up when its target is still to be put back, or only its release
@@ -807,7 +819,7 @@ def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, exec
             if not held:
                 it.create()
         lease = ledger.claim(record["run_id"], job_id, "z3-executor", job["g5_record_id"])
-    except Exception:
+    except STOPS:
         it.let_go(scopes)
         raise
 
@@ -852,15 +864,30 @@ def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, exec
     except StaleLease:
         it.let_go(scopes)
         raise
-    except Exception as error:
+    except STOPS as error:
         it.let_go(scopes)
         restored = it.done.get("restored")
         if restored is not None and not restored["ok"]:
             raise TargetNotRestored(f"{error}; and the target was NOT restored to {it.done['snapshot']['ref']}: {restored['detail']}; "
                                     "run the command again to record it") from error
         raise
-    ledger.complete(lease, content_hash(it.done))   # after the last renewal: two rows at once would be signed as one
+    with telling_what_is_left(it.left):
+        ledger.complete(lease, content_hash(it.done))   # after the last renewal: two rows at once would be signed as one
     return job
+
+
+def left_by(writer: AuditWriter, record: dict[str, Any], job_id: str, out: Path, z3_key: Ed25519PrivateKey,
+            countersigner: AnchorCountersigner) -> str | None:
+    """What the job's signed progress says of a target that is not as it was, when the job ledger cannot be asked."""
+    job = (record.get("jobs") or {}).get(job_id)
+    if job is None:
+        return None
+    it = _Job(writer, record, job, out, z3_key, countersigner, lambda: "", lambda: None)
+    try:
+        it.load()
+    except ValueError as error:
+        return f"whether the target of job {job_id} is as it was before the job is not known ({error})"
+    return it.left()
 
 
 def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState, read_log: Callable[[], VerifiedLog]) -> None:
@@ -877,9 +904,7 @@ def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState, read_l
             raise ValueError(f"{shared}: no snapshot is taken and job {it.job['job_id']} does not start; run the command again "
                              "once they stopped and its lease has run out")
         try:
-            checksum, ref = _text(state.checksum()), _text(state.snapshot())
-            if not ref or not checksum:
-                raise ValueError("the snapshot has no reference or no checksum")
+            checksum, ref = _text(snapshot_text(state.checksum(), "checksum")), _text(snapshot_text(state.snapshot(), "reference"))
         except Exception as error:  # noqa: BLE001 -- a snapshot that failed, whatever it raised: the job does not run
             it.save(skipped=["no_snapshot", _text(f"the snapshot failed: {type(error).__name__}: {error}"), it.clock()])
             return

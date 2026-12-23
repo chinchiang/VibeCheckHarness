@@ -4,6 +4,7 @@
 Before: only a lock per run. A second run, a second target id of one database or anyone else could write to a database
 between the snapshot and the restore of an S2 job, and lost those writes. The database is a stand-in (Target, Driver)."""
 
+import itertools
 import json
 import sqlite3
 import threading
@@ -507,7 +508,7 @@ def test_a_drill_that_died_after_its_results_frees_the_database_when_run_again(o
 
 @pytest.mark.parametrize("options, broken, ok, restored", [
     ({}, None, True, True), ({"restore_works": False}, None, False, False), ({"change_is_visible": False}, None, False, False),
-    ({}, "snapshot", False, True), ({}, "mutate", False, True), ({}, "restore", False, False)])
+    ({}, "snapshot", False, True), ({}, "mutate", False, False), ({}, "restore", False, False)])
 def test_a_drill_says_whether_the_target_is_as_it_was(options, broken, ok, restored):
     db = Driver(**options)
 
@@ -925,3 +926,297 @@ def test_the_release_command_waits_for_the_run(tmp_path, capsys, locked, code):
         crash = refusal((AuditConflict, AuditUnavailable), lambda: codes.append(cli.main(args)))
     assert crash is None and codes == [code] and "run.json" in capsys.readouterr().err
     assert scopes_of(run).unreleased(DB1) is not None
+
+
+# ------------------------------------------------------------------ the second review of PR #320
+
+class Row:
+    """A database of one row, whose steps raise or answer nothing: `plan` maps a step to what its first call does."""
+
+    def __init__(self, plan, seen):
+        self.row, self.saved, self.plan, self.seen = "seed", {}, dict(plan), seen
+
+    def step(self, name):
+        how = self.plan.pop(name, "works")
+        if how == "raises":
+            raise OSError(f"{name} failed")
+        return how == "works"
+
+    def snapshot(self):
+        if self.step("snapshot"):
+            self.saved["snap-1"] = self.row
+            return "snap-1"
+        return None
+
+    def mutate(self):
+        if self.step("mutate"):
+            self.row = "changed"
+
+    def restore(self, ref):
+        if self.step("restore"):
+            self.row = self.saved[ref]
+
+    def checksum(self):
+        return (f"sum-{self.row}" if self.seen else "sum") if self.step("checksum") else None
+
+
+STEPS = ("checksum", "snapshot", "mutate", "restore")
+
+
+def service_drill(db):
+    return SnapshotService().restore_drill("db", snapshot_fn=db.snapshot, mutate_fn=db.mutate, restore_fn=db.restore,
+                                           checksum_fn=db.checksum, at=NOW)
+
+
+@pytest.mark.parametrize("seen", [True, False])
+@pytest.mark.parametrize("how", list(itertools.product(("works", "raises", "nothing"), repeat=4)))
+def test_a_drill_never_calls_a_changed_target_restored(how, seen):
+    """Every step works, raises or does nothing the first time; the checksum sees the change or does not."""
+    db = Row(zip(STEPS, how, strict=True), seen)
+    record = service_drill(db)
+    assert not record.restored or db.row == "seed", record
+    assert not record.ok or (record.restored and seen and set(how) == {"works"})
+
+
+@pytest.mark.parametrize("plan, restored", [
+    ({}, True), ({"restore": "raises"}, True), ({"restore": "nothing"}, True), ({"snapshot": "raises"}, True),
+    ({"snapshot": "nothing"}, True), ({"checksum": "raises"}, True), ({"checksum": "nothing"}, True), ({"mutate": "raises"}, False)])
+def test_a_drill_that_put_its_change_back_or_made_none_says_so(plan, restored):
+    db = Row(plan, True)
+    record = service_drill(db)
+    assert (record.restored, db.row) == (restored, "seed") and record.ok is (plan == {})
+
+
+def test_a_change_that_was_half_made_is_seen_before_it_is_put_back():
+    db = Row({}, True)
+
+    def mutate():
+        db.row = "changed"
+        raise OSError("connection lost")
+
+    db.mutate = mutate
+    record = service_drill(db)
+    assert (record.ok, record.restored, db.row) == (False, True, "seed")
+
+
+def test_a_checksum_that_did_not_answer_after_the_change_proves_no_restore():
+    db = Row({"restore": "nothing"}, False)
+    answers = iter(("sum", OSError("down"), OSError("down"), "sum"))
+
+    def checksum():
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    db.checksum = checksum
+    record = service_drill(db)
+    assert (record.ok, record.restored, db.row) == (False, False, "changed") and "not known" in record.detail
+
+
+@pytest.mark.parametrize("ref", [None, "", "  ", 7])
+def test_a_drill_without_a_snapshot_changes_nothing(owned, ref):
+    class Without(Driver):
+        def snapshot(self):
+            return ref
+
+    driver = Without()
+    result = done(drill(owned, driver))
+    assert (result["ok"], result["restored"], driver.row) == (False, True, "seed-v1") and "mutate" not in driver.calls
+    assert "no reference" in result["detail"] and scopes_of(owned).unreleased(DB1) is None
+
+
+def test_a_drill_whose_checksum_is_blind_keeps_the_database_when_its_restore_raises(owned):
+    class Blind(Driver):
+        failed = False
+
+        def restore(self, ref):                     # the first one raises, the next one does nothing
+            if not self.failed:
+                self.failed = True
+                raise OSError("connection lost")
+
+    driver = Blind(change_is_visible=False)
+    result = done(drill(owned, driver))
+    assert (result["ok"], result["restored"]) == (False, False) and "not known" in result["detail"]
+    assert scopes_of(owned).unreleased(DB1) is not None
+
+
+@pytest.mark.parametrize("what", ["snapshot", "checksum"])
+def test_a_job_without_a_snapshot_is_skipped(tmp_path, what):
+    run, target = s2_ready(tmp_path), Target()
+    setattr(target, what, lambda: None)
+    job = done(execute(run, target))
+    assert (job["status"], job["skip_reason"], target.row) == ("SKIPPED", "no_snapshot", "seed") and "run" not in target.calls
+    assert scopes_of(run).unreleased(DB1) is None
+
+
+@pytest.mark.parametrize("harm, kind", [("cron", ValueError), ("lost", StaleLease), ("ledger", sqlite3.OperationalError)])
+def test_a_drill_that_may_not_take_its_snapshot_is_refused_not_failed(owned, monkeypatch, harm, kind):
+    """It is found between the first check and the snapshot: nothing was changed, so nothing is recorded."""
+    class Late(Driver):
+        others = ()
+
+        def other_writers(self):
+            return list(self.others)
+
+        def checksum(self):
+            if harm == "cron":
+                self.others = ("cron",)
+            elif harm == "lost":
+                expire_scope(owned)
+            else:
+                def locked(*_):
+                    raise sqlite3.OperationalError("database is locked")
+                patch.setattr(SignedRestoreScopes, "check", locked)
+            return super().checksum()
+
+    before, driver = (owned.log.read_bytes(), json.dumps(owned.record)), Late()
+    with monkeypatch.context() as patch:
+        refused = refusal(Exception, checks.run_restore_drill, owned.root, owned.writer, owned.record, driver=driver, drill_id="drill-1",
+                          at=t(MON, "21:15:00"), out=drill_out(owned, "drill-1"), z3_key=Z3, countersigner=z3(owned.root),
+                          scopes=scopes_of(owned), allow_test_keys=True)
+    assert isinstance(refused, kind) and checks.left_changed(refused) is None and not {"snapshot", "mutate"} & set(driver.calls)
+    assert (owned.log.read_bytes(), json.dumps(owned.record)) == before and not drill_out(owned, "drill-1").exists()
+    assert scopes_of(owned).unreleased(DB1) is None and done(drill(owned))["ok"]        # the same drill may be run again
+
+
+class Stopped(Driver):
+    """Ctrl-C while the driver does `step`."""
+
+    def __init__(self, step):
+        super().__init__()
+        self.step = step
+
+    def stop(self, step):
+        if step == self.step:
+            raise KeyboardInterrupt
+
+    def other_writers(self):
+        self.stop("other_writers")
+        return super().other_writers()
+
+    def snapshot(self):
+        self.stop("snapshot")
+        return super().snapshot()
+
+    def restore(self, ref):
+        self.stop("restore")
+        super().restore(ref)
+
+
+@pytest.mark.parametrize("step", ["other_writers", "snapshot"])
+def test_a_drill_stopped_before_its_change_frees_the_database(owned, step):
+    stopped = refusal(KeyboardInterrupt, drill, owned, Stopped(step))
+    assert stopped is not None and checks.left_changed(stopped) is None and scopes_of(owned).unreleased(DB1) is None
+    assert not drill_out(owned, "drill-1").exists() and done(drill(owned))["ok"]
+
+
+def test_a_drill_stopped_after_its_change_keeps_the_database_and_says_so(owned, monkeypatch, capsys):
+    monkeypatch.setattr(checks, "configured_drill_driver", lambda: Stopped("restore"))
+    assert refusal(KeyboardInterrupt, cli.main, drill_args(owned)) is not None
+    said = capsys.readouterr().err
+    assert "NOT as it was" in said and CONTACT in said and scopes_of(owned).unreleased(DB1) is not None
+    assert drill_out(owned, "drill-9").exists()
+
+
+@pytest.mark.parametrize("step", ["other_writers", "build"])
+def test_a_job_stopped_before_its_snapshot_frees_the_database(tmp_path, step):
+    run, target = s2_ready(tmp_path), Target(fail={"build": KeyboardInterrupt()} if step == "build" else {})
+    if step == "other_writers":
+        def asked():
+            raise KeyboardInterrupt
+        target.other_writers = asked
+    stopped = refusal(KeyboardInterrupt, execute, run, target)
+    assert stopped is not None and checks.left_changed(stopped) is None and scopes_of(run).unreleased(DB1) is None
+
+
+def test_a_job_stopped_while_it_runs_keeps_the_database_and_says_so(tmp_path, monkeypatch, capsys):
+    run, target = s2_ready(tmp_path), Target(fail={"run": KeyboardInterrupt()})
+    with_target(monkeypatch, target)
+    assert refusal(KeyboardInterrupt, cli.main, command(run)[1]) is not None
+    said = capsys.readouterr().err
+    assert "NOT as it was" in said and CONTACT in said and target.row == "changed" and scopes_of(run).unreleased(DB1) is not None
+
+
+def test_a_job_is_not_skipped_while_its_own_lease_still_runs(tmp_path, monkeypatch):
+    """The first try died before it had the job lease, so nothing else stops the second one."""
+    run = s2_ready(tmp_path)
+    scopes_of(run).claim(DB1, RUN_ID, STEP, "z3-executor")
+    before = state(run)
+    with monkeypatch.context() as patch:
+        patch.setattr(ex, "_drill", lambda *_: "the last restore drill failed")
+        assert isinstance(execute(run, Target()), RestoreScopeHeld) and state(run) == before
+        expire_scope(run)
+        assert done(execute(run, Target(), clock=Clock(LATER)))["status"] == "SKIPPED"
+    assert scopes_of(run).unreleased(DB1) is None
+
+
+def no_answer(*_, **__):
+    raise sqlite3.OperationalError("database is locked")
+
+
+@pytest.mark.parametrize("where, call", [("ledger", "complete"), ("scopes", "held_by")])
+def test_a_failed_restore_is_told_when_the_ledger_does_not_answer(tmp_path, monkeypatch, capsys, where, call):
+    from vibecheck.executor import SignedJobLedger
+
+    run, target = s2_ready(tmp_path), Target(fail={"restore": 3})
+    with_target(monkeypatch, target)
+    monkeypatch.setattr(SignedJobLedger if where == "ledger" else SignedRestoreScopes, call, no_answer)
+    assert cli.main(command(run)[1]) == 9 and target.row == "changed"
+    said = capsys.readouterr().err
+    assert "NOT as it was" in said and "release-scope" in said and CONTACT in said and "does not answer" in said
+
+
+@pytest.mark.parametrize("progress, says", [("kept", "NOT as it was"), ("spoiled", "is not known"), ("none", None)])
+def test_an_unfinished_job_is_told_when_the_ledger_cannot_be_opened(tmp_path, monkeypatch, capsys, progress, says):
+    run = s2_ready(tmp_path)
+    if progress != "none":
+        assert isinstance(execute(run, Target(in_run=lambda: expire(run))), StaleLease)
+    if progress == "spoiled":
+        ex.progress_path(out_of(run, JOB)).write_text("{}", encoding="utf-8")
+    with_target(monkeypatch, Target())
+    args = command(run)[1]
+    (run.root / "ledger.sqlite").write_bytes(b"not a database " * 100)
+    assert cli.main(args) == 9
+    said = capsys.readouterr().err
+    assert (CONTACT in said) is (says is not None) and (says or "does not answer") in said
+
+
+def no_disk(path, *_):
+    raise PermissionError(f"{path}: read-only")
+
+
+@pytest.mark.parametrize("works", [True, False])
+def test_a_drill_that_was_not_restored_is_told_before_the_run_record_is_written(owned, monkeypatch, capsys, works):
+    from vibecheck.runs import manifest
+
+    monkeypatch.setattr(checks, "configured_drill_driver", lambda: Driver(restore_works=works))
+    args, codes = drill_args(owned), []
+    monkeypatch.setattr(manifest, "write_run", no_disk)
+    crash = refusal(OSError, lambda: codes.append(cli.main(args)))
+    said = capsys.readouterr().err
+    assert crash is None and codes == [9] and "read-only" in said
+    assert ("NOT put back" in said and CONTACT in said) is not works
+
+
+def test_a_target_left_changed_is_told_when_the_roe_cannot_be_read(owned, monkeypatch, capsys):
+    monkeypatch.setattr(checks, "configured_drill_driver", lambda: Driver(restore_works=False))
+
+    def gone(*_):
+        raise OSError("roe.yaml is gone")
+
+    monkeypatch.setattr(ex, "stop_contacts", gone)
+    codes = []
+    crash = refusal(OSError, lambda: codes.append(cli.main(drill_args(owned))))
+    said = capsys.readouterr().err
+    assert crash is None and codes == [4] and "NOT put back" in said and "the ROE cannot be read (roe.yaml is gone)" in said
+
+
+def test_the_release_command_says_what_it_cannot_read(tmp_path, monkeypatch, capsys):
+    from vibecheck.runs import release_scope as module
+
+    run, codes = not_restored(tmp_path), []
+    args = release_args(run)
+    monkeypatch.setattr(module, "release_scope", lambda *_, **__: no_disk("key-registry.yaml"))
+    crash = refusal(OSError, lambda: codes.append(cli.main(args)))
+    assert crash is None and codes == [9] and "key-registry.yaml" in capsys.readouterr().err
