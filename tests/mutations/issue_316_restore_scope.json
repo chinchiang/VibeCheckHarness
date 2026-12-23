@@ -312,14 +312,14 @@
   {
    "name": "#316: a drill starts while others write",
    "file": "src/vibecheck/runs/target_checks.py",
-   "old": "            if shared is not None:\n                raise ValueError(f\"{shared}: a restore",
-   "new": "            if False:\n                raise ValueError(f\"{shared}: a restore",
+   "old": "                if shared is not None:\n                    raise ValueError(f\"{shared}: a restore",
+   "new": "                if False:\n                    raise ValueError(f\"{shared}: a restore",
    "k": "drill_does_not_start"
   },
   {
    "name": "#316: a refused drill keeps the database",
    "file": "src/vibecheck/runs/target_checks.py",
-   "old": "        if lease is not None and clean:\n            _let_go(scopes, lease)\n",
+   "old": "            if lease is not None and clean:\n                _let_go(scopes, lease)\n",
    "new": "",
    "k": "drill_does_not_start"
   },
@@ -441,6 +441,174 @@
    "old": "        if not signer_id or not signer_key_path:\n            parser.error(\"--signer must be person_id:key_pem\")\n        try:\n            if not args.job_ledger",
    "new": "        if False:\n            parser.error(\"--signer must be person_id:key_pem\")\n        try:\n            if not args.job_ledger",
    "k": "wants_a_person"
+  },
+  {
+   "name": "#316: a step does not ask whether the log is Z3's latest",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    refuse_cut_back(events, countersigner)\n\n",
+   "new": "\n",
+   "k": "cut_back_to_before or cut_back_touches"
+  },
+  {
+   "name": "#316: a log without an anchor is Z3's latest",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    if last is not None:\n        draft",
+   "new": "    if last is None:\n        return\n    if last is not None:\n        draft",
+   "k": "without_an_anchor"
+  },
+  {
+   "name": "#316: a refused job frees its database whatever the log lacks",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "                refuse_cut_back(log.events, self.countersigner)\n",
+   "new": "",
+   "k": "frees_nothing_when_the_log"
+  },
+  {
+   "name": "#316: a refused job frees a database it changed",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if any(e[\"event_type\"] in (\"snapshot_created\", \"sandbox_job_start\") and",
+   "new": "if any(False and",
+   "k": "frees_nothing_that_may"
+  },
+  {
+   "name": "#316: a refused job frees what another process holds",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "scopes.release(scopes.claim(row.resource, *self.step, Z3_EXECUTOR[\"id\"], again=True))",
+   "new": "scopes.release(row.lease)",
+   "k": "frees_nothing_that_may"
+  },
+  {
+   "name": "#316: a job refused on its second try keeps the database",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "                it.free_untouched(scopes, lambda: _read_log(root, writer, record, allow_test_keys))\n            raise",
+   "new": "                pass\n            raise",
+   "k": "refused_on_its_second"
+  },
+  {
+   "name": "#316: a job skipped on its second try keeps the database",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        else:\n            it.free_untouched(",
+   "new": "        elif False:\n            it.free_untouched(",
+   "k": "skipped_on_its_second"
+  },
+  {
+   "name": "#316: what a step held before is held",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": "if row is not None and row.event not in RELEASED and (row.run_id",
+   "new": "if row is not None and (row.run_id",
+   "k": "what_a_step_holds"
+  },
+  {
+   "name": "#316: what another step holds is this one's",
+   "file": "src/vibecheck/executor/restore_scope.py",
+   "old": " and (row.run_id, row.step_id) == (run_id, step_id)]",
+   "new": "]",
+   "k": "what_a_step_holds"
+  },
+  {
+   "name": "#316: a refused drill asks the database",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "        _refuse_step(writer, events, roe, \"restore_drill\", drill_id, out, at, countersigner)   # before the driver is asked\n",
+   "new": "",
+   "k": "asks_the_database_nothing"
+  },
+  {
+   "name": "#316: a drill the checksum does not see is restored",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "                ok, restored = False, False\n",
+   "new": "                ok = False\n",
+   "k": "does_not_see or whether_the_target"
+  },
+  {
+   "name": "#316: a job that stops does not say what it left",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        with telling_what_is_left(it.left), renewed(",
+   "new": "        with renewed(",
+   "k": "command_says_that_the_target"
+  },
+  {
+   "name": "#316: a job that cannot go on does not say what it left",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        with telling_what_is_left(it.left):\n            it.hold_again",
+   "new": "        if True:\n            it.hold_again",
+   "k": "command_says_that_the_target"
+  },
+  {
+   "name": "#316: a drill that is not logged does not say what it left",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "        clean = results[0].get(\"restored\") is not False\n",
+   "new": "        clean = True\n",
+   "k": "drill_command_says"
+  },
+  {
+   "name": "#316: a drill does not say what it left",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "        if left is not None:\n            error.add_note",
+   "new": "        if False:\n            error.add_note",
+   "k": "drill_command_says"
+  },
+  {
+   "name": "#316: the contacts are called while another process works",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    except RestoreScopeHeld:                                    # another process of the step may be putting it back\n        raise\n",
+   "new": "",
+   "k": "calls_nobody"
+  },
+  {
+   "name": "#316: the command does not tell the contacts what was left",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        if left is not None:\n            try:\n                contacts",
+   "new": "        if False:\n            try:\n                contacts",
+   "k": "command_says_that_the_target"
+  },
+  {
+   "name": "#316: the command does not name the database that stays held",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        for resource in still_held:\n",
+   "new": "        for resource in ():\n",
+   "k": "failed_reset_left_held"
+  },
+  {
+   "name": "#316: the command asks for a release that was made",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        for resource in still_held:\n",
+   "new": "        for resource in [\"db-1\"]:\n",
+   "k": "does_not_ask_for_a_release"
+  },
+  {
+   "name": "#316: release-scope crashes while the run is busy",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        except (AuditConflict, StaleLease) as exc:  # RunBusy: another command works on the run\n",
+   "new": "        except StaleLease as exc:\n",
+   "k": "waits_for_the_run"
+  },
+  {
+   "name": "#316: execute-job crashes on a ledger that does not answer",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        except sqlite3.Error as exc:\n            print(f\"vibecheck: the job ledger {args.job_ledger} does not answer: {exc}\", file=sys.stderr)\n            return 9\n        print(json.dumps({**job, \"run_status\": record[\"status\"]}, ensure_ascii=False))\n",
+   "new": "        print(json.dumps({**job, \"run_status\": record[\"status\"]}, ensure_ascii=False))\n",
+   "k": "ends_a_command_with_its_reason"
+  },
+  {
+   "name": "#316: restore-drill crashes on a ledger that does not answer",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        except sqlite3.Error as exc:\n            print(f\"vibecheck: the job ledger {args.job_ledger} does not answer: {exc}\", file=sys.stderr)\n            return 9\n        print(json.dumps(rows, ensure_ascii=False))\n",
+   "new": "        print(json.dumps(rows, ensure_ascii=False))\n",
+   "k": "ends_a_command_with_its_reason"
+  },
+  {
+   "name": "#316: release-scope crashes on a ledger that does not answer",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        except sqlite3.Error as exc:\n            print(f\"vibecheck: the job ledger {args.job_ledger} does not answer: {exc}\", file=sys.stderr)\n            return 9\n        print(json.dumps(signed, ensure_ascii=False))\n",
+   "new": "        print(json.dumps(signed, ensure_ascii=False))\n",
+   "k": "ends_a_command_with_its_reason"
+  },
+  {
+   "name": "#316: release-scope crashes when the lock of the run cannot be opened",
+   "file": "src/vibecheck/__main__.py",
+   "old": "        except AuditUnavailable as exc:\n            print(f\"vibecheck: {exc}\", file=sys.stderr)\n            return 9\n        except sqlite3.Error",
+   "new": "        except sqlite3.Error",
+   "k": "waits_for_the_run"
   }
  ]
 }

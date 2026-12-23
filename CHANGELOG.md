@@ -12,6 +12,12 @@
 - **決定**（使用者，2026-12-23）：租約存在 Z3 的 SQLite 帳本；由程式檢查其他寫入者，不明就拒絕；還原並核對後才放行。
 - **新增**：`executor/restore_scope.py`（資料庫層級的租約，每列簽署）；`run execute-job` 與 `run restore-drill` 從快照前持有到還原完成；CLI `run release-scope`，由 `infrastructure_owner` 簽署解除。
 - **行為改變**：`run restore-drill` 必須給 `--job-ledger`；同一個資料庫上會寫入的 job 一次只能跑一個；`TargetState` 與 `DrillDriver` 新增 `resource()`、`other_writers()`；演練結果多了 `restored`、`resource` 與 `fencing_token`。
+- **審查後的修正**（PR #320，合併前）：
+  - 稽核紀錄、run 紀錄與進度檔一起被換回舊版時，原本會簽署釋放仍是改過狀態的資料庫；現在碰目標前先確認紀錄最後的錨點就是 Z3 最後簽的那一個（job、演練與所有權驗證）；
+  - 快照前當機的 job，重做時被略過或拒絕，原本會一直鎖住資料庫；
+  - 應拒絕的演練原本先查詢資料庫才拒絕；checksum 看不到修改的演練原本算成已還原；
+  - 指令因錯誤結束而目標仍是改過的狀態時，說明並列出聯絡人；仍被鎖住的資料庫會印出名稱與解除方法；
+  - 帳本無法讀取，或 `release-scope` 遇到 run 正被使用時，原本直接當掉，現在以結束碼 9、7 說明。
 - **限制**：只對使用同一份帳本的 run 有效；真正的資料庫驅動程式是 #317，在那之前兩個指令仍然拒絕。
 
 ## 證據：Scope Proxy 原型關卡第一段（2026-12-23，#309）

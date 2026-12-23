@@ -13,6 +13,8 @@ the run record is filled in. A step that stopped after its results were written 
 are used and the target is not touched a second time. One that stopped before leaves the note, and is refused: what it
 did to the target is for a person to find out.
 
+A step on a log that is not the one Z3 signed last is refused: what the missing lines tell of the target is not known.
+
 A drill restores the whole database, so it holds it from before its snapshot until it is as it was, across runs, and
 restores nothing while anyone else writes to it (executor.restore_scope, #316). A drill that died, or could not put its
 change back, leaves the database held until its owner releases it (runs.release_scope).
@@ -26,8 +28,8 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Callable, Sequence
-from contextlib import suppress
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -36,8 +38,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from .. import timeutil
 from ..audit import AnchorCountersigner, AuditUnavailable, AuditWriter, PendingEvent
+from ..audit.countersign import request_key
 from ..errors import StaleLease
-from ..executor.restore_scope import ScopedDriver, ScopeLease, SignedRestoreScopes, not_alone, renewed, resource_of
+from ..executor.restore_scope import RestoreScopeHeld, ScopedDriver, ScopeLease, SignedRestoreScopes, not_alone, renewed, resource_of
 from ..keys import crypto, jsonstrict
 from ..keys.canonical import jcs, sha256_ref
 from ..keys.registry import parse_dt, test_only_private_name
@@ -53,6 +56,7 @@ Z3_EXECUTOR = {"kind": "system", "id": "z3-executor"}
 SNAPSHOT_SERVICE = {"kind": "system", "id": "snapshot-service"}
 LEASE_SECONDS = 120                     # of a job and of a database; renewed every quarter of it while in use
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+_LEFT = "left changed: "                 # how the note of telling_what_is_left begins
 
 
 @dataclass(frozen=True)
@@ -187,6 +191,38 @@ def _refuse_unwritable(writer: AuditWriter, events: list[dict[str, Any]], at: st
     flight = writer.in_flight(countersigner)
     if flight is not None:
         raise ValueError(f"another step's anchor request is in flight ({flight.get('key')}): finish that step first")
+    refuse_cut_back(events, countersigner)
+
+
+def refuse_cut_back(events: list[dict[str, Any]], countersigner: AnchorCountersigner) -> None:
+    """ValueError unless the log's last anchor is the last one Z3 signed for the run. A log that was cut back verifies: it
+    is an earlier log of the run. What it no longer tells may have changed the target (PR #320)."""
+    last = next((e for e in reversed(events) if e.get("event_type") == "audit_anchor"), None)
+    if last is not None:
+        draft = {**last, "payload": {**last["payload"], "anchor_counter": None, "z3_countersignature": None}}
+        if countersigner.signed_time(last["engagement_id"], last["run_id"], request_key(draft), 10.0) is not None:
+            return
+    raise ValueError(f"the log's last anchor (seq {last['seq'] if last else None}) is not the last one Z3 signed for the run: lines "
+                     "are missing from the log, and what they tell of the target is not known")
+
+
+@contextmanager
+def telling_what_is_left(what: Callable[[], str | None]) -> Iterator[None]:
+    """An error that leaves while `what` says that the target is not as it was carries that as a note (left_changed)."""
+    try:
+        yield
+    except RestoreScopeHeld:                                    # another process of the step may be putting it back
+        raise
+    except Exception as error:
+        left = what()
+        if left is not None:
+            error.add_note(f"{_LEFT}{left}")
+        raise
+
+
+def left_changed(error: BaseException) -> str | None:
+    """What an error says of a target that was left changed, for whoever must be told."""
+    return next((note.removeprefix(_LEFT) for note in getattr(error, "__notes__", ()) if note.startswith(_LEFT)), None)
 
 
 def _refuse_test_key(key: Ed25519PrivateKey, allow_test_keys: bool, what: str = "z3_key") -> None:
@@ -201,16 +237,22 @@ def _event_of(events: list[dict[str, Any]], event_type: str, step_id: str) -> di
                  and str(e.get("idempotency_key", "")).split(":", 2)[-1] == f"{event_type}:{step_id}"), None)
 
 
+def _refuse_step(writer: AuditWriter, events: list[dict[str, Any]], roe: dict[str, Any], event_type: str, step_id: str, out: Path,
+                 at: str, countersigner: AnchorCountersigner) -> None:
+    """Why a step that has no results yet may not touch the target now."""
+    if _event_of(events, event_type, step_id) is not None:
+        raise ValueError(f"{event_type} {step_id} is in the log already and {out} does not hold its results: name another id")
+    _refuse_time(roe, at)
+    _refuse_unwritable(writer, events, at, countersigner)
+
+
 def _step(writer: AuditWriter, events: list[dict[str, Any]], roe: dict[str, Any], *, event_type: str, step_id: str, out: Path,
           key: Ed25519PrivateKey, expected: dict[str, Any], at: str, countersigner: AnchorCountersigner,
           touch: Callable[[], list[dict[str, Any]]]) -> list[dict[str, Any]]:
     """The step's signed results: those in `out`, or those of `touch`, written there."""
     results = _stored(out, key, expected)
     if results is None:
-        if _event_of(events, event_type, step_id) is not None:
-            raise ValueError(f"{event_type} {step_id} is in the log already and {out} does not hold its results: name another id")
-        _refuse_time(roe, at)
-        _refuse_unwritable(writer, events, at, countersigner)
+        _refuse_step(writer, events, roe, event_type, step_id, out, at, countersigner)
         _start(out, {**expected, "at": at})
         # log_seq: the log's last line when the check began; what was logged after it, the check does not follow
         results = [_signed({**expected, "checked_at": at, "log_seq": len(events), **seen}, key) for seen in touch()]
@@ -350,6 +392,7 @@ def run_restore_drill(root: Path, writer: AuditWriter, record: dict[str, Any], *
 
     step, lease, clean = f"drill:{drill_id}", None, True        # clean: the database is as it was before this step
     if not out.exists():
+        _refuse_step(writer, events, roe, "restore_drill", drill_id, out, at, countersigner)   # before the driver is asked
         lease = scopes.claim(resource_of(driver), rid, step, SNAPSHOT_SERVICE["id"])
 
     def touch() -> list[dict[str, Any]]:
@@ -383,29 +426,32 @@ def run_restore_drill(root: Path, writer: AuditWriter, record: dict[str, Any], *
         return [{"ok": drill.ok, "detail": _text(drill.detail), "restored": drill.restored, "resource": held.resource,
                  "fencing_token": held.fencing_token}]
 
-    try:
-        if lease is not None:
-            shared = not_alone(driver, lease.resource)
-            if shared is not None:
-                raise ValueError(f"{shared}: a restore would undo their writes, so the drill does not start")
-        results = _step(
-            writer, events, roe, event_type="restore_drill", step_id=drill_id, out=out, key=z3_key, at=at,
-            expected={"domain": DRILL_DOMAIN, "run_id": rid, "roe_sha256": record["roe_ref"], "drill_id": drill_id,
-                      "target_id": target_id}, countersigner=countersigner, touch=touch)
-    except Exception:
-        if lease is not None and clean:
-            _let_go(scopes, lease)
-        raise
-    if results[0].get("restored") is True:                      # also of an earlier try that ended before it released it
-        _let_go(scopes, ScopeLease(results[0]["resource"], rid, step, SNAPSHOT_SERVICE["id"], results[0]["fencing_token"]))
-    result, ref = results[0], result_ref(results[0])
-    events = writer.events()                                    # the log may have gone on while the drill ran
-    logged_at = _event_time(events, _event_of(events, "restore_drill", drill_id), result["checked_at"])
-    event = PendingEvent("restore_drill", logged_at, SNAPSHOT_SERVICE, "B4", "Z3", f"{rid}:B4:restore_drill:{drill_id}",
-                         {"target_id": target_id, "ok": result["ok"]}, payload_refs=(ref,))
-    note_anchor(record, writer.anchor_after([event], ts=logged_at, node="B4", zone="Z1", reason="restore_drill",
-                                            anchor_id=f"restore_drill-{drill_id}", countersigner=countersigner))
-    drills = [e for e in writer.events() if e.get("event_type") == "restore_drill"]
-    if drills[-1]["idempotency_key"] == event.idempotency_key:      # an older drill held again is not the run's latest
-        record["restore_drill_ref"] = ref
-    return result
+    with telling_what_is_left(lambda: None if clean else f"the database of drill {drill_id} is NOT as it was before it, or that is "
+                              "not known: it stays held"):
+        try:
+            if lease is not None:
+                shared = not_alone(driver, lease.resource)
+                if shared is not None:
+                    raise ValueError(f"{shared}: a restore would undo their writes, so the drill does not start")
+            results = _step(
+                writer, events, roe, event_type="restore_drill", step_id=drill_id, out=out, key=z3_key, at=at,
+                expected={"domain": DRILL_DOMAIN, "run_id": rid, "roe_sha256": record["roe_ref"], "drill_id": drill_id,
+                          "target_id": target_id}, countersigner=countersigner, touch=touch)
+        except Exception:
+            if lease is not None and clean:
+                _let_go(scopes, lease)
+            raise
+        clean = results[0].get("restored") is not False
+        if results[0].get("restored") is True:                      # also of an earlier try that ended before it released it
+            _let_go(scopes, ScopeLease(results[0]["resource"], rid, step, SNAPSHOT_SERVICE["id"], results[0]["fencing_token"]))
+        result, ref = results[0], result_ref(results[0])
+        events = writer.events()                                    # the log may have gone on while the drill ran
+        logged_at = _event_time(events, _event_of(events, "restore_drill", drill_id), result["checked_at"])
+        event = PendingEvent("restore_drill", logged_at, SNAPSHOT_SERVICE, "B4", "Z3", f"{rid}:B4:restore_drill:{drill_id}",
+                             {"target_id": target_id, "ok": result["ok"]}, payload_refs=(ref,))
+        note_anchor(record, writer.anchor_after([event], ts=logged_at, node="B4", zone="Z1", reason="restore_drill",
+                                                anchor_id=f"restore_drill-{drill_id}", countersigner=countersigner))
+        drills = [e for e in writer.events() if e.get("event_type") == "restore_drill"]
+        if drills[-1]["idempotency_key"] == event.idempotency_key:      # an older drill held again is not the run's latest
+            record["restore_drill_ref"] = ref
+        return result

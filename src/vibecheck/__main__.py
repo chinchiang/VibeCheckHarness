@@ -8,6 +8,7 @@ import contextlib
 import getpass
 import os
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -95,6 +96,27 @@ def run_end_countersigner(args: argparse.Namespace, parser: argparse.ArgumentPar
         print(f"warning: {args.z3_key} is not encrypted; docs/08 section 11.20 expects a passphrase-encrypted key file",
               file=sys.stderr)
     return LocalCountersigner(args.anchor_state, z3_key)
+
+
+@contextlib.contextmanager
+def _telling_contacts(root: Path, record: dict[str, Any]) -> Iterator[None]:
+    """An error that leaves a target changed is told with the ROE's contacts, before what the error itself says."""
+    from .runs.execute_job import TargetNotRestored, stop_contacts
+    from .runs.target_checks import left_changed
+
+    try:
+        yield
+    except TargetNotRestored:                       # told with its contacts already
+        raise
+    except Exception as exc:
+        left = left_changed(exc)
+        if left is not None:
+            try:
+                contacts = str(stop_contacts(root, record))
+            except Exception as unread:  # noqa: BLE001 -- the target is told of, whoever it is told to
+                contacts = f"the ROE cannot be read ({unread})"
+            print(f"vibecheck: {left}; tell the ROE's contacts now: {contacts}", file=sys.stderr)
+        raise
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -803,6 +825,7 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
         print(json.dumps(job, ensure_ascii=False))
     elif args.command == "run" and args.action == "execute-job":
         import json
+        import sqlite3
         from datetime import datetime, timezone
 
         from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
@@ -823,13 +846,15 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
             record = held.enter_context(run_to_write(args.run_path))
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])
-            job = jobs_run.execute_job(
-                args.root, writer, record, executor=executor, state=state, job_id=args.job_id, testcase=args.testcase,
-                out=args.out, clock=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"), z3_key=z3_key,
-                countersigner=LocalCountersigner(args.anchor_state, z3_key),
-                ledger=SignedJobLedger(args.job_ledger, lease_seconds=jobs_run.LEASE_SECONDS, z3_key=z3_key),
-                scopes=SignedRestoreScopes(args.job_ledger, lease_seconds=jobs_run.LEASE_SECONDS, z3_key=z3_key),
-                persist=lambda: write_run(args.run_path, record), allow_test_keys=args.allow_test_keys)
+            scopes = SignedRestoreScopes(args.job_ledger, lease_seconds=jobs_run.LEASE_SECONDS, z3_key=z3_key)
+            with _telling_contacts(args.root, record):
+                job = jobs_run.execute_job(
+                    args.root, writer, record, executor=executor, state=state, job_id=args.job_id, testcase=args.testcase,
+                    out=args.out, clock=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"), z3_key=z3_key,
+                    countersigner=LocalCountersigner(args.anchor_state, z3_key),
+                    ledger=SignedJobLedger(args.job_ledger, lease_seconds=jobs_run.LEASE_SECONDS, z3_key=z3_key), scopes=scopes,
+                    persist=lambda: write_run(args.run_path, record), allow_test_keys=args.allow_test_keys)
+            still_held = [row.resource for row in scopes.held_by(record["run_id"], f"job:{args.job_id}")]
         except (RecordInvalid, ValueError, ArtifactBlocked) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 3
@@ -848,17 +873,24 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
         except (AnchorRejected, AuditUnavailable, Z3Unavailable, OSError) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 9
+        except sqlite3.Error as exc:
+            print(f"vibecheck: the job ledger {args.job_ledger} does not answer: {exc}", file=sys.stderr)
+            return 9
         print(json.dumps({**job, "run_status": record["status"]}, ensure_ascii=False))
         if record["status"] == "FAILED":
             contacts = jobs_run.stop_contacts(args.root, record)
-            print(f"vibecheck: the target was NOT restored and the run is FAILED; tell the ROE's contacts now: {contacts}. "
-                  "Its database stays held until its owner releases it (run release-scope)", file=sys.stderr)
+            print(f"vibecheck: the target was NOT restored and the run is FAILED; tell the ROE's contacts now: {contacts}", file=sys.stderr)
+        for resource in still_held:
+            print(f"vibecheck: the database {resource} is not as it was before the job, or that is not known: it stays held, and no "
+                  "other job or drill gets it until its infrastructure_owner releases it (run release-scope); tell the ROE's contacts "
+                  f"now: {jobs_run.stop_contacts(args.root, record)}", file=sys.stderr)
         reset_failed = any(e["event_type"] == "seed_reset_failed" and e["payload"].get("job_id") == args.job_id for e in writer.events())
         if reset_failed:
             print("vibecheck: the seeds could not be reset after the job: later jobs that use them are skipped", file=sys.stderr)
         return 0 if job["status"] in ("EXECUTED", "RESTORED") and not reset_failed else 4
     elif args.command == "run" and args.action in ("ownership-check", "restore-drill"):
         import json
+        import sqlite3
 
         from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
         from .errors import IntegrityError
@@ -889,10 +921,11 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
                     countersigner=z3, target_ids=args.target_ids, allow_test_keys=args.allow_test_keys)
             else:
                 assert driver is not None
-                rows = [target_checks.run_restore_drill(
-                    args.root, writer, record, driver=driver, drill_id=args.step_id, out=args.out, at=at, z3_key=z3_key,
-                    countersigner=z3, allow_test_keys=args.allow_test_keys, lease_seconds=target_checks.LEASE_SECONDS,
-                    scopes=SignedRestoreScopes(args.job_ledger, lease_seconds=target_checks.LEASE_SECONDS, z3_key=z3_key))]
+                with _telling_contacts(args.root, record):
+                    rows = [target_checks.run_restore_drill(
+                        args.root, writer, record, driver=driver, drill_id=args.step_id, out=args.out, at=at, z3_key=z3_key,
+                        countersigner=z3, allow_test_keys=args.allow_test_keys, lease_seconds=target_checks.LEASE_SECONDS,
+                        scopes=SignedRestoreScopes(args.job_ledger, lease_seconds=target_checks.LEASE_SECONDS, z3_key=z3_key))]
             write_run(args.run_path, record)
         except (RecordInvalid, ValueError) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
@@ -909,16 +942,21 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
         except (AnchorRejected, AuditUnavailable, Z3Unavailable) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 9
+        except sqlite3.Error as exc:
+            print(f"vibecheck: the job ledger {args.job_ledger} does not answer: {exc}", file=sys.stderr)
+            return 9
         print(json.dumps(rows, ensure_ascii=False))
         if args.action == "restore-drill" and not rows[0].get("restored", True):
-            print("vibecheck: the drill's change was NOT put back; tell the ROE's contacts now: "
+            print("vibecheck: the drill's change was NOT put back, or that is not known; tell the ROE's contacts now: "
                   f"{jobs_run.stop_contacts(args.root, record)}. The database stays held until its owner releases it (run "
                   "release-scope)", file=sys.stderr)
         return 0 if all(row["ok"] for row in rows) else 4
     elif args.command == "run" and args.action == "release-scope":
         import json
+        import sqlite3
         from datetime import datetime, timezone
 
+        from .audit import AuditConflict, AuditUnavailable
         from .errors import IntegrityError
         from .executor import SignedRestoreScopes, StaleLease
         from .runs.manifest import run_to_write
@@ -944,12 +982,18 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
         except FileNotFoundError as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 6
-        except StaleLease as exc:
+        except (AuditConflict, StaleLease) as exc:  # RunBusy: another command works on the run
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 7
         except IntegrityError as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 8
+        except AuditUnavailable as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 9
+        except sqlite3.Error as exc:
+            print(f"vibecheck: the job ledger {args.job_ledger} does not answer: {exc}", file=sys.stderr)
+            return 9
         print(json.dumps(signed, ensure_ascii=False))
     elif args.command == "run" and args.action == "claim":
         from datetime import datetime, timezone

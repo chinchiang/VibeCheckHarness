@@ -223,6 +223,14 @@ class SignedRestoreScopes:
             last = self._latest(db, resource)
         return None if last is None or last.event in RELEASED else last
 
+    def held_by(self, run_id: str, step_id: str) -> list[ScopeRow]:
+        """The last row of each database this step holds, or held and never released."""
+        with self._writing() as db:
+            names = db.execute("SELECT DISTINCT resource FROM restore_scope WHERE run_id = ? AND step_id = ? ORDER BY resource",
+                               (run_id, step_id)).fetchall()
+            last = [self._latest(db, name) for (name,) in names]
+        return [row for row in last if row is not None and row.event not in RELEASED and (row.run_id, row.step_id) == (run_id, step_id)]
+
     def overridden(self, resource: str, run_id: str, step_id: str, token: int) -> str | None:
         """What a person signed to release the lease `token` of this step, or one the step had after it; None: nobody did."""
         with closing(self._connect()) as db:

@@ -102,8 +102,8 @@
   {
    "name": "#302: a batch in the log is checked again",
    "file": "src/vibecheck/runs/target_checks.py",
-   "old": "        if _event_of(events, event_type, step_id) is not None:\n",
-   "new": "        if False:\n",
+   "old": "    if _event_of(events, event_type, step_id) is not None:\n",
+   "new": "    if False:\n",
    "k": "into_another_file"
   },
   {

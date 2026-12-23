@@ -58,7 +58,8 @@ from .jobs import approved_testcase
 from .manifest import config_dir_of, config_path, note_anchor
 from .release_scope import who_released
 from .target_checks import (LEASE_SECONDS, SNAPSHOT_SERVICE, Z3_EXECUTOR, _event_time, _is_signed, _refuse_id, _refuse_test_key,
-                            _refuse_time, _refuse_unwritable, _roe_in_force, _signed, _since_g0b, _text)
+                            _refuse_time, _refuse_unwritable, _roe_in_force, _signed, _since_g0b, _text, refuse_cut_back,
+                            telling_what_is_left)
 
 PROGRESS_DOMAIN = "vibecheck/job_progress/v1"
 RUN_CONTROLLER = {"kind": "system", "id": "run-controller"}
@@ -553,6 +554,24 @@ class _Job:
     def hold(self, scopes: SignedRestoreScopes, resource: str) -> None:
         self.scope = scopes.claim(resource, *self.step, Z3_EXECUTOR["id"], again=True)
 
+    def free_untouched(self, scopes: SignedRestoreScopes, read_log: Callable[[], VerifiedLog]) -> None:
+        """Release what an earlier try of this job held when it died before it changed anything: this one may be refused, or
+        skipped, and nobody would. Z3 signs a job's start before the executor is called, so a log that is Z3's latest and
+        tells of no snapshot and no start of the job shows that. Without that proof, or while the lease is live, it stays held."""
+        for row in scopes.held_by(*self.step):
+            with suppress(StaleLease):
+                log = read_log()
+                refuse_cut_back(log.events, self.countersigner)
+                if any(e["event_type"] in ("snapshot_created", "sandbox_job_start") and e["payload"].get("job_id") == self.job["job_id"]
+                       for e in log.events):
+                    return
+                scopes.release(scopes.claim(row.resource, *self.step, Z3_EXECUTOR["id"], again=True))
+
+    def left(self) -> str | None:
+        """What to tell of the target while it is not as it was before the job."""
+        return None if _as_it_was(self.done) else \
+            f"the target of job {self.job['job_id']} is NOT as it was before the job: run the same command again once its leases have run out"
+
     def hold_again(self, scopes: SignedRestoreScopes, state: TargetState) -> None:
         """The lease of a job that stopped half way: taken up when its target is still to be put back, or only its release
         was missing. Not when a person released it (given_up), nor when the restore failed: then it stays held."""
@@ -766,11 +785,19 @@ def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, exec
             raise ValueError(f"job {job_id} is in the job ledger already and {progress_path(out)} does not exist: finish it with "
                              "the --out it was started with")
         at = clock()
-        ready = _ready(root, writer, record, job, testcase, at, countersigner, allow_test_keys)
+        try:
+            ready = _ready(root, writer, record, job, testcase, at, countersigner, allow_test_keys)
+        except Exception:
+            with suppress(Exception):               # the refusal is what is told; what could not be shown stays held
+                it.free_untouched(scopes, lambda: _read_log(root, writer, record, allow_test_keys))
+            raise
         if ready.needs_scope:
             it.hold(scopes, resource_of(state))
+        else:
+            it.free_untouched(scopes, lambda: _read_log(root, writer, record, allow_test_keys))
     else:
-        it.hold_again(scopes, state)
+        with telling_what_is_left(it.left):
+            it.hold_again(scopes, state)
     try:
         if ready is not None:
             if it.scope is not None and (ready.reset_restores or job["safety_class"] == "S2"):
@@ -797,7 +824,7 @@ def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, exec
 
     it.still_ours = still_ours
     try:
-        with renewed(lambda: ledger.renew(lease), lease_seconds), \
+        with telling_what_is_left(it.left), renewed(lambda: ledger.renew(lease), lease_seconds), \
                 nullcontext() if it.scope is None else renewed(renew_scope, lease_seconds):
             it.load()                               # another process may have gone on until its lease ran out
             if ready is not None and not it.done.keys() & {"snapshot", "started_at", "skipped"}:

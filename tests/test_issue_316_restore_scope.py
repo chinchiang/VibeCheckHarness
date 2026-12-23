@@ -7,7 +7,7 @@ between the snapshot and the restore of an S2 job, and lost those writes. The da
 import json
 import sqlite3
 import threading
-from contextlib import closing
+from contextlib import closing, nullcontext
 
 import pytest
 from cryptography.hazmat.primitives import serialization
@@ -23,12 +23,13 @@ from test_issue_303_execute_job import (  # noqa: F401 -- s1_run is a fixture
 from test_roe_gate_approver_check import verified
 
 from vibecheck import __main__ as cli
+from vibecheck.audit import AuditConflict, AuditUnavailable
 from vibecheck.errors import IntegrityError
 from vibecheck.executor import RestoreScopeHeld, SignedRestoreScopes, StaleLease
 from vibecheck.executor.restore_scope import not_alone, resource_of
 from vibecheck.runs import execute_job as ex
 from vibecheck.runs import target_checks as checks
-from vibecheck.runs.manifest import write_run
+from vibecheck.runs.manifest import run_to_write, write_run
 from vibecheck.runs.release_scope import release_scope
 from vibecheck.snapshot import SnapshotService
 
@@ -505,7 +506,7 @@ def test_a_drill_that_died_after_its_results_frees_the_database_when_run_again(o
 
 
 @pytest.mark.parametrize("options, broken, ok, restored", [
-    ({}, None, True, True), ({"restore_works": False}, None, False, False), ({"change_is_visible": False}, None, False, True),
+    ({}, None, True, True), ({"restore_works": False}, None, False, False), ({"change_is_visible": False}, None, False, False),
     ({}, "snapshot", False, True), ({}, "mutate", False, True), ({}, "restore", False, False)])
 def test_a_drill_says_whether_the_target_is_as_it_was(options, broken, ok, restored):
     db = Driver(**options)
@@ -686,3 +687,241 @@ def test_the_drill_command_waits_for_the_database(owned, monkeypatch, capsys):
     assert cli.main(drill_args(owned)) == 7 and "is held by job:other of run run-other" in capsys.readouterr().err
     spoil(owned)
     assert cli.main(drill_args(owned)) == 8
+
+
+# ------------------------------------------------------------------ the review of PR #320
+
+def rolled_back(run, before):
+    """What a writer of the state directory, without a key, puts back: the log and the run record from before the job, and
+    an empty progress file."""
+    log, record = before
+    run.log.write_bytes(log)
+    run.record.clear()
+    run.record.update(json.loads(record))
+    ex.progress_path(out_of(run, JOB)).write_bytes(b"")
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_a_log_cut_back_to_before_the_job_does_not_free_its_database(tmp_path, failed):
+    """The job died after it changed the database, or its restore failed; its files are put back as they were before it."""
+    run = s2_ready(tmp_path)
+    before, target = (run.log.read_bytes(), json.dumps(run.record)), Target(fail={"restore": 3})
+    if not failed:
+        target = Target(in_run=lambda: expire(run))
+    execute(run, target)
+    assert target.row == "changed" and scopes_of(run).unreleased(DB1) is not None
+    expire_scope(run)
+    if failed:
+        out_of(run, JOB).unlink()
+    rolled_back(run, before)
+    calls, held = list(target.calls), rows(run)
+    refused = execute(run, target, clock=Clock(LATER))
+    assert isinstance(refused, ValueError) and "not the last one Z3 signed" in str(refused)
+    assert target.calls == calls and rows(run) == held and run.log.read_bytes() == before[0]
+
+
+def test_a_log_without_an_anchor_is_not_the_one_z3_signed(owned):
+    refused = refusal(ValueError, checks.refuse_cut_back, [], z3(owned.root))
+    assert refused is not None and "seq None" in str(refused)
+    assert refusal(ValueError, checks.refuse_cut_back, owned.writer.events(), z3(owned.root)) is None
+
+
+def test_what_a_step_holds_is_told(path):
+    scopes = scopes_at(path, 0)
+    for db in (DB1, "db-2", "db-3"):
+        scopes.claim(db, "run-1", "job:a", "z3")
+    scopes.release(scopes.unreleased("db-2").lease)
+    scopes.release(scopes.unreleased("db-3").lease)
+    scopes.claim("db-3", "run-2", "job:a", "z3")
+    assert [row.resource for row in scopes.held_by("run-1", "job:a")] == [DB1]
+    assert [row.resource for row in scopes.held_by("run-2", "job:a")] == ["db-3"]
+
+
+def test_a_step_on_a_log_that_was_cut_back_touches_nothing(owned):
+    cut = owned.log.read_bytes()
+    done(drill(owned))
+    owned.log.write_bytes(cut)
+    driver, verifier = Driver(), Verifier()
+    for refused in (drill(owned, driver, drill_id="drill-2"), own(owned, verifier, batch="own-2", at=t(MON, "21:25:00"))):
+        assert isinstance(refused, ValueError) and "not the last one Z3 signed" in str(refused)
+    assert driver.calls == [] and verifier.asked == []
+
+
+class Killed(BaseException):
+    """The process ends."""
+
+
+def dies_before_its_snapshot(run):
+    target = Target(fail={"build": Killed()})
+    assert refusal(Killed, execute, run, target) is not None and target.calls == ["build"]
+    expire(run)
+    assert scopes_of(run).unreleased(DB1) is not None
+
+
+def test_a_job_that_died_before_its_snapshot_runs_when_run_again(tmp_path):
+    run = s2_ready(tmp_path)
+    dies_before_its_snapshot(run)
+    assert done(execute(run, Target(), clock=Clock(LATER)))["status"] == "RESTORED" and scopes_of(run).unreleased(DB1) is None
+
+
+def test_a_job_skipped_on_its_second_try_frees_the_database(tmp_path, monkeypatch):
+    run = s2_ready(tmp_path)
+    dies_before_its_snapshot(run)
+    monkeypatch.setattr(ex, "_drill", lambda *_: "the last restore drill is too old")
+    assert done(execute(run, Target(), clock=Clock(LATER)))["status"] == "SKIPPED" and scopes_of(run).unreleased(DB1) is None
+
+
+def test_a_job_refused_on_its_second_try_frees_the_database(tmp_path):
+    run = s2_ready(tmp_path)
+    dies_before_its_snapshot(run)
+    run.record["kill_switch"] = True
+    refused = execute(run, Target(), clock=Clock(LATER))
+    assert isinstance(refused, ValueError) and "kill switch" in str(refused) and scopes_of(run).unreleased(DB1) is None
+
+
+@pytest.mark.parametrize("live", [True, False])
+def test_a_refused_job_frees_nothing_that_may_be_changed(tmp_path, live):
+    """Another process of the job may be at work, or the log tells that it started."""
+    run = s2_ready(tmp_path)
+    if live:
+        scopes_of(run).claim(DB1, RUN_ID, STEP, "z3-executor")
+    else:
+        target = Target(in_run=lambda: expire(run))
+        assert isinstance(execute(run, target), StaleLease)
+        ex.progress_path(out_of(run, JOB)).write_bytes(b"")
+    run.record["kill_switch"], held = True, rows(run)
+    assert isinstance(execute(run, Target(), clock=Clock(LATER)), ValueError) and rows(run) == held
+
+
+def test_a_refused_job_frees_nothing_when_the_log_was_cut_back(tmp_path):
+    run = s2_ready(tmp_path)
+    before = run.log.read_bytes(), json.dumps(run.record)
+    assert isinstance(execute(run, Target(in_run=lambda: expire(run))), StaleLease)
+    rolled_back(run, before)
+    run.record["kill_switch"], held = True, rows(run)
+    assert "kill switch" in str(execute(run, Target(), clock=Clock(LATER))) and rows(run) == held
+
+
+def test_a_drill_that_is_refused_asks_the_database_nothing(owned):
+    asked = []
+
+    class Asked(Driver):
+        def resource(self):
+            asked.append("resource")
+            return super().resource()
+
+    done(drill(owned))
+    late = t(MON, "23:30:00")
+    refused = drill(owned, Asked(), drill_id="drill-2", at=late)
+    assert isinstance(refused, ValueError) and "E-RUN-WINDOW" in str(refused)
+    drill_out(owned, "drill-1").unlink()
+    refused = drill(owned, Asked())
+    assert isinstance(refused, ValueError) and "is in the log already" in str(refused) and asked == []
+
+
+def test_a_drill_the_checksum_does_not_see_keeps_the_database(owned):
+    result = done(drill(owned, Driver(change_is_visible=False)))
+    assert (result["ok"], result["restored"]) == (False, False) and scopes_of(owned).unreleased(DB1) is not None
+
+
+def with_target(monkeypatch, target):
+    """The commands work with `target`, at the time of the tests."""
+    monkeypatch.setattr(ex, "configured_executor", lambda: target)
+    monkeypatch.setattr(ex, "configured_target_state", lambda: target)
+    real = ex.execute_job
+    monkeypatch.setattr(ex, "execute_job", lambda *a, **o: real(*a, **{**o, "clock": Clock()}))
+
+
+CONTACT = "oncall-staging@example.com"
+
+
+@pytest.mark.parametrize("harm, code", [(spoil, 8), (expire_scope, 7)])
+def test_the_command_says_that_the_target_was_left_changed(tmp_path, monkeypatch, capsys, harm, code):
+    run = s2_ready(tmp_path)
+    target = Target(in_run=lambda: harm(run))
+    with_target(monkeypatch, target)
+    path, args = command(run)
+    assert cli.main(args) == code and target.row == "changed"
+    said = capsys.readouterr().err
+    assert "NOT as it was" in said and CONTACT in said
+    if harm is spoil:                               # and when the same command is run again
+        assert cli.main(args) == code and CONTACT in capsys.readouterr().err
+
+
+def test_the_command_says_nothing_of_a_target_it_did_not_touch(tmp_path, monkeypatch, capsys):
+    run = s2_ready(tmp_path)
+    with_target(monkeypatch, Target())
+    other_holds(run)
+    assert cli.main(command(run)[1]) == 7 and CONTACT not in capsys.readouterr().err
+
+
+def test_the_command_calls_nobody_while_another_process_has_the_job(tmp_path, monkeypatch, capsys):
+    run = s2_ready(tmp_path)
+    assert refusal(Killed, execute, run, Target(fail={"run": Killed()})) is not None
+    with_target(monkeypatch, Target())
+    assert cli.main(command(run)[1]) == 7
+    said = capsys.readouterr().err
+    assert "is held by" in said and CONTACT not in said
+
+
+@pytest.mark.parametrize("fails", ["results", "log"])
+def test_the_drill_command_says_that_the_target_was_left_changed(owned, monkeypatch, capsys, fails):
+    monkeypatch.setattr(checks, "configured_drill_driver", lambda: Driver(restore_works=False))
+
+    def full(*_, **__):
+        raise OSError("disk full") if fails == "results" else checks.AuditUnavailable("disk full")
+
+    if fails == "results":
+        monkeypatch.setattr(checks, "write_text_atomic", full)
+    else:
+        monkeypatch.setattr(checks.AuditWriter, "anchor_after", full)
+    assert cli.main(drill_args(owned)) == 9
+    said = capsys.readouterr().err
+    assert "NOT as it was" in said and CONTACT in said
+
+
+def test_the_command_names_the_database_a_failed_reset_left_held(reset_by_restore, monkeypatch, capsys):
+    run = reset_by_restore
+    with_target(monkeypatch, Target(fail={"reset": 1}))
+    args = command(run)[1]
+    for flag, value in (("--job-id", S1_JOB), ("--testcase", S1_CASE), ("--out", str(out_of(run, S1_JOB)))):
+        args[args.index(flag) + 1] = value
+    assert cli.main(args) == 4
+    said = capsys.readouterr().err
+    assert "db-1 is not as it was" in said and "release-scope" in said and CONTACT in said
+
+
+def test_the_command_does_not_ask_for_a_release_that_was_made(tmp_path, monkeypatch, capsys):
+    run = s2_ready(tmp_path)
+    target = Target(in_run=lambda: expire(run))
+    assert isinstance(execute(run, target), StaleLease)
+    release(run)
+    with_target(monkeypatch, target)
+    assert cli.main(command(run)[1]) == 4
+    said = capsys.readouterr().err
+    assert "NOT restored" in said and "release-scope" not in said
+
+
+@pytest.mark.parametrize("which", ["job", "drill", "release"])
+def test_a_ledger_that_cannot_be_read_ends_a_command_with_its_reason(owned, monkeypatch, capsys, which):
+    with_target(monkeypatch, Target())
+    monkeypatch.setattr(checks, "configured_drill_driver", Driver)
+    args = {"job": lambda: command(owned)[1], "drill": lambda: drill_args(owned), "release": lambda: release_args(owned)}[which]()
+    (owned.root / "ledger.sqlite").write_bytes(b"not a database " * 100)
+    codes = []
+    crash = refusal(sqlite3.Error, lambda: codes.append(cli.main(args)))
+    assert crash is None and codes == [9] and "the job ledger" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("locked, code", [(True, 7), (False, 9)])
+def test_the_release_command_waits_for_the_run(tmp_path, capsys, locked, code):
+    run = not_restored(tmp_path)
+    args, codes = release_args(run), []
+    lock = run.root / "run.json.lock"
+    if not locked:
+        lock.unlink(missing_ok=True)
+        lock.mkdir()
+    with run_to_write(run.root / "run.json") if locked else nullcontext():
+        crash = refusal((AuditConflict, AuditUnavailable), lambda: codes.append(cli.main(args)))
+    assert crash is None and codes == [code] and "run.json" in capsys.readouterr().err
+    assert scopes_of(run).unreleased(DB1) is not None

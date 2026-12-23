@@ -93,8 +93,10 @@ class SnapshotService:
                 detail += how
         else:
             restored = after == before
-            if changed == before:
-                ok, detail = False, "the drill's change did not alter the checksum, so the restore was not tested"
+            if changed == before:                   # nor does it tell whether the drill's change is still there
+                ok, restored = False, False
+                detail = "the drill's change did not alter the checksum, so the restore was not tested, and whether the " \
+                         "target is as it was is not known"
             elif after != before:
                 ok, detail = False, "checksum after the restore differs from the checksum before the snapshot"
                 restored, how = self._put_back(snapshot_ref, before, restore_fn, checksum_fn)

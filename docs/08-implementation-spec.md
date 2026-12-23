@@ -607,7 +607,7 @@ class AnchorCountersigner(Protocol):
     - **threat 的 `review`**（#298，2026-12-23）：G3 紀錄錨定之後，`decide_gate` 改寫每個決定到的 threat 檔的 `review`：accept 寫 `ACCEPTED`，reject／over_cap 寫 `REJECTED`，其他寫 `NEEDS_INFO`；`gate_record_id` 寫該 G3（有 `carried_from` 時寫來源紀錄），檔案格式（JSON／YAML）不變（`E-TRACE-THREAT-REVIEW`）。`review` 不在核准雜湊內，所以 G3 的 `item_sha256` 與 artifact 不受影響。被拒絕的 G3 不改動任何 threat 檔。同一 threat 被兩次 G3 決定時，檔案只記錄較晚的那次。
     - **目標的所有權驗證與還原演練**（`runs.target_checks`，#302；CLI `run ownership-check --batch-id … [--target …]`、`run restore-drill --drill-id …`，兩者都要 `--root --run --audit-log --z3-key --anchor-state --out`，演練另要 `--job-ledger`）：B4 執行 job 之前需要的兩種紀錄。
       - 碰目標的部分是兩個介面：`OwnershipVerifier`（逐目標驗證，方法一律取自 ROE）與 `DrillDriver`（快照、修改一筆種子資料、還原、checksum）。**目前沒有真正的實作**（#312、#317）。沒有實作時兩個指令以結束碼 3 拒絕，什麼都不寫。
-      - 碰目標之前先檢查，任一項不符就以結束碼 3 拒絕：run 為 `RUNNING` 或 `WAITING_GATE`；ROE 是最後一次 G0b 驗過的那一份，`run_resume` 之後要有新的 `VERIFIED` G0b；時間在 ROE 有效期間與時間窗內、不早於稽核紀錄最後一行；沒有別的錨點請求在送簽中。還原演練另外要求 ROE 有 `db_access`，且該資料庫目標在最後一次 `VERIFIED` 的 G0b 之後，最近一次所有權驗證為 `ok`（新的 ROE 可以把同一個目標 ID 換到別的端點，所以先前的驗證不算數）。
+      - 碰目標之前先檢查，任一項不符就以結束碼 3 拒絕：run 為 `RUNNING` 或 `WAITING_GATE`；ROE 是最後一次 G0b 驗過的那一份，`run_resume` 之後要有新的 `VERIFIED` G0b；時間在 ROE 有效期間與時間窗內、不早於稽核紀錄最後一行；沒有別的錨點請求在送簽中；稽核紀錄最後的錨點是 Z3 為這個 run 最後簽的那一個（以 `signed_time` 查詢；被截短的紀錄仍驗得過，但少掉的行可能說明目標已被改動，PR #320）。演練在這些檢查之後才詢問驅動程式。還原演練另外要求 ROE 有 `db_access`，且該資料庫目標在最後一次 `VERIFIED` 的 G0b 之後，最近一次所有權驗證為 `ok`（新的 ROE 可以把同一個目標 ID 換到別的端點，所以先前的驗證不算數）。
       - `ownership_check` 事件與錨點一次寫入，再附加到 `ownership_results`；G0b 驗過 ROE 之後的第一批是 `B0`，其餘是 `B4`。單一目標驗證失敗、驗證器丟例外或回傳不合格式的內容時，該目標記 `ok: false`，其他目標照做；CNAME 鏈指向 ROE 沒有宣告的共享平台時，不論驗證器結果都記 `ok: false`（§11.9）。
       - 還原演練寫入 `restore_drill` 事件與錨點，再設定 `restore_drill_ref`（一律是稽核紀錄中最後一次演練，重做較舊的演練不會改回去）；失敗的演練同樣記錄，`ok` 為 false。快照之後任何一步失敗，都會再還原一次，並在結果的 `detail` 與 `restored` 寫明資料是否已還原。演練從快照前到確定還原為止持有該資料庫的排他租約（見下方「還原範圍的排他權」）。
       - 結果由 Z3 金鑰簽署（網域 `vibecheck/ownership_result/v1`、`vibecheck/restore_drill/v1`），`signed_result_ref`／`restore_drill_ref` 是整份簽署結果的 hash。碰目標之前先建立 `--out`，內容是「已開始」的記錄；建立不了就拒絕，不碰目標。結果寫入 `--out` 取代那份記錄，再寫稽核紀錄與 run 紀錄。
@@ -623,7 +623,7 @@ class AnchorCountersigner(Protocol):
         - 整份稽核紀錄先以 `audit.trust.verified_log` 驗證；驗不過 → 結束碼 8，不碰目標、不寫入。
         - 讓 job 可以執行的行（所有權通過、演練成功、快照已還原、resume 回到 `RUNNING`、G0b／G4／G5 的決定）必須有**自己的錨點**：緊接的下一行是同一步驟的錨點（`reason` 與 `idempotency_key`）。只被後來的錨點涵蓋不算，因為 Z3 副簽時分辨不出偽造的系統行。阻止執行的行（中止、檢查失敗、種子重置失敗、已開始的 job）不論有沒有錨點都算數。
         - 不採信 run 紀錄的授權欄位：測試案例的核准與 hash 取自紀錄所釘的 G4 GateRecord，並驗證 `security_reviewer` 的簽章；job 的 `safety_class` 必須等於該測試案例的 `safety_class_computed`；`roe_ref` 必須是最後一次 G0b 驗過的 ROE；`repo_commit` 必須等於 `run_created` 的 commit；job 是否已執行、是否為 S2、快照是否已還原由紀錄判斷。
-        - `sandbox_job_start` 連同 Z3 錨點一起寫入，Z3 簽了才呼叫執行器：紀錄被截到較早的錨點時，Z3 拒絕（`counter_regression`），job 不執行。送簽前重新驗證紀錄，之後才插入的行會讓送簽失敗。Z3 沒有回應時 job 也不執行，標 `INTERRUPTED`。
+        - `sandbox_job_start` 連同 Z3 錨點一起寫入，Z3 簽了才呼叫執行器。紀錄在開始之前就被截短時，與上述兩個步驟相同，不碰目標就拒絕（結束碼 3）；檢查之後才被截短時，Z3 拒絕（`counter_regression`），job 不執行。送簽前重新驗證紀錄，之後才插入的行會讓送簽失敗。Z3 沒有回應時 job 也不執行，標 `INTERRUPTED`。
         - 限制：`run abort` 沒帶副簽器時，中止那一行沒有錨點；同時刪掉那一行與 `kill_switch.json`，Z3 無從得知。安全等級以 G4 簽過的內容為準，執行前不重跑 B3；標錯等級的測試案例由 `run plan-job` 與參考驗證器（`E-TC-SAFETY`）攔下。`ownership-check`、`restore-drill` 與 `plan-job` 仍直接讀紀錄。
       - **本批**：S0／S1 共用一次所有權驗證，至多 `b4_batch.max_jobs` 個 job、`b4_batch.max_minutes` 分鐘；S2 自成一批，驗證之後不能有別的 job，S2 之後的 job 也要重新驗證，而且資料庫目標也要通過。
       - **略過**（`SKIPPED`、`job_skipped` 事件、`gaps`；結束碼 4）：該 job 的目標失去所有權（`ownership_failed`）；最近一次演練失敗或快照失敗（`no_snapshot`）；版本不符或讀不到（`build_mismatch`）；種子重置曾失敗（`seed_reset_failed`）。
@@ -634,9 +634,11 @@ class AnchorCountersigner(Protocol):
         - 要領取的有：S2 job、還原演練，以及所有會寫入 ROE `db_access` 資料庫的 S1 job（它的寫入會被別的 run 還原掉）。S0 與不寫入的 S1 不用。被別的步驟持有時以結束碼 7 拒絕，不寫入，也不碰目標。
         - 整庫快照與還原（S2、`reset.method: snapshot_restore` 的重置、演練）另外要求沒有其他寫入者：領取後、快照前、每次還原前各查一次，查不到也算有。快照前發現 → 結束碼 3，釋放租約。還原前發現 → 不還原，也不記成還原失敗，結束碼 9 並列出 ROE 聯絡人；停掉寫入者、租約到期後，用同一個指令完成還原。
         - 兩份租約（job 與資料庫）一起續租；失去任一份就不再還原、重置或寫入。
-        - 釋放：已還原並核對 checksum，而且進度檔也記下之後。以腳本重置種子的 S1 結束後一律釋放。還原失敗、演練沒有還原或中途當機時保持鎖住，**租約到期也不放行**；只有同一個 job 的同一個指令能接手完成。演練當機要人工解除。
-        - **人工解除**（`runs.release_scope`；CLI `run release-scope --root --run --job-ledger --z3-key --resource --reason --signer`）：由金鑰登錄中有效的 `infrastructure_owner` 簽署（網域 `vibecheck/restore_scope_release/v1`；內容為資料庫、run、步驟、fencing token、理由與時間），存進帳本列；不寫稽核紀錄，因為 run 通常已是 `FAILED`。租約未到期（結束碼 7）、不是該 run 持有、金鑰登錄驗不過或角色不符（結束碼 3）時拒絕。解除之後，原 job 再執行時不還原也不重置：S2 記為還原失敗，S1 記為種子重置失敗。
-        - 帳本列只能新增，每列以 Z3 金鑰簽署（網域 `vibecheck/restore_scope/v1`），領取前驗證整張表；缺列、被改動或由別的金鑰簽署 → 結束碼 8。
+        - 釋放：已還原並核對 checksum，而且進度檔也記下之後。以腳本重置種子的 S1 結束後一律釋放。還原失敗、演練沒有還原或中途當機時保持鎖住，**租約到期也不放行**；只有同一個 job 的同一個指令能接手完成。演練當機要人工解除。checksum 看不到演練的修改時，無法得知資料是否已還原，也保持鎖住。
+        - job 在快照前當機、重做時又被略過或拒絕：釋放它留下的到期租約。條件是稽核紀錄驗得過、是 Z3 最後簽的那一份，而且沒有這個 job 的 `snapshot_created` 或 `sandbox_job_start`（Z3 簽過 `sandbox_job_start` 才會呼叫執行器）；缺一就保持鎖住。
+        - **目標仍是改過的狀態時一定說明**：指令因錯誤結束（結束碼 7、8、9）而目標還沒復原時，訊息寫明並列出 ROE 聯絡人。job 結束後資料庫仍被鎖住時，另外印出資料庫名稱與 `run release-scope`。
+        - **人工解除**（`runs.release_scope`；CLI `run release-scope --root --run --job-ledger --z3-key --resource --reason --signer`）：由金鑰登錄中有效的 `infrastructure_owner` 簽署（網域 `vibecheck/restore_scope_release/v1`；內容為資料庫、run、步驟、fencing token、理由與時間），存進帳本列；不寫稽核紀錄，因為 run 通常已是 `FAILED`。租約未到期或 run 正被別的指令使用（結束碼 7）、不是該 run 持有、金鑰登錄驗不過或角色不符（結束碼 3）時拒絕。解除之後，原 job 再執行時不還原也不重置：S2 記為還原失敗，S1 記為種子重置失敗。
+        - 帳本列只能新增，每列以 Z3 金鑰簽署（網域 `vibecheck/restore_scope/v1`），領取前驗證整張表；缺列、被改動或由別的金鑰簽署 → 結束碼 8；帳本打不開、被鎖住或不是 SQLite 檔 → 結束碼 9。
         - 限制：只對使用同一份帳本的 run 有效（單一主機）；從表尾截掉的列與整個檔案被刪除無法發現；`other_writers` 檢查之後才連上的寫入者看不到，要靠網路或權限隔離。更換 Z3 金鑰之後舊列驗不過，要換一份新帳本，換之前先確認沒有未釋放的租約。
       - **每個 run 一把鎖**（`runs.manifest.run_to_write`）：`run plan-job`、`execute-job`、`ownership-check`、`restore-drill`、`claim`、`unsuspend`、`expire` 與 `gate verify`／`approve` 從讀取 run 紀錄到寫回為止都持有 `<run>.lock`；拿不到時立刻以結束碼 7 拒絕，不排隊。`run abort` 不取這把鎖，不會被執行中的 job 擋住。這是檔案鎖，只在同一台主機上有效；docs/03 §5.8 的 PostgreSQL advisory lock 用在圖的執行。
       - **限制**：`INTERRUPTED` 的 S2 即使已還原，run 進入終止狀態後驗證器仍報 `E-RUN-S2`（它要求 `RESTORED` 或 `RESTORE_FAILED`，兩者都要有測試結果）。B5 填入解讀後要一併更新 `result_ref` 與 `testresults`。whoami、預算與延遲基準留給 #304；`STOPPED` 見 #307。

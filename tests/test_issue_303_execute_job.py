@@ -653,9 +653,27 @@ def cut_back(run):
     run.log.write_bytes(before)
 
 
+def cut_during(run, target):
+    """The log is cut back after the checks: while the build is read."""
+    def build(_):
+        cut_back(run)
+        return target.build
+
+    target.observe_build_id = build
+
+
+def test_a_log_that_was_cut_back_before_the_job_is_refused_first(tmp_path):
+    run, target = s2_ready(tmp_path), Target()
+    cut_back(run)
+    before = state(run)
+    refusal = execute(run, target)
+    assert isinstance(refusal, ValueError) and "not the last one Z3 signed" in str(refusal)
+    assert target.calls == [] and state(run) == before
+
+
 def test_a_log_that_was_cut_back_starts_no_job(tmp_path, monkeypatch):
     run, target = low_ready(tmp_path, monkeypatch), Target()
-    cut_back(run)
+    cut_during(run, target)
     refusal = execute(run, target, S0_JOB, testcase=S0_CASE)
     assert isinstance(refusal, AnchorRejected) and "already anchored" in str(refusal) and "run" not in target.calls
     assert events(run, "sandbox_job_start") == []
@@ -663,7 +681,7 @@ def test_a_log_that_was_cut_back_starts_no_job(tmp_path, monkeypatch):
 
 def test_a_log_that_was_cut_back_leaves_the_target_restored(tmp_path):
     run, target = s2_ready(tmp_path), Target()
-    cut_back(run)
+    cut_during(run, target)
     assert isinstance(execute(run, target), AnchorRejected)
     assert "run" not in target.calls and "restore" in target.calls and target.row == "seed"
 
