@@ -7,10 +7,12 @@ What touches the target is behind two interfaces, OwnershipVerifier and DrillDri
 yet: it needs the Scope Proxy gate (BL-32) and the exclusive restore scope (BL-28) first, and is #304. The commands
 refuse without one (configured_verifier, configured_drill_driver).
 
-A step: everything that can refuse it is checked before the target is touched; the results are signed with the Z3 key
-and written to `out`; the event and its anchor are written together (AuditWriter.anchor_after); then the run record is
-filled in. A step that stopped half way is run again with the same `out`: the signed results in it are used, at the time
-they were made, and the target is not touched a second time.
+A step: everything that can refuse it is checked before the target is touched; `out` is created with a note that the
+step started; the results are signed with the Z3 key and take the note's place; the event and its anchor are written
+together (AuditWriter.anchor_after), at the time of the check or, when the log went on meanwhile, of its last line; then
+the run record is filled in. A step that stopped after its results were written is run again with the same `out`: they
+are used and the target is not touched a second time. One that stopped before leaves the note, and is refused: what it
+did to the target is for a person to find out.
 
 Not here (B4_preflight, #303): skipping the jobs of a target that failed, STOPPED when every target failed, the kill
 switch, the drill's 7 days.
@@ -19,6 +21,7 @@ switch, the drill's 7 days.
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -28,7 +31,7 @@ from typing import Any, Protocol
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from .. import timeutil
-from ..audit import AnchorCountersigner, AuditWriter, PendingEvent
+from ..audit import AnchorCountersigner, AuditUnavailable, AuditWriter, PendingEvent
 from ..keys import crypto, jsonstrict
 from ..keys.canonical import jcs, sha256_ref
 from ..keys.registry import parse_dt, test_only_private_name
@@ -110,6 +113,9 @@ def _stored(out: Path, key: Ed25519PrivateKey, expected: dict[str, Any]) -> list
         doc = jsonstrict.loads(out.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError) as error:
         raise ValueError(f"{out}: cannot read it: {error}") from error
+    if isinstance(doc, dict) and "started" in doc:
+        raise ValueError(f"{out}: this step started ({doc['started']}) and did not finish: it may have left its target changed. "
+                         "Check the target (a restore drill: that its data is as it was), then name another id and --out")
     results = doc.get("results") if isinstance(doc, dict) else None
     if not isinstance(results, list) or not results or not all(_is_signed(r, key) for r in results):
         raise ValueError(f"{out} exists and does not hold results signed with this Z3 key: it is not used, and not "
@@ -126,6 +132,19 @@ def _since_resume(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return events[last + 1:]
 
 
+def _is_verified_g0b(event: dict[str, Any]) -> bool:
+    payload = event.get("payload") or {}
+    return event.get("event_type") == "gate_decision" and payload.get("gate") == "G0b" and payload.get("outcome") == "VERIFIED"
+
+
+def _since_g0b(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The events since the ROE in force was verified: a check made before may have been of another endpoint under the
+    same target id."""
+    since = _since_resume(events)
+    last = max((i for i, e in enumerate(since) if _is_verified_g0b(e)), default=-1)
+    return since[last + 1:]
+
+
 def _roe_in_force(root: Path, record: dict[str, Any], events: list[dict[str, Any]]) -> dict[str, Any]:
     """The ROE the run's target may be touched under now, or ValueError."""
     from ..gates.writer import verified_roe          # gates import runs: imported where it is used
@@ -137,9 +156,7 @@ def _roe_in_force(root: Path, record: dict[str, Any], events: list[dict[str, Any
     if roe is None:
         raise ValueError(f"run {rid} has no ROE its last G0b verified (roe_ref): verify it before the target is touched")
     since = _since_resume(events)
-    if len(since) != len(events) and not any(
-            e.get("event_type") == "gate_decision" and (e.get("payload") or {}).get("gate") == "G0b"
-            and (e.get("payload") or {}).get("outcome") == "VERIFIED" for e in since):
+    if len(since) != len(events) and not any(_is_verified_g0b(e) for e in since):
         raise ValueError(f"run {rid} was resumed and its G0b was not verified again since (E-RUN-RESUME)")
     return roe
 
@@ -179,19 +196,50 @@ def _event_of(events: list[dict[str, Any]], event_type: str, step_id: str) -> di
 
 def _step(writer: AuditWriter, events: list[dict[str, Any]], roe: dict[str, Any], *, event_type: str, step_id: str, out: Path,
           key: Ed25519PrivateKey, expected: dict[str, Any], at: str, countersigner: AnchorCountersigner,
-          touch: Callable[[], list[dict[str, Any]]]) -> tuple[list[dict[str, Any]], str]:
-    """The step's signed results and the time they were made: those in `out`, or those of `touch`, written there."""
+          touch: Callable[[], list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """The step's signed results: those in `out`, or those of `touch`, written there."""
     results = _stored(out, key, expected)
     if results is None:
         if _event_of(events, event_type, step_id) is not None:
             raise ValueError(f"{event_type} {step_id} is in the log already and {out} does not hold its results: name another id")
         _refuse_time(roe, at)
         _refuse_unwritable(writer, events, at, countersigner)
-        results = [_signed({**expected, "checked_at": at, **seen}, key) for seen in touch()]
-        write_text_atomic(out, json.dumps({"results": results}, ensure_ascii=False, indent=2) + "\n")
-    made_at = str(results[0]["checked_at"])
-    _refuse_time(roe, made_at)
-    return results, made_at
+        _start(out, {**expected, "at": at})
+        # log_seq: the log's last line when the check began; what was logged after it, the check does not follow
+        results = [_signed({**expected, "checked_at": at, "log_seq": len(events), **seen}, key) for seen in touch()]
+        try:
+            write_text_atomic(out, json.dumps({"results": results}, ensure_ascii=False, indent=2) + "\n")
+        except OSError as error:
+            raise AuditUnavailable(f"{out}: the target was touched and its results could not be written: {error}") from error
+    _refuse_time(roe, str(results[0]["checked_at"]))
+    return results
+
+
+def _start(out: Path, step: dict[str, Any]) -> None:
+    """Create `out` with a note that the step started, before the target is touched: it can be written, no other process
+    runs the step, and one that dies leaves a trace."""
+    try:
+        with out.open("x", encoding="utf-8") as note:
+            note.write(json.dumps({"started": step}, ensure_ascii=False, indent=2) + "\n")
+            note.flush()
+            os.fsync(note.fileno())
+    except OSError as error:
+        raise ValueError(f"{out}: cannot create it ({error}): the target is not touched") from error
+
+
+def _event_time(events: list[dict[str, Any]], earlier: dict[str, Any] | None, made_at: str) -> str:
+    """The time the step's event is logged at: the one it has in the log already, else the time of the check, or of the
+    log's last line when that is later (E-AUDIT-TS). While Z3 has signed the step's anchor and the log does not hold it,
+    nothing else is logged: the time, and so the request, is the same again (#266)."""
+    if earlier is not None:
+        return str(earlier["ts"])
+    last, made = parse_dt(events[-1].get("ts")) if events else None, parse_dt(made_at)
+    return str(events[-1]["ts"]) if last is not None and made is not None and last > made else made_at
+
+
+def _text(value: Any) -> str:
+    """`value` as text that can be signed and written: a character UTF-8 does not have is escaped."""
+    return str(value).encode("utf-8", "backslashreplace").decode("utf-8")
 
 
 def _refuse_id(what: str, value: str) -> None:
@@ -217,23 +265,28 @@ def check_ownership(root: Path, writer: AuditWriter, record: dict[str, Any], *, 
     def touch() -> list[dict[str, Any]]:
         return [_observed(roe, targets[tid], verifier) for tid in chosen]
 
-    results, made_at = _step(
+    results = _step(
         writer, events, roe, event_type="ownership_check", step_id=batch_id, out=out, key=z3_key, at=at,
         expected={"domain": OWNERSHIP_DOMAIN, "run_id": rid, "roe_sha256": record["roe_ref"], "batch_id": batch_id},
         countersigner=countersigner, touch=touch)
     if [r["target_id"] for r in results] != chosen:
         raise ValueError(f"{out} holds batch {batch_id} of {[r['target_id'] for r in results]}, not of {chosen}: name another "
                          "batch and another --out")
+    events = writer.events()                                    # the log may have gone on while the targets were checked
     earlier = _event_of(events, "ownership_check", batch_id)
+    if earlier is None and any(e.get("event_type") == "run_resume" for e in events[results[0]["log_seq"]:]):
+        raise ValueError(f"run {rid} was resumed after batch {batch_id} was checked: it does not show the ownership since "
+                         "(E-RUN-OWNERSHIP). Check again with another batch and another --out")
     # B0 checks the targets once the ROE is verified, at the start of the B phase and after a resume; a later batch is B4's
     node = earlier["node"] if earlier is not None else \
-        "B4" if any(e.get("event_type") == "ownership_check" for e in _since_resume(events)) else "B0"
+        "B4" if any(e.get("event_type") == "ownership_check" for e in _since_g0b(events)) else "B0"
+    logged_at = _event_time(events, earlier, results[0]["checked_at"])
     refs = [result_ref(r) for r in results]
     event = PendingEvent(
-        "ownership_check", made_at, Z3_EXECUTOR, node, "Z3", f"{rid}:{node}:ownership_check:{batch_id}",
+        "ownership_check", logged_at, Z3_EXECUTOR, node, "Z3", f"{rid}:{node}:ownership_check:{batch_id}",
         {"batch_id": batch_id, "results": [{k: r[k] for k in ("target_id", "method", "ok")} for r in results],
          "ok": all(r["ok"] for r in results)}, payload_refs=tuple(refs))
-    note_anchor(record, writer.anchor_after([event], ts=made_at, node=node, zone="Z1", reason="ownership_check",
+    note_anchor(record, writer.anchor_after([event], ts=logged_at, node=node, zone="Z1", reason="ownership_check",
                                             anchor_id=f"ownership_check-{batch_id}", countersigner=countersigner))
     rows = [{**{k: r[k] for k in ("target_id", "method", "ok", "checked_at", "batch_id")}, "signed_result_ref": ref,
              "cname_chain": r["cname_chain"]} for r, ref in zip(results, refs, strict=True)]
@@ -244,21 +297,23 @@ def check_ownership(root: Path, writer: AuditWriter, record: dict[str, Any], *, 
 def _observed(roe: dict[str, Any], target: dict[str, Any], verifier: OwnershipVerifier) -> dict[str, Any]:
     """One target's result: the method is the ROE's, and a host that resolves into a shared platform the ROE does not
     declare is not ok, whatever the verifier found (E-ROE-PLATFORM, docs/08 section 11.9)."""
+    ok, chain = False, []
     try:
         seen = verifier.verify(target)
+        if not (isinstance(seen, OwnershipObservation) and isinstance(seen.ok, bool)
+                and all(isinstance(name, str) and name and _text(name) == name for name in seen.cname_chain)):
+            raise TypeError(f"the verifier's answer is not an observation: {seen!r}")
+        problem = cname_platform_problem(roe, target, seen.cname_chain) if seen.ok else None
+        ok, chain, detail = seen.ok and problem is None, list(seen.cname_chain), _text(problem or seen.detail)
     except Exception as error:  # noqa: BLE001 -- a check that could not be made is a failed check of this target
-        seen = OwnershipObservation(False, (), f"{type(error).__name__}: {error}")
-    ok, detail = seen.ok is True, seen.detail
-    problem = cname_platform_problem(roe, target, seen.cname_chain) if ok else None
-    if problem is not None:
-        ok, detail = False, problem
-    return {"target_id": target["id"], "method": target["ownership_proof"]["method"], "ok": ok,
-            "cname_chain": list(seen.cname_chain), "detail": detail}
+        detail = _text(f"{type(error).__name__}: {error}")
+    return {"target_id": target["id"], "method": target["ownership_proof"]["method"], "ok": ok, "cname_chain": chain,
+            "detail": detail}
 
 
 def _owned_now(events: list[dict[str, Any]], target_id: str) -> bool:
-    """The last ownership_check of the target since the run was last resumed found it ok."""
-    found = [r.get("ok") for e in _since_resume(events) if e.get("event_type") == "ownership_check"
+    """The last ownership_check of the target since G0b last verified the ROE found it ok."""
+    found = [r.get("ok") for e in _since_g0b(events) if e.get("event_type") == "ownership_check"
              for r in (e.get("payload") or {}).get("results") or [] if r.get("target_id") == target_id]
     return bool(found) and found[-1] is True
 
@@ -276,22 +331,27 @@ def run_restore_drill(root: Path, writer: AuditWriter, record: dict[str, Any], *
     if not target_id:
         raise ValueError("the ROE has no db_access: there is no database to restore, and no S2 job runs under it")
 
+    if not out.exists() and not _owned_now(events, target_id):      # a drill that was run is recorded all the same
+        raise ValueError(f"{target_id} has no ok ownership check in run {rid} since its last G0b: check it before anything "
+                         "is changed in it")
+
     def touch() -> list[dict[str, Any]]:
-        if not _owned_now(events, target_id):
-            raise ValueError(f"{target_id} has no ok ownership check in run {rid} (since its last resume): check it before "
-                             "anything is changed in it")
         drill = SnapshotService().restore_drill(target_id, snapshot_fn=driver.snapshot, mutate_fn=driver.mutate,
                                                 restore_fn=driver.restore, checksum_fn=driver.checksum, at=at)
-        return [{"ok": drill.ok, "detail": drill.detail}]
+        return [{"ok": drill.ok, "detail": _text(drill.detail)}]
 
-    results, made_at = _step(
+    results = _step(
         writer, events, roe, event_type="restore_drill", step_id=drill_id, out=out, key=z3_key, at=at,
         expected={"domain": DRILL_DOMAIN, "run_id": rid, "roe_sha256": record["roe_ref"], "drill_id": drill_id,
                   "target_id": target_id}, countersigner=countersigner, touch=touch)
     result, ref = results[0], result_ref(results[0])
-    event = PendingEvent("restore_drill", made_at, SNAPSHOT_SERVICE, "B4", "Z3", f"{rid}:B4:restore_drill:{drill_id}",
+    events = writer.events()                                    # the log may have gone on while the drill ran
+    logged_at = _event_time(events, _event_of(events, "restore_drill", drill_id), result["checked_at"])
+    event = PendingEvent("restore_drill", logged_at, SNAPSHOT_SERVICE, "B4", "Z3", f"{rid}:B4:restore_drill:{drill_id}",
                          {"target_id": target_id, "ok": result["ok"]}, payload_refs=(ref,))
-    note_anchor(record, writer.anchor_after([event], ts=made_at, node="B4", zone="Z1", reason="restore_drill",
+    note_anchor(record, writer.anchor_after([event], ts=logged_at, node="B4", zone="Z1", reason="restore_drill",
                                             anchor_id=f"restore_drill-{drill_id}", countersigner=countersigner))
-    record["restore_drill_ref"] = ref
+    drills = [e for e in writer.events() if e.get("event_type") == "restore_drill"]
+    if drills[-1]["idempotency_key"] == event.idempotency_key:      # an older drill held again is not the run's latest
+        record["restore_drill_ref"] = ref
     return result

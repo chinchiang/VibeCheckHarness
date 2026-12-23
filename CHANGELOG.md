@@ -14,8 +14,15 @@
   - `runs/target_checks.py`：`check_ownership`、`run_restore_drill` 與兩個介面；CLI `run ownership-check`、`run restore-drill`（docs/08 §2.3）；
   - `roe_rules.cname_platform_problem`：驗證器 `cname_platform_problems` 的執行期版本。
 - **修正**：`SnapshotService.restore_drill` 在修改種子資料之後的步驟失敗時，原本直接記為失敗，修改留在資料庫裡；現在會再還原一次，並在 `detail` 寫明結果。
-- **已知限制**：事件時間是檢查開始的時間，檢查跨過時間窗結尾時紀錄看不出來。依結果略過 job、全部目標失敗時 `STOPPED`、演練 7 天新鮮度的執行期檢查屬於 #303。
-- **測試**：`tests/test_issue_302_target_checks.py`；突變清單 `tests/mutations/issue_302_target_checks.json`（28 個）。
+- **程式碼審查的 6 個發現**（PR #306，合併前修正）：
+  - 碰目標之前先建立 `--out`；原本寫不進去時，要等目標碰過才發現；
+  - 演練中途被終止時，`--out` 留下「已開始」的記錄，重做會被拒絕；原本沒有痕跡，重做會把改過的資料當成基準；
+  - 檢查期間或重做之前稽核紀錄有別的行時，事件取最後一行的時間；原本永遠寫不進去（`E-AUDIT-TS`）。resume 之前的所有權結果不能在 resume 之後補記；
+  - `restore_drill_ref` 一律指向最後一次演練；原本重做較舊的演練會改回去；
+  - 還原演練只採計最後一次 `VERIFIED` G0b 之後的所有權驗證；原本新 ROE 把同一個目標 ID 換到別的資料庫時，舊結果仍有效；
+  - 驗證器對單一目標回傳不合格式的內容時，只有該目標失敗；原本整批遺失，或 run 紀錄寫不進去。
+- **已知限制**：`checked_at` 是檢查開始的時間，檢查跨過時間窗結尾時紀錄看不出來。補記時若稽核紀錄最後一行已在時間窗外，事件時間也在時間窗外，驗證器會報 `E-RUN-WINDOW`。依結果略過 job、全部目標失敗時 `STOPPED`、演練 7 天新鮮度的執行期檢查屬於 #303。
+- **測試**：`tests/test_issue_302_target_checks.py`；突變清單 `tests/mutations/issue_302_target_checks.json`（37 個）。
 
 ## `sandbox_job_end` 的結果 pin 去掉 B5 解讀欄位（2026-12-23，#301，使用者決定，`rule_version 05-v0.19`）
 

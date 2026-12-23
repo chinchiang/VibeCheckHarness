@@ -13,6 +13,7 @@ SnapshotService.restore_drill also left its own change in the database when a st
 import json
 
 import pytest
+import yaml
 from s2chain import JOB, plan
 from test_audit_log import Z3_KEY, z3
 from test_g0b_gate_writer import rewrite
@@ -239,7 +240,6 @@ def test_a_step_is_refused_while_another_request_is_in_flight(tmp_path):
 def no_database(run):
     path = run.root / "docs/examples/roe.yaml"
     rewrite(path, lambda d: d.update(db_access=None))
-    import yaml
     run.record["roe_ref"] = content_hash(yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
@@ -347,6 +347,144 @@ def test_a_drill_result_is_not_an_ownership_result(tmp_path):
     assert result["domain"] == "vibecheck/restore_drill/v1"
     refusal = own(run, Verifier(), batch="own-2", at=t(MON, "21:16:00"), out=out_of(run, "drill-1"))
     assert "results of another step" in str(refusal)
+
+
+def test_a_drill_that_died_half_way_leaves_a_note_and_is_not_run_again(tmp_path):
+    class Killed(BaseException):
+        pass
+
+    class Dies(Driver):
+        def restore(self, ref):
+            raise Killed()
+
+    run, again = verified(tmp_path), Driver()
+    done(own(run))
+    with pytest.raises(Killed):
+        checks.run_restore_drill(run.root, run.writer, run.record, driver=Dies(), drill_id="drill-1", out=out_of(run, "drill-1"),
+                                 at=DRILL_AT, z3_key=Z3, countersigner=z3(run.root), allow_test_keys=True)
+    note = out_of(run, "drill-1")
+    assert note.exists(), "the step that died left no trace"
+    assert json.loads(note.read_text(encoding="utf-8"))["started"]["drill_id"] == "drill-1"
+    before = state(run)
+    refusal = drill(run, again)
+    assert isinstance(refusal, ValueError) and "did not finish" in str(refusal)
+    assert again.calls == [] and state(run) == before
+
+
+def test_a_step_whose_results_cannot_be_written_does_not_touch_the_target(tmp_path):
+    run, verifier, driver = verified(tmp_path), Verifier(), Driver()
+    nowhere, before = run.root / "no" / "such" / "x.json", state(run)
+    refusal = own(run, verifier, out=nowhere)
+    assert isinstance(refusal, ValueError) and "cannot create it" in str(refusal) and verifier.asked == [] and state(run) == before
+    done(own(run))
+    refusal = drill(run, driver, out=nowhere)
+    assert isinstance(refusal, ValueError) and "cannot create it" in str(refusal) and driver.calls == []
+
+
+def log_line(run, at):
+    rid = run.record["run_id"]
+    run.writer.append("tool_invocation_start", ts=at, actor={"kind": "system", "id": "z3-executor"}, node="B1", zone="Z3",
+                      idempotency_key=f"{rid}:B1:tool:{at}", payload={"invocation_id": "x"})
+
+
+def test_a_line_logged_while_a_step_runs_does_not_keep_it_out_of_the_log(tmp_path):
+    run, meanwhile = verified(tmp_path), t(MON, "21:10:30")
+
+    class Slow(Verifier):
+        def verify(self, target):
+            if not self.asked:
+                log_line(run, meanwhile)
+            return super().verify(target)
+
+    rows = done(own(run, Slow()))
+    assert events(run, "ownership_check")[0]["ts"] == meanwhile and {r["checked_at"] for r in rows} == {OWN_AT}
+    # the same for a step that is finished later: Z3 was down, and the log went on
+    driver = Driver()
+    assert isinstance(drill(run, driver, countersigner=DownZ3(z3(run.root))), Z3Unavailable)
+    calls = list(driver.calls)
+    log_line(run, G4_AT)
+    result = done(drill(run, driver))
+    assert driver.calls == calls and (events(run, "restore_drill")[0]["ts"], result["checked_at"]) == (G4_AT, DRILL_AT)
+    # and what is in the log is the same event when the step is held once more
+    log = run.log.read_bytes()
+    assert done(drill(run, driver)) == result and done(own(run)) == rows and run.log.read_bytes() == log
+    assert said(run) == []
+
+
+def test_a_request_z3_signed_is_finished_at_its_time(tmp_path, monkeypatch):
+    """The anchor was signed at the time of the log's last line, and the write failed: held again, it is the same request."""
+    from vibecheck.audit import AuditUnavailable
+
+    run = verified(tmp_path)
+    assert isinstance(own(run, countersigner=DownZ3(z3(run.root))), Z3Unavailable)
+    log_line(run, DRILL_AT)
+    write = type(run.writer)._write_all
+
+    def full(self, events):
+        raise AuditUnavailable("disk full")
+
+    monkeypatch.setattr(type(run.writer), "_write_all", full)
+    with pytest.raises(AuditUnavailable):
+        checks.check_ownership(run.root, run.writer, run.record, verifier=Verifier(), batch_id="own-1", out=out_of(run, "own-1"),
+                               at=OWN_AT, z3_key=Z3, countersigner=z3(run.root), allow_test_keys=True)
+    monkeypatch.setattr(type(run.writer), "_write_all", write)
+    done(own(run))
+    assert [e["ts"] for e in events(run, "ownership_check")] == [DRILL_AT] and said(run) == []
+
+
+def test_a_check_made_before_a_resume_is_not_recorded_after_it(tmp_path):
+    run = verified(tmp_path)
+    assert isinstance(own(run, at=t(MON, "21:02:00"), countersigner=DownZ3(z3(run.root))), Z3Unavailable)
+    resumed(run)
+    run.g0a_again(t(MON, "21:06:00"))
+    run.g0b(at=t(MON, "21:07:00"), gate_record_id="GR-G0b-again")
+    refusal = own(run, at=OWN_AT)
+    assert isinstance(refusal, ValueError) and "was resumed after batch own-1" in str(refusal)
+    assert events(run, "ownership_check") == []
+    done(own(run, batch="own-2"))                                               # checked again, it is the B0 of this resume
+    assert [e["node"] for e in events(run, "ownership_check")] == ["B0"]
+
+
+def test_an_older_drill_held_again_is_not_the_runs_latest(tmp_path):
+    run = verified(tmp_path)
+    done(own(run))
+    done(drill(run))
+    latest = done(drill(run, Driver(restore_works=False), drill_id="drill-2", at=G4_AT))
+    done(drill(run))
+    assert run.record["restore_drill_ref"] == checks.result_ref(latest)
+
+
+def test_ownership_shown_under_an_earlier_roe_lets_no_drill_run(tmp_path):
+    """The new ROE keeps the target's id and names another database."""
+    run, driver = verified(tmp_path), Driver()
+    done(own(run))
+
+    def moved(roe):
+        roe["db_access"]["endpoint"] = "other-db.staging.example.com:5432"
+        next(x for x in roe["targets"] if x["id"] == DB)["endpoint"] = "other-db.staging.example.com:5432"
+
+    path = run.root / "docs/examples/roe.yaml"
+    rewrite(path, moved, signers=[s["signer"] for s in yaml.safe_load(path.read_text(encoding="utf-8"))["signatures"]])
+    assert run.g0b(at=t(MON, "21:12:00"), gate_record_id="GR-G0b-moved")["outcome"] == "VERIFIED"
+    refusal = drill(run, driver)
+    assert isinstance(refusal, ValueError) and "no ok ownership check" in str(refusal) and driver.calls == []
+    done(own(run, batch="own-2", at=t(MON, "21:13:00")))
+    assert done(drill(run, driver))["ok"] is True
+
+
+@pytest.mark.parametrize("answer", [
+    None, "ok", checks.OwnershipObservation("yes"), checks.OwnershipObservation(True, ("",)),
+    checks.OwnershipObservation(True, (None,)), checks.OwnershipObservation(True, None), OSError("caf\udce9"),
+])
+def test_an_answer_that_is_no_observation_fails_its_target_alone(tmp_path, answer):
+    run = verified(tmp_path)
+    rows = done(own(run, Verifier(tgt_canary=answer)))
+    assert [(r["target_id"], r["cname_chain"]) for r in rows if not r["ok"]] == [("tgt-canary", [])]
+    try:
+        write_run(run.root / "run.json", run.record)
+    except Exception as error:
+        pytest.fail(f"the run record cannot be written: {error}")
+    assert said(run) == []
 
 
 def test_a_batch_in_the_log_is_not_checked_again_into_another_file(tmp_path):

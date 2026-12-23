@@ -60,15 +60,15 @@
   {
    "name": "#302: a shared platform in the chain is ignored",
    "file": "src/vibecheck/runs/target_checks.py",
-   "old": "    if problem is not None:\n",
-   "new": "    if False:\n",
+   "old": "        problem = cname_platform_problem(roe, target, seen.cname_chain) if seen.ok else None\n",
+   "new": "        problem = None\n",
    "k": "undeclared_shared_platform"
   },
   {
    "name": "#302: a verifier that raises is ok",
    "file": "src/vibecheck/runs/target_checks.py",
-   "old": "        seen = OwnershipObservation(False, (), f",
-   "new": "        seen = OwnershipObservation(True, (), f",
+   "old": "        detail = _text(f\"{type(error).__name__}: {error}\")\n",
+   "new": "        ok, detail = True, _text(f\"{type(error).__name__}: {error}\")\n",
    "k": "cannot_be_checked"
   },
   {
@@ -109,8 +109,8 @@
   {
    "name": "#302: a drill needs no ownership",
    "file": "src/vibecheck/runs/target_checks.py",
-   "old": "        if not _owned_now(events, target_id):\n",
-   "new": "        if False:\n",
+   "old": "    if not out.exists() and not _owned_now(events, target_id):",
+   "new": "    if False:",
    "k": "whose_ownership_holds"
   },
   {
@@ -123,15 +123,15 @@
   {
    "name": "#302: the ownership from before a resume holds",
    "file": "src/vibecheck/runs/target_checks.py",
-   "old": "    found = [r.get(\"ok\") for e in _since_resume(events)",
-   "new": "    found = [r.get(\"ok\") for e in events",
+   "old": "    since = _since_resume(events)\n    last = max(",
+   "new": "    since = events\n    last = max(",
    "k": "checked_again_before_a_drill"
   },
   {
    "name": "#302: the drill is not kept in the run",
    "file": "src/vibecheck/runs/target_checks.py",
-   "old": "    record[\"restore_drill_ref\"] = ref\n",
-   "new": "",
+   "old": "        record[\"restore_drill_ref\"] = ref\n",
+   "new": "        pass\n",
    "k": "a_drill_is_recorded or an_s2_job_that_ran"
   },
   {
@@ -196,6 +196,69 @@
    "old": "return 0 if all(row[\"ok\"] for row in rows) else 4",
    "new": "return 0",
    "k": "commands_record"
+  },
+  {
+   "name": "#302: a step leaves no note before it touches the target",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "        _start(out, {**expected, \"at\": at})\n",
+   "new": "",
+   "k": "died_half_way or cannot_be_written"
+  },
+  {
+   "name": "#302: a step that did not finish is run again",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    if isinstance(doc, dict) and \"started\" in doc:\n",
+   "new": "    if isinstance(doc, dict) and \"started\" in doc:\n        out.unlink()\n        return None\n    if False:\n",
+   "k": "died_half_way"
+  },
+  {
+   "name": "#302: the event keeps the time of the check",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    return str(events[-1][\"ts\"]) if last is not None and made is not None and last > made else made_at\n",
+   "new": "    return made_at\n",
+   "k": "line_logged_while"
+  },
+  {
+   "name": "#302: a check from before a resume is recorded after it",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    if earlier is None and any(e.get(\"event_type\") == \"run_resume\"",
+   "new": "    if False and any(e.get(\"event_type\") == \"run_resume\"",
+   "k": "before_a_resume_is_not_recorded"
+  },
+  {
+   "name": "#302: an older drill held again is the latest",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    if drills[-1][\"idempotency_key\"] == event.idempotency_key:",
+   "new": "    if True:",
+   "k": "older_drill"
+  },
+  {
+   "name": "#302: ownership shown under an earlier ROE holds",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    return since[last + 1:]\n",
+   "new": "    return since\n",
+   "k": "earlier_roe"
+  },
+  {
+   "name": "#302: the kind of answer is not looked at",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "isinstance(seen, OwnershipObservation) and isinstance(seen.ok, bool)",
+   "new": "True",
+   "k": "no_observation"
+  },
+  {
+   "name": "#302: an empty CNAME name is kept",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "isinstance(name, str) and name and _text",
+   "new": "isinstance(name, str) and _text",
+   "k": "no_observation"
+  },
+  {
+   "name": "#302: text that cannot be signed stops the batch",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    return str(value).encode(\"utf-8\", \"backslashreplace\").decode(\"utf-8\")\n",
+   "new": "    return str(value)\n",
+   "k": "no_observation"
   }
  ]
 }
