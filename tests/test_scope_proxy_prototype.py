@@ -11,8 +11,9 @@ document can fix:
     after its cases pass;
   - the required cases were one paragraph, so "every required case" (docs/07 MVP2-X5) had nothing to be checked against.
 
-The gate is now sixteen numbered cases in two stages with a decision rule. Nothing was run: the section still says no
-product is chosen and no case has passed, and it asserts nothing new about any proxy or tool.
+The gate is now sixteen numbered cases in two stages with a decision rule. On 2026-12-23 stage one was run on two
+candidates (issue #309). SP-08 ran in a network namespace and not in a tool container, so stage one is not complete:
+no document may say that it is, that `playwright:api` is enabled, or that a product is chosen.
 
 Each test failed before the change and passes after it (tests/mutations/scope_proxy_prototype.json); see
 CONTRIBUTING.md."""
@@ -112,9 +113,10 @@ def test_the_decision_rule_keeps_every_existing_requirement():
         assert "直連" not in cells[3] or "不得" in cells[3] or "不會" in cells[3], cid
 
 
-def test_the_section_claims_no_result_and_no_choice():
+def test_the_section_claims_no_complete_stage_and_no_choice():
     g = gate()
-    assert "**本輪不選定產品，也不宣稱原型已通過，下表沒有任何一個案例執行過**" in g
+    assert "**尚未選定產品，第一段也尚未全部通過**" in g and "工具容器未執行；第二段沒有執行過" in g
+    assert "evidence/scope-proxy-gate-2026-12-23.md" in g and "每個 job 一個監聽埠" in g
     assert "不對任何代理或工具的行為做新的斷言" in g
     assert "U-13 依這份證據結案，之後才能宣稱實際的相容範圍" in g
     assert "原型的結果不能代替它們" in g and "N-17、N-18、N-32、N-33" in g
@@ -145,10 +147,48 @@ def test_u13_the_backlog_and_the_findings_agree_and_none_says_done():
     assert "只服務 Executor 自己的 HTTP 用戶端" in u13
     assert "`playwright:api` 只在 §11.7 原型關卡第一段（SP-01–SP-08）通過後啟用" in u13
     bl = row("docs/09-backlog.md", "| BL-32 |")
-    assert "SP-01–SP-16" in bl and "MVP1-X5、MVP2-X5" in bl and "原型未執行" in bl
+    assert "SP-01–SP-16" in bl and "MVP1-X5、MVP2-X5" in bl
+    assert "第一段尚未全部通過" in bl and "工具容器未執行（#318）" in bl and "第二段未執行" in bl
     assert "第一段在 MVP-1 的 B4 之前；第二段在 MVP-2 之前" in bl
     d5 = row("docs/evidence/findings-2026-11-22.md", "| D5 |")
     assert "⚠️ 規格已訂、原型未執行" in d5 and "✅" not in d5 and "❌" not in d5
     assert "[代理]" not in d5 and "已對原文核對" in d5 and "沒有執行過任何代理或工具" in d5
     assert "選型仍未決定（U-13）" in d5 and "`playwright:api`" in d5 and "MVP1-X5" in d5
     assert "SP-01–SP-08" in d5 and "SP-09–SP-16" in d5
+
+
+REPORT = "docs/evidence/scope-proxy-gate-2026-12-23.md"
+CONTAINER_PENDING = "網路命名空間：通過；容器：未執行"
+
+
+def results():
+    return json.loads(text("docs/evidence/scope-proxy-gate/results-2026-12-23.json"))
+
+
+def test_the_report_states_the_recorded_result_of_every_stage_one_case():
+    runs = [r for r in results()["results"] if r["rule_off"] is None]
+    assert sorted((r["case"], r["candidate"]) for r in runs) == sorted((c, p) for c in STAGE_ONE for p in ("mitmproxy", "stdlib"))
+    for cid in STAGE_ONE:
+        _, mitm, own, count, what = [c.strip() for c in row(REPORT, f"| {cid} |").strip("|").split("|")]
+        for shown, name in ((mitm, "mitmproxy"), (own, "stdlib")):
+            run = next(r for r in runs if (r["case"], r["candidate"]) == (cid, name))
+            assert run["passed"] == all(c["ok"] for c in run["checks"]) and len(run["checks"]) == int(count), cid
+            assert run["passed"] and "通過" in shown, (cid, name)
+            assert (shown == CONTAINER_PENDING) == (cid == "SP-08"), (cid, name)
+        assert len(what) > 12, cid
+
+
+def test_every_case_has_a_control_run_that_failed():
+    controls = [r for r in results()["results"] if r["rule_off"]]
+    assert len(controls) == 2 * len(STAGE_ONE) and {r["case"] for r in controls} == set(STAGE_ONE)
+    assert not any(r["passed"] or all(c["ok"] for c in r["checks"]) for r in controls)
+    assert "16 次都偵測到案例失敗" in text(REPORT)
+
+
+def test_the_report_names_the_versions_that_ran_and_leaves_u13_open():
+    s, versions = text(REPORT), results()["versions"]
+    for start, name in (("| 候選 A：mitmproxy |", "mitmproxy"), ("| 候選 B：自製代理 |", "python"),
+                        ("| Executor 的 HTTP 用戶端 |", "httpx"), ("| `playwright:api` |", "playwright")):
+        assert versions[name] in row(REPORT, start), name
+    assert f"mitmproxy=={versions['mitmproxy']} httpx=={versions['httpx']}" in s
+    assert "第一段**尚未全部通過**，`playwright:api` 維持停用" in s and "**U-13**：未結案" in s

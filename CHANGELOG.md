@@ -6,6 +6,12 @@
 
 
 
+## 證據：Scope Proxy 原型關卡第一段（2026-12-23，#309）
+
+- **執行**：SP-01–SP-08 在 mitmproxy 12.3.2 與自製的標準函式庫代理上逐案執行；報告在 `docs/evidence/scope-proxy-gate-2026-12-23.md`，原型程式與逐項紀錄在 `docs/evidence/scope-proxy-gate/`。不改產品程式。
+- **結果**：SP-01–SP-07 兩個候選都通過；SP-08 只在網路命名空間裡通過，工具容器未執行。第一段尚未全部通過，`playwright:api` 維持停用（#318）；U-13 未結案。
+- **發現**：Playwright 1.63.0 對明文 HTTP 目標也送 `CONNECT`，所以本地目標要用每個 job 一個監聽埠的做法。
+
 ## 執行期：執行 B4 job 並記錄（2026-12-23，#303）
 
 - **問題**：G5 核准後的 S2 job 停在 `AWAITING_G5`，S0／S1 停在 `PENDING`；沒有程式寫入 `snapshot_created`、`sandbox_job_*`、`snapshot_restored`／`restore_failed`、testresult、`executed_jobs` 與 `testresults`。

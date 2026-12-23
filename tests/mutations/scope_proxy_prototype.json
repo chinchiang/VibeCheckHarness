@@ -130,23 +130,23 @@
   {
    "name": "the section claims the prototype passed",
    "file": "docs/08-implementation-spec.md",
-   "old": "**本輪不選定產品，也不宣稱原型已通過，下表沒有任何一個案例執行過**",
+   "old": "**尚未選定產品，第一段也尚未全部通過**",
    "new": "原型已通過",
-   "k": "claims_no_result"
+   "k": "claims_no_complete"
   },
   {
    "name": "the prototype replaces the product tests",
    "file": "docs/08-implementation-spec.md",
    "old": "仍要在產品程式上執行，原型的結果不能代替它們。",
    "new": "由原型的結果代替。",
-   "k": "claims_no_result"
+   "k": "claims_no_complete"
   },
   {
    "name": "a case is marked passed",
    "file": "docs/08-implementation-spec.md",
    "old": "| 觸頂時連線被關閉並有紀錄；算一個請求 |",
    "new": "| 已通過 ✅ |",
-   "k": "claims_no_result"
+   "k": "claims_no_complete"
   },
   {
    "name": "MVP1-X5 is gone",
@@ -179,8 +179,8 @@
   {
    "name": "U-13 says decided",
    "file": "docs/08-implementation-spec.md",
-   "old": "| `toolkit_maintainer`，依 §11.7 的原型報告 |",
-   "new": "| **已決定**：mitmproxy |",
+   "old": "| `toolkit_maintainer`，依 §11.7 的原型報告（第一段：",
+   "new": "| **已決定**：mitmproxy（第一段：",
    "k": "u13_the_backlog"
   },
   {
@@ -198,10 +198,10 @@
    "k": "u13_the_backlog"
   },
   {
-   "name": "BL-32 says the prototype ran",
+   "name": "BL-32 says stage one is complete",
    "file": "docs/09-backlog.md",
-   "old": "MVP-2 之前 | 設計已補齊；原型未執行 |",
-   "new": "MVP-2 之前 | 設計已補齊；原型已執行 |",
+   "old": "，所以第一段尚未全部通過；第二段未執行。",
+   "new": "，第一段全部通過；第二段未執行。",
    "k": "u13_the_backlog"
   },
   {
@@ -217,6 +217,62 @@
    "old": "| 三點事實已對原文核對（08 §11.7、§10 U-13、09 BL-32）；沒有執行過任何代理或工具 |",
    "new": "| **[代理]** |",
    "k": "u13_the_backlog"
+  },
+  {
+   "name": "the report says SP-08 passed",
+   "file": "docs/evidence/scope-proxy-gate-2026-12-23.md",
+   "old": "| SP-08 | 網路命名空間：通過；容器：未執行 |",
+   "new": "| SP-08 | 通過 |",
+   "k": "report_states"
+  },
+  {
+   "name": "the report hides a case",
+   "file": "docs/evidence/scope-proxy-gate-2026-12-23.md",
+   "old": "| SP-05 | 通過 | 通過 | 9 |",
+   "new": "| — | 通過 | 通過 | 9 |",
+   "k": "report_states"
+  },
+  {
+   "name": "the report counts other checks",
+   "file": "docs/evidence/scope-proxy-gate-2026-12-23.md",
+   "old": "| SP-04 | 通過 | 通過 | 13 |",
+   "new": "| SP-04 | 通過 | 通過 | 14 |",
+   "k": "report_states"
+  },
+  {
+   "name": "the report claims other controls",
+   "file": "docs/evidence/scope-proxy-gate-2026-12-23.md",
+   "old": "16 次都偵測到案例失敗",
+   "new": "沒有執行",
+   "k": "control_run"
+  },
+  {
+   "name": "the report names another version",
+   "file": "docs/evidence/scope-proxy-gate-2026-12-23.md",
+   "old": "| Executor 的 HTTP 用戶端 | httpx 0.28.1 |\n",
+   "new": "",
+   "k": "names_the_versions"
+  },
+  {
+   "name": "the report enables playwright",
+   "file": "docs/evidence/scope-proxy-gate-2026-12-23.md",
+   "old": "所以第一段**尚未全部通過**，`playwright:api` 維持停用。",
+   "new": "`playwright:api` 可以啟用。",
+   "k": "names_the_versions"
+  },
+  {
+   "name": "the report closes U-13",
+   "file": "docs/evidence/scope-proxy-gate-2026-12-23.md",
+   "old": "- **U-13**：未結案",
+   "new": "- **U-13**：結案",
+   "k": "names_the_versions"
+  },
+  {
+   "name": "the section says the container part ran",
+   "file": "docs/08-implementation-spec.md",
+   "old": "工具容器未執行；第二段沒有執行過",
+   "new": "第二段沒有執行過",
+   "k": "claims_no_complete"
   }
  ]
 }
