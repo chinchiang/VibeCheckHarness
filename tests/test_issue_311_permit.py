@@ -14,7 +14,7 @@ from vibecheck.executor import DispatchJournal, SendPermit, SendRefused, SqliteJ
 
 @pytest.fixture
 def permit(tmp_path):
-    ledger = SqliteJobLedger(tmp_path / "ledger #1?.sqlite", lease_seconds=600)    # a path that is not a plain URI
+    ledger = SqliteJobLedger(tmp_path / "ledger #1 %41.sqlite", lease_seconds=600)    # a path that is not a plain URI
     DispatchJournal(ledger._path)
     (tmp_path / "run").mkdir()
     return SendPermit(str(ledger._path), ledger.claim("run-1", "job-1", "w", None), str(tmp_path / "run" / "kill_switch.json"))
