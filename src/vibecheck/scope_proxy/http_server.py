@@ -37,7 +37,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_OPENER = urllib.request.build_opener(_NoRedirect)
+# {}: a proxy of the environment (HTTP_PROXY) would get the requests, and with them the credentials of the crawl
+_OPENER = urllib.request.build_opener(_NoRedirect, urllib.request.ProxyHandler({}))
 
 
 class ScopeProxyHttpServer:

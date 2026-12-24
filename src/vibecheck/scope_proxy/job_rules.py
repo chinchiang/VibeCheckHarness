@@ -29,6 +29,8 @@ Headers = list[tuple[str, str]]
 PATH_OVERRIDE_HEADERS = frozenset({"x-original-url", "x-rewrite-url"})
 NOT_FORWARDED = safety.METHOD_OVERRIDE_HEADERS | {"proxy-authorization", "proxy-connection", "connection", "keep-alive", "te"}
 # Two spellings only: tools and Python read a backslash or extra slashes as different hosts.
+# PHP and others trim such a parameter name or rewrite it: "user id" and "user[id]" arrive as another name than the one judged.
+_UNSURE_NAME = re.compile(r"[\[\s\x00-\x1f\x7f]")
 _LOCATION = re.compile(r"(?:/|https?://(?!/))[!-\[\]-~]*", re.I)
 
 
@@ -95,6 +97,10 @@ class RequestLog:
         self._fd = os.open(path, os.O_WRONLY | os.O_APPEND)
         self._broken = False
 
+    @property
+    def broken(self) -> bool:
+        return self._broken
+
     def write(self, line: dict[str, Any]) -> None:
         if self._broken:
             raise OSError("the request log is broken")
@@ -156,7 +162,8 @@ def _body(headers: tuple[tuple[str, str], ...], data: bytes, server_action: bool
 
 
 def _overrides_method(parameters: Any) -> bool:
-    return isinstance(parameters, dict) and any(k.lower() in safety.METHOD_OVERRIDE_PARAMS for k in parameters)
+    return isinstance(parameters, dict) and any(
+        re.sub(r"[\s.\[]", "_", k.strip()).lower() in safety.METHOD_OVERRIDE_PARAMS for k in parameters)     # as PHP reads the name
 
 
 class JobGate:
@@ -180,16 +187,21 @@ class JobGate:
             return False
         return name == self.scope.job_id and hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), self.scope.token_sha256)
 
+    def _not_expired(self) -> None:
+        if self._now() >= self._expires:
+            raise Refused("expired")
+
     def check_head(self, method: str, scheme: str, host: str, port: int, target: str, headers: Headers) -> Asked:
         """`target` is the path with its query as the client wrote it."""
         if not self._authenticated(headers):
             raise Refused("token")
-        if self._now() >= self._expires:
-            raise Refused("expired")
+        self._not_expired()
         if method == "CONNECT" or _values(headers, "upgrade") or _values(headers, "http2-settings"):
             raise Refused("protocol")
         if not _framing_ok(headers):
             raise Refused("framing")
+        if any("_" in k for k, _ in headers):         # CGI and WSGI servers may read X_Original_URL as X-Original-URL
+            raise Refused("header")
         name = host.strip("[]").lower()
         to = next((t for t in self.scope.targets if scheme == "http" and (t.host, t.port) == (name, port)), None)
         hosts = [h.lower() for h in _values(headers, "host")]
@@ -208,6 +220,7 @@ class JobGate:
 
     def check_body(self, asked: Asked, data: bytes) -> None:
         """Raises Refused, or counts the request as sent."""
+        self._not_expired()                           # the body may have taken its time
         problems = [self._entry_problem(asked, entry, data) for entry in asked.entries]
         if None not in problems:
             raise Refused(problems[0] or "allowlist")
@@ -237,8 +250,8 @@ class JobGate:
             raise Refused("server_action")
         refs = list(entry.get("object_refs") or [])
         write = safety.is_mutation(entry, self._graphql, self.scope.seed_manifest, self._proven)
-        if form and any("[" in k for k in body) or (write or refs) and any("[" in k for k in query):
-            raise Refused("binding")                       # user[id]=...: which object it names depends on the framework
+        if form and any(_UNSURE_NAME.search(k) for k in body) or (write or refs) and any(_UNSURE_NAME.search(k) for k in query):
+            raise Refused("binding")                       # which object it names depends on the framework
         if not write and not refs:
             return
         segments = safety.segments(entry["path"])

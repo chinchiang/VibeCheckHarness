@@ -7,7 +7,11 @@ The real proxy process is in test_issue_310_job_proxy.py."""
 import base64
 import hashlib
 import json
+import os
+import pathlib
 import socket
+import subprocess
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -93,6 +97,17 @@ def test_the_token_of_the_job_and_nothing_else_opens_the_proxy():
 def test_the_token_ends_with_the_job():
     assert ask(gate=JobGate(scope(), lambda: NOW + timedelta(minutes=4, seconds=59))) is None
     assert ask(gate=JobGate(scope(), lambda: NOW + timedelta(minutes=5))) == "expired"
+
+
+def test_a_body_that_arrives_after_the_end_of_the_job():
+    times = [NOW, NOW + timedelta(minutes=5)]
+    assert ask("POST", "/api/notes", JSON, body={}, gate=JobGate(scope(), lambda: times.pop(0))) == "expired" and times == []
+
+
+@pytest.mark.parametrize("name", ["X_HTTP_Method_Override", "X_Original_URL", "Next_Action", "X-Original_URL", "user_id"])
+def test_a_header_name_with_an_underscore(name):
+    """CGI and WSGI turn both spellings into one variable."""
+    assert ask("GET", "/api/orders/1", (name, "x")) == "header"
 
 
 @pytest.mark.parametrize("header", [("Upgrade", "h2c"), ("upgrade", "websocket"), ("HTTP2-Settings", "x")])
@@ -192,6 +207,15 @@ def test_brackets_in_a_query():
     assert ask("POST", "/api/notes?order[id]=ord-2", JSON, body={}) == "binding"
 
 
+@pytest.mark.parametrize("name", ["user%20id", "user+id", "id%20", "%20id", "id%09", "id%00", "id%C2%A0", "%0Aid"])
+def test_a_parameter_name_that_a_framework_may_rewrite(name):
+    assert ask("POST", "/api/notes", FORM, body=f"{name}=ord-2".encode()) == "binding"
+    assert ask("PATCH", f"/api/orders/ord-1?{name}=ord-2", JSON, body={}) == "binding"
+    bound = JobGate(scope(allowlist=(entry("GET", "/api/search", object_refs=["{seed:mine}"]),)), lambda: NOW)
+    assert ask("GET", f"/api/search?{name}=ord-2", gate=bound) == "binding"
+    assert ask("GET", f"/api/search?{name}=ord-2") is None                              # a read that declares no object
+
+
 def test_a_creation_needs_no_object_but_may_not_name_another():
     assert ask("POST", "/api/notes", JSON, body={"text": "x"}) is None
     assert ask("POST", "/api/notes", JSON, body={"owner_id": "ord-2"}) == "binding"
@@ -232,6 +256,8 @@ def test_a_read_carries_no_body_unless_it_is_a_post():
 def test_the_method_cannot_be_changed_on_the_way():
     assert ask("GET", "/api/search?_method=DELETE") == "method_override"
     assert ask("POST", "/api/notes", FORM, body=b"_METHOD=DELETE") == "method_override"
+    for name in ("+_method", ".method", "%5Bmethod", "_method+"):                        # as PHP reads it
+        assert ask("GET", f"/api/search?{name}=DELETE") == "method_override", name
     assert ask("POST", "/api/notes", JSON, body={"_method": "DELETE"}) == "method_override"
 
 
@@ -471,3 +497,17 @@ def test_the_b1_proxy_follows_no_redirect(servers, monkeypatch):
     assert got == {"/in": (302, "/b"), "/full": (302, f"{base}/b"), "/out": (403, None), "/two": (403, None)}
     assert target.seen == ["/in", "/full", "/out", "/two"] and outside.seen == []
     assert [e["reason"] for e in engine.events] == ["redirect out of the scope"] * 2 and engine.stats.out_of_scope_blocked == 2
+
+
+def test_the_b1_proxy_ignores_a_proxy_of_the_environment(servers):
+    """HTTP_PROXY is read when the module is loaded, so this needs a process of its own."""
+    target, elsewhere = servers
+    base = f"http://127.0.0.1:{target.server_address[1]}"
+    program = ("import sys, urllib.request as u; from vibecheck.scope_proxy import B1CrawlRule, ScopeProxy, ScopeProxyHttpServer\n"
+               "with ScopeProxyHttpServer(ScopeProxy(B1CrawlRule(target_id='T', base_url=sys.argv[1]))) as s:\n"
+               "    print(u.build_opener(u.ProxyHandler({'http': s.proxy_url})).open(sys.argv[1] + '/x', timeout=5).status)")
+    environment = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
+    environment |= {"http_proxy": f"http://127.0.0.1:{elsewhere.server_address[1]}", "PYTHONPATH": str(pathlib.Path(__file__).resolve().parents[1] / "src")}
+    done = subprocess.run([sys.executable, "-c", program, base], env=environment, capture_output=True, text=True, timeout=60)
+    assert done.stdout.strip() == "200", done.stderr
+    assert target.seen == ["/x"] and elsewhere.seen == []

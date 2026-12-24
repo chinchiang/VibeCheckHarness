@@ -249,8 +249,8 @@
   {
    "name": "#310: _METHOD goes through",
    "file": "src/vibecheck/scope_proxy/job_rules.py",
-   "old": "k.lower() in safety.METHOD_OVERRIDE_PARAMS",
-   "new": "k in safety.METHOD_OVERRIDE_PARAMS",
+   "old": "k.strip()).lower() in safety",
+   "new": "k.strip()) in safety",
    "k": "cannot_be_changed"
   },
   {
@@ -277,8 +277,8 @@
   {
    "name": "#310: brackets in a form",
    "file": "src/vibecheck/scope_proxy/job_rules.py",
-   "old": "if form and any(\"[\" in k for k in body) or (write",
-   "new": "if (write",
+   "old": "any(_UNSURE_NAME.search(k) for k in body) or",
+   "new": "False or",
    "k": "in_a_body_are_bound"
   },
   {
@@ -606,8 +606,8 @@
   {
    "name": "#310: the B1 proxy follows redirects",
    "file": "src/vibecheck/scope_proxy/http_server.py",
-   "old": "build_opener(_NoRedirect)",
-   "new": "build_opener()",
+   "old": "build_opener(_NoRedirect, ",
+   "new": "build_opener(",
    "k": "follows_no_redirect"
   },
   {
@@ -623,6 +623,48 @@
    "old": "if len(locations) > 1 or not all(stays_inside(to, host, port, scheme) for to in locations):",
    "new": "if not any(stays_inside(to, host, port, scheme) for to in locations):",
    "k": "follows_no_redirect"
+  },
+  {
+   "name": "#310: the end is not looked at again before sending",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        self._not_expired()                           # the body may have taken its time\n",
+   "new": "",
+   "k": "after_the_end_of_the_job"
+  },
+  {
+   "name": "#310: a header name with an underscore",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if any(\"_\" in k for k, _ in headers):",
+   "new": "if False:",
+   "k": "with_an_underscore"
+  },
+  {
+   "name": "#310: blanks in a parameter name",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "[\\[\\s\\x00-\\x1f\\x7f]",
+   "new": "[\\[]",
+   "k": "may_rewrite"
+  },
+  {
+   "name": "#310: control characters in a parameter name",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "[\\[\\s\\x00-\\x1f\\x7f]",
+   "new": "[\\[\\s]",
+   "k": "may_rewrite"
+  },
+  {
+   "name": "#310: a parameter that PHP reads as _method",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "re.sub(r\"[\\s.\\[]\", \"_\", k.strip()).lower()",
+   "new": "k.lower()",
+   "k": "cannot_be_changed"
+  },
+  {
+   "name": "#310: the B1 proxy uses the proxy of the environment",
+   "file": "src/vibecheck/scope_proxy/http_server.py",
+   "old": "urllib.request.ProxyHandler({})",
+   "new": "urllib.request.ProxyHandler()",
+   "k": "proxy_of_the_environment"
   }
  ]
 }

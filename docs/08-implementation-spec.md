@@ -275,7 +275,7 @@ class JobScope:                        # 開 job 時固定；由已核准的測�
 class JobTraffic:                      # 關閉 job 的結果
     sent: int
     refused: int
-    stopped_early: bool                # 代理在關閉之前就已結束，或沒有正常結束
+    stopped_early: bool                # 代理在關閉之前就已結束、沒有正常結束，或請求紀錄寫壞（refused 可能少算）
     request_log: Path
     request_log_sha256: str            # 成為 testresult 的 request_log_sha256
 
@@ -1870,12 +1870,13 @@ class SeedService(Protocol):
 **per-job 代理的實作**（#310，MVP-1：本地明文 HTTP 目標）：
 - 每個 job 一個 mitmproxy 行程，只載入這個 job 的範圍，所以別的 job 的權杖在這裡無效。行程由工具包自己的進入點啟動，只加入必要的 addon，不用 `-s` 載入檔案，因此沒有自動重新載入；父行程結束時它也結束。
 - 每條連線只處理一個請求。mitmproxy 會自己拒絕某些請求而不呼叫任何 hook（例如沒有 `Host`），所以沒有得到決定就結束的連線另記一筆拒絕。
-- 任何 hook 出錯都回 403。請求送往目標之前先寫紀錄，寫不進去就拒絕；紀錄寫壞一次之後，該 job 的請求全部拒絕。
-- 收完並檢查整個 body（上限 10 MB）才連目標。無法確定讀法的請求一律拒絕：任何 `Transfer-Encoding`、重複的 JSON 鍵、壓縮或 multipart 的 body、query 中未編碼的 `;`、`user[id]` 形式的鍵、`X-Original-URL` 與 `X-Rewrite-URL`。
+- 任何 hook 出錯都回 403。請求送往目標之前先寫紀錄，寫不進去就拒絕；紀錄寫壞一次之後，該 job 的請求全部拒絕，`close_job` 回報 `stopped_early`。到期時間在收到標頭時與送出之前各檢查一次。
+- 收完並檢查整個 body（上限 10 MB）才連目標。無法確定讀法的請求一律拒絕：任何 `Transfer-Encoding`、重複的 JSON 鍵、壓縮或 multipart 的 body、query 中未編碼的 `;`、`user[id]` 形式或含空白、控制字元的鍵、`X-Original-URL` 與 `X-Rewrite-URL`、名稱含底線的標頭（CGI 與 WSGI 可能把它讀成連字號的寫法）。
+- `close_all` 先停止該 run 的每個代理，才讀取紀錄或回報錯誤；正在開啟的 job 不會擋住它，也不會再開啟。
 - 請求紀錄不含權杖、標頭值、query 與 body 原文；路徑中白名單沒有寫明的段以 hash 表示。紀錄檔的 sha256 就是 testresult 的 `request_log_sha256`。
 - 本地目標解析到的每個位址都必須是 loopback；`safety.ip_problem` 的本地例外另外允許公開位址，所以這裡再檢查一次。
 - 尚未支援，一律拒絕：GraphQL 與 `{created:}`（#315）、HTTPS 與非本地目標（第二段）。租約與 kill switch 為 #311，速率與執行器為 #314，免權杖的監聽埠與容器為 #318。
-- B1 的 `ScopeProxyHttpServer` 不再自動跟隨轉址；越界的 `Location` 回 403 並記錄（N-17）。
+- B1 的 `ScopeProxyHttpServer` 不再自動跟隨轉址；越界的 `Location` 回 403 並記錄（N-17）。它也不使用環境變數指定的代理（`HTTP_PROXY`）。
 
 **選型前的原型關卡**[H]：以本地拋棄式目標與「越界接收器」驗證候選代理；**已選定 mitmproxy（使用者，2026-12-23），但第一段尚未全部通過**：SP-01–SP-07 在 mitmproxy 12.3.2 與自製代理上都通過；SP-08 只在網路命名空間裡通過，工具容器未執行；第二段沒有執行過。見[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)。下表本身只列待驗證的事，不記結果。「要回答的問題」欄寫的都是待驗證的事，通過條件只引用本節上文已有的規則，不對任何代理或工具的行為做新的斷言。
 

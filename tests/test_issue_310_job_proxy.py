@@ -288,6 +288,8 @@ def test_no_request_without_a_line_in_the_log(lab, monkeypatch):
     before = lab.target.connections                                          # opening a job looks whether the target answers
     assert lab.get("/api/orders/1", end=end) == 403 and b"check_failed" in lab.answer
     assert lab.target.connections == before and lab.target.requests == []
+    traffic = lab.proxies.close_job("run-1", "job-2")                        # the refusal is missing in the log: not a clean end
+    assert traffic.stopped_early and (traffic.sent, traffic.refused) == (0, 0)
 
 
 def test_a_check_that_breaks_refuses(lab, monkeypatch):
@@ -367,6 +369,86 @@ def test_one_proxy_for_a_job_and_close_all(lab):
         lab.open("job-1")
     lab.open("job-2")
     assert sorted(lab.proxies.close_all("run-1")) == ["job-1", "job-2"] and lab.proxies.close_all("run-1") == {}
+
+
+def test_close_all_stops_every_proxy_before_it_complains(lab):
+    ends = [lab.end, lab.open("job-2"), lab.open("job-3")]
+    next(lab.log_dir.glob("run-1.job-1.*")).unlink()
+    with pytest.raises(SandboxInfraError, match="every proxy of run-1 is stopped.*job-1"):
+        lab.proxies.close_all("run-1")
+    for end in ends:
+        with pytest.raises(OSError):
+            socket.create_connection(("127.0.0.1", int(end.url.rpartition(":")[2])), 1)
+
+
+@pytest.mark.parametrize("close", ["close_all", "close_job"])
+def test_a_job_that_is_starting_does_not_hold_up_the_end(lab, monkeypatch, close):
+    """The start waits until the test lets it go on; the other job is closed meanwhile, and the starting one never opens."""
+    starting, go_on, got, real = threading.Event(), threading.Event(), [], lab.proxies._start
+
+    def slow(scope):
+        starting.set()
+        assert go_on.wait(20)
+        got.append(real(scope))
+        return got[0]
+
+    def opening():
+        try:
+            lab.open("job-2")
+        except Exception as error:
+            got.append(error)
+    monkeypatch.setattr(lab.proxies, "_start", slow)
+    thread = threading.Thread(target=opening)
+    thread.start()
+    assert starting.wait(5)
+    done = threading.Event()
+
+    def closing():
+        if close == "close_job":
+            with pytest.raises(SandboxInfraError, match="still starting"):
+                lab.proxies.close_job("run-1", "job-2")
+        assert list(lab.proxies.close_all("run-1")) == ["job-1"]
+        done.set()
+    closer = threading.Thread(target=closing, daemon=True)
+    closer.start()
+    in_time = done.wait(5)
+    go_on.set()
+    thread.join(20)
+    closer.join(20)
+    assert in_time and len(got) == 2, got                                    # started, and then refused
+    (running, port), error = got
+    assert isinstance(error, SandboxInfraError) and "closed while" in str(error) and running.process.poll() is not None
+    with pytest.raises(OSError):
+        socket.create_connection(("127.0.0.1", port), 1)
+    monkeypatch.undo()
+    assert lab.get("/api/orders/1", end=lab.open("job-2")) == 200            # the name is free again
+
+
+def test_a_start_that_failed_leaves_the_name_free(lab, monkeypatch):
+    def fails(scope):
+        raise SandboxInfraError("x")
+    monkeypatch.setattr(lab.proxies, "_start", fails)
+    with pytest.raises(SandboxInfraError):
+        lab.open("job-2")
+    monkeypatch.undo()
+    assert lab.proxies._opening == {}
+    assert lab.open("job-2").user == "job-2"
+
+
+def test_a_body_that_arrives_after_the_end_of_the_job(lab):
+    from datetime import UTC, datetime, timedelta
+    end = lab.open("job-2", expires_at=(datetime.now(UTC) + timedelta(seconds=1.5)).isoformat())
+    head = (f"POST http://{lab.host}/api/notes HTTP/1.1\r\nHost: {lab.host}\r\nContent-Type: application/json\r\nContent-Length: 2\r\n"
+            f"Proxy-Authorization: {end.authorization}\r\n\r\n").encode()
+
+    def late():
+        with socket.create_connection(("127.0.0.1", int(end.url.rpartition(":")[2])), 5) as s:
+            s.sendall(head)
+            time.sleep(2)
+            s.sendall(b"{}")
+            lab.answer = s.recv(65536)
+        return int(lab.answer.split()[1])
+    lab.refused(late, "expired", job="job-2")
 
 
 def test_a_python_without_mitmproxy(lab, tmp_path):

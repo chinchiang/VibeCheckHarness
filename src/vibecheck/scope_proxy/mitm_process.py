@@ -132,7 +132,8 @@ class Gate:
 
 
 async def serve(given: dict[str, Any]) -> None:
-    gate = Gate(JobScope.from_dict(given["scope"]), RequestLog(Path(given["log"])))
+    log = RequestLog(Path(given["log"]))
+    gate = Gate(JobScope.from_dict(given["scope"]), log)
     master = Master(options.Options(mode=["regular@127.0.0.1:0"], http2=False, http3=False, websocket=False, rawtcp=False))
     server = proxyserver.Proxyserver()
     master.addons.add(core.Core(), server, next_layer.NextLayer(), gate)
@@ -151,6 +152,8 @@ async def serve(given: dict[str, Any]) -> None:
     threading.Thread(target=until_closed, daemon=True).start()
     await master.run()
     telling.cancel()
+    if log.broken:                                          # refusals are missing in it: close_job must not call this a clean end
+        raise SystemExit("the request log is broken")
 
 
 def main() -> None:

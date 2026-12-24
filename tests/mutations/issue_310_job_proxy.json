@@ -116,8 +116,8 @@
   {
    "name": "#310: a dead proxy is not told",
    "file": "src/vibecheck/scope_proxy/job_proxy.py",
-   "old": "early = process.wait(STOP_SECONDS) != 0 or early",
-   "new": "process.wait(STOP_SECONDS)",
+   "old": "early = process.wait(STOP_SECONDS) != 0",
+   "new": "early = process.wait(STOP_SECONDS) == 77",
    "k": "died"
   },
   {
@@ -130,15 +130,15 @@
   {
    "name": "#310: a job gets two proxies",
    "file": "src/vibecheck/scope_proxy/job_proxy.py",
-   "old": "if (run_id, job_id) in self._jobs:",
+   "old": "if key in self._jobs or key in self._opening:",
    "new": "if False:",
    "k": "one_proxy"
   },
   {
    "name": "#310: close_all closes every run",
    "file": "src/vibecheck/scope_proxy/job_proxy.py",
-   "old": "if run == run_id]",
-   "new": "if run != run_id]",
+   "old": "for key in [k for k in self._jobs if k[0] == run_id]}",
+   "new": "for key in [k for k in self._jobs if k[0] != run_id]}",
    "k": "one_proxy"
   },
   {
@@ -147,6 +147,62 @@
    "old": "token = secrets.token_hex(32)",
    "new": "token = \"0\" * 64",
    "k": "end_of_a_job"
+  },
+  {
+   "name": "#310: a broken log is a clean end",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "    if log.broken:",
+   "new": "    if False:",
+   "k": "without_a_line"
+  },
+  {
+   "name": "#310: close_all ends at the first log it cannot read",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "            except SandboxInfraError as exc:\n                unread",
+   "new": "            except ZeroDivisionError as exc:\n                unread",
+   "k": "before_it_complains"
+  },
+  {
+   "name": "#310: close_all keeps quiet about a log",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "        if unread:",
+   "new": "        if False:",
+   "k": "before_it_complains"
+  },
+  {
+   "name": "#310: close_all waits for one proxy after the other",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "        told = {job: _tell_to_end(running) for job, running in jobs.items()}\n        early = {job: _wait(running) or told[job] for job, running in jobs.items()}\n        out, unread = {}, []\n        for job, running in jobs.items():\n            try:\n",
+   "new": "        early = {}\n        out, unread = {}, []\n        for job, running in jobs.items():\n            if not running.log.exists():\n                raise SandboxInfraError(f\"every proxy of {run_id} is stopped: {job}\")\n            early[job] = _tell_to_end(running) or _wait(running)\n            try:\n",
+   "k": "before_it_complains"
+  },
+  {
+   "name": "#310: the start holds the lock",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "            running, port = self._start(scope)                  # without the lock: closing the other jobs must not wait for it",
+   "new": "            with self._lock:\n                running, port = self._start(scope)",
+   "k": "hold_up_the_end"
+  },
+  {
+   "name": "#310: a job closed while it starts is opened",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "wanted = self._opening.get(key) is mark",
+   "new": "wanted = True; self._opening[key] = mark",
+   "k": "hold_up_the_end"
+  },
+  {
+   "name": "#310: a proxy nobody wants keeps running",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "            _tell_to_end(running)\n            _wait(running)\n            raise",
+   "new": "            raise",
+   "k": "hold_up_the_end"
+  },
+  {
+   "name": "#310: a start that failed keeps the name",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "                if wanted:\n",
+   "new": "                if wanted and running is not None:\n",
+   "k": "leaves_the_name_free"
   }
  ]
 }

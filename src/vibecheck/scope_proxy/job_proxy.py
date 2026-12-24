@@ -115,7 +115,8 @@ class Endpoint:
 
 @dataclass(frozen=True)
 class JobTraffic:
-    """What a closed job did. `stopped_early`: the proxy had ended by itself, so requests may have failed for that alone."""
+    """What a closed job did. `stopped_early`: the proxy had ended by itself or its log is broken, so requests
+    may have failed for that alone and `refused` may be too low."""
 
     sent: int
     refused: int
@@ -139,6 +140,7 @@ class JobProxies:
         self._python = python or os.environ.get(PYTHON_ENV)
         self._resolver = resolver
         self._jobs: dict[tuple[str, str], _Running] = {}
+        self._opening: dict[tuple[str, str], object] = {}       # closing a job that is still starting takes it out of here
         self._lock = threading.Lock()
 
     def open_job(self, run_id: str, job_id: str, testcase: Mapping[str, Any], roe: Mapping[str, Any], *, expires_at: str,
@@ -151,11 +153,25 @@ class JobProxies:
         token = secrets.token_hex(32)
         scope = scope_of(run_id, job_id, testcase, roe, seed_manifest, proven_reads, expires_at,
                          hashlib.sha256(token.encode()).hexdigest(), self._resolver)
+        key, mark = (run_id, job_id), object()
         with self._lock:
-            if (run_id, job_id) in self._jobs:
+            if key in self._jobs or key in self._opening:
                 raise ScopeViolation(f"{run_id}/{job_id} already has a proxy")
-            running, port = self._start(scope)
-            self._jobs[run_id, job_id] = running
+            self._opening[key] = mark
+        running = None
+        try:
+            running, port = self._start(scope)                  # without the lock: closing the other jobs must not wait for it
+        finally:
+            with self._lock:
+                wanted = self._opening.get(key) is mark
+                if wanted:
+                    del self._opening[key]
+                    if running is not None:
+                        self._jobs[key] = running
+        if not wanted:
+            _tell_to_end(running)
+            _wait(running)
+            raise SandboxInfraError(f"{run_id}/{job_id} was closed while its proxy was starting")
         return Endpoint(f"http://127.0.0.1:{port}", job_id, token)
 
     def _start(self, scope: JobScope) -> tuple[_Running, int]:
@@ -190,31 +206,64 @@ class JobProxies:
 
     def close_job(self, run_id: str, job_id: str) -> JobTraffic:
         with self._lock:
+            if self._opening.pop((run_id, job_id), None) is not None:
+                raise SandboxInfraError(f"{run_id}/{job_id} was still starting; its proxy is not opened")
             running = self._jobs.pop((run_id, job_id))
-        process = running.process
-        early = False
-        assert process.stdin is not None and process.stdout is not None
-        try:
-            process.stdin.close()
-        except OSError:
-            early = True
-        try:
-            early = process.wait(STOP_SECONDS) != 0 or early
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
-            early = True
-        process.stdout.close()
-        running.messages.close()
-        data = running.log.read_bytes()
-        events = [_event(line) for line in data.splitlines()]
-        return JobTraffic(events.count("sent"), events.count("refused"), early or None in events, running.log,
-                          "sha256:" + hashlib.sha256(data).hexdigest())
+        early = _tell_to_end(running)
+        return _traffic(running, _wait(running) or early)
 
     def close_all(self, run_id: str) -> dict[str, JobTraffic]:
+        """Every proxy of the run is stopped before the first log is read, and before anything is raised."""
         with self._lock:
-            jobs = [job for run, job in self._jobs if run == run_id]
-        return {job: self.close_job(run_id, job) for job in jobs}
+            for key in [k for k in self._opening if k[0] == run_id]:
+                del self._opening[key]
+            jobs = {key[1]: self._jobs.pop(key) for key in [k for k in self._jobs if k[0] == run_id]}
+        told = {job: _tell_to_end(running) for job, running in jobs.items()}
+        early = {job: _wait(running) or told[job] for job, running in jobs.items()}
+        out, unread = {}, []
+        for job, running in jobs.items():
+            try:
+                out[job] = _traffic(running, early[job])
+            except SandboxInfraError as exc:
+                unread.append(str(exc))
+        if unread:
+            raise SandboxInfraError(f"every proxy of {run_id} is stopped, but: {'; '.join(unread)}")
+        return out
+
+
+def _tell_to_end(running: _Running) -> bool:
+    """The proxy ends when its stdin closes. True: it had ended before."""
+    assert running.process.stdin is not None
+    try:
+        running.process.stdin.close()
+    except OSError:
+        return True
+    return False
+
+
+def _wait(running: _Running) -> bool:
+    """True: it did not end well."""
+    process = running.process
+    try:
+        early = process.wait(STOP_SECONDS) != 0
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+        early = True
+    assert process.stdout is not None
+    process.stdout.close()
+    running.messages.close()
+    return early
+
+
+def _traffic(running: _Running, early: bool) -> JobTraffic:
+    try:
+        data = running.log.read_bytes()
+    except OSError as exc:
+        raise SandboxInfraError(f"the request log {running.log.name} cannot be read") from exc
+    events = [_event(line) for line in data.splitlines()]
+    return JobTraffic(events.count("sent"), events.count("refused"), early or None in events, running.log,
+                      "sha256:" + hashlib.sha256(data).hexdigest())
 
 
 def _event(line: bytes) -> str | None:
