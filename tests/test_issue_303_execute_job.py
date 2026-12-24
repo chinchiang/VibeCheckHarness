@@ -946,6 +946,23 @@ def test_a_worker_whose_lease_ran_out_writes_no_result(tmp_path):
     assert (job["status"], target.row, target.calls.count("run")) == ("INTERRUPTED", "seed", 1)
 
 
+def test_a_worker_whose_lease_ran_out_leaves_the_progress_alone(tmp_path):
+    """The process that has the job now goes on from that file."""
+    run, seen = s2_ready(tmp_path), []
+    target = Target()
+    real, progress = target.checksum, ex.progress_path(out_of(run, JOB))
+
+    def checksum():
+        if not seen:
+            expire(run)
+            seen.append(progress.read_bytes())
+        return real()
+
+    target.checksum = checksum
+    assert isinstance(execute(run, target), StaleLease) and "run" not in target.calls
+    assert seen == [progress.read_bytes()]
+
+
 def test_a_worker_whose_lease_ran_out_does_not_restore_again(tmp_path):
     """The next restore would undo the work of the process that has the job now."""
     run, target = s2_ready(tmp_path), Target()
