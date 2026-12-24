@@ -326,15 +326,15 @@
   {
    "name": "#303: the lease is not renewed",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "                ledger.renew(lease)",
-   "new": "                pass",
+   "old": "renewed(lambda: ledger.renew(lease), lease_seconds)",
+   "new": "renewed(lambda: None, lease_seconds)",
    "k": "lease_is_renewed"
   },
   {
    "name": "#303: the job is not completed in the ledger",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    ledger.complete(lease, content_hash(it.done))   # after",
-   "new": "    # after",
+   "old": "        ledger.complete(lease, content_hash(it.done))",
+   "new": "        pass",
    "k": "lease_is_renewed"
   },
   {
@@ -473,8 +473,8 @@
   {
    "name": "#303: the progress is saved before the lease is claimed",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    lease = ledger.claim(record[\"run_id\"], job_id, \"z3-executor\", job[\"g5_record_id\"])\n",
-   "new": "    if ready is not None:\n        it.save(testcase_sha256=\"x\", writes=ready.writes)\n    lease = ledger.claim(record[\"run_id\"], job_id, \"z3-executor\", job[\"g5_record_id\"])\n",
+   "old": "        lease = ledger.claim(record[\"run_id\"], job_id, \"z3-executor\", job[\"g5_record_id\"])\n",
+   "new": "        if ready is not None:\n            it.save(testcase_sha256=\"x\", writes=ready.writes)\n        lease = ledger.claim(record[\"run_id\"], job_id, \"z3-executor\", job[\"g5_record_id\"])\n",
    "k": "progress_of_the_first"
   },
   {
@@ -515,13 +515,13 @@
   {
    "name": "#303: the command does not name the contacts",
    "file": "src/vibecheck/__main__.py",
-   "old": "; tell the ROE's contacts now: {jobs_run.stop_contacts(args.root, record)}\"",
-   "new": "\"",
+   "old": "{exc}; tell the ROE's contacts now: {jobs_run.contacts_text(args.root, record)}\"",
+   "new": "{exc}\"",
    "k": "names_the_contacts"
   },
   {
    "name": "#303: one ledger error ends the renewal",
-   "file": "src/vibecheck/runs/execute_job.py",
+   "file": "src/vibecheck/executor/restore_scope.py",
    "old": "            except Exception:  # noqa: BLE001 -- three more turns before the lease runs out\n                continue",
    "new": "            except Exception:  # noqa: BLE001 -- three more turns before the lease runs out\n                return",
    "k": "answer_once"

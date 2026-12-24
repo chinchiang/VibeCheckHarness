@@ -102,8 +102,8 @@
   {
    "name": "#302: a batch in the log is checked again",
    "file": "src/vibecheck/runs/target_checks.py",
-   "old": "        if _event_of(events, event_type, step_id) is not None:\n",
-   "new": "        if False:\n",
+   "old": "    if _event_of(events, event_type, step_id) is not None:\n",
+   "new": "    if False:\n",
    "k": "into_another_file"
   },
   {
@@ -158,15 +158,15 @@
   {
    "name": "#302: a drill that raised is not put back",
    "file": "src/vibecheck/snapshot/service.py",
-   "old": "            if snapshot_ref is not None:\n",
+   "old": "            if touched:\n",
    "new": "            if False:\n",
    "k": "after_its_change"
   },
   {
    "name": "#302: a failed put-back reads as restored",
    "file": "src/vibecheck/snapshot/service.py",
-   "old": "if again == before else",
-   "new": "if True else",
+   "old": "        if again != before:\n",
+   "new": "        if False:\n",
    "k": "failed_drill_is_recorded"
   },
   {

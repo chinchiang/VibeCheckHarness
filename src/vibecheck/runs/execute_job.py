@@ -18,6 +18,10 @@ verified before anything is taken from it, a line that lets a job run counts onl
 and Z3 countersigns the start of every job before the executor is called: a log that was cut back is refused there. The
 run record is not signed: the approval, the safety class, the ROE and the commit are compared with what the log pins.
 
+A restore puts back the whole database, other people's writes included. An S2 job, and a job that writes to the ROE's
+database, therefore holds that database across runs until it is as it was (executor.restore_scope, #316), and nothing
+is snapshotted or restored while anyone else writes to it.
+
 Not here: STOPPED and its resume (#307: the kill switch, or every target failing its ownership check, refuses the job),
 whoami, the budget and the latency baseline (#304), and the black-box cluster of a threat with no white-box source: B5
 makes it under the id the result names already (reserved_cluster_id).
@@ -28,9 +32,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import threading
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -41,23 +44,26 @@ from .. import policy, timeutil
 from ..audit import AnchorCountersigner, AuditConflict, AuditWriter, PendingEvent
 from ..audit.trust import VerifiedLog, verified_log
 from ..errors import BuildMismatch, PolicyDenied
-from ..executor import JobLease, SignedJobLedger, StaleLease
+from ..executor import ScopeLease, SignedJobLedger, SignedRestoreScopes, StaleLease
+from ..executor.restore_scope import ScopedDriver, not_alone, renewed, resource_of
 from ..keys import jsonstrict, yamlstrict
 from ..keys.canonical import approval_hash, content_hash, result_pin_hash, signing_payload
 from ..keys.registry import by_fingerprint, parse_dt, signature_ok
 from ..models import validate_record
 from ..safety import is_mutation
 from ..snapshot import RESTORE_RETRIES
+from ..snapshot.service import snapshot_text
 from .artifacts import PinnedSeedManifest, load_pinned_seed_manifest, require, seed_manifest_doc
 from .atomic import write_text_atomic
 from .jobs import approved_testcase
 from .manifest import config_dir_of, config_path, note_anchor
-from .target_checks import (SNAPSHOT_SERVICE, Z3_EXECUTOR, _event_time, _is_signed, _refuse_id, _refuse_test_key, _refuse_time,
-                            _refuse_unwritable, _roe_in_force, _signed, _since_g0b, _text)
+from .release_scope import who_released
+from .target_checks import (LEASE_SECONDS, SNAPSHOT_SERVICE, STOPS, Z3_EXECUTOR, _event_time, _is_signed, _refuse_id, _refuse_test_key,
+                            _refuse_time, _refuse_unwritable, _roe_in_force, _signed, _since_g0b, _text, refuse_cut_back,
+                            telling_what_is_left)
 
 PROGRESS_DOMAIN = "vibecheck/job_progress/v1"
 RUN_CONTROLLER = {"kind": "system", "id": "run-controller"}
-LEASE_SECONDS = 120                     # renewed every quarter of it while the job runs
 ENDED_RUN_STATES = ("ABORTED", "FAILED", "COMPLETED", "COMPLETED_WITH_GAPS")
 RAN_OUTCOMES = ("PASS", "FAIL", "ERROR", "STOPPED", "INVALID")
 GAP_KIND = {"g5_rejected": "g5_skipped"}         # the other skip reasons are gap kinds of the same name
@@ -94,8 +100,9 @@ class Executor(Protocol):
         """Run the job; it sends nothing after `deadline` (the end of the testing window or of the ROE)."""
 
 
-class TargetState(Protocol):
-    """The ROE's database and the run's seeds. An exception is a failed step; its message is kept (no credential)."""
+class TargetState(ScopedDriver, Protocol):
+    """The ROE's database and the run's seeds; what it is, and who else writes to it (ScopedDriver). An exception is a
+    failed step; its message is kept (no credential)."""
 
     def snapshot(self) -> str: ...
     def restore(self, snapshot_ref: str) -> None: ...
@@ -104,7 +111,7 @@ class TargetState(Protocol):
 
 
 class TargetNotRestored(Exception):
-    """The snapshot could not be restored, and that could not be logged either: the target is still changed."""
+    """The target is still changed: its restore failed and that could not be logged, or it may not be restored now."""
 
 
 def configured_executor() -> Executor | None:
@@ -132,6 +139,14 @@ def stop_contacts(root: Path, record: dict[str, Any]) -> list[str]:
     """Who the ROE says to tell when the target could not be restored (stop_conditions.contacts)."""
     roe = yamlstrict.load((config_path(root, config_dir_of(record)) / "roe.yaml").read_text(encoding="utf-8"))
     return list((roe.get("stop_conditions") or {}).get("contacts") or [])
+
+
+def contacts_text(root: Path, record: dict[str, Any]) -> str:
+    """The same, for a message: a target that was left changed is told of, whoever it is told to."""
+    try:
+        return str(stop_contacts(root, record))
+    except Exception as error:  # noqa: BLE001 -- whatever keeps the ROE from being read
+        return f"the ROE cannot be read ({error})"
 
 
 def _aborted(writer: AuditWriter, events: list[dict[str, Any]]) -> str | None:
@@ -239,6 +254,8 @@ class _Ready:
     deadline: str
     writes: bool
     skip: tuple[str, str] | None         # (skip_reason, why)
+    needs_scope: bool                    # it holds the database across runs (#316)
+    reset_restores: bool                 # its seeds are reset by a restore of the whole database
 
 
 def _seconds(a: str, b: str) -> float:
@@ -391,9 +408,13 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
         skip = ("seed_reset_failed", "the seeds could not be reset after an earlier job")
     targets = {t["id"]: t for t in roe["targets"]}
     # an unproven read counts as a write: resetting the seeds once too often changes nothing
-    writes = job["safety_class"] != "S0" and any(is_mutation(r, None, seed_manifest_doc(manifest)) for r in tc["request_allowlist"])
+    seeds = seed_manifest_doc(manifest)
+    writes = job["safety_class"] != "S0" and any(is_mutation(r, None, seeds) for r in tc["request_allowlist"])
+    reset_restores = writes and ((seeds or {}).get("reset") or {}).get("method") == "snapshot_restore"
+    # any job that writes to the database, or a restore of another run would undo its writes, and keep half of them
+    needs_scope = skip is None and (s2 or reset_restores or (writes and bool((roe.get("db_access") or {}).get("target_id"))))
     return _Ready(tc, [targets[t] for t in tc["target_ids"]], min(t for t in (end, not_after) if t is not None).isoformat(),
-                  writes, skip)
+                  writes, skip, needs_scope, reset_restores)
 
 
 # ------------------------------------------------------------------ the result
@@ -471,6 +492,19 @@ def _build_id(executor: Executor, targets: list[dict[str, Any]], commit: str) ->
 
 # ------------------------------------------------------------------ the steps
 
+def _owed(done: dict[str, Any]) -> bool:
+    """The job's progress says that something of the target is still to be put back."""
+    if "snapshot" in done and "restored" not in done:
+        return True
+    return bool(done.get("writes")) and "started_at" in done and "seeds" not in done and done.get("restored", {"ok": True})["ok"]
+
+
+def _as_it_was(done: dict[str, Any]) -> bool:
+    """The database is as it was before the job, so others may have it. Seeds a script could not reset are the run's own."""
+    whole = (done.get("scope") or {}).get("reset_restores") and not done.get("seeds", {"ok": True})["ok"]
+    return not _owed(done) and done.get("restored", {"ok": True})["ok"] and not whole
+
+
 class _Job:
     """One job on its way: `done` is the signed progress, saved at each step; the run record and the log follow it."""
 
@@ -479,6 +513,8 @@ class _Job:
         self.writer, self.record, self.job, self.out, self.key = writer, record, job, out, key
         self.countersigner, self.clock, self.persist = countersigner, clock, persist
         self.done: dict[str, Any] = {}
+        self.saved: dict[str, Any] = {}                         # what of it the progress file holds
+        self.scope: ScopeLease | None = None                    # the lease on the database, while this process has it
         self.still_ours: Callable[[], None] = lambda: None      # raises StaleLease once another process may have the job
 
     @property
@@ -500,13 +536,14 @@ class _Job:
         if not _is_signed(doc, self.key) or {k: doc.get(k) for k in self.names} != self.names:
             raise ValueError(f"{path} is not the progress of job {self.job['job_id']} signed with this Z3 key: it is not used, "
                              "and not written over")
-        self.done = {k: v for k, v in doc.items() if k != "signature"}
+        self.done = self.saved = {k: v for k, v in doc.items() if k != "signature"}
         return True
 
     def save(self, **step: Any) -> None:
         self.still_ours()
         self.done = {**self.done, **self.names, **step}
         write_text_atomic(progress_path(self.out), json.dumps(_signed(self.done, self.key), ensure_ascii=False, indent=2) + "\n")
+        self.saved = self.done
 
     def create(self) -> None:
         """The first progress: neither file exists and they can be written, or the job is refused."""
@@ -517,6 +554,82 @@ class _Job:
         except OSError as error:
             raise ValueError(f"{self.out}: the result cannot be written there ({error}): the target is not touched") from error
 
+    # -- the lease on the database
+
+    @property
+    def step(self) -> tuple[str, str]:
+        return self.record["run_id"], f"job:{self.job['job_id']}"
+
+    def hold(self, scopes: SignedRestoreScopes, resource: str) -> None:
+        self.scope = scopes.claim(resource, *self.step, Z3_EXECUTOR["id"], again=True)
+
+    def free_untouched(self, scopes: SignedRestoreScopes, read_log: Callable[[], VerifiedLog]) -> None:
+        """Release what an earlier try of this job held when it died before it changed anything: this one may be refused, or
+        skipped, and nobody would. Z3 signs a job's start before the executor is called, so a log that is Z3's latest and
+        tells of no snapshot and no start of the job shows that. Without that proof it stays held. RestoreScopeHeld while the
+        lease is live: a job that was skipped and sealed now would never free it."""
+        for row in scopes.held_by(*self.step):
+            log = read_log()
+            refuse_cut_back(log.events, self.countersigner)
+            if any(e["event_type"] in ("snapshot_created", "sandbox_job_start") and e["payload"].get("job_id") == self.job["job_id"]
+                   for e in log.events):
+                return
+            scopes.release(scopes.claim(row.resource, *self.step, Z3_EXECUTOR["id"], again=True))
+
+    def left(self) -> str | None:
+        """What to tell of the target while it is not as it was before the job."""
+        if _as_it_was(self.done):
+            return None
+        return f"the target of job {self.job['job_id']} is NOT as it was before the job: " + (
+            "run the same command again once its leases have run out" if _owed(self.done) else
+            "it could not be put back, and its database stays held until its infrastructure_owner releases it (run release-scope)")
+
+    def hold_again(self, scopes: SignedRestoreScopes, state: TargetState) -> None:
+        """The lease of a job that stopped half way: taken up when its target is still to be put back, or only its release
+        was missing. Not when a person released it (given_up), nor when the restore failed: then it stays held."""
+        mine = self.done.get("scope")
+        if mine is None or self.given_up(scopes) or not (_owed(self.done) or _as_it_was(self.done)):
+            return
+        last, jid = scopes.unreleased(mine["resource"]), self.job["job_id"]
+        if last is None or (last.run_id, last.step_id) != self.step:
+            if not _owed(self.done):
+                return
+            raise TargetNotRestored(f"job {jid} is not finished, and this job ledger does not say that it holds {mine['resource']}: "
+                                    "nothing is restored. Use the --job-ledger it was started with")
+        if _owed(self.done):
+            try:
+                now = resource_of(state)
+            except ValueError as error:
+                raise TargetNotRestored(f"job {jid} is not finished and its target is NOT restored: {error}") from error
+            if now != mine["resource"]:
+                raise TargetNotRestored(f"job {jid} is not finished: it changed {mine['resource']}, and the driver is on {now}")
+        self.hold(scopes, mine["resource"])
+
+    def given_up(self, scopes: SignedRestoreScopes) -> str | None:
+        """Who released the database in a signed statement while this job still had to put it back, or None."""
+        mine = self.done.get("scope")
+        if mine is None or not _owed(self.done):
+            return None
+        detail = scopes.overridden(mine["resource"], *self.step, mine["token"])
+        return None if detail is None else \
+            f"not restored by this job: the lease on {mine['resource']} was released by {who_released(detail)}"
+
+    def let_go(self, scopes: SignedRestoreScopes) -> None:
+        """Release the database when it is as it was, and the progress file says so too: the job, finished later from that
+        file, would else restore what is no longer its own."""
+        if self.scope is not None and _as_it_was(self.done) and _as_it_was(self.saved):
+            lease, self.scope = self.scope, None
+            with suppress(StaleLease):
+                scopes.release(lease)
+
+    def _refuse_shared(self, state: TargetState) -> None:
+        resource = self.done["scope"]["resource"]
+        problem = not_alone(state, resource)
+        if problem is not None:
+            raise TargetNotRestored(f"{problem}. A restore of the whole database would undo their writes: the target of job "
+                                    f"{self.job['job_id']} is NOT restored. Stop them, and run the same command again once this lease "
+                                    "has run out")
+
     # -- the target
 
     def put_back(self, state: TargetState) -> None:
@@ -526,6 +639,7 @@ class _Job:
             ok, detail = False, ""
             for _ in range(1 + RESTORE_RETRIES):
                 self.still_ours()                   # a late restore would undo the work of the job after this one
+                self._refuse_shared(state)
                 try:
                     state.restore(snapshot["ref"])
                     ok = state.checksum() == snapshot["checksum"]
@@ -537,6 +651,9 @@ class _Job:
             self.save(restored={"ok": ok, "detail": detail, "at": self.clock()})
         if self.done["writes"] and "started_at" in self.done and "seeds" not in self.done \
                 and self.done.get("restored", {"ok": True})["ok"]:
+            self.still_ours()                       # a late reset writes to what may be another job's
+            if (self.done.get("scope") or {}).get("reset_restores"):
+                self._refuse_shared(state)
             try:
                 state.reset_seeds()
                 detail = ""
@@ -655,37 +772,15 @@ class _Job:
             self.persist()
 
 
-@contextmanager
-def _renewed(ledger: SignedJobLedger, lease: JobLease, seconds: int) -> Iterator[None]:
-    """Keep the job's lease alive while the target is worked on. A renewal the ledger could not answer (locked, an I/O
-    error) is tried again at the next turn; only a lease that is lost ends it."""
-    stop = threading.Event()
-
-    def renew() -> None:
-        while not stop.wait(seconds / 4):
-            try:
-                ledger.renew(lease)
-            except StaleLease:                      # ledger.check() says so before anything is written
-                return
-            except Exception:  # noqa: BLE001 -- three more turns before the lease runs out
-                continue
-
-    thread = threading.Thread(target=renew, daemon=True)
-    thread.start()
-    try:
-        yield
-    finally:
-        stop.set()
-        thread.join()
-
-
 def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, executor: Executor, state: TargetState, job_id: str,
                 testcase: str, out: Path, clock: Callable[[], str], z3_key: Ed25519PrivateKey,
-                countersigner: AnchorCountersigner, ledger: SignedJobLedger, persist: Callable[[], None] = lambda: None,
+                countersigner: AnchorCountersigner, ledger: SignedJobLedger, scopes: SignedRestoreScopes,
+                persist: Callable[[], None] = lambda: None,
                 lease_seconds: int = LEASE_SECONDS, allow_test_keys: bool = False) -> dict[str, Any]:
     """Run the planned job `job_id` on its testcase file `testcase` (a path under `root`), or finish one that stopped half
     way; returns the job. Its result is written to `out`; `persist` writes the run record after each step. ValueError when
-    the job is refused; StaleLease when another process has it."""
+    the job is refused; StaleLease when another process has it, or another step has its database (RestoreScopeHeld);
+    TargetNotRestored when the target is still changed and the same command must finish it."""
     _refuse_test_key(z3_key, allow_test_keys)
     _refuse_id("job id", job_id)
     job = (record.get("jobs") or {}).get(job_id)
@@ -702,16 +797,52 @@ def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, exec
             raise ValueError(f"job {job_id} is in the job ledger already and {progress_path(out)} does not exist: finish it with "
                              "the --out it was started with")
         at = clock()
-        ready = _ready(root, writer, record, job, testcase, at, countersigner, allow_test_keys)
-        if not held:
-            it.create()
-    lease = ledger.claim(record["run_id"], job_id, "z3-executor", job["g5_record_id"])
-    it.still_ours = lambda: ledger.check(lease)
+        try:
+            ready = _ready(root, writer, record, job, testcase, at, countersigner, allow_test_keys)
+        except Exception:
+            with suppress(Exception):               # the refusal is what is told; what could not be shown stays held
+                it.free_untouched(scopes, lambda: _read_log(root, writer, record, allow_test_keys))
+            raise
+        if ready.needs_scope:
+            it.hold(scopes, resource_of(state))
+        else:
+            it.free_untouched(scopes, lambda: _read_log(root, writer, record, allow_test_keys))
+    else:
+        with telling_what_is_left(it.left):
+            it.hold_again(scopes, state)
     try:
-        with _renewed(ledger, lease, lease_seconds):
+        if ready is not None:
+            if it.scope is not None and (ready.reset_restores or job["safety_class"] == "S2"):
+                shared = not_alone(state, it.scope.resource)
+                if shared is not None:
+                    raise ValueError(f"{shared}: it could not be restored without undoing their writes, so job {job_id} does not start")
+            if not held:
+                it.create()
+        lease = ledger.claim(record["run_id"], job_id, "z3-executor", job["g5_record_id"])
+    except STOPS:
+        it.let_go(scopes)
+        raise
+
+    def still_ours() -> None:
+        ledger.check(lease)
+        if it.scope is not None:
+            scopes.check(it.scope)
+
+    def renew_scope() -> None:
+        ledger.check(lease)                         # not kept for a process that lost its job: the one after it needs both
+        if it.scope is None:
+            raise StaleLease("released")
+        scopes.renew(it.scope)
+
+    it.still_ours = still_ours
+    try:
+        with telling_what_is_left(it.left), renewed(lambda: ledger.renew(lease), lease_seconds), \
+                nullcontext() if it.scope is None else renewed(renew_scope, lease_seconds):
             it.load()                               # another process may have gone on until its lease ran out
             if ready is not None and not it.done.keys() & {"snapshot", "started_at", "skipped"}:
-                it.save(testcase_sha256=content_hash(ready.testcase), writes=ready.writes,
+                scope = {} if it.scope is None else {"scope": {
+                    "resource": it.scope.resource, "token": it.scope.fencing_token, "reset_restores": ready.reset_restores}}
+                it.save(testcase_sha256=content_hash(ready.testcase), writes=ready.writes, **scope,
                         **({"skipped": [*ready.skip, at]} if ready.skip is not None else {}))
                 if ready.skip is None:
                     try:
@@ -721,20 +852,42 @@ def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, exec
                     except Exception:               # a step that could not be saved or logged: the target is put back first
                         it.put_back(state)
                         raise
+            released = it.given_up(scopes)
+            if released is not None:                # nothing is restored in a database that may be another's by now
+                it.save(**{"restored" if "snapshot" in it.done and "restored" not in it.done else "seeds":
+                           {"ok": False, "detail": released, "at": it.clock()}})
             if "skipped" not in it.done:
                 it.put_back(state)
+            it.let_go(scopes)
             it.record_all()
             it.save(sealed=True)
     except StaleLease:
+        it.let_go(scopes)
         raise
-    except Exception as error:
+    except STOPS as error:
+        it.let_go(scopes)
         restored = it.done.get("restored")
         if restored is not None and not restored["ok"]:
             raise TargetNotRestored(f"{error}; and the target was NOT restored to {it.done['snapshot']['ref']}: {restored['detail']}; "
                                     "run the command again to record it") from error
         raise
-    ledger.complete(lease, content_hash(it.done))   # after the last renewal: two rows at once would be signed as one
+    with telling_what_is_left(it.left):
+        ledger.complete(lease, content_hash(it.done))   # after the last renewal: two rows at once would be signed as one
     return job
+
+
+def left_by(writer: AuditWriter, record: dict[str, Any], job_id: str, out: Path, z3_key: Ed25519PrivateKey,
+            countersigner: AnchorCountersigner) -> str | None:
+    """What the job's signed progress says of a target that is not as it was, when the job ledger cannot be asked."""
+    job = (record.get("jobs") or {}).get(job_id)
+    if job is None:
+        return None
+    it = _Job(writer, record, job, out, z3_key, countersigner, lambda: "", lambda: None)
+    try:
+        it.load()
+    except ValueError as error:
+        return f"whether the target of job {job_id} is as it was before the job is not known ({error})"
+    return it.left()
 
 
 def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState, read_log: Callable[[], VerifiedLog]) -> None:
@@ -745,10 +898,13 @@ def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState, read_l
         it.save(skipped=["build_mismatch", str(mismatch), it.clock()])
         return
     if it.job["safety_class"] == "S2":
+        assert it.scope is not None
+        shared = not_alone(state, it.scope.resource)    # they may have started since the checks
+        if shared is not None:
+            raise ValueError(f"{shared}: no snapshot is taken and job {it.job['job_id']} does not start; run the command again "
+                             "once they stopped and its lease has run out")
         try:
-            checksum, ref = _text(state.checksum()), _text(state.snapshot())
-            if not ref or not checksum:
-                raise ValueError("the snapshot has no reference or no checksum")
+            checksum, ref = _text(snapshot_text(state.checksum(), "checksum")), _text(snapshot_text(state.snapshot(), "reference"))
         except Exception as error:  # noqa: BLE001 -- a snapshot that failed, whatever it raised: the job does not run
             it.save(skipped=["no_snapshot", _text(f"the snapshot failed: {type(error).__name__}: {error}"), it.clock()])
             return

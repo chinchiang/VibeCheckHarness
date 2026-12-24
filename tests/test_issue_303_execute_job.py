@@ -12,7 +12,7 @@ import shutil
 import sqlite3
 import threading
 import time
-from contextlib import closing
+from contextlib import closing, suppress
 from datetime import datetime, timedelta
 
 import pytest
@@ -26,7 +26,7 @@ from test_roe_gate_approver_check import ERIN, FRANK, HEIDI, decide, g4, verifie
 from vibecheck import __main__ as cli
 from vibecheck.audit import AnchorRejected, AuditConflict, AuditUnavailable, Z3Unavailable
 from vibecheck.errors import IntegrityError
-from vibecheck.executor import SignedJobLedger, StaleLease
+from vibecheck.executor import SignedJobLedger, SignedRestoreScopes, StaleLease
 from vibecheck.gates import writer as gates
 from vibecheck.keys import crypto, yamlstrict
 from vibecheck.keys.canonical import approval_hash, content_hash, result_pin_hash
@@ -64,11 +64,20 @@ class Clock:
 
 class Target:
     """Executor and TargetState in one: a database with one row, which a job changes. `answer` replaces fields of the
-    observation, `fail` maps a step to what it raises (or to how many times it fails)."""
+    observation, `fail` maps a step to what it raises (or to how many times it fails). `db`: the database it is; `others`:
+    who else writes to it."""
+
+    db, others = "db-1", ()
 
     def __init__(self, *, build=COMMIT[:12], fail=None, in_run=None, **answer):
         self.row, self.saved, self.calls, self.build, self.answer = "seed", {}, [], build, answer
         self.fail, self.in_run = dict(fail or {}), in_run
+
+    def resource(self):
+        return self.db
+
+    def other_writers(self):
+        return list(self.others)
 
     def _step(self, name):
         self.calls.append(name)
@@ -118,12 +127,17 @@ def ledger_of(run):
     return SignedJobLedger(run.root / "ledger.sqlite", lease_seconds=ex.LEASE_SECONDS, z3_key=Z3)
 
 
+def scopes_of(run):
+    return SignedRestoreScopes(run.root / "ledger.sqlite", lease_seconds=ex.LEASE_SECONDS, z3_key=Z3)
+
+
 def execute(run, target, job_id=JOB, *, testcase=TESTCASE, clock=None, **options):
     """What execute_job returned, or the refusal it raised."""
     try:
         return ex.execute_job(run.root, run.writer, run.record, **{
             "executor": target, "state": target, "job_id": job_id, "testcase": testcase, "out": out_of(run, job_id),
             "clock": clock or Clock(), "z3_key": Z3, "countersigner": z3(run.root), "ledger": ledger_of(run),
+            "scopes": scopes_of(run),
             "allow_test_keys": True, **options})
     except REFUSED as refusal:
         return refusal
@@ -639,9 +653,27 @@ def cut_back(run):
     run.log.write_bytes(before)
 
 
+def cut_during(run, target):
+    """The log is cut back after the checks: while the build is read."""
+    def build(_):
+        cut_back(run)
+        return target.build
+
+    target.observe_build_id = build
+
+
+def test_a_log_that_was_cut_back_before_the_job_is_refused_first(tmp_path):
+    run, target = s2_ready(tmp_path), Target()
+    cut_back(run)
+    before = state(run)
+    refusal = execute(run, target)
+    assert isinstance(refusal, ValueError) and "not the last one Z3 signed" in str(refusal)
+    assert target.calls == [] and state(run) == before
+
+
 def test_a_log_that_was_cut_back_starts_no_job(tmp_path, monkeypatch):
     run, target = low_ready(tmp_path, monkeypatch), Target()
-    cut_back(run)
+    cut_during(run, target)
     refusal = execute(run, target, S0_JOB, testcase=S0_CASE)
     assert isinstance(refusal, AnchorRejected) and "already anchored" in str(refusal) and "run" not in target.calls
     assert events(run, "sandbox_job_start") == []
@@ -649,7 +681,7 @@ def test_a_log_that_was_cut_back_starts_no_job(tmp_path, monkeypatch):
 
 def test_a_log_that_was_cut_back_leaves_the_target_restored(tmp_path):
     run, target = s2_ready(tmp_path), Target()
-    cut_back(run)
+    cut_during(run, target)
     assert isinstance(execute(run, target), AnchorRejected)
     assert "run" not in target.calls and "restore" in target.calls and target.row == "seed"
 
@@ -812,8 +844,17 @@ def test_a_job_does_not_start_after_its_window(tmp_path):
 
 # ------------------------------------------------------------------ stopped half way
 
+def expire_scope(run, resource="db-1"):
+    """The lease on the database has run out: its last renewal was for no time at all."""
+    last = scopes_of(run).unreleased(resource)
+    if last is not None:
+        with suppress(StaleLease):                  # it ran out before
+            SignedRestoreScopes(run.root / "ledger.sqlite", lease_seconds=0, z3_key=Z3).renew(last.lease)
+
+
 def expire(run):
-    """The lease of the process that died has run out (the ledger is append-only: a row like the last, in the past)."""
+    """The leases of the process that died have run out (the job ledger is append-only: a row like the last, in the past)."""
+    expire_scope(run)
     with closing(sqlite3.connect(run.root / "ledger.sqlite")) as db, db:
         db.execute("INSERT INTO job_ledger (run_id, job_id, g5_gate_record_id, started_at, finished_at, result_ref, holder,"
                    " fencing_token, lease_expires_at) SELECT run_id, job_id, g5_gate_record_id, started_at, finished_at,"
@@ -1062,9 +1103,10 @@ def command(run, *extra):
 def test_the_command_refuses_without_an_executor(tmp_path, capsys):
     run = s2_ready(tmp_path)
     path, args = command(run)
-    before = state(run), path.read_bytes()
+    ledger = run.root / "ledger.sqlite"             # the restore drill held the database in it
+    before = state(run), path.read_bytes(), ledger.read_bytes()
     assert cli.main(args) == 3 and "#304" in capsys.readouterr().err
-    assert (state(run), path.read_bytes()) == before and not (run.root / "ledger.sqlite").exists()
+    assert (state(run), path.read_bytes(), ledger.read_bytes()) == before
 
 
 @pytest.mark.parametrize("target, code, says", [
@@ -1123,7 +1165,8 @@ def writers(run, path):
                      "--inventory", EXAMPLES + "inventory.example.json"],
         "execute-job": command(run)[1],
         "ownership-check": ["run", "ownership-check", *logged, "--batch-id", "own-x", *out],
-        "restore-drill": ["run", "restore-drill", *logged, "--drill-id", "drill-x", *out],
+        "restore-drill": ["run", "restore-drill", *logged, "--drill-id", "drill-x", *out,
+                          "--job-ledger", str(run.root / "ledger.sqlite")],
         "claim": ["run", "claim", "--run", str(path), "--audit-log", str(run.log), *z3_args, "--claimant", f"erin:security_reviewer:{Z3_KEY}"],
         "unsuspend": ["run", "unsuspend", *logged, "--signer", f"erin:{Z3_KEY}"],
         "expire": ["run", "expire", *logged],

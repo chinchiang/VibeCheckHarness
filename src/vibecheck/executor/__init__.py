@@ -3,6 +3,7 @@
 
 from .ledger import JobAlreadyExecuted, JobLease, JobLedgerEntry, SqliteJobLedger, StaleLease
 from .relay_client import LlmRelayClient, MultiTurnTranscript, MultiTurnTurnRecord
+from .restore_scope import RestoreScopeHeld, ScopedDriver, ScopeLease, SignedRestoreScopes
 from .signed_ledger import JOB_LEDGER_DOMAIN, SignedJobLedger, SignedJobLedgerRow
 from .stop_conditions import StopConditionConfig, StopConditionMonitor, StopDecision
 
@@ -14,8 +15,12 @@ __all__ = [
     "LlmRelayClient",
     "MultiTurnTranscript",
     "MultiTurnTurnRecord",
+    "RestoreScopeHeld",
+    "ScopeLease",
+    "ScopedDriver",
     "SignedJobLedger",
     "SignedJobLedgerRow",
+    "SignedRestoreScopes",
     "SqliteJobLedger",
     "StaleLease",
     "StopConditionConfig",

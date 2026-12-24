@@ -23,6 +23,7 @@ from test_roe_gate_approver_check import FRANK, HEIDI, decide, g4, verified
 
 from vibecheck import __main__ as cli
 from vibecheck.audit import AuditConflict, Z3Unavailable
+from vibecheck.executor import SignedRestoreScopes
 from vibecheck.keys import crypto
 from vibecheck.keys.canonical import content_hash
 from vibecheck.runs import target_checks as checks
@@ -56,6 +57,12 @@ class Driver(Database):
         super().__init__(**options)
         self.calls = []
 
+    def resource(self):
+        return "db-1"
+
+    def other_writers(self):
+        return []
+
     def __getattribute__(self, name):
         if name in ("snapshot", "mutate", "restore", "checksum"):
             self.calls.append(name)
@@ -81,8 +88,12 @@ def own(run, verifier=None, *, batch="own-1", at=OWN_AT, **options):
                                                    "out": out_of(run, batch), **options})
 
 
+def scopes_of(run):
+    return SignedRestoreScopes(run.root / "ledger.sqlite", lease_seconds=checks.LEASE_SECONDS, z3_key=Z3)
+
+
 def drill(run, driver=None, *, drill_id="drill-1", at=DRILL_AT, **options):
-    return attempt(checks.run_restore_drill, run, **{"driver": driver or Driver(), "drill_id": drill_id, "at": at,
+    return attempt(checks.run_restore_drill, run, **{"driver": driver or Driver(), "scopes": scopes_of(run), "drill_id": drill_id, "at": at,
                                                      "out": out_of(run, drill_id), **options})
 
 
@@ -360,7 +371,7 @@ def test_a_drill_that_died_half_way_leaves_a_note_and_is_not_run_again(tmp_path)
     run, again = verified(tmp_path), Driver()
     done(own(run))
     with pytest.raises(Killed):
-        checks.run_restore_drill(run.root, run.writer, run.record, driver=Dies(), drill_id="drill-1", out=out_of(run, "drill-1"),
+        checks.run_restore_drill(run.root, run.writer, run.record, driver=Dies(), scopes=scopes_of(run), drill_id="drill-1", out=out_of(run, "drill-1"),
                                  at=DRILL_AT, z3_key=Z3, countersigner=z3(run.root), allow_test_keys=True)
     note = out_of(run, "drill-1")
     assert note.exists(), "the step that died left no trace"
@@ -541,7 +552,7 @@ def command(run, action, step_id, *more):
     flag = "--batch-id" if action == "ownership-check" else "--drill-id"
     argv = ["run", action, "--root", str(run.root), "--run", str(run_path), "--audit-log", str(run.log), "--z3-key", str(Z3_KEY),
             "--anchor-state", str(z3(run.root)._path), flag, step_id, "--out", str(out_of(run, step_id)),
-            "--allow-test-keys", *more]
+            "--allow-test-keys", *(["--job-ledger", str(run.root / "ledger.sqlite")] if action == "restore-drill" else []), *more]
     code = cli.main(argv)
     run.record = json.loads(run_path.read_text(encoding="utf-8"))
     return code
