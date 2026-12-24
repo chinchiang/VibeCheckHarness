@@ -1,0 +1,280 @@
+# SPDX-License-Identifier: Apache-2.0
+"""What one B4 job may send through the Scope Proxy, and the log of it (docs/08 section 11.7, #310).
+
+No mitmproxy here: mitm_process hands over what it parsed and does what the answer says. Whatever cannot be read, or is
+not supported yet, is refused. The comparison with the allow-list and the object binding are vibecheck.safety's, the
+port of the reference."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qsl, urlsplit
+
+from .. import safety
+from ..keys import jsonstrict
+
+Headers = list[tuple[str, str]]
+
+# A server or framework may take the path from one of these instead of the request line, past the exclusions.
+PATH_OVERRIDE_HEADERS = frozenset({"x-original-url", "x-rewrite-url"})
+NOT_FORWARDED = safety.METHOD_OVERRIDE_HEADERS | {"proxy-authorization", "proxy-connection", "connection", "keep-alive", "te"}
+# Two spellings only: tools and Python read a backslash or extra slashes as different hosts.
+_LOCATION = re.compile(r"(?:/|https?://(?!/))[!-\[\]-~]*", re.I)
+
+
+class Refused(Exception):
+    """`rule` names the rule. It is logged and shown to the tool, so it never holds a value of the request."""
+
+    def __init__(self, rule: str) -> None:
+        super().__init__(rule)
+        self.rule = rule
+
+
+@dataclass(frozen=True)
+class Target:
+    target_id: str
+    host: str
+    port: int
+    ip: str                                  # the address every request of the job goes to; the name is not resolved again
+
+
+@dataclass(frozen=True)
+class JobScope:
+    """Fixed when the job is opened. `resolve`: "{seed:key}" -> the id of the seed."""
+
+    run_id: str
+    job_id: str
+    token_sha256: str
+    targets: tuple[Target, ...]
+    allowlist: tuple[dict[str, Any], ...]
+    resolve: dict[str, str]
+    excluded_paths: tuple[str, ...]
+    graphql_paths: dict[str, list[str]]
+    seed_manifest: dict[str, Any] | None
+    proven_reads: tuple[tuple[str, str], ...]
+    max_requests: int
+    expires_at: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, given: Mapping[str, Any]) -> JobScope:
+        return cls(**{**given, "targets": tuple(Target(**t) for t in given["targets"]), "allowlist": tuple(given["allowlist"]),
+                      "excluded_paths": tuple(given["excluded_paths"]),
+                      "proven_reads": tuple((method, shape) for method, shape in given["proven_reads"])})
+
+
+@dataclass(frozen=True)
+class Asked:
+    """A request whose head passed: what is left to check is its query and its body."""
+
+    target: Target
+    method: str
+    path: str
+    query: str
+    headers: tuple[tuple[str, str], ...]
+    entries: tuple[dict[str, Any], ...]      # the allow-list entries its target, method and path match
+
+
+class RequestLog:
+    """One JSON line for each decision. After a line that could not be written whole, nothing is written any more, so
+    everything that asks for a line is refused."""
+
+    def __init__(self, path: Path) -> None:
+        self._fd = os.open(path, os.O_WRONLY | os.O_APPEND)
+        self._broken = False
+
+    def write(self, line: dict[str, Any]) -> None:
+        if self._broken:
+            raise OSError("the request log is broken")
+        data = json.dumps({"at": datetime.now(UTC).isoformat(timespec="milliseconds"), **line}).encode() + b"\n"
+        self._broken = True
+        if os.write(self._fd, data) != len(data):
+            raise OSError("the request log was cut")
+        self._broken = False
+
+
+def _values(headers: Headers, name: str) -> list[str]:
+    return [v for k, v in headers if k.lower() == name]
+
+
+def _authority(host: str, port: int) -> set[str]:
+    name = f"[{host}]" if ":" in host else host
+    return {f"{name}:{port}", *([name] if port == 80 else [])}
+
+
+def _framing_ok(headers: Headers) -> bool:
+    lengths = _values(headers, "content-length")
+    return not _values(headers, "transfer-encoding") and len(lengths) <= 1 and all(v.isascii() and v.isdigit() for v in lengths)
+
+
+def _pairs(text: str) -> dict[str, Any]:
+    """The parameters of a query or a form; a repeated one becomes a list."""
+    if ";" in text:                          # a separator for some servers, part of the value for others
+        raise Refused("unreadable")
+    out: dict[str, Any] = {}
+    try:
+        for key, value in parse_qsl(text, keep_blank_values=True, errors="strict"):
+            out[key] = value if key not in out else [*(out[key] if isinstance(out[key], list) else [out[key]]), value]
+    except ValueError as exc:
+        raise Refused("unreadable") from exc
+    return out
+
+
+def _body(headers: tuple[tuple[str, str], ...], data: bytes, server_action: bool) -> tuple[Any, bool]:
+    """(the body, whether it is a form). None is an empty body."""
+    given = list(headers)
+    types = _values(given, "content-type")
+    if _values(given, "content-encoding") or len(types) > 1:
+        raise Refused("unreadable")
+    if not data:
+        return None, False
+    kind, *parameters = [p.strip().lower() for p in (types or [""])[0].split(";")]
+    if any(p not in ("charset=utf-8", 'charset="utf-8"') for p in parameters):
+        raise Refused("unreadable")
+    try:
+        text = data.decode("utf-8")
+        if kind == "application/x-www-form-urlencoded" and not server_action:
+            return _pairs(text), True
+        # a browser sends the arguments of a Server Action as text/plain
+        if kind == "application/json" or kind.endswith("+json") or (server_action and kind == "text/plain"):
+            return jsonstrict.loads(text), False
+    except ValueError as exc:
+        raise Refused("unreadable") from exc
+    raise Refused("unreadable")
+
+
+def _overrides_method(parameters: Any) -> bool:
+    return isinstance(parameters, dict) and any(k.lower() in safety.METHOD_OVERRIDE_PARAMS for k in parameters)
+
+
+class JobGate:
+    """The decisions about one job. `check_head`, then `check_body`; only after both may the request go out."""
+
+    def __init__(self, scope: JobScope, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+        self.scope = scope
+        self._now = now
+        self._expires = datetime.fromisoformat(scope.expires_at)
+        self._graphql = {target: set(paths) for target, paths in scope.graphql_paths.items()}
+        self._proven = set(scope.proven_reads)
+        self._sent = 0
+
+    def _authenticated(self, headers: Headers) -> bool:
+        given = _values(headers, "proxy-authorization")
+        if len(given) != 1 or not given[0].lower().startswith("basic "):
+            return False
+        try:
+            name, _, token = base64.b64decode(given[0][6:], validate=True).decode("ascii").partition(":")
+        except ValueError:
+            return False
+        return name == self.scope.job_id and hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), self.scope.token_sha256)
+
+    def check_head(self, method: str, scheme: str, host: str, port: int, target: str, headers: Headers) -> Asked:
+        """`target` is the path with its query as the client wrote it."""
+        if not self._authenticated(headers):
+            raise Refused("token")
+        if self._now() >= self._expires:
+            raise Refused("expired")
+        if method == "CONNECT" or _values(headers, "upgrade") or _values(headers, "http2-settings"):
+            raise Refused("protocol")
+        if not _framing_ok(headers):
+            raise Refused("framing")
+        name = host.strip("[]").lower()
+        to = next((t for t in self.scope.targets if scheme == "http" and (t.host, t.port) == (name, port)), None)
+        hosts = [h.lower() for h in _values(headers, "host")]
+        if to is None or len(hosts) != 1 or hosts[0] not in _authority(to.host, to.port):
+            raise Refused("host")
+        path, _, query = target.partition("?")
+        if any(k.lower() in PATH_OVERRIDE_HEADERS for k, _ in headers) or not target.isascii() or "#" in target:
+            raise Refused("path")
+        if any(safety.path_may_match(path, pattern) for pattern in self.scope.excluded_paths):
+            raise Refused("excluded")
+        entries = tuple(e for e in self.scope.allowlist if safety.allowlist_match(
+            to.target_id, method, path, [e], self.scope.resolve, self._graphql, self.scope.seed_manifest, self._proven) is not None)
+        if not entries:
+            raise Refused("allowlist")
+        return Asked(to, method, path, query, tuple(headers), entries)
+
+    def check_body(self, asked: Asked, data: bytes) -> None:
+        """Raises Refused, or counts the request as sent."""
+        problems = [self._entry_problem(asked, entry, data) for entry in asked.entries]
+        if None not in problems:
+            raise Refused(problems[0] or "allowlist")
+        if self._sent >= self.scope.max_requests:
+            raise Refused("max_requests")
+        self._sent += 1
+
+    def _entry_problem(self, asked: Asked, entry: dict[str, Any], data: bytes) -> str | None:
+        try:
+            self._check_entry(asked, entry, data)
+        except Refused as refused:
+            return refused.rule
+        return None
+
+    def _check_entry(self, asked: Asked, entry: dict[str, Any], data: bytes) -> None:
+        if entry.get("graphql_operation") is not None or asked.path in self._graphql.get(asked.target.target_id, set()):
+            raise Refused("graphql_not_supported")                                              # until #315
+        if data and asked.method in ("GET", "HEAD", "OPTIONS"):
+            raise Refused("body_on_read")
+        action = entry.get("server_action")
+        query = _pairs(asked.query)
+        body, form = _body(asked.headers, data, action is not None)
+        if _overrides_method(query) or _overrides_method(body):
+            raise Refused("method_override")
+        names = _values(list(asked.headers), safety.SERVER_ACTION_HEADER)
+        if len(names) > 1 or (names and action is None):
+            raise Refused("server_action")
+        refs = list(entry.get("object_refs") or [])
+        write = safety.is_mutation(entry, self._graphql, self.scope.seed_manifest, self._proven)
+        if form and any("[" in k for k in body) or (write or refs) and any("[" in k for k in query):
+            raise Refused("binding")                       # user[id]=...: which object it names depends on the framework
+        if not write and not refs:
+            return
+        segments = safety.segments(entry["path"])
+        allowed = {self.scope.resolve[r] for r in [*segments, *refs] if r in self.scope.resolve}
+        if action is not None:
+            if safety.server_action_problem(dict(asked.headers), body, action, self.scope.resolve):
+                raise Refused("server_action")
+            body = None
+        needs_object = write and action is None and not any(safety.is_placeholder(s) for s in segments) \
+            and safety._create_endpoint(self.scope.seed_manifest, entry) is None
+        if safety.request_binding_problem(query, body, allowed, needs_object, asked.method):
+            raise Refused("binding")
+
+    def check_answer(self, to: Target, status: int, locations: list[str]) -> None:
+        """An answer the tool must not see: a protocol switch, or a redirect that is not plainly inside its target."""
+        if status == 101:
+            raise Refused("protocol")
+        if 300 <= status <= 399 and locations and not (len(locations) == 1 and stays_inside(locations[0], to.host, to.port)):
+            raise Refused("redirect")
+
+    def shown_path(self, target: str) -> str:
+        """The path for the log: a segment that no allow-list entry spells out may be an id or a secret, so its hash."""
+        known = {s for e in self.scope.allowlist for s in safety.segments(e["path"])}
+        return "/" + "/".join(s if s in known else f"~{hashlib.sha256(s.encode()).hexdigest()[:12]}"
+                              for s in safety.segments(target.partition("?")[0]))
+
+
+def stays_inside(location: str, host: str, port: int, scheme: str = "http") -> bool:
+    """An absolute path, or a URL with exactly this scheme, host and port."""
+    if not _LOCATION.fullmatch(location) or location.startswith("//"):
+        return False
+    if location.startswith("/"):
+        return True
+    try:
+        to = urlsplit(location)
+        port_of = to.port or (443 if to.scheme == "https" else 80)
+        return "@" not in to.netloc and (to.scheme, to.hostname, port_of) == (scheme, host, port)
+    except ValueError:
+        return False

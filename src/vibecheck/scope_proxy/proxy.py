@@ -171,6 +171,11 @@ class ScopeProxy:
             normalized_path=normalized_path,
         )
 
+    def record_blocked_redirect(self, method: str, url: str, reason: str) -> ProxyDecision:
+        """The target answered an allowed request with a redirect the tool must not see."""
+        return self._record_block(method=method.strip().upper(), url=url, normalized_path=normalize_for_match(urlsplit(url).path or "/"),
+                                  reason=reason, category="out_of_scope")
+
     def check_b1_request(
         self,
         method: str,

@@ -256,6 +256,29 @@ class JobAllowlist(BaseModel):
     edge_ip_ranges: list[str]          # 取自 ROE targets[].edge_ip_ranges（v0.4 起 ROE schema 已有，E-ROE-EDGE-RANGE）；省略時為空（§11.7）
                                        # 這個欄位（09 BL-15），補上之前一律為空
 
+# 實作（#310，JobAllowlist 的 MVP-1 部分）：每個 job 一個 mitmproxy 行程，規則在 scope_proxy/job_rules.py，行程在 mitm_process.py，開關在 job_proxy.py
+class JobScope:                        # 開 job 時固定；由已核准的測試案例、ROE 與 seed manifest 組成
+    run_id: str
+    job_id: str
+    token_sha256: str                  # 權杖本身只在 Endpoint，不寫入檔案、紀錄或命令列
+    targets: tuple[Target, ...]        # target_id、host、port 與固定的 ip；job 期間不再解析
+    allowlist: tuple[dict, ...]        # 測試案例的 request_allowlist
+    resolve: dict[str, str]            # "{seed:key}" → 種子的 ID
+    excluded_paths: tuple[str, ...]
+    graphql_paths: dict[str, list[str]]
+    seed_manifest: dict | None
+    proven_reads: tuple[tuple[str, str], ...]   # W0 證明唯讀的 (方法, 路徑形狀)；沒有證明的 GET 是寫入（04 §5）
+    max_requests: int
+    expires_at: str
+    # 尚未加入：fencing_token（#311）、rate_per_s 與 max_requests_per_trial（#314）、protocols 與 edge_ip_ranges（第二段）
+
+class JobTraffic:                      # 關閉 job 的結果
+    sent: int
+    refused: int
+    stopped_early: bool                # 代理在關閉之前就已結束，或沒有正常結束
+    request_log: Path
+    request_log_sha256: str            # 成為 testresult 的 request_log_sha256
+
 class TargetMetrics(BaseModel):        # 60 秒滑動視窗（03 §7.3）
     target_id: str
     n: int
@@ -266,9 +289,10 @@ class TargetMetrics(BaseModel):        # 60 秒滑動視窗（03 §7.3）
     count_429: int
 
 class ScopeProxy(Protocol):
-    def open_job(self, allowlist: JobAllowlist) -> str: ...    # 回傳這個 job 專用的 proxy 端點
-    def close_job(self, run_id: str, job_id: str) -> dict: ...  # 回傳統計：請求數、被擋數、停止原因
-    def close_all(self, run_id: str) -> None: ...               # ah_cancel 與 kill switch 使用
+    # 前三個由 JobProxies 實作（#310）；其餘未實作
+    def open_job(self, run_id, job_id, testcase, roe, *, expires_at, seed_manifest, proven_reads) -> Endpoint: ...  # 這個 job 專用的端點與權杖
+    def close_job(self, run_id: str, job_id: str) -> JobTraffic: ...
+    def close_all(self, run_id: str) -> dict[str, JobTraffic]: ...   # ah_cancel 與 kill switch 使用
     def metrics(self, run_id: str, target_id: str) -> TargetMetrics: ...
     def resolve_txt(self, run_id: str, name: str) -> list[str]: ...  # 所有權驗證用的 DNS TXT 查詢
 
@@ -888,6 +912,7 @@ class ToolAdapter(ABC):
 | `VIBECHECK_Z3_CLIENT_CERT`、`VIBECHECK_Z3_CLIENT_KEY` | Z1 | 連 Z3 的 mTLS 憑證 |
 | `VIBECHECK_Z3_SERVER_CERT`、`VIBECHECK_Z3_SERVER_KEY`、`VIBECHECK_Z3_SERVICE_KEY` | Z3 | mTLS 憑證，以及 `z3_executor` 簽署所有權結果用的私鑰（路徑） |
 | `VIBECHECK_Z3_SECRET_STORE` | Z3 | 測試帳號與 DB 憑證的 secret store 參照。這些憑證**永遠不離開 Z3** |
+| `VIBECHECK_SCOPE_PROXY_PYTHON` | Z3（只有 `scope_proxy`） | 裝有 `requirements-mitmproxy.txt` 的獨立虛擬環境的 Python；沒有設定就拒絕開 job，不退回其他代理（§11.7） |
 | `VIBECHECK_Z3_CA_KEY_REF` | Z3（只有 `scope_proxy`） | Scope Proxy 本地 CA 私鑰在 Z3 secret store 中的參照（§11.7）；私鑰不離開 Z3 |
 | `VIBECHECK_Z3_SESSION_KEK_REF` | Z3（只有 Session Provider） | 加密 storageState 的金鑰參照（§11.8） |
 | `VIBECHECK_KEY_PASSPHRASE` | 載入私鑰 PEM 的行程（`run init`／`whitebox`／`claim`／`expire`、`gate verify`／`approve`、`report withdraw`、`sign`、副簽子行程；`vibecheck init` 用它加密新產生的金鑰） | 加密金鑰檔的通行碼（secret）。有終端機時不必設定，CLI 會互動詢問；沒有人能輸入時（排程、CI）才用。通行碼不接受命令列參數（其他行程看得到） |
@@ -1838,9 +1863,19 @@ class SeedService(Protocol):
 - 被擋下的請求照 [03 §7.3](03-system-architecture.md#73-限速與停止條件) 計數。觸發停止條件時，外部視角退回「只用 schema」，並列為缺口（[02 B1](02-methodology.md#b1-系統建模兩個獨立視角)）。
 - 預設值放在 `toolkit.yaml` 的 `b1_crawl`：schema 只允許 GET／HEAD／OPTIONS、`submit_forms: false`、`same_origin_only: true`、每個目標最多 200 個請求、深度最多 5；`skip_keywords` 必須包含上表的基本清單，可以再加不能刪（`E-TOOLKIT-B1`）。
 
-**攔截式 proxy 的選型**（§10 U-13）：使用者於 2026-12-23 選定 mitmproxy（MIT [V][E:blackbox-67]），從 MVP-1 起使用；**尚未結案**，相容範圍以通過的案例為準，見[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)。它以獨立行程執行，相依套件另以 hash 鎖檔釘住，不進 `requirements.lock`。addon 必須檢查 `flow.error`，並記錄 mitmproxy 自己拒絕的請求。不論選哪一個，本節的規則都由工具包自己的程式碼強制，並以 §8.2 的 N-17、N-18、N-32、N-33 驗證。
+**攔截式 proxy 的選型**（§10 U-13）：使用者於 2026-12-23 選定 mitmproxy（MIT [V][E:blackbox-67]），從 MVP-1 起使用；**尚未結案**，相容範圍以通過的案例為準，見[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)。它以獨立行程執行，相依套件另以 hash 鎖檔釘住，不進 `requirements.lock`。addon 必須檢查 `flow.error`，並記錄 mitmproxy 自己拒絕的請求。安裝清單是 `requirements-mitmproxy.txt`；mitmproxy 的 addon 套件會 import `ldap3`，即使沒有啟用代理認證 addon。不論選哪一個，本節的規則都由工具包自己的程式碼強制，並以 §8.2 的 N-17、N-18、N-32、N-33 驗證。
 
 **`JobAllowlist` 的擴充欄位**（§2.3）：`protocols`、`job_token_id`、`fencing_token`、`edge_ip_ranges`（取自 ROE `targets[].edge_ip_ranges`）。
+
+**per-job 代理的實作**（#310，MVP-1：本地明文 HTTP 目標）：
+- 每個 job 一個 mitmproxy 行程，只載入這個 job 的範圍，所以別的 job 的權杖在這裡無效。行程由工具包自己的進入點啟動，只加入必要的 addon，不用 `-s` 載入檔案，因此沒有自動重新載入；父行程結束時它也結束。
+- 每條連線只處理一個請求。mitmproxy 會自己拒絕某些請求而不呼叫任何 hook（例如沒有 `Host`），所以沒有得到決定就結束的連線另記一筆拒絕。
+- 任何 hook 出錯都回 403。請求送往目標之前先寫紀錄，寫不進去就拒絕；紀錄寫壞一次之後，該 job 的請求全部拒絕。
+- 收完並檢查整個 body（上限 10 MB）才連目標。無法確定讀法的請求一律拒絕：任何 `Transfer-Encoding`、重複的 JSON 鍵、壓縮或 multipart 的 body、query 中未編碼的 `;`、`user[id]` 形式的鍵、`X-Original-URL` 與 `X-Rewrite-URL`。
+- 請求紀錄不含權杖、標頭值、query 與 body 原文；路徑中白名單沒有寫明的段以 hash 表示。紀錄檔的 sha256 就是 testresult 的 `request_log_sha256`。
+- 本地目標解析到的每個位址都必須是 loopback；`safety.ip_problem` 的本地例外另外允許公開位址，所以這裡再檢查一次。
+- 尚未支援，一律拒絕：GraphQL 與 `{created:}`（#315）、HTTPS 與非本地目標（第二段）。租約與 kill switch 為 #311，速率與執行器為 #314，免權杖的監聽埠與容器為 #318。
+- B1 的 `ScopeProxyHttpServer` 不再自動跟隨轉址；越界的 `Location` 回 403 並記錄（N-17）。
 
 **選型前的原型關卡**[H]：以本地拋棄式目標與「越界接收器」驗證候選代理；**已選定 mitmproxy（使用者，2026-12-23），但第一段尚未全部通過**：SP-01–SP-07 在 mitmproxy 12.3.2 與自製代理上都通過；SP-08 只在網路命名空間裡通過，工具容器未執行；第二段沒有執行過。見[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)。下表本身只列待驗證的事，不記結果。「要回答的問題」欄寫的都是待驗證的事，通過條件只引用本節上文已有的規則，不對任何代理或工具的行為做新的斷言。
 

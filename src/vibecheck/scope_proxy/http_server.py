@@ -10,7 +10,8 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from .proxy import ScopeProxy
+from .job_rules import stays_inside
+from .proxy import ScopeProxy, _origin_tuple
 
 _HOP_BY_HOP_HEADERS: frozenset[str] = frozenset({
     "connection",
@@ -27,6 +28,16 @@ _HOP_BY_HOP_HEADERS: frozenset[str] = frozenset({
 # The largest request body the proxy reads and discards so that the connection stays usable. A longer one is left
 # unread and the connection is closed after the answer.
 MAX_DRAINED_BODY: int = 1024 * 1024
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib would follow a redirect by itself, to a place no rule has looked at (docs/08 section 8.2, N-17)."""
+
+    def redirect_request(self, *_: Any) -> None:
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 class ScopeProxyHttpServer:
@@ -121,20 +132,23 @@ class ScopeProxyHttpServer:
                     self.send_header("Connection", "close")
                 super().end_headers()
 
+            def _refuse(self, reason: str, target_url: str) -> None:
+                body = json.dumps(
+                    {"blocked": True, "reason": reason, "url": target_url},
+                    ensure_ascii=False,
+                ).encode("utf-8")
+                self.send_response(403)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
             def _handle_any(self) -> None:
                 self._discard_body()
                 target_url = self._resolve_target_url()
                 decision = proxy_engine.check_b1_request(self.command, target_url)
                 if not decision.allowed:
-                    body = json.dumps(
-                        {"blocked": True, "reason": decision.reason, "url": target_url},
-                        ensure_ascii=False,
-                    ).encode("utf-8")
-                    self.send_response(403)
-                    self.send_header("Content-Type", "application/json")
-                    self.send_header("Content-Length", str(len(body)))
-                    self.end_headers()
-                    self.wfile.write(body)
+                    self._refuse(decision.reason, target_url)
                     return
 
                 fwd_headers = {
@@ -144,7 +158,7 @@ class ScopeProxyHttpServer:
                 }
                 req = urllib.request.Request(target_url, headers=fwd_headers, method=self.command)
                 try:
-                    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                    with _OPENER.open(req, timeout=timeout_s) as resp:
                         data = resp.read()
                         self.send_response(int(resp.status))
                         for hk, hv in resp.getheaders():
@@ -156,7 +170,16 @@ class ScopeProxyHttpServer:
                             self.wfile.write(data)
                 except urllib.error.HTTPError as exc:
                     data = exc.read()
+                    locations = exc.headers.get_all("Location") or [] if 300 <= exc.code <= 399 else []
+                    scheme, host, port = _origin_tuple(target_url)
+                    if len(locations) > 1 or not all(stays_inside(to, host, port, scheme) for to in locations):
+                        reason = "redirect out of the scope"
+                        proxy_engine.record_blocked_redirect(self.command, target_url, reason)
+                        self._refuse(reason, target_url)
+                        return
                     self.send_response(int(exc.code))
+                    for to in locations:
+                        self.send_header("Location", to)
                     self.send_header("Content-Length", str(len(data)))
                     self.end_headers()
                     if self.command != "HEAD":

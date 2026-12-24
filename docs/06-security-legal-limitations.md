@@ -442,7 +442,7 @@ signatures:                       # 見 §1.6；value 是對移除 signatures �
 | Docker Sandboxes | sbx CLI 可免費商用；集中管理的網路、檔案系統、MCP 政策需付費訂閱 [V][單源：Docker 自家來源][E:blackbox-39] | — | Z2（選用） | 注意 |
 | E2B | repo（e2b-dev/E2B）的 LICENSE 為 Apache-2.0，PyPI／npm 2.51.0 的 metadata 為 MIT [V][E:blackbox-36]，2026-09-24 仍不一致 [V][E:blackbox-57]；自架後端 e2b-dev/infra 已改名為 e2b-dev/runtime，為 Apache-2.0 [V][E:blackbox-58] | **兩者都是寬鬆授權**：依兩者中較嚴格的一方遵守（保留 Apache-2.0 的 NOTICE 與聲明），並在 `licenses.yaml` 記錄依據與查詢日期 | 選用 | 注意（不再需要詢問上游） |
 | sandbox-runtime | Apache-2.0（research preview）[V][E:blackbox-40] | — | 選用 | OK |
-| mitmproxy | MIT（PyPI 12.2.3 的 classifier）[V][E:blackbox-67] | 12.3.2 套件內的 LICENSE 已讀，為 MIT 條文（[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)）；41 個相依套件中 `ldap3` 為 LGPL-3.0、`urwid` 為 LGPL-2.1，`certifi`、`publicsuffix2` 含 MPL-2.0，其餘為寬鬆授權 | Z3 攔截式 proxy（已選定，U-13 未結案） | **法務閘門**：把它打包散布之前由法務確認兩個 LGPL 套件，未確認則只在內部部署、不散布映像 |
+| mitmproxy | MIT（PyPI 12.2.3 的 classifier）[V][E:blackbox-67] | 12.3.2 套件內的 LICENSE 已讀，為 MIT 條文（[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)）；41 個相依套件中 `ldap3` 為 LGPL-3.0、`urwid` 為 LGPL-2.1，`certifi`、`publicsuffix2` 含 MPL-2.0，其餘為寬鬆授權 | Z3 攔截式 proxy（已選定，U-13 未結案）；由 `requirements-mitmproxy.txt` 裝在獨立環境（#310） | **法務閘門**：把它打包散布之前由法務確認兩個 LGPL 套件，未確認則只在內部部署、不散布映像 |
 | Presidio（presidio-analyzer） | MIT（PyPI 2.2.364 的 license expression）[V][E:whitebox-57] | 首頁連結指向 `data-privacy-stack/presidio`，與舊的 `microsoft/presidio` 不同；採用前確認維護者 | B5 回應中的 PII 偵測（**候選**，[08 §11.17](08-implementation-spec.md#1117-確定性輔助規則)） | 待查：採用前確認維護者 |
 | nftables | 未查 | 系統套件，不散布 | Z3 出站控制 | 待查：M1 前補查 |
 

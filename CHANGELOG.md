@@ -6,6 +6,14 @@
 
 
 
+## 執行期：B4 的 per-job Scope Proxy（2026-12-24，#310）
+
+- **問題**：現有的本機代理只支援 B1 的唯讀爬行：沒有 per-job 權杖、丟掉請求 body、自動跟隨轉址，也沒有套用測試案例的白名單（BL-38）。
+- **新增**：每個 job 一個 mitmproxy 行程（`scope_proxy/job_rules.py`、`mitm_process.py`、`job_proxy.py`）。規則重用 `safety.py`，並以 parity 測試對齊參考實作；無法確定讀法或還不支援的請求一律拒絕；每個決定都寫入請求紀錄（docs/08 §11.7）。
+- **相依**：新增 `requirements-mitmproxy.txt`（附 hash），裝在獨立的虛擬環境，由 `VIBECHECK_SCOPE_PROXY_PYTHON` 指定；不是執行期或驗證器的相依套件。CI 新增 `scope-proxy` job。
+- **行為改變**：B1 的 `ScopeProxyHttpServer` 不再自動跟隨轉址，越界的轉址回 403。
+- **還沒有接上**：`run execute-job` 要等 #311 與 #314，目前仍拒絕執行。
+
 ## 執行期：整庫還原的排他租約（2026-12-23，#316）
 
 - **問題**：整庫快照還原會連別人的寫入一起還原，而原本只有每個 run 一把檔案鎖，擋不住另一個 run、指向同一資料庫的另一個目標別名，或外部寫入（BL-28）。

@@ -1,0 +1,628 @@
+{
+ "tests": "tests/test_issue_310_job_rules.py",
+ "mutations": [
+  {
+   "name": "#310: no token is needed",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if not self._authenticated(headers):",
+   "new": "if False:",
+   "k": "nothing_else_opens"
+  },
+  {
+   "name": "#310: the first of two tokens counts",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if len(given) != 1 or not given[0]",
+   "new": "if not given or not given[0]",
+   "k": "nothing_else_opens"
+  },
+  {
+   "name": "#310: the job of the token is not compared",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "return name == self.scope.job_id and hmac",
+   "new": "return hmac",
+   "k": "nothing_else_opens"
+  },
+  {
+   "name": "#310: the token is not compared",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), self.scope.token_sha256)",
+   "new": "bool(token)",
+   "k": "nothing_else_opens"
+  },
+  {
+   "name": "#310: a job never ends",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if self._now() >= self._expires:",
+   "new": "if False:",
+   "k": "ends_with_the_job"
+  },
+  {
+   "name": "#310: the last moment is still open",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "self._now() >= self._expires",
+   "new": "self._now() > self._expires",
+   "k": "ends_with_the_job"
+  },
+  {
+   "name": "#310: a tunnel is opened",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if method == \"CONNECT\" or _values",
+   "new": "if _values",
+   "k": "no_tunnel"
+  },
+  {
+   "name": "#310: an upgrade goes through",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "or _values(headers, \"upgrade\") or",
+   "new": "or",
+   "k": "no_protocol_switch"
+  },
+  {
+   "name": "#310: http2-settings go through",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": " or _values(headers, \"http2-settings\"):",
+   "new": ":",
+   "k": "no_protocol_switch"
+  },
+  {
+   "name": "#310: the framing is not checked",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if not _framing_ok(headers):",
+   "new": "if False:",
+   "k": "two_parsers"
+  },
+  {
+   "name": "#310: a transfer encoding is taken",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "return not _values(headers, \"transfer-encoding\") and len",
+   "new": "return len",
+   "k": "two_parsers"
+  },
+  {
+   "name": "#310: two lengths are taken",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "len(lengths) <= 1 and all",
+   "new": "all",
+   "k": "two_parsers"
+  },
+  {
+   "name": "#310: a length need not be digits",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "and all(v.isascii() and v.isdigit() for v in lengths)",
+   "new": "",
+   "k": "two_parsers"
+  },
+  {
+   "name": "#310: a length in other digits is taken",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "v.isascii() and v.isdigit()",
+   "new": "v.isdigit()",
+   "k": "two_parsers"
+  },
+  {
+   "name": "#310: https counts as the target",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if scheme == \"http\" and (t.host",
+   "new": "if (t.host",
+   "k": "host_is_the_target"
+  },
+  {
+   "name": "#310: the port is not compared",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "(t.host, t.port) == (name, port)",
+   "new": "t.host == name",
+   "k": "host_is_the_target"
+  },
+  {
+   "name": "#310: two Host headers are taken",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "len(hosts) != 1 or hosts[0]",
+   "new": "not hosts or hosts[0]",
+   "k": "host_is_the_target"
+  },
+  {
+   "name": "#310: Host is not compared",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": " or hosts[0] not in _authority(to.host, to.port)",
+   "new": "",
+   "k": "host_is_the_target"
+  },
+  {
+   "name": "#310: Host may leave out any port",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if port == 80 else []",
+   "new": "if port else []",
+   "k": "host_is_the_target"
+  },
+  {
+   "name": "#310: a path in a header goes through",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "any(k.lower() in PATH_OVERRIDE_HEADERS for k, _ in headers) or ",
+   "new": "",
+   "k": "read_from_elsewhere"
+  },
+  {
+   "name": "#310: a path outside ASCII goes through",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "not target.isascii() or ",
+   "new": "",
+   "k": "read_from_elsewhere"
+  },
+  {
+   "name": "#310: a fragment goes through",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": " or \"#\" in target:",
+   "new": ":",
+   "k": "read_from_elsewhere"
+  },
+  {
+   "name": "#310: the exclusions are not checked",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if any(safety.path_may_match(path, pattern) for pattern in self.scope.excluded_paths):",
+   "new": "if False:",
+   "k": "excluded_path"
+  },
+  {
+   "name": "#310: the exclusions are compared as text",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "safety.path_may_match(path, pattern)",
+   "new": "path.startswith(pattern.rstrip(\"*\"))",
+   "k": "excluded_path"
+  },
+  {
+   "name": "#310: every target shares the allow-list",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "            to.target_id, method, path, [e]",
+   "new": "            e[\"target_id\"], method, path, [e]",
+   "k": "own_entries"
+  },
+  {
+   "name": "#310: the reads that are proven are not used",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "self.scope.resolve, self._graphql, self.scope.seed_manifest, self._proven) is not None)",
+   "new": "self.scope.resolve, self._graphql, self.scope.seed_manifest, None) is not None)",
+   "k": "unproven_get"
+  },
+  {
+   "name": "#310: no entry is needed",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        if not entries:\n            raise Refused(\"allowlist\")\n",
+   "new": "        if not entries:\n            entries = self.scope.allowlist[:1]\n",
+   "k": "does_not_hold"
+  },
+  {
+   "name": "#310: the limit is not kept",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if self._sent >= self.scope.max_requests:",
+   "new": "if False:",
+   "k": "number_of_requests"
+  },
+  {
+   "name": "#310: one more than the limit",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "self._sent >= self.scope",
+   "new": "self._sent > self.scope",
+   "k": "number_of_requests"
+  },
+  {
+   "name": "#310: only the first entry counts",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if None not in problems:",
+   "new": "if problems[0] is not None:",
+   "k": "two_actions"
+  },
+  {
+   "name": "#310: graphql goes through",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "entry.get(\"graphql_operation\") is not None or ",
+   "new": "",
+   "k": "graphql"
+  },
+  {
+   "name": "#310: a declared graphql path goes through",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": " or asked.path in self._graphql.get(asked.target.target_id, set()):",
+   "new": ":",
+   "k": "graphql"
+  },
+  {
+   "name": "#310: a read may carry a body",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if data and asked.method in (\"GET\", \"HEAD\", \"OPTIONS\"):",
+   "new": "if False:",
+   "k": "carries_no_body"
+  },
+  {
+   "name": "#310: _method in the query",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "_overrides_method(query) or _overrides_method(body)",
+   "new": "_overrides_method(body)",
+   "k": "cannot_be_changed"
+  },
+  {
+   "name": "#310: _method in the body",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "_overrides_method(query) or _overrides_method(body)",
+   "new": "_overrides_method(query)",
+   "k": "cannot_be_changed"
+  },
+  {
+   "name": "#310: _METHOD goes through",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "k.lower() in safety.METHOD_OVERRIDE_PARAMS",
+   "new": "k in safety.METHOD_OVERRIDE_PARAMS",
+   "k": "cannot_be_changed"
+  },
+  {
+   "name": "#310: two action headers",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if len(names) > 1 or (names",
+   "new": "if (names",
+   "k": "declared_one"
+  },
+  {
+   "name": "#310: an action nobody declared",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": " or (names and action is None):",
+   "new": ":",
+   "k": "declared_one"
+  },
+  {
+   "name": "#310: the arguments are not compared",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if safety.server_action_problem(dict(asked.headers), body, action, self.scope.resolve):",
+   "new": "if False:",
+   "k": "declared_one"
+  },
+  {
+   "name": "#310: brackets in a form",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if form and any(\"[\" in k for k in body) or (write",
+   "new": "if (write",
+   "k": "in_a_body_are_bound"
+  },
+  {
+   "name": "#310: brackets in the query of a write",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "(write or refs) and any(",
+   "new": "refs and any(",
+   "k": "brackets_in_a_query"
+  },
+  {
+   "name": "#310: brackets in the query of a bound read",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "(write or refs) and any(",
+   "new": "write and any(",
+   "k": "bound_only_where"
+  },
+  {
+   "name": "#310: a read with declared objects is not bound",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if not write and not refs:",
+   "new": "if not write:",
+   "k": "bound_only_where"
+  },
+  {
+   "name": "#310: every read is bound",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if not write and not refs:",
+   "new": "if False:",
+   "k": "bound_only_where"
+  },
+  {
+   "name": "#310: the objects are not bound",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if safety.request_binding_problem(query, body, allowed, needs_object, asked.method):",
+   "new": "if False:",
+   "k": "are_bound"
+  },
+  {
+   "name": "#310: the query is not bound",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "request_binding_problem(query, body,",
+   "new": "request_binding_problem(None, body,",
+   "k": "names_its_object"
+  },
+  {
+   "name": "#310: the body is not bound",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "request_binding_problem(query, body,",
+   "new": "request_binding_problem(query, None,",
+   "k": "are_bound"
+  },
+  {
+   "name": "#310: a whole collection may be written",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "allowed, needs_object, asked",
+   "new": "allowed, False, asked",
+   "k": "names_its_object"
+  },
+  {
+   "name": "#310: the method is not handed over",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "needs_object, asked.method)",
+   "new": "needs_object)",
+   "k": "names_its_object"
+  },
+  {
+   "name": "#310: a creation needs an object",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": " \\\n            and safety._create_endpoint(self.scope.seed_manifest, entry) is None",
+   "new": "",
+   "k": "creation_needs"
+  },
+  {
+   "name": "#310: the objects of the path are not known",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "for r in [*segments, *refs]",
+   "new": "for r in refs",
+   "k": "in_a_body_are_bound"
+  },
+  {
+   "name": "#310: a duplicate key is read",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "jsonstrict.loads(text)",
+   "new": "json.loads(text)",
+   "k": "body_that_cannot"
+  },
+  {
+   "name": "#310: a compressed body is read",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "_values(given, \"content-encoding\") or ",
+   "new": "",
+   "k": "body_that_cannot"
+  },
+  {
+   "name": "#310: two content types",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": " or len(types) > 1:",
+   "new": ":",
+   "k": "body_that_cannot"
+  },
+  {
+   "name": "#310: any charset",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if any(p not in (\"charset=utf-8\", 'charset=\"utf-8\"') for p in parameters):",
+   "new": "if False:",
+   "k": "body_that_cannot"
+  },
+  {
+   "name": "#310: text/plain is read everywhere",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "(server_action and kind == \"text/plain\")",
+   "new": "kind == \"text/plain\"",
+   "k": "body_that_cannot"
+  },
+  {
+   "name": "#310: an unknown body goes through",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        raise Refused(\"unreadable\") from exc\n    raise Refused(\"unreadable\")",
+   "new": "        raise Refused(\"unreadable\") from exc\n    return None, False",
+   "k": "body_that_cannot"
+  },
+  {
+   "name": "#310: a semicolon is read",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if \";\" in text:",
+   "new": "if False:",
+   "k": "for_certain"
+  },
+  {
+   "name": "#310: a bad encoding is replaced",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "errors=\"strict\"",
+   "new": "errors=\"replace\"",
+   "k": "for_certain"
+  },
+  {
+   "name": "#310: a repeated parameter is lost",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "value if key not in out else",
+   "new": "value if True else",
+   "k": "are_bound"
+  },
+  {
+   "name": "#310: a protocol switch is handed on",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if status == 101:",
+   "new": "if False:",
+   "k": "redirect_may_lead"
+  },
+  {
+   "name": "#310: two places to go",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "(len(locations) == 1 and stays_inside",
+   "new": "(stays_inside",
+   "k": "redirect_may_lead"
+  },
+  {
+   "name": "#310: a redirect is not looked at",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if 300 <= status <= 399 and locations and not",
+   "new": "if False and not",
+   "k": "redirect_may_lead"
+  },
+  {
+   "name": "#310: two slashes stay inside",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": " or location.startswith(\"//\"):",
+   "new": ":",
+   "k": "redirect_may_lead"
+  },
+  {
+   "name": "#310: any spelling of a place",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if not _LOCATION.fullmatch(location) or",
+   "new": "if",
+   "k": "redirect_may_lead"
+  },
+  {
+   "name": "#310: userinfo in a place",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "return \"@\" not in to.netloc and (to.scheme",
+   "new": "return (to.scheme",
+   "k": "userinfo"
+  },
+  {
+   "name": "#310: the scheme of a place is not compared",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "(to.scheme, to.hostname, port_of) == (scheme, host, port)",
+   "new": "(to.hostname, port_of) == (host, port)",
+   "k": "redirect_may_lead"
+  },
+  {
+   "name": "#310: the log shows the path",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "s if s in known else f\"~",
+   "new": "s if True else f\"~",
+   "k": "no_value_of_a_path"
+  },
+  {
+   "name": "#310: a cut line is not noticed",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "if os.write(self._fd, data) != len(data):",
+   "new": "if os.write(self._fd, data) < 0:",
+   "k": "stays_shut"
+  },
+  {
+   "name": "#310: the log goes on after a cut line",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        if self._broken:\n            raise OSError(\"the request log is broken\")\n",
+   "new": "",
+   "k": "stays_shut"
+  },
+  {
+   "name": "#310: a public address is this host",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "if local and problem is None and not ipaddress.ip_address(address).is_loopback:",
+   "new": "if False:",
+   "k": "resolved_once"
+  },
+  {
+   "name": "#310: the addresses are not checked",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "        if problem:\n            raise ScopeViolation(f\"{host}: {problem}\")\n",
+   "new": "",
+   "k": "loopback_is_only"
+  },
+  {
+   "name": "#310: only the first address is checked",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "for address in found:\n        # ip_problem",
+   "new": "for address in found[:1]:\n        # ip_problem",
+   "k": "loopback_is_only"
+  },
+  {
+   "name": "#310: every target counts as local",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "local_target=True) if local else safety.ip_in_ranges(address, edge_ip_ranges)",
+   "new": "local_target=True)",
+   "k": "loopback_is_only"
+  },
+  {
+   "name": "#310: a name without an address",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "    if not found:\n        raise SandboxInfraError(f\"{host} has no address\")\n",
+   "new": "",
+   "k": "without_an_address"
+  },
+  {
+   "name": "#310: any kind of target",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "if target is None or target.get(\"kind\") != \"http\":",
+   "new": "if target is None:",
+   "k": "plain_local_one"
+  },
+  {
+   "name": "#310: any environment",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "target.get(\"environment\") != \"local\" or ",
+   "new": "",
+   "k": "plain_local_one"
+  },
+  {
+   "name": "#310: https is opened",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "url.scheme != \"http\" or ",
+   "new": "",
+   "k": "plain_local_one"
+  },
+  {
+   "name": "#310: any host",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": " or host not in safety.LOCAL_TEST_HOSTS:",
+   "new": ":",
+   "k": "plain_local_one"
+  },
+  {
+   "name": "#310: a base path is ignored",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "if url.path not in (\"\", \"/\") or url.query",
+   "new": "if url.query",
+   "k": "plain_local_one"
+  },
+  {
+   "name": "#310: userinfo is ignored",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": " or \"@\" in url.netloc:",
+   "new": ":",
+   "k": "plain_local_one"
+  },
+  {
+   "name": "#310: an excluded host is opened",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "if safety.host_excluded(host, (roe.get(\"exclusions\") or {}).get(\"hosts\")):",
+   "new": "if False:",
+   "k": "excluded_host"
+  },
+  {
+   "name": "#310: a seed without an id",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "if isinstance(seed.get(\"id\"), str) and seed[\"id\"]}",
+   "new": "}",
+   "k": "signed_documents"
+  },
+  {
+   "name": "#310: no python is needed",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "if not self._python:",
+   "new": "if False:",
+   "k": "without_its_own_python"
+  },
+  {
+   "name": "#310: any id names a file",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "if not _ID.fullmatch(run_id) or not _ID.fullmatch(job_id):",
+   "new": "if False:",
+   "k": "leaves_the_log"
+  },
+  {
+   "name": "#310: the token is printed",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "token: str = field(repr=False)",
+   "new": "token: str",
+   "k": "not_printed"
+  },
+  {
+   "name": "#310: the B1 proxy follows redirects",
+   "file": "src/vibecheck/scope_proxy/http_server.py",
+   "old": "build_opener(_NoRedirect)",
+   "new": "build_opener()",
+   "k": "follows_no_redirect"
+  },
+  {
+   "name": "#310: the B1 proxy hands on a redirect out",
+   "file": "src/vibecheck/scope_proxy/http_server.py",
+   "old": "if len(locations) > 1 or not all(stays_inside(to, host, port, scheme) for to in locations):",
+   "new": "if len(locations) > 1:",
+   "k": "follows_no_redirect"
+  },
+  {
+   "name": "#310: the B1 proxy hands on two places",
+   "file": "src/vibecheck/scope_proxy/http_server.py",
+   "old": "if len(locations) > 1 or not all(stays_inside(to, host, port, scheme) for to in locations):",
+   "new": "if not any(stays_inside(to, host, port, scheme) for to in locations):",
+   "k": "follows_no_redirect"
+  }
+ ]
+}
