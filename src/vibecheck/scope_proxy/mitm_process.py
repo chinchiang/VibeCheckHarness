@@ -53,8 +53,9 @@ def _fail_closed(hook: Callable[[Any, http.HTTPFlow], None]) -> Callable[[Any, h
 
 
 class Gate:
-    def __init__(self, scope: JobScope, log: RequestLog) -> None:
+    def __init__(self, scope: JobScope, log: RequestLog, server: proxyserver.Proxyserver) -> None:
         self.gate = JobGate(scope)
+        self.server = server
         self.log = log
         self.addresses = {(t.ip, t.port) for t in scope.targets}
         self.undecided: set[str] = set()                    # connections without a line in the log so far
@@ -85,6 +86,14 @@ class Gate:
     def server_connect(self, data: Any) -> None:
         if tuple(data.server.address or ())[:2] not in self.addresses:
             data.server.error = "not an address of this job"
+
+    def server_connected(self, data: Any) -> None:
+        """The target may have let us wait for the connection, and the run was stopped meanwhile: ask again. mitmproxy sends
+        the request right after this hook whatever it says or raises, but it writes nothing to a socket that is closing."""
+        try:
+            self.gate.scope.permit.check()
+        except Exception:
+            self.server.connections[data.client.id].transports[data.server].writer.close()
 
     # --- requests --------------------------------------------------------------------------------------------------
     @_fail_closed
@@ -134,7 +143,7 @@ class Gate:
         if flow.metadata.get("refused") or flow.response is None:
             return
         write = self.writes.pop(flow.client_conn.id, None)
-        if write is not None:
+        if write is not None and flow.response.status_code >= 200:      # an interim answer says nothing of the outcome
             self.gate.scope.permit.end_write(write, f"http:{flow.response.status_code}")
         self.gate.check_answer(flow.metadata["asked"].target, flow.response.status_code, flow.response.headers.get_all("Location"))
         for name in ("Alt-Svc", "Keep-Alive", "Proxy-Connection"):
@@ -152,9 +161,9 @@ class Gate:
 
 async def serve(given: dict[str, Any]) -> None:
     log = RequestLog(Path(given["log"]))
-    gate = Gate(JobScope.from_dict(given["scope"]), log)
     master = Master(options.Options(mode=["regular@127.0.0.1:0"], http2=False, http3=False, websocket=False, rawtcp=False))
     server = proxyserver.Proxyserver()
+    gate = Gate(JobScope.from_dict(given["scope"]), log, server)
     master.addons.add(core.Core(), server, next_layer.NextLayer(), gate)
     master.options.update(connection_strategy="lazy", body_size_limit=BODY_LIMIT, validate_inbound_headers=True)
 

@@ -208,6 +208,72 @@ def test_two_writes_at_once(lab):
     assert got == [200, 200] and lab.states() == ["completed", "completed"]
 
 
+@pytest.mark.parametrize("status", [100, 101, 102, 103])
+def test_an_interim_answer_is_not_the_outcome(lab, status):
+    def arrived(handler):
+        if handler.command == "POST":
+            handler.wfile.write(f"HTTP/1.1 {status} X\r\n\r\n".encode())
+        return handler.command == "POST"
+    lab.target.arrived = arrived
+    assert lab.send(WRITE) == 403 and b"protocol" in lab.answer
+    assert lab.states() == ["outcome_unknown"]
+    lab.refused(lambda: lab.send(WRITE), "outcome_unknown")
+    assert lab.send(READ) == 200
+
+
+@pytest.mark.parametrize("headers", [["Expect: 100-continue"] * 2, ["Expect: 100-continue, 100-continue"], ["Expect: x"]])
+def test_an_expectation_the_target_would_answer(lab, headers):
+    lab.refused(lambda: lab.post("/api/notes", b"{}", "Content-Length: 2", *headers), "framing")
+
+
+def test_the_one_expectation_the_proxy_answers_itself(lab):
+    assert lab.post("/api/notes", b"{}", "Content-Length: 2", "Expect: 100-Continue") in (100, 200)
+    assert b" 200 " in lab.answer and "expect" not in lab.target.requests[0][1] and lab.states() == ["completed"]
+
+
+@KINDS
+@pytest.mark.parametrize("ends", ["stopped", "lease", "nothing"])
+def test_a_target_that_lets_the_connection_wait(lab, kind, ends):
+    """Its queue is full, so the proxy waits for the connection; the run is stopped, or the lease runs out, before it opens."""
+    got = []
+    with socket.create_server(("127.0.0.1", 0), backlog=0) as target:
+        port = target.getsockname()[1]
+        lab.host = f"localhost:{port}"
+        lease, end = lab.short("job-2", 600)
+        target.accept()[0].close()                                           # opening a job looks whether the target answers
+        waiting = [socket.socket() for _ in range(4)]
+        for s in waiting:
+            s.setblocking(False)
+            s.connect_ex(("127.0.0.1", port))
+        thread = threading.Thread(target=lambda: got.append(lab.send(kind, end)))
+        thread.start()
+        time.sleep(0.5)
+        assert lab.log("job-2")[-1]["event"] == "sent"                       # it passed every check, and waits
+        if ends == "stopped":
+            lab.stop_file.write_text("{}")
+        if ends == "lease":
+            lab.ledger.complete(lease, "sha256:" + "0" * 64)
+        ours, arrived = {s.getsockname()[1] for s in waiting}, None
+        for s in waiting:
+            s.close()
+        target.settimeout(10)
+        while arrived is None:
+            connection, (_, source) = target.accept()
+            with connection:
+                if source not in ours:
+                    connection.settimeout(5)
+                    arrived = connection.recv(65536)
+                    if arrived:
+                        connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+        thread.join(10)
+    if ends == "nothing":
+        assert arrived and got == [200]
+    else:
+        assert arrived == b"" and got == [502]
+        assert lab.log("job-2")[-1]["event"] == "no_answer"
+        assert lab.states() == (["outcome_unknown"] if kind == WRITE else [])
+
+
 @pytest.mark.parametrize("taken_over", [True, False])
 def test_a_proxy_that_dies_during_a_write_and_the_one_after_it(lab, taken_over):
     """The request fails, reaches the target once and nothing else, and the next proxy of the job sends no write."""

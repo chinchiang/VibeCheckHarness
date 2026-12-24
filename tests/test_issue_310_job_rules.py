@@ -308,8 +308,9 @@ def test_where_a_redirect_may_lead(to, inside):
         with pytest.raises(Refused, match="redirect"):
             gate.check_answer(target, 302, [to])
     gate.check_answer(target, 200, [to])
-    with pytest.raises(Refused, match="protocol"):
-        gate.check_answer(target, 101, [])
+    for status in (100, 101, 103, 199):
+        with pytest.raises(Refused, match="protocol"):
+            gate.check_answer(target, status, [])
 
 
 def test_a_place_with_userinfo():
@@ -431,8 +432,9 @@ def test_a_name_without_an_address_and_a_target_that_is_down():
 
 def test_without_its_own_python_no_job_is_opened(tmp_path, monkeypatch, listening):
     monkeypatch.delenv("VIBECHECK_SCOPE_PROXY_PYTHON", raising=False)
-    with pytest.raises(ConfigInvalid, match="VIBECHECK_SCOPE_PROXY_PYTHON"):
+    with pytest.raises(Exception) as error:
         JobProxies(tmp_path / "log").open_job("run-1", "job-1", TESTCASE, roe(listening), expires_at="2099-01-01T00:00:00+00:00", permit=PERMIT)
+    assert isinstance(error.value, ConfigInvalid) and "VIBECHECK_SCOPE_PROXY_PYTHON" in str(error.value)
     assert not (tmp_path / "log").exists()
 
 

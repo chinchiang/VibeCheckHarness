@@ -112,6 +112,48 @@
    "old": "            raise SendRefused(\"stopped\", f\"{self._name}: whether the run was stopped is not known: {exc}\") from exc\n",
    "new": "            return\n",
    "k": "cannot_be_read"
+  },
+  {
+   "name": "#311: an interim answer is the outcome of a write",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "        if write is not None and flow.response.status_code >= 200:",
+   "new": "        if write is not None:",
+   "k": "interim_answer"
+  },
+  {
+   "name": "#311: an interim answer reaches the tool",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        if status < 200:",
+   "new": "        if status == 101:",
+   "k": "interim_answer"
+  },
+  {
+   "name": "#311: an Expect the target answers goes on",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        if not _framing_ok(headers) or [v.lower() for v in _values(headers, \"expect\")] not in ([], [\"100-continue\"]):",
+   "new": "        if not _framing_ok(headers):",
+   "k": "expectation_the_target"
+  },
+  {
+   "name": "#311: the one Expect that is fine is refused",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "not in ([], [\"100-continue\"]):",
+   "new": "not in ([],):",
+   "k": "the_one_expectation"
+  },
+  {
+   "name": "#311: a request that waited for its connection is not asked about again",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "        try:\n            self.gate.scope.permit.check()\n        except Exception:\n",
+   "new": "        try:\n            pass\n        except Exception:\n",
+   "k": "connection_wait"
+  },
+  {
+   "name": "#311: the connection is left open",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "            self.server.connections[data.client.id].transports[data.server].writer.close()\n",
+   "new": "            data.server.error = \"refused\"\n",
+   "k": "connection_wait"
   }
  ]
 }

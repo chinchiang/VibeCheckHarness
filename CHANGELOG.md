@@ -13,6 +13,7 @@
 - **新增**：`executor/dispatch.py` 的 `SendPermit`；代理在每個請求送出前詢問它，不確定就拒絕。寫入先在 `DispatchJournal` 記下意圖；結果不明時，該 job 之後的寫入一律拒絕。`JobProxies.kill`（docs/08 §11.7）。
 - **介面改變**：`JobProxies.open_job` 必須給 `permit`；`Executor.run` 多收一個 `permit`。
 - **行為改變**：執行中被停止的 job，執行器回報的結果不採用；目標仍會還原。
+- **資安審查後的修正**（開 PR 前）：目標先回 1xx 中途回應時，寫入原本會記為完成，現在維持結果不明；等待連線期間 run 被停止或失去租約時，請求原本仍會送出，現在連上之後再檢查一次。
 
 ## 執行期：B4 的 per-job Scope Proxy（2026-12-24，#310）
 
