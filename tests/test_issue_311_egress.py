@@ -30,10 +30,9 @@ class Egress(Lab):
         return self.raw("POST http://{host}/api/notes HTTP/1.1", "Content-Type: application/json", f"Content-Length: {len(body)}",
                         body=body, end=end, **kwargs)
 
-    def short(self, job, seconds=1):
-        """The job, opened under a lease that ends in `seconds`."""
-        lease = self.leases[job] = SqliteJobLedger(self.ledger._path, lease_seconds=seconds).claim("run-1", job, "z3-executor", None)
-        return lease, self.open(job)
+    def expire(self, job):
+        """The lease of the job ends now."""
+        SqliteJobLedger(self.ledger._path, lease_seconds=0).renew(self.leases[job])
 
     def writes(self):
         """What the journal says of every write, in the order they were sent."""
@@ -62,15 +61,15 @@ def test_a_live_lease_lets_a_request_out(lab, kind):
 
 @KINDS
 def test_an_expired_lease(lab, kind):
-    _, end = lab.short("job-2")
-    time.sleep(1.1)
+    end = lab.open("job-2")
+    lab.expire("job-2")
     lab.refused(lambda: lab.send(kind, end), "lease", job="job-2")
 
 
 @KINDS
 def test_a_lease_that_another_worker_took_over(lab, kind):
-    _, end = lab.short("job-2")
-    time.sleep(1.1)
+    end = lab.open("job-2")
+    lab.expire("job-2")
     lab.ledger.claim("run-1", "job-2", "z3-executor", None)                  # the same name: only the token tells them apart
     lab.refused(lambda: lab.send(kind, end), "lease", job="job-2")
 
@@ -83,8 +82,9 @@ def test_a_job_that_is_finished(lab, kind):
 
 @KINDS
 def test_a_renewed_lease_goes_on(lab, kind):
-    lease, end = lab.short("job-2")
+    lab.leases["job-2"] = lease = SqliteJobLedger(lab.ledger._path, lease_seconds=1).claim("run-1", "job-2", "z3-executor", None)
     lab.ledger.renew(lease)
+    end = lab.open("job-2")                                                  # with the lease as it was claimed
     time.sleep(1.1)
     assert lab.send(kind, end) == 200
 
@@ -239,7 +239,7 @@ def test_a_target_that_lets_the_connection_wait(lab, kind, ends):
     with socket.create_server(("127.0.0.1", 0), backlog=0) as target:
         port = target.getsockname()[1]
         lab.host = f"localhost:{port}"
-        lease, end = lab.short("job-2", 600)
+        end = lab.open("job-2")
         target.accept()[0].close()                                           # opening a job looks whether the target answers
         waiting = [socket.socket() for _ in range(4)]
         for s in waiting:
@@ -252,7 +252,7 @@ def test_a_target_that_lets_the_connection_wait(lab, kind, ends):
         if ends == "stopped":
             lab.stop_file.write_text("{}")
         if ends == "lease":
-            lab.ledger.complete(lease, "sha256:" + "0" * 64)
+            lab.ledger.complete(lab.leases["job-2"], "sha256:" + "0" * 64)
         ours, arrived = {s.getsockname()[1] for s in waiting}, None
         for s in waiting:
             s.close()
@@ -277,8 +277,7 @@ def test_a_target_that_lets_the_connection_wait(lab, kind, ends):
 @pytest.mark.parametrize("taken_over", [True, False])
 def test_a_proxy_that_dies_during_a_write_and_the_one_after_it(lab, taken_over):
     """The request fails, reaches the target once and nothing else, and the next proxy of the job sends no write."""
-    end, process = None, None
-    _, end = lab.short("job-2", 1 if taken_over else 60)
+    end = lab.open("job-2")
     process = lab.proxies._jobs["run-1", "job-2"].process
 
     def dies(handler):
@@ -287,13 +286,14 @@ def test_a_proxy_that_dies_during_a_write_and_the_one_after_it(lab, taken_over):
         return True
     lab.target.arrived = dies
     assert lab.send(WRITE, end) == "closed"
+    process.wait(10)                                                         # until then its port may still take a connection
     lab.target.arrived = lambda handler: False
     with pytest.raises(OSError):
         lab.send(WRITE, end)
     assert len(lab.target.requests) == 1 and lab.outside.connections == 0
     assert lab.proxies.close_job("run-1", "job-2").stopped_early
     if taken_over:
-        time.sleep(1.1)
+        lab.expire("job-2")
         del lab.leases["job-2"]                                              # the next holder claims the job
     again = lab.open("job-2")
     before = lab.target.connections                                          # opening a job looks whether the target answers
