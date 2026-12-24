@@ -37,7 +37,7 @@ def test_a_reference_has_its_value(tmp_path):
 @pytest.mark.parametrize("text, problem", [
     (f'{{"a": "{SECRET}"', "strict JSON"), (f'{{"a": "x", "a": "{SECRET}"}}', "strict JSON"), ('{"a": 1e999}', "strict JSON"),
     (f'["{SECRET}"]', "references to texts"), (f'{{"a": {{"b": "{SECRET}"}}}}', "references to texts"), ('{"a": ""}', "references to texts"),
-    ('{"a": 1}', "references to texts"), (" " * (MAX_BYTES + 1), "larger")])
+    ('{"a": 1}', "references to texts"), pytest.param(" " * (MAX_BYTES + 1), "larger", id="too-large")])      # an id of 1 MiB does not fit a Windows environment
 def test_a_store_that_is_not_one(tmp_path, text, problem):
     said = refusal(store(tmp_path, text))
     assert said is not None and problem in said and SECRET not in said and "1e999" not in said
