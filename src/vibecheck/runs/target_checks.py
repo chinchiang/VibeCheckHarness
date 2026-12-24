@@ -3,8 +3,8 @@
 5.5 and 7.6): the ownership of the ROE's targets (`ownership_check`, run.ownership_results) and the restore drill of the
 ROE's database (`restore_drill`, run.restore_drill_ref).
 
-What touches the target is behind two interfaces, OwnershipVerifier and DrillDriver. There is no real implementation
-yet: they are #312 and #317. The commands refuse without one (configured_verifier, configured_drill_driver).
+What touches the target is behind two interfaces, OwnershipVerifier (runs.ownership, #312) and DrillDriver, which has no
+real implementation yet (#317). The commands refuse without one (configured_verifier, configured_drill_driver).
 
 A step: everything that can refuse it is checked before the target is touched; `out` is created with a note that the
 step started; the results are signed with the Z3 key and take the note's place; the event and its anchor are written
@@ -71,11 +71,28 @@ class OwnershipObservation:
     detail: str = ""
 
 
+@dataclass(frozen=True)
+class OwnershipStep:
+    """The step a target is checked in. `stop_file`: what `run abort` writes; nothing is sent once it is there."""
+
+    run_id: str
+    roe: dict[str, Any]
+    stop_file: Path
+
+
+class CannotCheck(ValueError):
+    """The check could not be made, for a reason that is not the target's. No result is kept of it: a failed check skips the
+    jobs of its target for good."""
+
+
 class OwnershipVerifier(Protocol):
     """Checks a ROE target with the method the ROE declares for it (target["ownership_proof"]), through the Scope
-    Proxy. An exception is a failed check; its message is kept, so it must not carry a credential."""
+    Proxy. An exception other than CannotCheck is a failed check; its message is kept, so it must not carry a credential."""
 
-    def verify(self, target: dict[str, Any]) -> OwnershipObservation: ...
+    def problem(self, target: dict[str, Any], step: OwnershipStep) -> str | None:
+        """Why the target cannot be checked, as far as that is known without touching it."""
+
+    def verify(self, target: dict[str, Any], step: OwnershipStep) -> OwnershipObservation: ...
 
 
 class DrillDriver(ScopedDriver, Protocol):
@@ -89,12 +106,23 @@ class DrillDriver(ScopedDriver, Protocol):
 
 
 def configured_verifier() -> OwnershipVerifier | None:
-    """The verifier `run ownership-check` uses: none until #304."""
-    return None
+    """The verifier `run ownership-check` uses, or None without the secret store or the Python of the Scope Proxy (docs/08
+    section 5.3). ValueError when the store cannot be used."""
+    from ..keys.secret_store import STORE_ENV, SecretStore
+    from ..scope_proxy.job_proxy import PYTHON_ENV
+    from .ownership import TargetVerifier                       # it imports this module
+
+    store, python = os.environ.get(STORE_ENV), os.environ.get(PYTHON_ENV)
+    return TargetVerifier(SecretStore(Path(store)), python) if store and python else None
+
+
+def stop_file(writer: AuditWriter) -> Path:
+    """What `run abort` writes beside the log. The Scope Proxy looks for it before every request."""
+    return writer.path.parent / "kill_switch.json"
 
 
 def configured_drill_driver() -> DrillDriver | None:
-    """The driver `run restore-drill` uses: none until #304."""
+    """The driver `run restore-drill` uses: none until #317."""
     return None
 
 
@@ -258,7 +286,12 @@ def _step(writer: AuditWriter, events: list[dict[str, Any]], roe: dict[str, Any]
         _refuse_step(writer, events, roe, event_type, step_id, out, at, countersigner)
         _start(out, {**expected, "at": at})
         # log_seq: the log's last line when the check began; what was logged after it, the check does not follow
-        results = [_signed({**expected, "checked_at": at, "log_seq": len(events), **seen}, key) for seen in touch()]
+        try:
+            seen_all = touch()
+        except CannotCheck:                                     # an ownership check changes nothing: the note may go
+            out.unlink()
+            raise
+        results = [_signed({**expected, "checked_at": at, "log_seq": len(events), **seen}, key) for seen in seen_all]
         try:
             write_text_atomic(out, json.dumps({"results": results}, ensure_ascii=False, indent=2) + "\n")
         except OSError as error:
@@ -314,8 +347,14 @@ def check_ownership(root: Path, writer: AuditWriter, record: dict[str, Any], *, 
     if unknown:
         raise ValueError(f"not a target of the ROE: {unknown} (E-RUN-OWNERSHIP)")
 
+    step = OwnershipStep(rid, roe, stop_file(writer).absolute())
+
     def touch() -> list[dict[str, Any]]:
-        return [_observed(roe, targets[tid], verifier) for tid in chosen]
+        problems = [f"{tid}: {problem}" for tid in chosen if (problem := verifier.problem(targets[tid], step)) is not None]
+        if problems:
+            raise CannotCheck(f"no target was checked, and nothing is recorded: {'; '.join(problems)}. Name the targets that can be "
+                              "checked with --target")
+        return [_observed(step, targets[tid], verifier) for tid in chosen]
 
     results = _step(
         writer, events, roe, event_type="ownership_check", step_id=batch_id, out=out, key=z3_key, at=at,
@@ -346,18 +385,20 @@ def check_ownership(root: Path, writer: AuditWriter, record: dict[str, Any], *, 
     return rows
 
 
-def _observed(roe: dict[str, Any], target: dict[str, Any], verifier: OwnershipVerifier) -> dict[str, Any]:
+def _observed(step: OwnershipStep, target: dict[str, Any], verifier: OwnershipVerifier) -> dict[str, Any]:
     """One target's result: the method is the ROE's, and a host that resolves into a shared platform the ROE does not
     declare is not ok, whatever the verifier found (E-ROE-PLATFORM, docs/08 section 11.9)."""
     ok, chain = False, []
     try:
-        seen = verifier.verify(target)
+        seen = verifier.verify(target, step)
         if not (isinstance(seen, OwnershipObservation) and isinstance(seen.ok, bool)
                 and all(isinstance(name, str) and name and _text(name) == name for name in seen.cname_chain)):
             raise TypeError(f"the verifier's answer is not an observation: {seen!r}")
-        problem = cname_platform_problem(roe, target, seen.cname_chain) if seen.ok else None
+        problem = cname_platform_problem(step.roe, target, seen.cname_chain) if seen.ok else None
         ok, chain, detail = seen.ok and problem is None, list(seen.cname_chain), _text(problem or seen.detail)
-    except Exception as error:  # noqa: BLE001 -- a check that could not be made is a failed check of this target
+    except CannotCheck as error:
+        raise CannotCheck(f"{target['id']}: {error}; nothing is recorded") from error
+    except Exception as error:  # noqa: BLE001 -- a target that does not answer as it should is a failed check
         detail = _text(f"{type(error).__name__}: {error}")
     return {"target_id": target["id"], "method": target["ownership_proof"]["method"], "ok": ok, "cname_chain": chain,
             "detail": detail}

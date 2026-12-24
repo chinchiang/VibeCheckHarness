@@ -358,7 +358,7 @@ def test_the_decisions_are_those_of_the_reference():
 
 # ================================================================ opening a job
 def roe(port=3000, **changes):
-    target = {"id": T, "kind": "http", "base_url": f"http://localhost:{port}", "environment": "local", **changes}
+    target = {"id": T, "kind": "http", "base_url": f"http://localhost:{port}", "environment": "staging", **changes}
     return {"targets": [target], "exclusions": {"paths": ["/admin/billing/*"], "hosts": []}}
 
 
@@ -383,11 +383,21 @@ def test_the_scope_comes_from_the_signed_documents(listening):
 
 
 @pytest.mark.parametrize("changes", [
-    {"base_url": "https://localhost:{p}"}, {"environment": "staging"}, {"base_url": "http://app.example.com:{p}"}, {"base_url": "http://localhost:{p}/v1"},
+    {"base_url": "https://localhost:{p}"}, {"base_url": "http://app.example.com:{p}"}, {"base_url": "http://localhost:{p}/v1"},
     {"base_url": "http://u@localhost:{p}"}, {"kind": "database"}, {"kind": "mail"}, {"id": "tgt-else"}])
 def test_a_target_that_is_not_a_plain_local_one(listening, changes):
     with pytest.raises(ScopeViolation):
         made(listening, bounds=roe(listening, **{k: v.replace("{p}", str(listening)) for k, v in changes.items()}))
+
+
+@pytest.mark.parametrize("environment", ["staging", "tester_controlled"])
+def test_a_local_target_of_every_environment_the_schema_has(listening, environment):
+    """#312: the proxy wanted "local", which no ROE that passes G0b can say. The host is what makes a target local."""
+    try:
+        got = made(listening, bounds=roe(listening, environment=environment)).targets
+    except ScopeViolation as refusal:
+        got = refusal
+    assert got == (Target(T, "localhost", listening, "127.0.0.1"),)
 
 
 def test_an_excluded_host_is_not_opened(listening):

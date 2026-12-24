@@ -59,7 +59,7 @@ from .jobs import approved_testcase
 from .manifest import config_dir_of, config_path, note_anchor
 from .release_scope import who_released
 from .target_checks import (LEASE_SECONDS, SNAPSHOT_SERVICE, STOPS, Z3_EXECUTOR, _event_time, _is_signed, _refuse_id, _refuse_test_key,
-                            _refuse_time, _refuse_unwritable, _roe_in_force, _signed, _since_g0b, _text, refuse_cut_back,
+                            _refuse_time, _refuse_unwritable, _roe_in_force, _signed, _since_g0b, _text, refuse_cut_back, stop_file,
                             telling_what_is_left)
 
 PROGRESS_DOMAIN = "vibecheck/job_progress/v1"
@@ -149,11 +149,6 @@ def contacts_text(root: Path, record: dict[str, Any]) -> str:
         return str(stop_contacts(root, record))
     except Exception as error:  # noqa: BLE001 -- whatever keeps the ROE from being read
         return f"the ROE cannot be read ({error})"
-
-
-def stop_file(writer: AuditWriter) -> Path:
-    """What `run abort` writes beside the log. The Scope Proxy looks for it before every request of a job."""
-    return writer.path.parent / "kill_switch.json"
 
 
 def _aborted(writer: AuditWriter, events: list[dict[str, Any]]) -> str | None:

@@ -4,8 +4,11 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any, Literal
 
 TwinMode = Literal["vulnerable", "fixed"]
@@ -25,10 +28,12 @@ _INVOICES: dict[str, dict[str, Any]] = {
 class InvoicesTwinServer:
     """Local runnable HTTP twin server supporting `vulnerable` (cross-tenant IDOR) and `fixed` (403 enforced) modes."""
 
-    def __init__(self, *, mode: TwinMode = "vulnerable", host: str = "127.0.0.1", port: int = 0) -> None:
+    def __init__(self, *, mode: TwinMode = "vulnerable", host: str = "127.0.0.1", port: int = 0,
+                 well_known: Path | None = None) -> None:
         if mode not in ("vulnerable", "fixed"):
             raise ValueError(f"unsupported mode: {mode!r}")
         self.mode: TwinMode = mode
+        self.well_known = well_known        # the folder that holds vibecheck-<engagement id>.txt (docs/08 §8.3)
         self._server = ThreadingHTTPServer((host, port), self._make_handler())
         self._thread: threading.Thread | None = None
 
@@ -58,7 +63,7 @@ class InvoicesTwinServer:
         self.stop()
 
     def _make_handler(self) -> type[BaseHTTPRequestHandler]:
-        mode = self.mode
+        mode, well_known = self.mode, self.well_known
 
         class _Handler(BaseHTTPRequestHandler):
             def log_message(self, format: str, *args: Any) -> None:
@@ -75,6 +80,15 @@ class InvoicesTwinServer:
             def do_GET(self) -> None:
                 if self.path == "/health":
                     self._send_json(200, {"status": "ok", "mode": mode})
+                    return
+                proof = re.fullmatch(r"/\.well-known/(vibecheck-eng-[a-z0-9-]+\.txt)", self.path)
+                if proof and well_known is not None and (well_known / proof[1]).is_file():
+                    body = (well_known / proof[1]).read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/plain")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
                     return
                 if self.path.startswith("/api/invoices/"):
                     inv_id = self.path.removeprefix("/api/invoices/").split("?", 1)[0]
@@ -98,7 +112,8 @@ if __name__ == "__main__":
     import sys
 
     selected: TwinMode = "fixed" if len(sys.argv) > 1 and sys.argv[1] == "fixed" else "vulnerable"
-    srv = InvoicesTwinServer(mode=selected, port=8088)
+    folder = os.environ.get("INVOICES_WELL_KNOWN_DIR")
+    srv = InvoicesTwinServer(mode=selected, port=8088, well_known=Path(folder) if folder else None)
     print(f"invoices-app ({selected}) listening on {srv.base_url}", flush=True)
     srv.start()
     try:

@@ -6,6 +6,14 @@
 
 
 
+## 執行期：本地目標的所有權驗證（2026-12-24，#312 第一部分）
+
+- **問題**：`run ownership-check` 沒有實作，一律拒絕；沒有所有權驗證，任何 B4 job 都不能執行。
+- **新增**：`runs/ownership.py` 以 `well_known_path` 驗證本地的 http 目標，請求經 per-job 代理；`keys/secret_store.py` 由 `VIBECHECK_Z3_SECRET_STORE` 指定的檔案讀取 token（docs/08 §2.3、§5.3）。`examples/invoices-app` 可以提供 token 檔。
+- **尚未支援**：`dns_txt`、`platform_project`、`db_comment` 與 https 目標還不能檢查。無法檢查時整批拒絕、不留紀錄，不記成驗證失敗，因為失敗會讓該目標的 job 永久略過；以 `--target` 選能檢查的目標。
+- **修正**：per-job 代理原本要求 ROE 目標的 `environment` 是 `local`，但 ROE schema 沒有這個值，所以符合 schema 的 ROE 開不了代理。現在只看主機是否為 `localhost`、`127.0.0.1`、`[::1]`；解析出的位址仍必須是 loopback。
+- **介面改變**：`OwnershipVerifier.verify` 多收 `OwnershipStep`（run、ROE、停止檔），並新增 `problem`；`CannotCheck` 表示無法檢查。
+
 ## 執行期：Scope Proxy 放行前檢查租約與停止檔（2026-12-24，#311）
 
 - **問題**：失去租約的舊 worker 仍能經代理送出請求；`run abort` 停不了執行中的 job；沒有收到回應的寫入可能被工具自動重送（BL-31）。

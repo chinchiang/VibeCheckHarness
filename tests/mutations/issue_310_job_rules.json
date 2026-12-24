@@ -534,13 +534,6 @@
    "k": "plain_local_one"
   },
   {
-   "name": "#310: any environment",
-   "file": "src/vibecheck/scope_proxy/job_proxy.py",
-   "old": "target.get(\"environment\") != \"local\" or ",
-   "new": "",
-   "k": "plain_local_one"
-  },
-  {
    "name": "#310: https is opened",
    "file": "src/vibecheck/scope_proxy/job_proxy.py",
    "old": "url.scheme != \"http\" or ",
@@ -665,6 +658,13 @@
    "old": "urllib.request.ProxyHandler({})",
    "new": "urllib.request.ProxyHandler()",
    "k": "proxy_of_the_environment"
+  },
+  {
+   "name": "#312: a ROE that the schema accepts opens no proxy",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "    if url.scheme != \"http\" or host",
+   "new": "    if target.get(\"environment\") != \"local\" or url.scheme != \"http\" or host",
+   "k": "every_environment"
   }
  ]
 }

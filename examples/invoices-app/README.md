@@ -14,3 +14,9 @@ Run locally:
 python3 examples/invoices-app/app.py vulnerable
 python3 examples/invoices-app/app.py fixed
 ```
+
+Ownership proof (`docs/08 §8.3`): with `INVOICES_WELL_KNOWN_DIR` set, the app serves the file `vibecheck-<engagement id>.txt` of
+that folder at `/.well-known/`. The file holds the ownership token of the engagement.
+```bash
+INVOICES_WELL_KNOWN_DIR=/path/to/folder python3 examples/invoices-app/app.py vulnerable
+```
