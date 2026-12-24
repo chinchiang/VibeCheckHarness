@@ -75,6 +75,10 @@ class SignedJobLedger:
             db.executescript(_SIG_SCHEMA)
 
     @property
+    def path(self) -> Path:
+        return self._path
+
+    @property
     def public_key(self) -> Ed25519PublicKey:
         return self._pub_key
 

@@ -424,7 +424,7 @@
   {
    "name": "#303: kill_switch.json does not stop a job",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    if (writer.path.parent / \"kill_switch.json\").exists():",
+   "old": "    if stop_file(writer).exists():",
    "new": "    if False:",
    "k": "aborted_run"
   },

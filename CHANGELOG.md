@@ -6,6 +6,14 @@
 
 
 
+## 執行期：Scope Proxy 放行前檢查租約與停止檔（2026-12-24，#311）
+
+- **問題**：失去租約的舊 worker 仍能經代理送出請求；`run abort` 停不了執行中的 job；沒有收到回應的寫入可能被工具自動重送（BL-31）。
+- **決定**（使用者，2026-12-24）：代理直接檢查 `run abort` 寫入的 `kill_switch.json`，`run abort` 的用法不變。
+- **新增**：`executor/dispatch.py` 的 `SendPermit`；代理在每個請求送出前詢問它，不確定就拒絕。寫入先在 `DispatchJournal` 記下意圖；結果不明時，該 job 之後的寫入一律拒絕。`JobProxies.kill`（docs/08 §11.7）。
+- **介面改變**：`JobProxies.open_job` 必須給 `permit`；`Executor.run` 多收一個 `permit`。
+- **行為改變**：執行中被停止的 job，執行器回報的結果不採用；目標仍會還原。
+
 ## 執行期：B4 的 per-job Scope Proxy（2026-12-24，#310）
 
 - **問題**：現有的本機代理只支援 B1 的唯讀爬行：沒有 per-job 權杖、丟掉請求 body、自動跟隨轉址，也沒有套用測試案例的白名單（BL-38）。

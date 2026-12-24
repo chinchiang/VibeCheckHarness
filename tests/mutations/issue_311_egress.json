@@ -1,0 +1,117 @@
+{
+ "tests": "tests/test_issue_311_egress.py",
+ "mutations": [
+  {
+   "name": "#311: no request is asked about",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "        self.permit(flow, asked)\n",
+   "new": "",
+   "k": "expired_lease or stopped_while"
+  },
+  {
+   "name": "#311: the permit is asked before the body has arrived",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "        flow.metadata[\"asked\"] = self.gate.check_head(r.method, r.scheme, r.host, r.port, r.path, _headers(r))\n",
+   "new": "        flow.metadata[\"asked\"] = self.gate.check_head(r.method, r.scheme, r.host, r.port, r.path, _headers(r))\n        self.permit(flow, flow.metadata[\"asked\"])\n        self.permit = lambda *_: None\n",
+   "k": "while_the_body_arrives"
+  },
+  {
+   "name": "#311: a read does not ask",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "            permit.check()\n            return\n",
+   "new": "            return\n",
+   "k": "expired_lease and read or stopped_while and read"
+  },
+  {
+   "name": "#311: a write is handled as a read",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "        if not self.gate.may_write(asked):",
+   "new": "        if True:",
+   "k": "intent_of_a_write or without_an_answer"
+  },
+  {
+   "name": "#311: a read is handled as a write",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        return any(safety.is_mutation(entry, self._graphql, self.scope.seed_manifest, self._proven) for entry in asked.entries)",
+   "new": "        return True",
+   "k": "live_lease and read or without_an_answer"
+  },
+  {
+   "name": "#311: the rule is not named",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "isinstance(error, (Refused, SendRefused)) else",
+   "new": "isinstance(error, Refused) else",
+   "k": "expired_lease"
+  },
+  {
+   "name": "#311: writes in flight are not known",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "permit.begin_write(operation, self.writes.values())",
+   "new": "permit.begin_write(operation, ())",
+   "k": "two_writes_at_once"
+  },
+  {
+   "name": "#311: an answer is not recorded",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "            self.gate.scope.permit.end_write(write, f\"http:{flow.response.status_code}\")\n",
+   "new": "            pass\n",
+   "k": "live_lease and write"
+  },
+  {
+   "name": "#311: a write that got no answer stays in flight",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "    def error(self, flow: http.HTTPFlow) -> None:\n        self.writes.pop(flow.client_conn.id, None)\n",
+   "new": "    def error(self, flow: http.HTTPFlow) -> None:\n        self.writes.setdefault(flow.id, self.writes.get(flow.client_conn.id, \"\"))\n",
+   "k": "without_an_answer or client_that_left"
+  },
+  {
+   "name": "#311: a killed run opens another proxy",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "            self._killed.add(run_id)\n",
+   "new": "            pass\n",
+   "k": "kill_ends"
+  },
+  {
+   "name": "#311: kill leaves the proxies running",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "            self._killed.add(run_id)\n        return self.close_all(run_id)\n",
+   "new": "            self._killed.add(run_id)\n        return {job: None for _, job in self._jobs}\n",
+   "k": "kill_ends"
+  },
+  {
+   "name": "#311: the lease of another job opens a proxy",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "        if (permit.lease.run_id, permit.lease.job_id) != (run_id, job_id):",
+   "new": "        if False:",
+   "k": "without_a_permit"
+  },
+  {
+   "name": "#311: a proxy is started without asking",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "        permit.check()\n",
+   "new": "",
+   "k": "without_a_permit"
+  },
+  {
+   "name": "#311: a wrong ledger path makes a new ledger",
+   "file": "src/vibecheck/executor/dispatch.py",
+   "old": "?mode=rw\"",
+   "new": "?mode=rwc\"",
+   "k": "ledger_that_is_gone"
+  },
+  {
+   "name": "#311: a ledger that does not answer is waited for",
+   "file": "src/vibecheck/executor/dispatch.py",
+   "old": "LEDGER_SECONDS = 2.0 ",
+   "new": "LEDGER_SECONDS = 20.0 ",
+   "k": "does_not_answer"
+  },
+  {
+   "name": "#311: a directory that is gone means not stopped",
+   "file": "src/vibecheck/executor/dispatch.py",
+   "old": "            raise SendRefused(\"stopped\", f\"{self._name}: whether the run was stopped is not known: {exc}\") from exc\n",
+   "new": "            return\n",
+   "k": "cannot_be_read"
+  }
+ ]
+}

@@ -86,7 +86,8 @@ def test_mitmproxy_has_its_own_environment_and_its_job_cannot_skip(lh):
     assert importing == ["mitm_process.py"]
     jobs = workflow("validate.yml")["jobs"]
     assert jobs["scope-proxy"]["env"]["VCH_REQUIRE_SCOPE_PROXY"] == "1"
-    assert any("pytest" in str(s.get("run")) and "tests/test_issue_310_job_proxy.py" in s["run"] for s in jobs["scope-proxy"]["steps"])
+    for tests in ("tests/test_issue_310_job_proxy.py", "tests/test_issue_311_egress.py"):
+        assert any("pytest" in str(s.get("run")) and tests in s["run"] for s in jobs["scope-proxy"]["steps"])
     for job in (jobs["scope-proxy"], jobs["mutations"], *workflow("mutations.yml")["jobs"].values()):
         steps = [str(s.get("run", "")) for s in job["steps"]]
         assert any("--require-hashes -r requirements-mitmproxy.txt" in c and "VIBECHECK_SCOPE_PROXY_PYTHON=" in c for c in steps)

@@ -27,7 +27,8 @@ from mitmproxy import http, options
 from mitmproxy.addons import core, next_layer, proxyserver
 from mitmproxy.master import Master
 
-from .job_rules import NOT_FORWARDED, Headers, JobGate, JobScope, Refused, RequestLog
+from ..executor.dispatch import SendRefused
+from .job_rules import NOT_FORWARDED, Asked, Headers, JobGate, JobScope, Refused, RequestLog
 
 BODY_LIMIT = "10m"
 _METHODS = frozenset({"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE", "CONNECT"})
@@ -43,7 +44,7 @@ def _fail_closed(hook: Callable[[Any, http.HTTPFlow], None]) -> Callable[[Any, h
         try:
             hook(self, flow)
         except Exception as error:
-            rule = error.rule if isinstance(error, Refused) else "check_failed"
+            rule = error.rule if isinstance(error, (Refused, SendRefused)) else "check_failed"
             flow.response = http.Response.make(403, json.dumps({"refused": rule}), {"Content-Type": "application/json", "Connection": "close"})
             flow.metadata["refused"] = True
             with contextlib.suppress(Exception):            # refused all the same when it cannot be logged
@@ -57,6 +58,7 @@ class Gate:
         self.log = log
         self.addresses = {(t.ip, t.port) for t in scope.targets}
         self.undecided: set[str] = set()                    # connections without a line in the log so far
+        self.writes: dict[str, str] = {}                    # connection -> its write that has no answer yet
 
     def log_refusal(self, flow: http.HTTPFlow, rule: str) -> None:
         method, path = flow.request.method, None
@@ -70,6 +72,7 @@ class Gate:
         self.undecided.add(client.id)
 
     def client_disconnected(self, client: Any) -> None:
+        self.writes.pop(client.id, None)
         if client.id in self.undecided:
             self.undecided.discard(client.id)
             self.log.write({"event": "refused", "id": client.id, "rule": "unreadable", "method": "other", "path": None})
@@ -104,6 +107,7 @@ class Gate:
         if body is None or r.trailers:
             raise Refused("unreadable")
         self.gate.check_body(asked, body)
+        self.permit(flow, asked)
         dropped = sorted({k.lower() for k in r.headers if k.lower() in NOT_FORWARDED})
         for name in dropped:
             r.headers.pop(name)
@@ -114,10 +118,24 @@ class Gate:
         r.data.host = asked.target.ip                       # the Host header stays as the client wrote it
         flow.metadata["sent"] = True
 
+    def permit(self, flow: http.HTTPFlow, asked: Asked) -> None:
+        """The last check before the request goes out. A write is in the journal then, and there it stays without an outcome
+        until its answer is here: one that never gets it lets no other write of the job follow (docs/03 section 5.8)."""
+        permit = self.gate.scope.permit
+        if not self.gate.may_write(asked):
+            permit.check()
+            return
+        operation = f"{self.gate.scope.run_id}/{self.gate.scope.job_id}/{flow.id}"
+        permit.begin_write(operation, self.writes.values())
+        self.writes[flow.client_conn.id] = operation
+
     @_fail_closed
     def response(self, flow: http.HTTPFlow) -> None:
         if flow.metadata.get("refused") or flow.response is None:
             return
+        write = self.writes.pop(flow.client_conn.id, None)
+        if write is not None:
+            self.gate.scope.permit.end_write(write, f"http:{flow.response.status_code}")
         self.gate.check_answer(flow.metadata["asked"].target, flow.response.status_code, flow.response.headers.get_all("Location"))
         for name in ("Alt-Svc", "Keep-Alive", "Proxy-Connection"):
             flow.response.headers.pop(name, None)
@@ -125,6 +143,7 @@ class Gate:
         self.log.write({"event": "answered", "id": flow.id, "status": flow.response.status_code})
 
     def error(self, flow: http.HTTPFlow) -> None:
+        self.writes.pop(flow.client_conn.id, None)
         if flow.metadata.get("sent"):
             self.log.write({"event": "no_answer", "id": flow.id})
         elif not flow.metadata.get("refused"):

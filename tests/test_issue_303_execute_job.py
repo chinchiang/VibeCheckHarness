@@ -109,8 +109,8 @@ class Target:
         self._step("reset")
         self.row = "seed"
 
-    def run(self, job, testcase, targets, deadline):
-        self.row, self.deadline, self.targets = "changed", deadline, [x["id"] for x in targets]
+    def run(self, job, testcase, targets, deadline, permit):
+        self.row, self.deadline, self.targets, self.permit = "changed", deadline, [x["id"] for x in targets], permit
         self._step("run")
         if self.in_run:
             self.in_run()

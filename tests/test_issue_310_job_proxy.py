@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from vibecheck.errors import SandboxInfraError, ScopeViolation
+from vibecheck.executor import SendPermit, SqliteJobLedger
 from vibecheck.scope_proxy import JobProxies, job_proxy
 
 PYTHON = os.environ.get(job_proxy.PYTHON_ENV)
@@ -42,6 +43,9 @@ class _Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         self.server.requests.append((self.requestline, {k.lower(): v for k, v in self.headers.items()}, body))
         path = self.path.partition("?")[0]
+        if self.server.arrived(self):        # a test looks at the moment a request is here; True: it gets no answer
+            self.close_connection = True
+            return
         if path == "/slow":
             time.sleep(3)
         if path == "/gone":
@@ -66,7 +70,7 @@ class Receiver(ThreadingHTTPServer):
 
     def __init__(self):
         super().__init__(("127.0.0.1", 0), _Handler)
-        self.requests, self.connections, self.locations = [], 0, []
+        self.requests, self.connections, self.locations, self.arrived = [], 0, [], lambda handler: False
         self.port = self.server_address[1]
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
@@ -90,14 +94,22 @@ class Lab:
         self.target, self.outside = Receiver(), Receiver()
         self.host = f"localhost:{self.target.port}"
         self.log_dir = tmp_path / "log"
+        self.ledger, self.leases = SqliteJobLedger(tmp_path / "ledger.sqlite", lease_seconds=600), {}
+        self.stop_file = tmp_path / "run" / "kill_switch.json"
+        self.stop_file.parent.mkdir()
         self.proxies = JobProxies(self.log_dir, resolver=lambda host, port: ["127.0.0.1"])
         self.end = self.open("job-1")
 
-    def open(self, job, entries=ENTRIES, max_requests=100, expires_at=LATER, proxies=None):
+    def permit(self, job):
+        if job not in self.leases:
+            self.leases[job] = self.ledger.claim("run-1", job, "z3-executor", None)
+        return SendPermit(str(self.ledger._path), self.leases[job], str(self.stop_file))
+
+    def open(self, job, entries=ENTRIES, max_requests=100, expires_at=LATER, proxies=None, permit=None):
         roe = {"targets": [{"id": T, "kind": "http", "base_url": f"http://{self.host}", "environment": "local"}],
                "exclusions": {"paths": ["/admin/billing/*"], "hosts": []}}
         return (proxies or self.proxies).open_job("run-1", job, {"request_allowlist": entries, "rate_limit": {"max_requests": max_requests}}, roe,
-                                                  expires_at=expires_at, seed_manifest=MANIFEST)
+                                                  expires_at=expires_at, seed_manifest=MANIFEST, permit=permit or self.permit(job))
 
     def raw(self, line, *headers, body=b"", host=None, end=None, token=None, more=b""):
         """The status of the answer to exactly these bytes; "closed" without one."""

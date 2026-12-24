@@ -23,6 +23,7 @@ from vchlib import safety as reference
 
 from vibecheck import safety
 from vibecheck.errors import ConfigInvalid, SandboxInfraError, ScopeViolation
+from vibecheck.executor import JobLease, SendPermit
 from vibecheck.scope_proxy import B1CrawlRule, JobProxies, ScopeProxy, ScopeProxyHttpServer
 from vibecheck.scope_proxy.job_proxy import Endpoint, pin, scope_of
 from vibecheck.scope_proxy.job_rules import JobGate, JobScope, Refused, RequestLog, Target, stays_inside
@@ -58,13 +59,15 @@ ALLOWLIST = [
     entry("GET", "/admin/billing/{x}"), entry("GET", "/Admin/billing/{x}"), entry("GET", "/unproven/{id}"), entry("GET", "/api/orders/{id}", OTHER),
 ]
 
+PERMIT = SendPermit("/z3/ledger.sqlite", JobLease("run-1", "job-1", "z3-executor", 1, "2026-12-24T12:00:00Z"), "/run/kill_switch.json")
+
 
 def scope(**changes):
     given = dict(run_id="run-1", job_id="job-1", token_sha256=hashlib.sha256(b"secret").hexdigest(),
                  targets=(Target(T, "localhost", 3000, "127.0.0.1"),), allowlist=tuple(ALLOWLIST),
                  resolve={"{seed:mine}": "ord-1", "{seed:theirs}": "ord-2"}, excluded_paths=("/admin/billing/*",),
                  graphql_paths={T: ["/declared"]}, seed_manifest=MANIFEST, proven_reads=(), max_requests=100,
-                 expires_at=(NOW + timedelta(minutes=5)).isoformat())
+                 expires_at=(NOW + timedelta(minutes=5)).isoformat(), permit=PERMIT)
     return JobScope(**{**given, **changes})
 
 
@@ -368,7 +371,7 @@ def listening():
 
 
 def made(port, *, bounds=None, resolver=lambda host, port: ["127.0.0.1"], testcase=TESTCASE):
-    return scope_of("run-1", "job-1", testcase, bounds or roe(port), MANIFEST, {("GET", "/x")}, "2026-12-24T12:00:00+00:00", "sha", resolver)
+    return scope_of("run-1", "job-1", testcase, bounds or roe(port), MANIFEST, {("GET", "/x")}, "2026-12-24T12:00:00+00:00", "sha", PERMIT, resolver)
 
 
 def test_the_scope_comes_from_the_signed_documents(listening):
@@ -429,14 +432,14 @@ def test_a_name_without_an_address_and_a_target_that_is_down():
 def test_without_its_own_python_no_job_is_opened(tmp_path, monkeypatch, listening):
     monkeypatch.delenv("VIBECHECK_SCOPE_PROXY_PYTHON", raising=False)
     with pytest.raises(ConfigInvalid, match="VIBECHECK_SCOPE_PROXY_PYTHON"):
-        JobProxies(tmp_path / "log").open_job("run-1", "job-1", TESTCASE, roe(listening), expires_at="2099-01-01T00:00:00+00:00")
+        JobProxies(tmp_path / "log").open_job("run-1", "job-1", TESTCASE, roe(listening), expires_at="2099-01-01T00:00:00+00:00", permit=PERMIT)
     assert not (tmp_path / "log").exists()
 
 
 def test_an_id_that_leaves_the_log_directory(tmp_path, listening):
     for run_id, job_id in (("../x", "job-1"), ("run-1", "a/b"), ("", "job-1"), ("run-1", "..")):
         with pytest.raises(Exception) as error:
-            JobProxies(tmp_path, python="python").open_job(run_id, job_id, TESTCASE, roe(listening), expires_at="2099-01-01T00:00:00+00:00")
+            JobProxies(tmp_path, python="python").open_job(run_id, job_id, TESTCASE, roe(listening), expires_at="2099-01-01T00:00:00+00:00", permit=PERMIT)
         assert "cannot name a file" in str(error.value)
 
 
