@@ -640,9 +640,11 @@ class AnchorCountersigner(Protocol):
     - **G5**（`gates.writer.g5_job_problems`，`E-G5-JOB`）：`open_gate` 與 `decide_gate` 開 G5 前，要求 `job_id` 是 run 紀錄中 `AWAITING_G5` 的 S2 job，而且沒有被另一個 G5 決定過；同一個 G5 重做（#269）不在此限。G5 紀錄的決定項目是 job 的測試案例（`item_sha256` 取 `artifact_hashes`），artifact 是 `content_hash({job_id, testcase_sha256})`，同驗證器。決定後（`note_g5_decision`）：`APPROVED` → job 的 `g5_record_id` 是這個 G5，仍為 `AWAITING_G5` 等 B4；`REJECTED` → `SKIPPED`、`skip_reason: g5_rejected`；`NEEDS_INFO` 不改。
     - **threat 的 `review`**（#298，2026-12-23）：G3 紀錄錨定之後，`decide_gate` 改寫每個決定到的 threat 檔的 `review`：accept 寫 `ACCEPTED`，reject／over_cap 寫 `REJECTED`，其他寫 `NEEDS_INFO`；`gate_record_id` 寫該 G3（有 `carried_from` 時寫來源紀錄），檔案格式（JSON／YAML）不變（`E-TRACE-THREAT-REVIEW`）。`review` 不在核准雜湊內，所以 G3 的 `item_sha256` 與 artifact 不受影響。被拒絕的 G3 不改動任何 threat 檔。同一 threat 被兩次 G3 決定時，檔案只記錄較晚的那次。
     - **目標的所有權驗證與還原演練**（`runs.target_checks`，#302；CLI `run ownership-check --batch-id … [--target …]`、`run restore-drill --drill-id …`，兩者都要 `--root --run --audit-log --z3-key --anchor-state --out`，演練另要 `--job-ledger`）：B4 執行 job 之前需要的兩種紀錄。
-      - 碰目標的部分是兩個介面：`OwnershipVerifier`（逐目標驗證，方法一律取自 ROE）與 `DrillDriver`（快照、修改一筆種子資料、還原、checksum）。**目前沒有真正的實作**（#312、#317）。沒有實作時兩個指令以結束碼 3 拒絕，什麼都不寫。
+      - 碰目標的部分是兩個介面：`OwnershipVerifier`（逐目標驗證，方法一律取自 ROE）與 `DrillDriver`（快照、修改一筆種子資料、還原、checksum）。`DrillDriver` **還沒有真正的實作**（#317），`run restore-drill` 以結束碼 3 拒絕，什麼都不寫。
+      - **`OwnershipVerifier` 的實作**（`runs.ownership`，#312）：目前只有 `well_known_path`，而且只限本地的 http 目標；其他三種方法還不能檢查。讀取 `/.well-known/vibecheck-<engagement id>.txt`，去掉頭尾空白後必須與 token 完全相同；狀態碼不是 200、任何轉址、超過 4 KiB、10 秒內沒有完整回應，都是失敗。每個目標用一個自己的 per-job 代理（§11.7），白名單只有這一個請求；這不是 job，所以租約放在用完即刪的暫存帳本。token 至少 32 個字元，由 `token_ref` 到 `VIBECHECK_Z3_SECRET_STORE` 查得；結果、紀錄與錯誤訊息都不含 token 與目標回應的內容。缺少該變數或 `VIBECHECK_SCOPE_PROXY_PYTHON`，或機密檔不能用時，以結束碼 3 拒絕。
+      - **無法檢查不等於驗證失敗**（#312）：失敗會讓該目標的 job 永久略過（`ownership_failed`），所以原因不在目標時（方法尚未實作、不是本地 http 目標、路徑被 ROE 排除、token 找不到或太弱、代理無法啟動或自行結束、run 已停止），驗證器丟 `CannotCheck`，整批以結束碼 3 拒絕，不留結果、事件與 `--out`。不碰目標就能知道的原因，會在詢問任何目標之前全部列出；可以用 `--target` 只選能檢查的目標。目標沒有回應、逾時或答錯仍是驗證失敗。代理的紀錄只採計自己那個請求的行，因為本機的任何程式都連得到代理的連接埠。
       - 碰目標之前先檢查，任一項不符就以結束碼 3 拒絕：run 為 `RUNNING` 或 `WAITING_GATE`；ROE 是最後一次 G0b 驗過的那一份，`run_resume` 之後要有新的 `VERIFIED` G0b；時間在 ROE 有效期間與時間窗內、不早於稽核紀錄最後一行；沒有別的錨點請求在送簽中；稽核紀錄最後的錨點是 Z3 為這個 run 最後簽的那一個（以 `signed_time` 查詢；被截短的紀錄仍驗得過，但少掉的行可能說明目標已被改動，PR #320）。演練在這些檢查之後才詢問驅動程式。還原演練另外要求 ROE 有 `db_access`，且該資料庫目標在最後一次 `VERIFIED` 的 G0b 之後，最近一次所有權驗證為 `ok`（新的 ROE 可以把同一個目標 ID 換到別的端點，所以先前的驗證不算數）。
-      - `ownership_check` 事件與錨點一次寫入，再附加到 `ownership_results`；G0b 驗過 ROE 之後的第一批是 `B0`，其餘是 `B4`。單一目標驗證失敗、驗證器丟例外或回傳不合格式的內容時，該目標記 `ok: false`，其他目標照做；CNAME 鏈指向 ROE 沒有宣告的共享平台時，不論驗證器結果都記 `ok: false`（§11.9）。
+      - `ownership_check` 事件與錨點一次寫入，再附加到 `ownership_results`；G0b 驗過 ROE 之後的第一批是 `B0`，其餘是 `B4`。單一目標驗證失敗、驗證器丟 `CannotCheck` 以外的例外或回傳不合格式的內容時，該目標記 `ok: false`，其他目標照做；CNAME 鏈指向 ROE 沒有宣告的共享平台時，不論驗證器結果都記 `ok: false`（§11.9）。
       - 還原演練寫入 `restore_drill` 事件與錨點，再設定 `restore_drill_ref`（一律是稽核紀錄中最後一次演練，重做較舊的演練不會改回去）；失敗的演練同樣記錄，`ok` 為 false。快照沒有傳回參照（非空白字串）時不修改資料。嘗試修改之後任何一步失敗，都會再還原一次，並在結果的 `detail` 與 `restored` 寫明資料是否已還原：只有沒有嘗試修改，或看過 checksum 因修改而改變、之後又回到原值，`restored` 才是 true。演練從快照前到確定還原為止持有該資料庫的排他租約（見下方「還原範圍的排他權」）。
       - 結果由 Z3 金鑰簽署（網域 `vibecheck/ownership_result/v1`、`vibecheck/restore_drill/v1`），`signed_result_ref`／`restore_drill_ref` 是整份簽署結果的 hash。碰目標之前先建立 `--out`，內容是「已開始」的記錄；建立不了就拒絕，不碰目標。結果寫入 `--out` 取代那份記錄，再寫稽核紀錄與 run 紀錄。
         - 結果寫入之後才中斷：以同一個 `--out` 重做，沿用已簽的結果，不再碰目標。
@@ -921,7 +923,7 @@ class ToolAdapter(ABC):
 | `VIBECHECK_LLM_SECRET_<PROVIDER>` | 只有 Gateway | 各供應商的 API 金鑰，例如 `_ANTHROPIC`、`_OPENAI`、`_NVIDIA`、`_Z4`。Gateway 讀取後，以明確參數傳給 LiteLLM；參數名稱以釘選版本的文件為準 |
 | `VIBECHECK_Z3_CLIENT_CERT`、`VIBECHECK_Z3_CLIENT_KEY` | Z1 | 連 Z3 的 mTLS 憑證 |
 | `VIBECHECK_Z3_SERVER_CERT`、`VIBECHECK_Z3_SERVER_KEY`、`VIBECHECK_Z3_SERVICE_KEY` | Z3 | mTLS 憑證，以及 `z3_executor` 簽署所有權結果用的私鑰（路徑） |
-| `VIBECHECK_Z3_SECRET_STORE` | Z3 | 測試帳號與 DB 憑證的 secret store 參照。這些憑證**永遠不離開 Z3** |
+| `VIBECHECK_Z3_SECRET_STORE` | Z3 | 所有權 token、測試帳號與 DB 憑證的 secret store。目前是本機 JSON 檔的路徑（`keys.secret_store`，#312）：ROE 中的參照（`vault://…`）對應到值；嚴格 JSON，必須是一般檔案，在 POSIX 上只能由執行者本人擁有與讀取（`chmod 600`），否則拒絕。Windows 沒有這種權限位元，要靠資料夾權限保護。檔案沒有加密。這些憑證**永遠不離開 Z3** |
 | `VIBECHECK_SCOPE_PROXY_PYTHON` | Z3（只有 `scope_proxy`） | 裝有 `requirements-mitmproxy.txt` 的獨立虛擬環境的 Python；沒有設定就拒絕開 job，不退回其他代理（§11.7） |
 | `VIBECHECK_Z3_CA_KEY_REF` | Z3（只有 `scope_proxy`） | Scope Proxy 本地 CA 私鑰在 Z3 secret store 中的參照（§11.7）；私鑰不離開 Z3 |
 | `VIBECHECK_Z3_SESSION_KEK_REF` | Z3（只有 Session Provider） | 加密 storageState 的金鑰參照（§11.8） |
@@ -1242,7 +1244,7 @@ $VIBECHECK_AUDIT_ROOT/<engagement_id>/
 - 所有權驗證：
   - `invoices-app` 以 DNS TXT 驗證（`tgt-staging-api`），由測試環境內的權威 DNS 提供；
   - `notes-rls-app` 以 well-known path 驗證（`tgt-staging-app`）。
-  - MVP-1 的本地目標（`http://localhost`）也以 well-known path 驗證，token 由範例應用自己提供。
+  - MVP-1 的本地目標（`http://localhost`）也以 well-known path 驗證，token 由範例應用自己提供（`examples/invoices-app` 的 `INVOICES_WELL_KNOWN_DIR`，#312）。
 
 ### 8.4 CI 線
 

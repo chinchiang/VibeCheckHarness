@@ -119,12 +119,12 @@ def test_docs06_states_the_power_of_the_self_test_with_the_right_numbers():
 def test_docs06_lists_the_three_outward_limitations():
     s = text("docs/06-security-legal-limitations.md")
     rows = {int(m.group(1)): m.group(0) for m in re.finditer(r"^\| (\d+) \| [^\n]*", s.split("## 3. 做不到／不承諾的事", 1)[1], re.M)}
-    assert max(rows) == 51
+    assert max(rows) == 52
     assert "**報告不是滲透測試報告，也不是合規證明**" in rows[49] and "PCI DSS" in rows[49]
     assert "**不偵測蓄意植入的後門與惡意開發者**" in rows[50] and "校準語料沒有對抗樣本" in rows[50]
     assert "**無法驗證 staging 等同正式環境**" in rows[51]
     cats = {ln[2]: ln for ln in s.splitlines() if re.match(r"^\| [A-D]\. ", ln)}
-    assert "#49" in cats["C"] and "#50" in cats["D"] and "#51" in cats["B"]
+    assert "#49" in cats["C"] and "#50" in cats["D"] and "#51" in cats["B"] and "#52" in cats["B"]
 
 
 # ================================================================ C7: what the Binding table does not cover

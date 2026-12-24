@@ -44,7 +44,10 @@ class Verifier:
     def __init__(self, **answers):
         self.answers, self.asked = {k.replace("_", "-"): v for k, v in answers.items()}, []
 
-    def verify(self, target):
+    def problem(self, target, step):
+        return None
+
+    def verify(self, target, step):
         self.asked.append(target["id"])
         answer = self.answers.get(target["id"], checks.OwnershipObservation(True))
         if isinstance(answer, Exception):
@@ -402,10 +405,10 @@ def test_a_line_logged_while_a_step_runs_does_not_keep_it_out_of_the_log(tmp_pat
     run, meanwhile = verified(tmp_path), t(MON, "21:10:30")
 
     class Slow(Verifier):
-        def verify(self, target):
+        def verify(self, target, step):
             if not self.asked:
                 log_line(run, meanwhile)
-            return super().verify(target)
+            return super().verify(target, step)
 
     rows = done(own(run, Slow()))
     assert events(run, "ownership_check")[0]["ts"] == meanwhile and {r["checked_at"] for r in rows} == {OWN_AT}
@@ -558,12 +561,13 @@ def command(run, action, step_id, *more):
     return code
 
 
-@pytest.mark.parametrize("action", ["ownership-check", "restore-drill"])
-def test_the_commands_refuse_without_a_real_implementation(tmp_path, capsys, action):
+@pytest.mark.parametrize("action, says", [("ownership-check", "VIBECHECK_Z3_SECRET_STORE"), ("restore-drill", "issue #317")])
+def test_the_commands_refuse_without_a_real_implementation(tmp_path, monkeypatch, capsys, action, says):
+    monkeypatch.delenv("VIBECHECK_Z3_SECRET_STORE", raising=False)
     run = verified(tmp_path)
     before = state(run)
     assert command(run, action, "x-1", "--at", OWN_AT) == 3
-    assert "issue #304" in capsys.readouterr().err and state(run) == before
+    assert says in capsys.readouterr().err and state(run) == before
 
 
 def test_the_commands_record_the_checks(tmp_path, monkeypatch, capsys):

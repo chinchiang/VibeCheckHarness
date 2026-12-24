@@ -39,6 +39,10 @@ _PROGRAM = "import sys; sys.path.append(sys.argv[1]); from vibecheck.scope_proxy
 Resolver = Callable[[str, int], list[str]]
 
 
+class ProxyNotStarted(SandboxInfraError):
+    """It says nothing about the target."""
+
+
 def _addresses(host: str, port: int) -> list[str]:
     return list(dict.fromkeys(str(a[4][0]) for a in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)))
 
@@ -71,18 +75,23 @@ def _first_that_answers(host: str, port: int, addresses: list[str]) -> str:
     raise SandboxInfraError(f"nothing answers at {host}:{port}")
 
 
-def _target(target_id: str, roe: Mapping[str, Any], resolver: Resolver) -> Target:
+def local_address(target_id: str, roe: Mapping[str, Any]) -> tuple[str, int]:
+    """The host and the port of a target the proxy supports, or ScopeViolation. Nothing is looked up or connected to."""
     target = next((t for t in roe.get("targets") or [] if t.get("id") == target_id), None)
     if target is None or target.get("kind") != "http":
         raise ScopeViolation(f"{target_id} is not an http target of the ROE")
     url, host = urlsplit(target.get("base_url") or ""), safety.target_host(target)
-    if target.get("environment") != "local" or url.scheme != "http" or host not in safety.LOCAL_TEST_HOSTS:
+    if url.scheme != "http" or host not in safety.LOCAL_TEST_HOSTS:
         raise ScopeViolation(f"{target_id}: only a local target over http is supported (MVP-1)")
     if url.path not in ("", "/") or url.query or url.fragment or "@" in url.netloc:
         raise ScopeViolation(f"{target_id}: base_url must be a host and a port")
     if safety.host_excluded(host, (roe.get("exclusions") or {}).get("hosts")):
         raise ScopeViolation(f"{target_id}: the host is in ROE exclusions.hosts")
-    port = url.port or 80
+    return host, url.port or 80
+
+
+def _target(target_id: str, roe: Mapping[str, Any], resolver: Resolver) -> Target:
+    host, port = local_address(target_id, roe)
     return Target(target_id, host, port, _first_that_answers(host, port, pin(host, port, local=True, resolver=resolver)))
 
 
@@ -195,8 +204,12 @@ class JobProxies:
         messages = tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace")
         # nothing of our environment: it may hold credentials, and a proxy setting would send requests elsewhere
         environment = {k: os.environ[k] for k in ("SYSTEMROOT", "LD_LIBRARY_PATH") if k in os.environ}
-        process = subprocess.Popen([self._python, "-I", "-c", _PROGRAM, str(Path(__file__).resolve().parents[2])], env=environment,
-                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=messages, text=True, cwd=self._log_dir)
+        try:
+            process = subprocess.Popen([self._python, "-I", "-c", _PROGRAM, str(Path(__file__).resolve().parents[2])], env=environment,
+                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=messages, text=True, cwd=self._log_dir)
+        except OSError as exc:
+            messages.close()
+            raise ProxyNotStarted(f"the Scope Proxy did not start: {exc}") from exc
         running = _Running(process, log, messages)
         try:
             assert process.stdin is not None and process.stdout is not None
@@ -211,7 +224,7 @@ class JobProxies:
             told = messages.read()[-500:]
             messages.close()
             if isinstance(exc, (OSError, ValueError, KeyError)):
-                raise SandboxInfraError(f"the Scope Proxy did not start: {told}") from exc
+                raise ProxyNotStarted(f"the Scope Proxy did not start: {told}") from exc
             raise
 
     def close_job(self, run_id: str, job_id: str) -> JobTraffic:

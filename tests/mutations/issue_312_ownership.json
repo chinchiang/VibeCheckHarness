@@ -1,0 +1,159 @@
+{
+ "tests": "tests/test_issue_312_ownership.py",
+ "mutations": [
+  {
+   "name": "#312: any status will do",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "        elif status != 200:",
+   "new": "        elif False:",
+   "k": "anything_else"
+  },
+  {
+   "name": "#312: a long answer is cut and compared",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "len(body) > MAX_TOKEN_FILE or not",
+   "new": "not",
+   "k": "anything_else"
+  },
+  {
+   "name": "#312: a page that holds the token is enough",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "not hmac.compare_digest(body.strip(), token.encode())",
+   "new": "token.encode() not in body",
+   "k": "anything_else"
+  },
+  {
+   "name": "#312: nothing is compared",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "len(body) > MAX_TOKEN_FILE or not hmac.compare_digest(body.strip(), token.encode())",
+   "new": "not body",
+   "k": "anything_else"
+  },
+  {
+   "name": "#312: what the target said is told",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "problem = \"the answer is not the token of this engagement\"",
+   "new": "problem = f\"the answer is not the token: {body!r}\"",
+   "k": "anything_else"
+  },
+  {
+   "name": "#312: the target gets no time limit",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "timeout=ANSWER_SECONDS)",
+   "new": "timeout=30)",
+   "k": "takes_its_time"
+  },
+  {
+   "name": "#312: another stop file than run abort's",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "return writer.path.parent / \"kill_switch.json\"",
+   "new": "return writer.path.parent / \"kill_switch\"",
+   "k": "run_abort_writes"
+  },
+  {
+   "name": "#312: the Python of the proxy is not needed",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": " if store and python else None",
+   "new": " if store else None",
+   "k": "without_its_settings"
+  },
+  {
+   "name": "#312: a method that is not there is looked for",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "if method != \"well_known_path\":",
+   "new": "if False:",
+   "k": "not_there_yet"
+  },
+  {
+   "name": "#312: a weak token is used",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "        if not _TOKEN.fullmatch(token):",
+   "new": "        if False:",
+   "k": "does_not_give"
+  },
+  {
+   "name": "#312: a refused redirect is a 403 of the target",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "        if refused:\n",
+   "new": "        if False:\n",
+   "k": "anything_else"
+  },
+  {
+   "name": "#312: the exclusions are not looked at first",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "if any(safety.path_may_match(path, pattern)",
+   "new": "if False and any(safety.path_may_match(path, pattern)",
+   "k": "does_not_reach"
+  },
+  {
+   "name": "#312: a target of another host is found out late",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "            local_address(target[\"id\"], step.roe)\n",
+   "new": "",
+   "k": "does_not_reach"
+  },
+  {
+   "name": "#312: a stop while the target answers is its failure",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "            if stopped is not None:\n",
+   "new": "            if False:\n",
+   "k": "while_its_target_answers"
+  },
+  {
+   "name": "#312: a proxy that dies is the target's failure",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "if traffic.stopped_early and not isinstance(answer, TimeoutError):",
+   "new": "if False:",
+   "k": "dies_says_nothing"
+  },
+  {
+   "name": "#312: a slow target is the proxy's failure",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "            raise                                               # the target cannot",
+   "new": "            raise CannotCheck(str(error))                       # the target cannot",
+   "k": "not_there_is"
+  },
+  {
+   "name": "#312: a proxy that does not start is the target's failure",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": " and not isinstance(error, ProxyNotStarted)",
+   "new": "",
+   "k": "does_not_start"
+  },
+  {
+   "name": "#312: a refusal of any connection counts",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "if who == ours), None)",
+   "new": "if True), None)",
+   "k": "not_ours"
+  },
+  {
+   "name": "#312: what cannot be checked is a failed check",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    except CannotCheck as error:\n        raise CannotCheck(f\"{target['id']}: {error}; nothing is recorded\") from error\n",
+   "new": "",
+   "k": "refuses_the_step"
+  },
+  {
+   "name": "#312: the targets are asked before all are looked at",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "        if problems:\n",
+   "new": "        if False:\n",
+   "k": "refuse_the_step"
+  },
+  {
+   "name": "#312: the note of a refused step stays",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "may go\n            out.unlink()\n",
+   "new": "may go\n",
+   "k": "refuse_the_step"
+  },
+  {
+   "name": "#312: a Python that is not there is an error of its own",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "raise ProxyNotStarted(f\"the Scope Proxy did not start: {exc}\")",
+   "new": "raise SandboxInfraError(f\"the Scope Proxy did not start: {exc}\")",
+   "k": "does_not_start"
+  }
+ ]
+}

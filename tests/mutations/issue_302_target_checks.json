@@ -60,7 +60,7 @@
   {
    "name": "#302: a shared platform in the chain is ignored",
    "file": "src/vibecheck/runs/target_checks.py",
-   "old": "        problem = cname_platform_problem(roe, target, seen.cname_chain) if seen.ok else None\n",
+   "old": "        problem = cname_platform_problem(step.roe, target, seen.cname_chain) if seen.ok else None\n",
    "new": "        problem = None\n",
    "k": "undeclared_shared_platform"
   },

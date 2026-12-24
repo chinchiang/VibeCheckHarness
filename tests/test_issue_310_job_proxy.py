@@ -106,7 +106,7 @@ class Lab:
         return SendPermit(str(self.ledger._path), self.leases[job], str(self.stop_file))
 
     def open(self, job, entries=ENTRIES, max_requests=100, expires_at=LATER, proxies=None, permit=None):
-        roe = {"targets": [{"id": T, "kind": "http", "base_url": f"http://{self.host}", "environment": "local"}],
+        roe = {"targets": [{"id": T, "kind": "http", "base_url": f"http://{self.host}", "environment": "staging"}],
                "exclusions": {"paths": ["/admin/billing/*"], "hosts": []}}
         return (proxies or self.proxies).open_job("run-1", job, {"request_allowlist": entries, "rate_limit": {"max_requests": max_requests}}, roe,
                                                   expires_at=expires_at, seed_manifest=MANIFEST, permit=permit or self.permit(job))
