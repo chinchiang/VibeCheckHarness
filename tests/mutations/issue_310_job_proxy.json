@@ -4,8 +4,8 @@
   {
    "name": "#310: a hook that fails lets the request go",
    "file": "src/vibecheck/scope_proxy/mitm_process.py",
-   "old": "            rule = error.rule if isinstance(error, Refused) else \"check_failed\"\n",
-   "new": "            if not isinstance(error, Refused):\n                return\n            rule = error.rule\n",
+   "old": "            rule = error.rule if isinstance(error, (Refused, SendRefused)) else \"check_failed\"\n",
+   "new": "            if not isinstance(error, (Refused, SendRefused)):\n                return\n            rule = error.rule\n",
    "k": "check_that_breaks"
   },
   {

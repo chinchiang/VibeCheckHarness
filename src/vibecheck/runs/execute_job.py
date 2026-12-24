@@ -44,7 +44,7 @@ from .. import policy, timeutil
 from ..audit import AnchorCountersigner, AuditConflict, AuditWriter, PendingEvent
 from ..audit.trust import VerifiedLog, verified_log
 from ..errors import BuildMismatch, PolicyDenied
-from ..executor import ScopeLease, SignedJobLedger, SignedRestoreScopes, StaleLease
+from ..executor import ScopeLease, SendPermit, SignedJobLedger, SignedRestoreScopes, StaleLease
 from ..executor.restore_scope import ScopedDriver, not_alone, renewed, resource_of
 from ..keys import jsonstrict, yamlstrict
 from ..keys.canonical import approval_hash, content_hash, result_pin_hash, signing_payload
@@ -96,8 +96,10 @@ class Executor(Protocol):
     def observe_build_id(self, target: dict[str, Any]) -> str | None:
         """The build a target serves, read as the ROE says (target["build_identity"]); called unless its method is none."""
 
-    def run(self, job: dict[str, Any], testcase: dict[str, Any], targets: list[dict[str, Any]], deadline: str) -> JobObservation:
-        """Run the job; it sends nothing after `deadline` (the end of the testing window or of the ROE)."""
+    def run(self, job: dict[str, Any], testcase: dict[str, Any], targets: list[dict[str, Any]], deadline: str,
+            permit: SendPermit) -> JobObservation:
+        """Run the job; it sends nothing after `deadline` (the end of the testing window or of the ROE), and nothing `permit`
+        does not let out: the Scope Proxy is opened with it (JobProxies.open_job)."""
 
 
 class TargetState(ScopedDriver, Protocol):
@@ -149,12 +151,17 @@ def contacts_text(root: Path, record: dict[str, Any]) -> str:
         return f"the ROE cannot be read ({error})"
 
 
+def stop_file(writer: AuditWriter) -> Path:
+    """What `run abort` writes beside the log. The Scope Proxy looks for it before every request of a job."""
+    return writer.path.parent / "kill_switch.json"
+
+
 def _aborted(writer: AuditWriter, events: list[dict[str, Any]]) -> str | None:
     """How the run was stopped, or None. `run abort` writes kill_switch.json beside the log and its line in the log; the
     run record a job works on does not have it. `events`: the verified log (_believed)."""
     if any(e.get("event_type") == "kill_switch" for e in events):
         return "the log has a kill_switch line"
-    if (writer.path.parent / "kill_switch.json").exists():
+    if stop_file(writer).exists():
         return "kill_switch.json is set"
     status = _logged_status(events)
     return None if status == "RUNNING" else f"the log says {status}"
@@ -846,7 +853,8 @@ def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, exec
                         **({"skipped": [*ready.skip, at]} if ready.skip is not None else {}))
                 if ready.skip is None:
                     try:
-                        _run(it, ready, executor, state, lambda: _read_log(root, writer, record, allow_test_keys))
+                        permit = SendPermit(str(ledger.path.absolute()), lease, str(stop_file(writer).absolute()))
+                        _run(it, ready, executor, state, lambda: _read_log(root, writer, record, allow_test_keys), permit)
                     except StaleLease:
                         raise
                     except Exception:               # a step that could not be saved or logged: the target is put back first
@@ -890,7 +898,8 @@ def left_by(writer: AuditWriter, record: dict[str, Any], job_id: str, out: Path,
     return it.left()
 
 
-def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState, read_log: Callable[[], VerifiedLog]) -> None:
+def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState, read_log: Callable[[], VerifiedLog],
+         permit: SendPermit) -> None:
     """The job itself: its build, its snapshot, the start in the log, the executor's answer."""
     try:
         build = _build_id(executor, ready.targets, it.record["repo_commit"])
@@ -922,7 +931,8 @@ def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState, read_l
     it.save(started_at=now)
     started = it.log_start(log.tail)                # Z3 answers before the executor is called
     try:
-        seen = executor.run(dict(it.job), ready.testcase, ready.targets, ready.deadline)
+        seen = executor.run(dict(it.job), ready.testcase, ready.targets, ready.deadline, permit)
+        permit.check()                              # the proxy refused the rest, and a refusal may look like the answer wanted
         result = testresult_of(seen, ready.testcase, run_id=it.record["run_id"], job_id=it.job["job_id"], executed_at=started,
                                build_id=build)
         step: dict[str, Any] = {"result": result, "ended_at": it.clock()}

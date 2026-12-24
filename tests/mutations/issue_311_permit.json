@@ -1,0 +1,61 @@
+{
+ "tests": "tests/test_issue_311_permit.py",
+ "mutations": [
+  {
+   "name": "#311: the stop file does not count for a read",
+   "file": "src/vibecheck/executor/dispatch.py",
+   "old": "            raise SendRefused(\"lease\", f\"{self._name}: token {self.lease.fencing_token} is not the live lease\")\n        self._not_stopped()\n",
+   "new": "            raise SendRefused(\"lease\", f\"{self._name}: token {self.lease.fencing_token} is not the live lease\")\n",
+   "k": "leaves_no_intent"
+  },
+  {
+   "name": "#311: the stop file does not count for a write",
+   "file": "src/vibecheck/executor/dispatch.py",
+   "old": "in_flight, self._not_stopped)",
+   "new": "in_flight)",
+   "k": "leaves_no_intent"
+  },
+  {
+   "name": "#311: a stopped write leaves its intent",
+   "file": "src/vibecheck/executor/dispatch.py",
+   "old": "    last_check()\n    _insert(db, lease, operation, \"intent\", None, None)\n    db.execute(\"COMMIT\")\n",
+   "new": "    _insert(db, lease, operation, \"intent\", None, None)\n    db.execute(\"COMMIT\")\n    last_check()\n",
+   "k": "leaves_no_intent"
+  },
+  {
+   "name": "#311: a write that was answered goes out again",
+   "file": "src/vibecheck/executor/dispatch.py",
+   "old": "        if done is not None:\n            raise SendRefused(",
+   "new": "        if False:\n            raise SendRefused(",
+   "k": "not_begun_twice"
+  },
+  {
+   "name": "#311: every write without an outcome counts as in flight",
+   "file": "src/vibecheck/executor/dispatch.py",
+   "old": " and op not in except_for)",
+   "new": " and not except_for)",
+   "k": "in_flight_may"
+  },
+  {
+   "name": "#311: the lease is not asked for",
+   "file": "src/vibecheck/executor/dispatch.py",
+   "old": "        if not held:\n",
+   "new": "        if False:\n",
+   "k": "under_its_live_lease"
+  },
+  {
+   "name": "#311: the executor gets another stop file",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "str(stop_file(writer).absolute()))",
+   "new": "str(stop_file(writer).absolute()) + \".x\")",
+   "k": "under_its_live_lease or stopped_during"
+  },
+  {
+   "name": "#311: a result under refused requests is kept",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        permit.check()                              # the proxy refused",
+   "new": "        # the proxy refused",
+   "k": "stopped_during"
+  }
+ ]
+}

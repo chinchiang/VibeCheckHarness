@@ -3,13 +3,15 @@
 
 Before an operation leaves the worker, its intent, operation ID and budget reservation are made durable; afterwards
 the response and cost are recorded. An intent without a recorded outcome is "outcome unknown". The journal is an
-append-only table in the job ledger's SQLite file.
+append-only table in the job ledger's SQLite file. SendPermit is the check the component that lets a request out makes
+before each one (#311).
 """
 
 from __future__ import annotations
 
+import os
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -110,35 +112,10 @@ class DispatchJournal:
     def dispatch(self, lease: JobLease, operation: Operation, send: Callable[[JobLease], Sent]) -> Sent:
         """`send` is handed the lease the intent was recorded under: the side effect carries its fencing token, so the
         component that lets the request out can refuse a superseded one (docs/08 section 2.3, SqliteJobLedger.check)."""
-        # Deciding whether to send and recording the intent are one immediate transaction, so two concurrent calls for
-        # the same operation cannot both find it unsent.
         with closing(self._connect()) as db:
-            db.execute("BEGIN IMMEDIATE")
-            current = _status(db, operation.operation_id)
-            recorded = _terms(db, operation.operation_id)
-            if recorded is not None and recorded != (lease.run_id, lease.job_id, int(operation.idempotent)):
-                # an ID reused by another run or job would be answered with that job's result, or blocked by its unknowns
-                db.execute("ROLLBACK")
-                raise OperationMismatch(f"{operation.operation_id}: already recorded for {recorded[0]}/{recorded[1]}"
-                                        f" (idempotent={bool(recorded[2])}); it is not this operation")
-            if current is not None and current.state == "completed":
-                db.execute("ROLLBACK")
-                assert current.response_ref is not None and current.cost_usd is not None
-                return Sent(current.response_ref, current.cost_usd)
-            if current is not None and current.state != "not_executed" and not operation.idempotent:
-                db.execute("ROLLBACK")
-                raise OutcomeUnknown(f"{operation.operation_id}: outcome unknown; reconcile it before dispatching again")
-            if not _holds(db, lease):
-                # a new side effect needs the ledger's live lease; a result that already happened is still recorded
-                db.execute("ROLLBACK")
-                raise StaleLease(f"{lease.run_id}/{lease.job_id}: token {lease.fencing_token} of {lease.holder} is not the live lease")
-            if not operation.idempotent:
-                pending = _unsettled_writes(db, lease, operation.operation_id)
-                if pending:
-                    db.execute("ROLLBACK")
-                    raise OutcomeUnknown(f"{lease.run_id}/{lease.job_id}: reconcile {pending} before another write")
-            _insert(db, lease, operation, "intent", None, None)
-            db.execute("COMMIT")
+            done = _begin(db, lease, operation)
+        if done is not None:
+            return done
         sent = send(lease)
         with closing(self._connect()) as db:
             _insert(db, lease, operation, "outcome", sent.response_ref, sent.cost_usd)
@@ -185,6 +162,43 @@ class DispatchJournal:
             db.execute("COMMIT")
 
 
+def _begin(db: sqlite3.Connection, lease: JobLease, operation: Operation, in_flight: Collection[str] = (),
+           last_check: Callable[[], None] = lambda: None) -> Sent | None:
+    """Make the intent durable. None: it may be sent now; otherwise it was sent before and this is its result.
+    `in_flight`: writes the caller sent and still waits for; every other one without an outcome blocks a new write.
+    What `last_check` raises leaves no intent behind: closing the connection rolls the transaction back."""
+    # Deciding whether to send and recording the intent are one immediate transaction, so two concurrent calls for
+    # the same operation cannot both find it unsent.
+    db.execute("BEGIN IMMEDIATE")
+    current = _status(db, operation.operation_id)
+    recorded = _terms(db, operation.operation_id)
+    if recorded is not None and recorded != (lease.run_id, lease.job_id, int(operation.idempotent)):
+        # an ID reused by another run or job would be answered with that job's result, or blocked by its unknowns
+        db.execute("ROLLBACK")
+        raise OperationMismatch(f"{operation.operation_id}: already recorded for {recorded[0]}/{recorded[1]}"
+                                f" (idempotent={bool(recorded[2])}); it is not this operation")
+    if current is not None and current.state == "completed":
+        db.execute("ROLLBACK")
+        assert current.response_ref is not None and current.cost_usd is not None
+        return Sent(current.response_ref, current.cost_usd)
+    if current is not None and current.state != "not_executed" and not operation.idempotent:
+        db.execute("ROLLBACK")
+        raise OutcomeUnknown(f"{operation.operation_id}: outcome unknown; reconcile it before dispatching again")
+    if not _holds(db, lease):
+        # a new side effect needs the ledger's live lease; a result that already happened is still recorded
+        db.execute("ROLLBACK")
+        raise StaleLease(f"{lease.run_id}/{lease.job_id}: token {lease.fencing_token} of {lease.holder} is not the live lease")
+    if not operation.idempotent:
+        pending = _unsettled_writes(db, lease, {operation.operation_id, *in_flight})
+        if pending:
+            db.execute("ROLLBACK")
+            raise OutcomeUnknown(f"{lease.run_id}/{lease.job_id}: reconcile {pending} before another write")
+    last_check()
+    _insert(db, lease, operation, "intent", None, None)
+    db.execute("COMMIT")
+    return None
+
+
 def _status(db: sqlite3.Connection, operation_id: str) -> OperationStatus | None:
     rows = db.execute(
         "SELECT event, reserved_usd, response_ref, cost_usd FROM dispatch_journal WHERE operation_id = ? ORDER BY seq",
@@ -220,14 +234,14 @@ def _insert(db: sqlite3.Connection, lease: JobLease, operation: Operation, event
     )
 
 
-def _unsettled_writes(db: sqlite3.Connection, lease: JobLease, operation_id: str) -> list[str]:
+def _unsettled_writes(db: sqlite3.Connection, lease: JobLease, except_for: Collection[str]) -> list[str]:
     """Other non-idempotent operations of the job whose outcome is still unknown or left to a person."""
     rows = db.execute(
         "SELECT operation_id, event FROM dispatch_journal AS d WHERE run_id = ? AND job_id = ? AND idempotent = 0"
-        " AND operation_id != ? AND seq = (SELECT MAX(seq) FROM dispatch_journal WHERE operation_id = d.operation_id)",
-        (lease.run_id, lease.job_id, operation_id),
+        " AND seq = (SELECT MAX(seq) FROM dispatch_journal WHERE operation_id = d.operation_id)",
+        (lease.run_id, lease.job_id),
     ).fetchall()
-    return sorted(op for op, event in rows if event in ("intent", "needs_human"))
+    return sorted(op for op, event in rows if event in ("intent", "needs_human") and op not in except_for)
 
 
 def _holds(db: sqlite3.Connection, lease: JobLease) -> bool:
@@ -238,3 +252,79 @@ def _holds(db: sqlite3.Connection, lease: JobLease) -> bool:
         (lease.run_id, lease.job_id),
     ).fetchone()
     return row is not None and (row[0], row[1]) == (lease.holder, lease.fencing_token) and bool(row[2]) and bool(row[3])
+
+
+class SendRefused(StaleLease):
+    """Nothing may be sent. `rule`: "stopped", "lease", "ledger" (it cannot be asked) or "outcome_unknown"."""
+
+    def __init__(self, rule: str, message: str) -> None:
+        super().__init__(message)
+        self.rule = rule
+
+
+LEDGER_SECONDS = 2.0                     # how long a request waits for the ledger before it is refused
+
+
+@dataclass(frozen=True)
+class SendPermit:
+    """What lets a job send to its targets: its live lease, and no stop file. Asked before every request, by the process
+    that lets it out (docs/03 section 5.8). Plain values: it is handed to another process.
+
+    It says nothing about the job's own clean-up: a job of a stopped run still puts its target back."""
+
+    ledger: str                          # the job ledger's SQLite file
+    lease: JobLease
+    stop_file: str                       # the kill_switch.json that `run abort` writes
+
+    def check(self) -> None:
+        """SendRefused unless a request that changes nothing may go out now."""
+        try:
+            with closing(self._connect()) as db:
+                held = _holds(db, self.lease)
+        except sqlite3.Error as exc:
+            raise SendRefused("ledger", f"the job ledger cannot be asked: {exc}") from exc
+        if not held:
+            raise SendRefused("lease", f"{self._name}: token {self.lease.fencing_token} is not the live lease")
+        self._not_stopped()
+
+    def begin_write(self, operation_id: str, in_flight: Collection[str]) -> None:
+        """SendRefused unless this write may go out now; its intent is durable then. `in_flight`: the writes the caller sent
+        and still waits for. One that got no answer is not among them: its outcome is unknown, and no write follows it."""
+        try:
+            with closing(self._connect()) as db:
+                done = _begin(db, self.lease, _write(operation_id), in_flight, self._not_stopped)
+        except SendRefused:
+            raise
+        except StaleLease as exc:
+            raise SendRefused("lease", str(exc)) from exc
+        except OutcomeUnknown as exc:
+            raise SendRefused("outcome_unknown", str(exc)) from exc
+        except sqlite3.Error as exc:
+            raise SendRefused("ledger", f"the job ledger cannot be asked: {exc}") from exc
+        if done is not None:
+            raise SendRefused("outcome_unknown", f"{operation_id} was sent before")
+
+    def end_write(self, operation_id: str, answer: str) -> None:
+        with closing(self._connect()) as db:
+            _insert(db, self.lease, _write(operation_id), "outcome", answer, 0.0)
+
+    @property
+    def _name(self) -> str:
+        return f"{self.lease.run_id}/{self.lease.job_id}"
+
+    def _connect(self) -> sqlite3.Connection:
+        # mode=rw: a wrong path is an error, not a new and empty ledger
+        return sqlite3.connect(f"{Path(self.ledger).absolute().as_uri()}?mode=rw", uri=True, isolation_level=None, timeout=LEDGER_SECONDS)
+
+    def _not_stopped(self) -> None:
+        stop = Path(self.stop_file)
+        try:
+            stopped = stop.name in os.listdir(stop.parent)      # a directory that is gone is an error, not "no stop file"
+        except OSError as exc:
+            raise SendRefused("stopped", f"{self._name}: whether the run was stopped is not known: {exc}") from exc
+        if stopped:
+            raise SendRefused("stopped", f"{self._name}: the run was stopped ({stop.name} is set)")
+
+
+def _write(operation_id: str) -> Operation:
+    return Operation(operation_id, idempotent=False, reserved_usd=0.0)

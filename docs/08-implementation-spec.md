@@ -270,7 +270,16 @@ class JobScope:                        # 開 job 時固定；由已核准的測�
     proven_reads: tuple[tuple[str, str], ...]   # W0 證明唯讀的 (方法, 路徑形狀)；沒有證明的 GET 是寫入（04 §5）
     max_requests: int
     expires_at: str
-    # 尚未加入：fencing_token（#311）、rate_per_s 與 max_requests_per_trial（#314）、protocols 與 edge_ip_ranges（第二段）
+    permit: SendPermit                 # 租約與停止檔（#311）；代理在每個請求送出前詢問
+    # 尚未加入：rate_per_s 與 max_requests_per_trial（#314）、protocols 與 edge_ip_ranges（第二段）
+
+class SendPermit:                      # executor/dispatch.py（#311）；只含純值，因為要交給代理行程
+    ledger: str                        # Z3 job 帳本的 SQLite 檔；不存在就拒絕，不會建立新檔
+    lease: JobLease
+    stop_file: str                     # `run abort` 寫入的 kill_switch.json
+    def check(self) -> None: ...       # 讀取類請求。不可送出 → SendRefused（StaleLease 的子類別），rule 為 stopped、lease、ledger 或 outcome_unknown
+    def begin_write(self, operation_id: str, in_flight: Collection[str]) -> None: ...  # 寫入類請求：同一筆交易內確認租約並記下意圖
+    def end_write(self, operation_id: str, answer: str) -> None: ...
 
 class JobTraffic:                      # 關閉 job 的結果
     sent: int
@@ -289,10 +298,11 @@ class TargetMetrics(BaseModel):        # 60 秒滑動視窗（03 §7.3）
     count_429: int
 
 class ScopeProxy(Protocol):
-    # 前三個由 JobProxies 實作（#310）；其餘未實作
-    def open_job(self, run_id, job_id, testcase, roe, *, expires_at, seed_manifest, proven_reads) -> Endpoint: ...  # 這個 job 專用的端點與權杖
+    # 前四個由 JobProxies 實作（#310、#311）；其餘未實作
+    def open_job(self, run_id, job_id, testcase, roe, *, expires_at, permit, seed_manifest, proven_reads) -> Endpoint: ...  # 這個 job 專用的端點與權杖
     def close_job(self, run_id: str, job_id: str) -> JobTraffic: ...
-    def close_all(self, run_id: str) -> dict[str, JobTraffic]: ...   # ah_cancel 與 kill switch 使用
+    def close_all(self, run_id: str) -> dict[str, JobTraffic]: ...   # ah_cancel 使用
+    def kill(self, run_id: str) -> dict[str, JobTraffic]: ...        # close_all，並且不再為這個 run 開啟代理；別的行程開啟的代理靠停止檔停下
     def metrics(self, run_id: str, target_id: str) -> TargetMetrics: ...
     def resolve_txt(self, run_id: str, name: str) -> list[str]: ...  # 所有權驗證用的 DNS TXT 查詢
 
@@ -1873,9 +1883,12 @@ class SeedService(Protocol):
 - 任何 hook 出錯都回 403。請求送往目標之前先寫紀錄，寫不進去就拒絕；紀錄寫壞一次之後，該 job 的請求全部拒絕，`close_job` 回報 `stopped_early`。到期時間在收到標頭時與送出之前各檢查一次。
 - 收完並檢查整個 body（上限 10 MB）才連目標。無法確定讀法的請求一律拒絕：任何 `Transfer-Encoding`、重複的 JSON 鍵、壓縮或 multipart 的 body、query 中未編碼的 `;`、`user[id]` 形式或含空白、控制字元的鍵、`X-Original-URL` 與 `X-Rewrite-URL`、名稱含底線的標頭（CGI 與 WSGI 可能把它讀成連字號的寫法）。
 - `close_all` 先停止該 run 的每個代理，才讀取紀錄或回報錯誤；正在開啟的 job 不會擋住它，也不會再開啟。
+- **租約與停止檔**（#311，BL-31）：收完並檢查 body 之後、連線到目標之前，代理行程自己詢問 `SendPermit`。下列情況一律拒絕：租約過期、被接手或 job 已完成（`lease`）；帳本不存在、讀不到或 2 秒內取不到鎖（`ledger`）；`kill_switch.json` 存在或無法確認它不存在（`stopped`）。已送出的請求無法收回。連線可能要等（目標暫時不接受連線），所以連上之後、送出之前再檢查一次；不通過就關閉連線，請求紀錄是 `sent` 之後接 `no_answer`，客戶端收到 502。
+- **結果不明的寫入**（#311）：寫入類請求（`safety.is_mutation`；沒有證明唯讀的 GET 也算）先在 `DispatchJournal` 記下意圖才送出，收到回應就記結果。沒有收到回應（包括連不上目標、客戶端先離開、代理中斷）的寫入，結果就是不明；在對帳（`DispatchJournal.resolve`）之前，這個 job 的寫入一律拒絕（`outcome_unknown`），讀取仍可進行，換持有者或重開代理也一樣。1xx 中途回應不是結果：mitmproxy 會把它當成最後的回應並丟掉真正的回應，所以一律拒絕，該寫入維持結果不明；`Expect` 標頭只接受單一的 `100-continue`，由代理自己回答，不會送到目標。同一個代理裡還在等回應的寫入不算，所以競態條件的測試仍可並行寫入。
+- 停止只擋送往目標的請求，不擋 `execute_job` 還原目標與結束 job；執行中被停止的 job，執行器回報的結果不採用，因為代理的 403 可能看起來像測試案例要的拒絕。
 - 請求紀錄不含權杖、標頭值、query 與 body 原文；路徑中白名單沒有寫明的段以 hash 表示。紀錄檔的 sha256 就是 testresult 的 `request_log_sha256`。
 - 本地目標解析到的每個位址都必須是 loopback；`safety.ip_problem` 的本地例外另外允許公開位址，所以這裡再檢查一次。
-- 尚未支援，一律拒絕：GraphQL 與 `{created:}`（#315）、HTTPS 與非本地目標（第二段）。租約與 kill switch 為 #311，速率與執行器為 #314，免權杖的監聽埠與容器為 #318。
+- 尚未支援，一律拒絕：GraphQL 與 `{created:}`（#315）、HTTPS 與非本地目標（第二段）。速率與執行器為 #314，免權杖的監聽埠與容器為 #318。
 - B1 的 `ScopeProxyHttpServer` 不再自動跟隨轉址；越界的 `Location` 回 403 並記錄（N-17）。它也不使用環境變數指定的代理（`HTTP_PROXY`）。
 
 **選型前的原型關卡**[H]：以本地拋棄式目標與「越界接收器」驗證候選代理；**已選定 mitmproxy（使用者，2026-12-23），但第一段尚未全部通過**：SP-01–SP-07 在 mitmproxy 12.3.2 與自製代理上都通過；SP-08 只在網路命名空間裡通過，工具容器未執行；第二段沒有執行過。見[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)。下表本身只列待驗證的事，不記結果。「要回答的問題」欄寫的都是待驗證的事，通過條件只引用本節上文已有的規則，不對任何代理或工具的行為做新的斷言。

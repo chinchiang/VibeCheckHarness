@@ -109,8 +109,8 @@ class Target:
         self._step("reset")
         self.row = "seed"
 
-    def run(self, job, testcase, targets, deadline):
-        self.row, self.deadline, self.targets = "changed", deadline, [x["id"] for x in targets]
+    def run(self, job, testcase, targets, deadline, permit):
+        self.row, self.deadline, self.targets, self.permit = "changed", deadline, [x["id"] for x in targets], permit
         self._step("run")
         if self.in_run:
             self.in_run()
@@ -944,6 +944,23 @@ def test_a_worker_whose_lease_ran_out_writes_no_result(tmp_path):
     assert not out_of(run, JOB).exists() and events(run, "sandbox_job_end") == []
     job = done(execute(run, target, clock=Clock(t(MON, "21:50:00"))))
     assert (job["status"], target.row, target.calls.count("run")) == ("INTERRUPTED", "seed", 1)
+
+
+def test_a_worker_whose_lease_ran_out_leaves_the_progress_alone(tmp_path):
+    """The process that has the job now goes on from that file."""
+    run, seen = s2_ready(tmp_path), []
+    target = Target()
+    real, progress = target.checksum, ex.progress_path(out_of(run, JOB))
+
+    def checksum():
+        if not seen:
+            expire(run)
+            seen.append(progress.read_bytes())
+        return real()
+
+    target.checksum = checksum
+    assert isinstance(execute(run, target), StaleLease) and "run" not in target.calls
+    assert seen == [progress.read_bytes()]
 
 
 def test_a_worker_whose_lease_ran_out_does_not_restore_again(tmp_path):

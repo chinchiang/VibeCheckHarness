@@ -151,7 +151,7 @@ jobs:
           "$RUNNER_TEMP/proxy/bin/python" -m pip install --require-hashes -r requirements-mitmproxy.txt
           echo "VIBECHECK_SCOPE_PROXY_PYTHON=$RUNNER_TEMP/proxy/bin/python" >> "$GITHUB_ENV"
       - name: The per-job proxy on mitmproxy
-        run: python -m pytest -q -rs tests/test_issue_310_job_rules.py tests/test_issue_310_job_proxy.py
+        run: python -m pytest -q -rs tests/test_issue_310_job_rules.py tests/test_issue_310_job_proxy.py tests/test_issue_311_egress.py
 
   # The coverage report is informational; no threshold is enforced yet. COVERAGE_CORE=sysmon (coverage.py on
   # Python 3.12+, sys.monitoring) measures line coverage at almost no cost: locally the 2059 tests take 5m36s with it and

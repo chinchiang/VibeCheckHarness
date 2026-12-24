@@ -2,8 +2,8 @@
 """The Scope Proxy of B4: opens and closes the proxy of a job (docs/08 sections 2.3 and 11.7, #310).
 
 Every job gets a process of its own that knows only this job, so the token of one job is worth nothing at the proxy of
-another. MVP-1: local targets over plain http. Not here yet: the lease and the kill switch (#311), the rate (#314),
-{created:} and GraphQL (#315)."""
+another; it asks for the job's lease and the stop file before every request (#311). MVP-1: local targets over plain http.
+Not here yet: the rate (#314), {created:} and GraphQL (#315)."""
 
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ from urllib.parse import urlsplit
 
 from .. import safety
 from ..errors import ConfigInvalid, SandboxInfraError, ScopeViolation
+from ..executor.dispatch import DispatchJournal, SendPermit, SendRefused
 from .job_rules import JobScope, Target
 
 PYTHON_ENV = "VIBECHECK_SCOPE_PROXY_PYTHON"
@@ -86,7 +87,8 @@ def _target(target_id: str, roe: Mapping[str, Any], resolver: Resolver) -> Targe
 
 
 def scope_of(run_id: str, job_id: str, testcase: Mapping[str, Any], roe: Mapping[str, Any], seed_manifest: dict[str, Any] | None,
-             proven_reads: set[tuple[str, str]] | None, expires_at: str, token_sha256: str, resolver: Resolver = _addresses) -> JobScope:
+             proven_reads: set[tuple[str, str]] | None, expires_at: str, token_sha256: str,
+             permit: SendPermit, resolver: Resolver = _addresses) -> JobScope:
     allowlist = tuple(testcase["request_allowlist"])
     seeds = (seed_manifest or {}).get("seeds") or {}
     return JobScope(
@@ -96,7 +98,7 @@ def scope_of(run_id: str, job_id: str, testcase: Mapping[str, Any], roe: Mapping
         excluded_paths=tuple((roe.get("exclusions") or {}).get("paths") or ()),
         graphql_paths={target: sorted(paths) for target, paths in safety.graphql_paths(dict(roe)).items()},
         seed_manifest=seed_manifest, proven_reads=tuple(sorted(proven_reads or ())),
-        max_requests=testcase["rate_limit"]["max_requests"], expires_at=expires_at)
+        max_requests=testcase["rate_limit"]["max_requests"], expires_at=expires_at, permit=permit)
 
 
 @dataclass(frozen=True)
@@ -141,20 +143,28 @@ class JobProxies:
         self._resolver = resolver
         self._jobs: dict[tuple[str, str], _Running] = {}
         self._opening: dict[tuple[str, str], object] = {}       # closing a job that is still starting takes it out of here
+        self._killed: set[str] = set()                          # runs that open no proxy any more
         self._lock = threading.Lock()
 
     def open_job(self, run_id: str, job_id: str, testcase: Mapping[str, Any], roe: Mapping[str, Any], *, expires_at: str,
-                 seed_manifest: dict[str, Any] | None = None, proven_reads: set[tuple[str, str]] | None = None) -> Endpoint:
-        """`testcase` is an approved one: what may be approved at all is not decided here."""
+                 permit: SendPermit, seed_manifest: dict[str, Any] | None = None, proven_reads: set[tuple[str, str]] | None = None) -> Endpoint:
+        """`testcase` is an approved one: what may be approved at all is not decided here. SendRefused when `permit`, which
+        the proxy asks before every request, already lets nothing out."""
         if not self._python:
             raise ConfigInvalid(f"{PYTHON_ENV} does not name the Python that has requirements-mitmproxy.txt")
         if not _ID.fullmatch(run_id) or not _ID.fullmatch(job_id):
             raise ScopeViolation("a run or job id that cannot name a file")
+        if (permit.lease.run_id, permit.lease.job_id) != (run_id, job_id):
+            raise ScopeViolation(f"the lease is not the one of {run_id}/{job_id}")
+        permit.check()
+        DispatchJournal(Path(permit.ledger))                    # the ledger exists; its journal may not
         token = secrets.token_hex(32)
         scope = scope_of(run_id, job_id, testcase, roe, seed_manifest, proven_reads, expires_at,
-                         hashlib.sha256(token.encode()).hexdigest(), self._resolver)
+                         hashlib.sha256(token.encode()).hexdigest(), permit, self._resolver)
         key, mark = (run_id, job_id), object()
         with self._lock:
+            if run_id in self._killed:
+                raise SendRefused("stopped", f"{run_id} was stopped: no proxy is opened for {job_id}")
             if key in self._jobs or key in self._opening:
                 raise ScopeViolation(f"{run_id}/{job_id} already has a proxy")
             self._opening[key] = mark
@@ -229,6 +239,12 @@ class JobProxies:
         if unread:
             raise SandboxInfraError(f"every proxy of {run_id} is stopped, but: {'; '.join(unread)}")
         return out
+
+    def kill(self, run_id: str) -> dict[str, JobTraffic]:
+        """Stop the run: its proxies end, and none is opened again. The proxies another process opened stop at the stop file."""
+        with self._lock:
+            self._killed.add(run_id)
+        return self.close_all(run_id)
 
 
 def _tell_to_end(running: _Running) -> bool:

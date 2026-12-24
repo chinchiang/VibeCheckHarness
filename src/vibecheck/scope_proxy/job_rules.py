@@ -21,6 +21,8 @@ from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
 from .. import safety
+from ..executor.dispatch import SendPermit
+from ..executor.ledger import JobLease
 from ..keys import jsonstrict
 
 Headers = list[tuple[str, str]]
@@ -66,13 +68,15 @@ class JobScope:
     proven_reads: tuple[tuple[str, str], ...]
     max_requests: int
     expires_at: str
+    permit: SendPermit                       # the lease of the job and the stop file, asked before every request (#311)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, given: Mapping[str, Any]) -> JobScope:
-        return cls(**{**given, "targets": tuple(Target(**t) for t in given["targets"]), "allowlist": tuple(given["allowlist"]),
+        permit = given["permit"]
+        return cls(**{**given, "permit": SendPermit(**{**permit, "lease": JobLease(**permit["lease"])}), "targets": tuple(Target(**t) for t in given["targets"]), "allowlist": tuple(given["allowlist"]),
                       "excluded_paths": tuple(given["excluded_paths"]),
                       "proven_reads": tuple((method, shape) for method, shape in given["proven_reads"])})
 
@@ -198,8 +202,8 @@ class JobGate:
         self._not_expired()
         if method == "CONNECT" or _values(headers, "upgrade") or _values(headers, "http2-settings"):
             raise Refused("protocol")
-        if not _framing_ok(headers):
-            raise Refused("framing")
+        if not _framing_ok(headers) or [v.lower() for v in _values(headers, "expect")] not in ([], ["100-continue"]):
+            raise Refused("framing")                  # mitmproxy answers that one Expect itself and forwards any other
         if any("_" in k for k, _ in headers):         # CGI and WSGI servers may read X_Original_URL as X-Original-URL
             raise Refused("header")
         name = host.strip("[]").lower()
@@ -227,6 +231,9 @@ class JobGate:
         if self._sent >= self.scope.max_requests:
             raise Refused("max_requests")
         self._sent += 1
+
+    def may_write(self, asked: Asked) -> bool:
+        return any(safety.is_mutation(entry, self._graphql, self.scope.seed_manifest, self._proven) for entry in asked.entries)
 
     def _entry_problem(self, asked: Asked, entry: dict[str, Any], data: bytes) -> str | None:
         try:
@@ -266,8 +273,9 @@ class JobGate:
             raise Refused("binding")
 
     def check_answer(self, to: Target, status: int, locations: list[str]) -> None:
-        """An answer the tool must not see: a protocol switch, or a redirect that is not plainly inside its target."""
-        if status == 101:
+        """An answer the tool must not see: an interim one, which mitmproxy takes for the last and drops the real one, a
+        protocol switch, or a redirect that is not plainly inside its target."""
+        if status < 200:
             raise Refused("protocol")
         if 300 <= status <= 399 and locations and not (len(locations) == 1 and stays_inside(locations[0], to.host, to.port)):
             raise Refused("redirect")

@@ -67,8 +67,8 @@
   {
    "name": "#310: the framing is not checked",
    "file": "src/vibecheck/scope_proxy/job_rules.py",
-   "old": "if not _framing_ok(headers):",
-   "new": "if False:",
+   "old": "if not _framing_ok(headers) or [",
+   "new": "if [",
    "k": "two_parsers"
   },
   {
@@ -424,7 +424,7 @@
   {
    "name": "#310: a protocol switch is handed on",
    "file": "src/vibecheck/scope_proxy/job_rules.py",
-   "old": "if status == 101:",
+   "old": "if status < 200:",
    "new": "if False:",
    "k": "redirect_may_lead"
   },
