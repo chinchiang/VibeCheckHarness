@@ -74,6 +74,24 @@ def test_the_postgres_driver_is_hashed_and_its_job_cannot_skip(lh):
     assert "import psycopg" not in sources
 
 
+def test_mitmproxy_has_its_own_environment_and_its_job_cannot_skip(lh):
+    """Issue #310: the proxy of a B4 job is installed from its own hashed file into its own environment, and CI runs it."""
+    text = (ROOT / "requirements-mitmproxy.txt").read_text(encoding="utf-8")
+    assert lh.problems(text) == [] and lh.render(lh.parse(text)) == text
+    assert "mitmproxy" in {e["name"] for e in lh.parse(text) if "name" in e}
+    for name in ("requirements.txt", "requirements.lock", "requirements-dev.txt", "pyproject.toml"):
+        assert "mitmproxy" not in (ROOT / name).read_text(encoding="utf-8"), name
+    importing = [p.name for d in ("src", "tools") for p in (ROOT / d).rglob("*.py")
+                 if re.search(r"^\s*(from|import) mitmproxy", p.read_text(encoding="utf-8"), re.M)]
+    assert importing == ["mitm_process.py"]
+    jobs = workflow("validate.yml")["jobs"]
+    assert jobs["scope-proxy"]["env"]["VCH_REQUIRE_SCOPE_PROXY"] == "1"
+    assert any("pytest" in str(s.get("run")) and "tests/test_issue_310_job_proxy.py" in s["run"] for s in jobs["scope-proxy"]["steps"])
+    for job in (jobs["scope-proxy"], jobs["mutations"], *workflow("mutations.yml")["jobs"].values()):
+        steps = [str(s.get("run", "")) for s in job["steps"]]
+        assert any("--require-hashes -r requirements-mitmproxy.txt" in c and "VIBECHECK_SCOPE_PROXY_PYTHON=" in c for c in steps)
+
+
 def test_a_pin_without_a_hash_is_reported(lh):
     assert lh.problems("a==1.0\nb==2.0 \\\n    --hash=sha256:" + "0" * 64 + "\n") == ["a==1.0: no --hash line"]
     assert lh.problems("# only a comment\n") == ["no pinned requirement"]
@@ -181,7 +199,8 @@ def test_the_mutation_jobs_install_the_development_tools_too():
     """The first run of the job reported typing_ratchet.json as VERIFY: its test needs mypy (requirements-dev.txt), the job
     installed requirements.lock only, the test was skipped and a skipped test catches nothing."""
     for name, job in (("validate.yml", "mutations"), ("mutations.yml", "all-lists")):
-        installs = [s["run"] for s in workflow(name)["jobs"][job]["steps"] if "pip install" in str(s.get("run"))]
+        installs = [s["run"] for s in workflow(name)["jobs"][job]["steps"] if "pip install" in str(s.get("run"))
+                    and "requirements-mitmproxy.txt" not in s["run"]]          # an environment of its own
         assert [("requirements.lock" in c, "requirements-dev.txt" in c) for c in installs] == [(True, False), (False, True)], name
 
 

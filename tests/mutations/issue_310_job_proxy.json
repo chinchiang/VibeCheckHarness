@@ -1,0 +1,208 @@
+{
+ "tests": "tests/test_issue_310_job_proxy.py",
+ "mutations": [
+  {
+   "name": "#310: a hook that fails lets the request go",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "            rule = error.rule if isinstance(error, Refused) else \"check_failed\"\n",
+   "new": "            if not isinstance(error, Refused):\n                return\n            rule = error.rule\n",
+   "k": "check_that_breaks"
+  },
+  {
+   "name": "#310: a request without a line goes out",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "        self.log.write({\"event\": \"sent\"",
+   "new": "        with contextlib.suppress(OSError): self.log.write({\"event\": \"sent\"",
+   "k": "without_a_line"
+  },
+  {
+   "name": "#310: the body is not judged",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "        self.gate.check_body(asked, body)\n",
+   "new": "",
+   "k": "judged_before"
+  },
+  {
+   "name": "#310: a tunnel is opened",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "        raise Refused(\"protocol\")\n",
+   "new": "        return\n",
+   "k": "another_host"
+  },
+  {
+   "name": "#310: a connection without a decision is not logged",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "if client.id in self.undecided:",
+   "new": "if False:",
+   "k": "another_host"
+  },
+  {
+   "name": "#310: a connection open at the end is not logged",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "for connection in sorted(self.undecided):",
+   "new": "for connection in ():",
+   "k": "still_open"
+  },
+  {
+   "name": "#310: what mitmproxy refuses counts as allowed",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "if flow.error:   ",
+   "new": "if False:   ",
+   "k": "length_of_a_body"
+  },
+  {
+   "name": "#310: the token goes to the target",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "            r.headers.pop(name)\n",
+   "new": "            pass\n",
+   "k": "arrives_as"
+  },
+  {
+   "name": "#310: the removed headers are not logged",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "[n for n in dropped if n.startswith(\"x-\")]",
+   "new": "[]",
+   "k": "override_header"
+  },
+  {
+   "name": "#310: Alt-Svc is handed on",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "(\"Alt-Svc\", \"Keep-Alive\"",
+   "new": "(\"Keep-Alive\"",
+   "k": "arrives_as"
+  },
+  {
+   "name": "#310: the answer is not looked at",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "        self.gate.check_answer(flow.metadata[\"asked\"].target, flow.response.status_code, flow.response.headers.get_all(\"Location\"))\n",
+   "new": "",
+   "k": "leads_out"
+  },
+  {
+   "name": "#310: a connection carries more requests",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "        flow.response.headers[\"Connection\"] = \"close\"\n",
+   "new": "",
+   "k": "second_request"
+  },
+  {
+   "name": "#310: a missing answer is not logged",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "if flow.metadata.get(\"sent\"):",
+   "new": "if False:",
+   "k": "does_not_answer"
+  },
+  {
+   "name": "#310: any body size",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "BODY_LIMIT = \"10m\"",
+   "new": "BODY_LIMIT = \"100m\"",
+   "k": "does_not_answer or too_large"
+  },
+  {
+   "name": "#310: the proxy keeps our environment",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "environment = {k: os.environ[k] for k in (\"SYSTEMROOT\", \"LD_LIBRARY_PATH\") if k in os.environ}",
+   "new": "environment = dict(os.environ)",
+   "k": "our_environment"
+  },
+  {
+   "name": "#310: everybody reads the log",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "os.O_EXCL, 0o600)",
+   "new": "os.O_EXCL, 0o644)",
+   "k": "holds_no_secret"
+  },
+  {
+   "name": "#310: a dead proxy is not told",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "early = process.wait(STOP_SECONDS) != 0",
+   "new": "early = process.wait(STOP_SECONDS) == 77",
+   "k": "died"
+  },
+  {
+   "name": "#310: the hash is of something else",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "\"sha256:\" + hashlib.sha256(data)",
+   "new": "\"sha256:\" + hashlib.sha256(data[1:])",
+   "k": "end_of_a_job"
+  },
+  {
+   "name": "#310: a job gets two proxies",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "if key in self._jobs or key in self._opening:",
+   "new": "if False:",
+   "k": "one_proxy"
+  },
+  {
+   "name": "#310: close_all closes every run",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "for key in [k for k in self._jobs if k[0] == run_id]}",
+   "new": "for key in [k for k in self._jobs if k[0] != run_id]}",
+   "k": "one_proxy"
+  },
+  {
+   "name": "#310: the same token twice",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "token = secrets.token_hex(32)",
+   "new": "token = \"0\" * 64",
+   "k": "end_of_a_job"
+  },
+  {
+   "name": "#310: a broken log is a clean end",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "    if log.broken:",
+   "new": "    if False:",
+   "k": "without_a_line"
+  },
+  {
+   "name": "#310: close_all ends at the first log it cannot read",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "            except SandboxInfraError as exc:\n                unread",
+   "new": "            except ZeroDivisionError as exc:\n                unread",
+   "k": "before_it_complains"
+  },
+  {
+   "name": "#310: close_all keeps quiet about a log",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "        if unread:",
+   "new": "        if False:",
+   "k": "before_it_complains"
+  },
+  {
+   "name": "#310: close_all waits for one proxy after the other",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "        told = {job: _tell_to_end(running) for job, running in jobs.items()}\n        early = {job: _wait(running) or told[job] for job, running in jobs.items()}\n        out, unread = {}, []\n        for job, running in jobs.items():\n            try:\n",
+   "new": "        early = {}\n        out, unread = {}, []\n        for job, running in jobs.items():\n            if not running.log.exists():\n                raise SandboxInfraError(f\"every proxy of {run_id} is stopped: {job}\")\n            early[job] = _tell_to_end(running) or _wait(running)\n            try:\n",
+   "k": "before_it_complains"
+  },
+  {
+   "name": "#310: the start holds the lock",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "            running, port = self._start(scope)                  # without the lock: closing the other jobs must not wait for it",
+   "new": "            with self._lock:\n                running, port = self._start(scope)",
+   "k": "hold_up_the_end"
+  },
+  {
+   "name": "#310: a job closed while it starts is opened",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "wanted = self._opening.get(key) is mark",
+   "new": "wanted = True; self._opening[key] = mark",
+   "k": "hold_up_the_end"
+  },
+  {
+   "name": "#310: a proxy nobody wants keeps running",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "            _tell_to_end(running)\n            _wait(running)\n            raise",
+   "new": "            raise",
+   "k": "hold_up_the_end"
+  },
+  {
+   "name": "#310: a start that failed keeps the name",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "                if wanted:\n",
+   "new": "                if wanted and running is not None:\n",
+   "k": "leaves_the_name_free"
+  }
+ ]
+}
