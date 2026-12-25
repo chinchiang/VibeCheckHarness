@@ -9,12 +9,15 @@ longer hides a target that starts failing, and one target's errors do not count 
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from ..pii import detect_pii_hits, pii_stop_hits
 from ..runs.artifacts import PinnedSeedManifest, seed_manifest_doc
+
+MIN_LATENCY_CAP_MS = 300.0       # docs/03 section 7.3: three times a baseline of a few milliseconds is only jitter
+_KEPT = 200                      # samples of a target that go into the state of the next job
 
 
 @dataclass(frozen=True)
@@ -29,10 +32,23 @@ class StopConditionConfig:
     latency_baseline_multiplier: float = 3.0
     max_conn_error_ratio: float = 0.10
     rate_429_threshold: int = 3
+    rate_429_window_seconds: float = 60.0
     rate_429_sustain_seconds: int = 300
     max_health_failures: int = 3
     max_job_blocked_requests: int = 3
     upstream_llm_spend_cap_usd: float | None = None
+
+    @classmethod
+    def of(cls, defaults: Mapping[str, Any], overrides: Mapping[str, Any]) -> StopConditionConfig:
+        """The thresholds of a run: toolkit.yaml stop_condition_defaults, and what the ROE says in stop_conditions."""
+        rules = {**defaults, **overrides}
+        many = {**defaults["rate_limited_429"], **(overrides.get("rate_limited_429") or {})}
+        return cls(window_seconds=rules["window_seconds"], max_5xx_ratio=rules["max_5xx_ratio"],
+                   min_window_requests=rules["min_window_requests"], max_consecutive_5xx=rules["max_consecutive_5xx"],
+                   max_p95_latency_ms=rules["max_p95_latency_ms"], latency_baseline_multiplier=rules["baseline_latency_multiplier"],
+                   max_conn_error_ratio=rules["max_conn_error_ratio"], rate_429_threshold=many["count"],
+                   rate_429_window_seconds=many["window_seconds"], rate_429_sustain_seconds=60 * many["sustain_minutes"],
+                   max_health_failures=rules["health_fail_count"], max_job_blocked_requests=rules["out_of_scope_blocked_per_job"])
 
 
 @dataclass(frozen=True)
@@ -53,7 +69,7 @@ class StopDecision:
         return asdict(self)
 
 
-def _p95(values: Sequence[float]) -> float:
+def p95(values: Sequence[float]) -> float:
     if not values:
         return 0.0
     s = sorted(float(v) for v in values)
@@ -72,11 +88,10 @@ class _TargetWindow:
     rate_429_since: float | None = None      # first 429 of the current unbroken streak
     rate_429_last: float | None = None
 
-    def prune(self, now_s: float, window_seconds: float) -> None:
-        horizon = now_s - window_seconds
-        while self.samples and self.samples[0][0] < horizon:
+    def prune(self, now_s: float, window_seconds: float, window_429_seconds: float) -> None:
+        while self.samples and self.samples[0][0] < now_s - window_seconds:
             self.samples.popleft()
-        while self.rate_429_times and self.rate_429_times[0] < horizon:
+        while self.rate_429_times and self.rate_429_times[0] < now_s - window_429_seconds:
             self.rate_429_times.popleft()
 
 
@@ -88,16 +103,49 @@ class StopConditionMonitor:
         config: StopConditionConfig | None = None,
         *,
         baseline_p95_ms: float | None = None,
+        baselines_ms: Mapping[str, float] | None = None,
     ) -> None:
+        """`baselines_ms`: the baseline p95 of each target; `baseline_p95_ms` is that of the others."""
         self.config = config or StopConditionConfig()
         self.baseline_p95_ms = baseline_p95_ms
+        self.baselines_ms = dict(baselines_ms or {})
         self._targets: dict[str, _TargetWindow] = {}
         self._health_failures: int = 0
         self._job_requests: dict[str, int] = {}
         self._job_blocked: dict[str, int] = {}
         self._upstream_llm_spent_usd: float = 0.0
+        self.health_checked_at: float | None = None      # on the caller's clock
         self.kill_switch_active: bool = False
         self.rate_halved: bool = False
+
+    def state(self, now_s: float, epoch_s: float) -> dict[str, Any]:
+        """What the next job of the run goes on from: the conditions are those of a target, not of a job. Whole numbers only,
+        times in milliseconds since the epoch; `epoch_s` is the time at `now_s`."""
+        def at(t: float | None) -> int | None:
+            return None if t is None else round(1000 * (epoch_s - (now_s - t)))
+        targets = {}
+        for target_id, w in self._targets.items():
+            w.prune(now_s, self.config.window_seconds, self.config.rate_429_window_seconds)
+            targets[target_id] = {
+                "samples": [[at(t), 1 if bad else 2 if conn else 0, round(ms)] for t, bad, conn, ms, counted in w.samples if counted][-_KEPT:],
+                "consecutive_5xx": w.consecutive_5xx, "times_429": [at(t) for t in w.rate_429_times][-_KEPT:],
+                "since_429": at(w.rate_429_since), "last_429": at(w.rate_429_last)}
+        return {"targets": targets, "health_failures": self._health_failures, "health_checked_at": at(self.health_checked_at)}
+
+    def load(self, state: Mapping[str, Any], now_s: float, epoch_s: float) -> None:
+        """Go on from what the job before this one left (`state`). What has left the window since does not count."""
+        def at(ms: int) -> float:
+            return now_s - max(0.0, epoch_s - ms / 1000)
+
+        def maybe(ms: int | None) -> float | None:
+            return None if ms is None else at(ms)
+        for target_id, w in state["targets"].items():
+            window = self._targets[target_id] = _TargetWindow(
+                deque((at(t), kind == 1, kind == 2, float(ms), True) for t, kind, ms in w["samples"]), w["consecutive_5xx"],
+                deque(at(t) for t in w["times_429"]), maybe(w["since_429"]), maybe(w["last_429"]))
+            window.prune(now_s, self.config.window_seconds, self.config.rate_429_window_seconds)
+            self.rate_halved = self.rate_halved or len(window.rate_429_times) >= self.config.rate_429_threshold
+        self._health_failures, self.health_checked_at = state["health_failures"], maybe(state["health_checked_at"])
 
     def record_http_response(
         self,
@@ -123,7 +171,7 @@ class StopConditionMonitor:
         is_unexpected_5xx = (status_code is not None and 500 <= status_code <= 599 and status_code not in expected)
         counted = bool(conn_error) or status_code is not None
         window.samples.append((float(now_s), is_unexpected_5xx and not conn_error, bool(conn_error), float(latency_ms), counted))
-        window.prune(float(now_s), cfg.window_seconds)
+        window.prune(float(now_s), cfg.window_seconds, cfg.rate_429_window_seconds)
 
         if is_unexpected_5xx:
             window.consecutive_5xx += 1
@@ -150,18 +198,18 @@ class StopConditionMonitor:
             if conn_ratio > cfg.max_conn_error_ratio:
                 return stop("conn_error_ratio", f"connection error ratio {conn_ratio:.3f} > {cfg.max_conn_error_ratio} over {cfg.window_seconds:.0f}s")
 
-        # Row 3: p95 latency > 3000ms or > 3x baseline p95
-        cur_p95 = _p95([x[3] for x in window.samples])
-        latency_cap = cfg.max_p95_latency_ms
-        if self.baseline_p95_ms is not None and self.baseline_p95_ms > 0:
-            latency_cap = min(latency_cap, self.baseline_p95_ms * cfg.latency_baseline_multiplier)
-        if cur_p95 > latency_cap:
-            return stop("p95_latency", f"p95 latency {cur_p95:.1f}ms > cap {latency_cap:.1f}ms")
+            # Row 3: p95 latency > 3000ms or > 3x baseline p95 (300ms at least); one slow answer is no p95 (docs/03: at least 20 in the window)
+            cur_p95, baseline = p95([x[3] for x in judged]), self.baselines_ms.get(target_id, self.baseline_p95_ms)
+            latency_cap = cfg.max_p95_latency_ms
+            if baseline is not None and baseline > 0:
+                latency_cap = min(latency_cap, max(MIN_LATENCY_CAP_MS, baseline * cfg.latency_baseline_multiplier))
+            if cur_p95 > latency_cap:
+                return stop("p95_latency", f"p95 latency {cur_p95:.1f}ms > cap {latency_cap:.1f}ms")
 
         # Row 5: >= 3 HTTP 429 inside the window -> halve the rate; 429s that keep coming for 5 minutes -> stop the run.
         # A gap longer than one window ends the streak: two 429s hours apart are not "sustained".
         if status_code == 429 and 429 not in expected:
-            if window.rate_429_last is None or (now_s - window.rate_429_last) > cfg.window_seconds:
+            if window.rate_429_last is None or (now_s - window.rate_429_last) > cfg.rate_429_window_seconds:
                 window.rate_429_since = float(now_s)
             window.rate_429_last = float(now_s)
             window.rate_429_times.append(float(now_s))
@@ -172,7 +220,7 @@ class StopConditionMonitor:
                 self.rate_halved = True
                 return StopDecision(
                     True, "rate_429_throttle", "run", "throttle_half",
-                    f"target {target_id}: {len(window.rate_429_times)} HTTP 429 in {cfg.window_seconds:.0f}s "
+                    f"target {target_id}: {len(window.rate_429_times)} HTTP 429 in {cfg.rate_429_window_seconds:.0f}s "
                     f">= {cfg.rate_429_threshold}; halving rate",
                     target_id=target_id,
                 )
@@ -186,8 +234,9 @@ class StopConditionMonitor:
 
         return StopDecision(False, "ok", "none", "continue", "within thresholds")
 
-    def record_health_check(self, *, ok: bool) -> StopDecision:
+    def record_health_check(self, *, ok: bool, now_s: float | None = None) -> StopDecision:
         """Row 6: 3 consecutive health check failures -> stop run."""
+        self.health_checked_at = now_s
         if ok:
             self._health_failures = 0
             return StopDecision(False, "health_check", "none", "continue", "health ok")
@@ -204,12 +253,14 @@ class StopConditionMonitor:
         self,
         *,
         job_id: str,
-        response_body: str,
+        response_body: str | Sequence[str],
         manifest: PinnedSeedManifest | None = None,
         canaries: Sequence[str] = (),
     ) -> StopDecision:
-        """Row 7: high-confidence PII hit (excluding registered seeds & canaries) -> stop job, B5 self-hosted only."""
-        raw_hits = detect_pii_hits(response_body)
+        """Row 7: high-confidence PII hit (excluding registered seeds & canaries) -> stop job, B5 self-hosted only. Each text
+        of `response_body` is looked at alone: numbers of two texts are not one phone number."""
+        texts = [response_body] if isinstance(response_body, str) else response_body
+        raw_hits = [hit for text in texts for hit in detect_pii_hits(text)]
         stop_hits = pii_stop_hits(raw_hits, manifest=seed_manifest_doc(manifest), canaries=canaries)
         if stop_hits:
             return StopDecision(

@@ -109,7 +109,7 @@
   {
    "name": "#212 A6: samples are never dropped from the window (run totals again)",
    "file": "src/vibecheck/executor/stop_conditions.py",
-   "old": "        while self.samples and self.samples[0][0] < horizon:",
+   "old": "        while self.samples and self.samples[0][0] < now_s - window_seconds:",
    "new": "        while False:",
    "k": "long_healthy_start"
   },
@@ -130,14 +130,14 @@
   {
    "name": "#212 A6: a gap in the 429s does not end the streak",
    "file": "src/vibecheck/executor/stop_conditions.py",
-   "old": "            if window.rate_429_last is None or (now_s - window.rate_429_last) > cfg.window_seconds:",
+   "old": "            if window.rate_429_last is None or (now_s - window.rate_429_last) > cfg.rate_429_window_seconds:",
    "new": "            if window.rate_429_last is None:",
    "k": "429_is_sustained"
   },
   {
    "name": "#212 A6: 429s older than the window still count toward the throttle",
    "file": "src/vibecheck/executor/stop_conditions.py",
-   "old": "        while self.rate_429_times and self.rate_429_times[0] < horizon:",
+   "old": "        while self.rate_429_times and self.rate_429_times[0] < now_s - window_429_seconds:",
    "new": "        while False:",
    "k": "429_is_sustained"
   },

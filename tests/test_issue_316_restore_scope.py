@@ -237,7 +237,7 @@ def test_a_job_on_an_unknown_database_does_not_start(tmp_path):
 def test_writers_that_come_before_the_snapshot_stop_the_job(tmp_path):
     run, target = s2_ready(tmp_path), Target()
 
-    def build(_):
+    def build(*_):
         target.others = ["cron"]
         return target.build
 

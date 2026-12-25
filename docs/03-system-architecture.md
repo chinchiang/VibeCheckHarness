@@ -987,7 +987,7 @@ stateDiagram-v2
 |---|---|---|---|
 | 5xx 比例 | > 5%（`max_5xx_ratio: 0.05`）；測試案例以 `expected_error_statuses` 宣告、經 G4 核准的預期錯誤（例如注入探測的 500、限流測試的 429）只計入該 job 的預算，不計入 run 層級的 5xx／429 條件（`safety.counts_for_run_stop`）；健康檢查與延遲仍適用於整個 run | 目標 | run 停止 → `abort_handler` |
 | 連續 5xx | ≥ 10 個 | 目標 | run 停止 |
-| p95 延遲 | > 3000 ms（`max_p95_latency_ms`），或 > 3 × `B4_preflight` 量到的基準 p95 | 目標 | run 停止 |
+| p95 延遲 | > 3000 ms（`max_p95_latency_ms`），或 > 3 × 開始前量到的基準 p95；基準量的是 job 自己的 GET 對照請求，而且這個 3 倍上限至少是 300 ms（很快的目標只差幾毫秒是抖動，不是變慢） | 目標 | run 停止 |
 | 連線錯誤或逾時比例 | > 10% | 目標 | run 停止 |
 | 目標回 429 | 60 秒內 ≥ 3 次 → 速率減半；持續 5 分鐘 | 目標 | 先降速，持續則 run 停止 |
 | 健康檢查（ROE 提供 `health_url` 時） | 連續 3 次失敗（每 30 秒一次） | 目標 | run 停止 |

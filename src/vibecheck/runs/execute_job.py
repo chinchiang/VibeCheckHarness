@@ -4,8 +4,9 @@
     S2       snapshot_created, sandbox_job_start, the job, sandbox_job_end, snapshot_restored / restore_failed
     S0 / S1  sandbox_job_start, the job, sandbox_job_end; the seeds are reset after a job that writes
 
-What touches the target is behind two interfaces, Executor and TargetState. There is no real implementation yet (#304):
-the command refuses without one (configured_executor, configured_target_state).
+What touches the target is behind two interfaces. Executor runs `http:request` jobs (executor.http_executor, #314).
+TargetState has no real implementation yet: a job that writes waits for the seeds of #314, an S2 job for #317, and both are
+refused before the target is touched.
 
 Everything that can refuse a job is checked before the target is touched. How far the job is stands in the signed
 progress file beside its result (`<out>.progress`), written before and after each step on the target, and the job is held
@@ -22,8 +23,10 @@ A restore puts back the whole database, other people's writes included. An S2 jo
 database, therefore holds that database across runs until it is as it was (executor.restore_scope, #316), and nothing
 is snapshotted or restored while anyone else writes to it.
 
-Not here: STOPPED and its resume (#307: the kill switch, or every target failing its ownership check, refuses the job),
-whoami, the budget and the latency baseline (#304), and the black-box cluster of a threat with no white-box source: B5
+A stop condition that stops the run is in the log (stop_condition), and no later job of the run is run.
+
+Not here: STOPPED and its resume (#307: the kill switch, a stop condition, or every target failing its ownership check,
+refuses the job), whoami (#313), and the black-box cluster of a threat with no white-box source: B5
 makes it under the id the result names already (reserved_cluster_id).
 """
 
@@ -31,8 +34,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,7 +54,7 @@ from ..keys import jsonstrict, yamlstrict
 from ..keys.canonical import approval_hash, content_hash, result_pin_hash, signing_payload
 from ..keys.registry import by_fingerprint, parse_dt, signature_ok
 from ..models import validate_record
-from ..safety import is_mutation
+from ..safety import is_mutation, path_shape
 from ..snapshot import RESTORE_RETRIES
 from ..snapshot.service import snapshot_text
 from .artifacts import PinnedSeedManifest, load_pinned_seed_manifest, require, seed_manifest_doc
@@ -58,7 +62,7 @@ from .atomic import write_text_atomic
 from .jobs import approved_testcase
 from .manifest import config_dir_of, config_path, note_anchor
 from .release_scope import who_released
-from .target_checks import (LEASE_SECONDS, SNAPSHOT_SERVICE, STOPS, Z3_EXECUTOR, _event_time, _is_signed, _refuse_id, _refuse_test_key,
+from .target_checks import (LEASE_SECONDS, SNAPSHOT_SERVICE, STOPS, CannotCheck, Z3_EXECUTOR, _event_time, _is_signed, _refuse_id, _refuse_test_key,
                             _refuse_time, _refuse_unwritable, _roe_in_force, _signed, _since_g0b, _text, refuse_cut_back, stop_file,
                             telling_what_is_left)
 
@@ -74,7 +78,8 @@ _BUILD_ID = re.compile(r"[0-9a-f]{7,64}")
 class JobObservation:
     """What the executor saw of a job. The testresult is made from it here: what follows from the controls (INVALID,
     precondition_reached, positive_control) is worked out, never taken from the executor. `controls`: control id ->
-    PASS / FAIL / ERROR / NOT_RUN."""
+    PASS / FAIL / ERROR / NOT_RUN. `stop`: the stop condition that was met (condition, scope: run or job, target_id, detail).
+    `stop_state`: what the stop conditions of the next job go on from; it is in the log, and holds nothing a target answered."""
 
     outcome: str
     controls: Mapping[str, str]
@@ -87,19 +92,47 @@ class JobObservation:
     replays: int = 0
     replay_k: int = 0
     stop_reason: str | None = None
+    stop: Mapping[str, Any] | None = None
+    stop_state: Mapping[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class JobStep:
+    """What a job runs under. `deadline`: the end of the testing window or of the ROE. `proven_reads`: what is known to be a
+    read besides the endpoints of the seed manifest. `stop_defaults`: toolkit.yaml stop_condition_defaults, which the ROE
+    overrides. `log_dir`: where the request logs stay. `verified`: the targets whose ownership the current batch has shown;
+    nothing is sent to another one. `stop_state`: JobObservation.stop_state of the job before this one."""
+
+    run_id: str
+    roe: dict[str, Any]
+    manifest: PinnedSeedManifest | None
+    stop_defaults: dict[str, Any]
+    proven_reads: set[tuple[str, str]] | None
+    deadline: str
+    log_dir: Path
+    verified: frozenset[str]
+    stop_state: Mapping[str, Any] | None = None
+
+    @property
+    def health_interval_seconds(self) -> float:
+        return float({**self.stop_defaults, **(self.roe.get("stop_conditions") or {})}["health_interval_seconds"])
 
 
 class Executor(Protocol):
     """Runs a job against its targets through the Scope Proxy. An exception is a job that did not finish; its message is
     kept, so it must not carry a credential."""
 
-    def observe_build_id(self, target: dict[str, Any]) -> str | None:
-        """The build a target serves, read as the ROE says (target["build_identity"]); called unless its method is none."""
+    def problem(self, job: dict[str, Any], testcase: dict[str, Any], targets: list[dict[str, Any]], step: JobStep) -> str | None:
+        """Why this executor cannot run the job, or None. Nothing is sent."""
 
-    def run(self, job: dict[str, Any], testcase: dict[str, Any], targets: list[dict[str, Any]], deadline: str,
+    def observe_build_id(self, target: dict[str, Any], step: JobStep, permit: SendPermit) -> str | None:
+        """The build a target serves, read as the ROE says (target["build_identity"]); called unless its method is none.
+        CannotCheck when it could not be read for a reason that is not the target's: the job is not skipped then."""
+
+    def run(self, job: dict[str, Any], testcase: dict[str, Any], targets: list[dict[str, Any]], step: JobStep,
             permit: SendPermit) -> JobObservation:
-        """Run the job; it sends nothing after `deadline` (the end of the testing window or of the ROE), and nothing `permit`
-        does not let out: the Scope Proxy is opened with it (JobProxies.open_job)."""
+        """Run the job; it sends nothing after `step.deadline`, and nothing `permit` does not let out: the Scope Proxy is
+        opened with it (JobProxies.open_job)."""
 
 
 class TargetState(ScopedDriver, Protocol):
@@ -117,12 +150,16 @@ class TargetNotRestored(Exception):
 
 
 def configured_executor() -> Executor | None:
-    """The executor `run execute-job` uses: none until #304."""
-    return None
+    """The executor `run execute-job` uses, or None when PYTHON_ENV does not name the Python of the Scope Proxy."""
+    from ..executor.http_executor import HttpExecutor          # it imports this module
+    from ..scope_proxy.job_proxy import PYTHON_ENV
+
+    python = os.environ.get(PYTHON_ENV)
+    return HttpExecutor(python) if python else None
 
 
 def configured_target_state() -> TargetState | None:
-    """The target state `run execute-job` uses: none until #304."""
+    """The target state `run execute-job` uses: none until the seeds of #314 and the snapshots of #317."""
     return None
 
 
@@ -238,6 +275,35 @@ def _refuse_g4(root: Path, writer: AuditWriter, log: VerifiedLog, record: dict[s
         raise ValueError(f"{kept['gate_record_id']} has no valid signature of a security reviewer: testcase {tcid} is not approved")
 
 
+def _refuse_stopped(events: list[dict[str, Any]], rid: str) -> None:
+    """No stop condition has stopped the run. Only a resume from STOPPED (#307) lets it go on: the lines that say RUNNING
+    after a gate or a new testing window do not."""
+    stopped = None
+    for e in events:
+        if e["event_type"] == "stop_condition" and e["payload"].get("scope") != "job":
+            stopped = e
+        elif e["event_type"] == "run_status_changed" and (e["payload"].get("from"), e["payload"].get("to")) == ("STOPPED", "RUNNING"):
+            stopped = None
+    if stopped is not None:
+        raise ValueError(f"a stop condition stopped run {rid} ({stopped['payload'].get('condition')}, {stopped['ts']}): no job runs. "
+                         "A stopped run cannot go on yet (#307): abort it and start a new one")
+
+
+def _stop_state(log: VerifiedLog) -> dict[str, Any] | None:
+    """What the stop conditions of the last finished job of the run had counted, or None after a resume from STOPPED. Only a
+    line with an anchor of its own counts: another one could start the counting anew."""
+    state = None
+    for e in log.events:
+        if e["seq"] not in log.own:
+            continue
+        payload = e["payload"]
+        if e["event_type"] == "sandbox_job_end" and e.get("zone") == "Z3" and "stop_state" in payload:
+            state = payload["stop_state"]
+        elif e["event_type"] == "run_status_changed" and (payload.get("from"), payload.get("to")) == ("STOPPED", "RUNNING"):
+            state = None
+    return state
+
+
 def _refuse_unrestored(events: list[dict[str, Any]], jid: str) -> None:
     """No job of the run has touched the target and left it, as the log tells: this one never, another one restored."""
     of = {kind: {e["payload"].get("job_id") for e in events if e["event_type"] == kind}
@@ -253,7 +319,7 @@ def _refuse_unrestored(events: list[dict[str, Any]], jid: str) -> None:
 class _Ready:
     testcase: dict[str, Any]
     targets: list[dict[str, Any]]
-    deadline: str
+    step: JobStep
     writes: bool
     skip: tuple[str, str] | None         # (skip_reason, why)
     needs_scope: bool                    # it holds the database across runs (#316)
@@ -277,6 +343,20 @@ def _verify_roe_again(root: Path, record: dict[str, Any], at: str, manifest: Pin
         seed_manifest_path=root / manifest.path, models_path=pinned["models"], at=at, allow_test_keys=allow_test_keys, strict=True)
     if check.outcome != "VERIFIED" or check.disposition != "proceed":
         raise ValueError(f"the ROE does not verify now ({check.outcome}): " + "; ".join(check.result.problems))
+
+
+def _refuse_class(root: Path, record: dict[str, Any], job: dict[str, Any], tc: dict[str, Any], roe: dict[str, Any],
+                  seeds: dict[str, Any] | None) -> None:
+    """The class computed now, under the ROE and seed manifest in force, is the job's, and that ROE allows it: the ROE may be
+    another one than when the job was planned, and a job written into the run record was never planned. That a GET reads is
+    what the W0 inventory showed B3, which is not at hand: for S0 and S2 G4's signature on the class says it, S1 needs the
+    seed manifest to declare it."""
+    pinned = root / (require(root, record, "tools", consumer="B4") or {})["path"]
+    signed = {(r["method"], str(path_shape(r["path"]))) for r in tc["request_allowlist"]} if job["safety_class"] != "S1" else None
+    now = policy.SafetyClassifier().classify(tc, roe, yamlstrict.load(pinned.read_text(encoding="utf-8")), seeds, signed)
+    if now.level != job["safety_class"] or not now.admissible:
+        raise ValueError(f"job {job['job_id']} is {job['safety_class']}, and under the ROE in force its testcase is {now.level}"
+                         f"{'' if now.admissible else ', which is not allowed'} (E-RUN-JOB): " + "; ".join(now.trace))
 
 
 def _refuse_g5(root: Path, writer: AuditWriter, log: VerifiedLog, record: dict[str, Any], job: dict[str, Any], tc: dict[str, Any],
@@ -336,6 +416,16 @@ def _ownership(events: list[dict[str, Any]], needed: list[str], *, s2: bool, bat
     return f"{failed} failed the ownership check" if failed else None
 
 
+def _verified(events: list[dict[str, Any]], targets: Iterable[str], **batch: Any) -> frozenset[str]:
+    """Those of the targets whose ownership was shown for this batch."""
+    def shown(target_id: str) -> bool:
+        try:
+            return _ownership(events, [target_id], **batch) is None
+        except ValueError:
+            return False
+    return frozenset(t for t in targets if shown(t))
+
+
 def _drill(events: list[dict[str, Any]], db: str, days: float, at: str) -> str | None:
     """Why the job is skipped (the last restore drill failed), or None; ValueError when there is none that is new enough."""
     drills = [e for e in events if e.get("event_type") == "restore_drill" and e["payload"].get("target_id") == db]
@@ -350,9 +440,9 @@ def _drill(events: list[dict[str, Any]], db: str, days: float, at: str) -> str |
 
 
 def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[str, Any], testcase: str, at: str,
-           countersigner: AnchorCountersigner, allow_test_keys: bool) -> _Ready:
+           countersigner: AnchorCountersigner, allow_test_keys: bool, executor: Executor, restores: bool) -> _Ready:
     """What the job needs to run now, or ValueError (IntegrityError: the log does not verify): nothing is written and the
-    target is not touched."""
+    target is not touched. `restores`: there is a TargetState, which puts the target back after a job that changes it."""
     jid, rid, s2 = job["job_id"], record["run_id"], job["safety_class"] == "S2"
     if record["status"] != "RUNNING":
         raise ValueError(f"run {rid} is {record['status']}: a job runs while the run is RUNNING (E-RUN-STATUS)")
@@ -363,6 +453,7 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
     aborted = _aborted(writer, events)
     if aborted is not None:
         raise ValueError(f"run {rid} was stopped ({aborted}): no job runs")
+    _refuse_stopped(events, rid)
     waiting = "AWAITING_G5" if s2 else "PENDING"
     if job["status"] != waiting:
         raise ValueError(f"job {jid} is {job['status']}, not {waiting}: a job runs once")
@@ -415,8 +506,22 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
     reset_restores = writes and ((seeds or {}).get("reset") or {}).get("method") == "snapshot_restore"
     # any job that writes to the database, or a restore of another run would undo its writes, and keep half of them
     needs_scope = skip is None and (s2 or reset_restores or (writes and bool((roe.get("db_access") or {}).get("target_id"))))
-    return _Ready(tc, [targets[t] for t in tc["target_ids"]], min(t for t in (end, not_after) if t is not None).isoformat(),
-                  writes, skip, needs_scope, reset_restores)
+    if skip is None and not restores and (s2 or writes):
+        raise ValueError(f"job {jid} is not run: " + (
+            "an S2 job needs snapshots of the database, which wait for issue #317" if s2 else
+            "a request of it writes, or is a read that nothing proves to be one, and the seeds cannot be reset yet (issue #314). A "
+            "read is declared in read_only_endpoints of the seed manifest"))
+    _refuse_class(root, record, job, tc, roe, seeds)
+    # G4 signed the class, and S0 says that B3 proved every request of the allow-list to be a read
+    reads = {(r["method"], str(path_shape(r["path"]))) for r in tc["request_allowlist"]} if job["safety_class"] == "S0" else None
+    step = JobStep(rid, roe, manifest, toolkit["stop_condition_defaults"], reads,
+                   min(t for t in (end, not_after) if t is not None).isoformat(), writer.path.parent.absolute() / "request-logs",
+                   _verified(events, targets, s2=s2, batch=toolkit["b4_batch"], at=at), _stop_state(log))
+    own = [targets[t] for t in tc["target_ids"]]
+    problem = executor.problem(dict(job), tc, own, step) if skip is None else None
+    if problem is not None:
+        raise ValueError(f"job {jid} cannot be run: {problem}")
+    return _Ready(tc, own, step, writes, skip, needs_scope, reset_restores)
 
 
 # ------------------------------------------------------------------ the result
@@ -473,7 +578,7 @@ def testresult_of(seen: JobObservation, testcase: dict[str, Any], *, run_id: str
     return result
 
 
-def _build_id(executor: Executor, targets: list[dict[str, Any]], commit: str) -> str | None:
+def _build_id(executor: Executor, targets: list[dict[str, Any]], commit: str, step: JobStep, permit: SendPermit) -> str | None:
     """The build the job's targets serve, or BuildMismatch when one that can say does not serve the run's commit."""
     from ..nodes import check_build_identity          # nodes import runs: imported where it is used
 
@@ -482,7 +587,9 @@ def _build_id(executor: Executor, targets: list[dict[str, Any]], commit: str) ->
         if target["build_identity"]["method"] == "none":
             continue
         try:
-            got = _text(executor.observe_build_id(target) or "").strip().lower()
+            got = _text(executor.observe_build_id(target, step, permit) or "").strip().lower()
+        except (CannotCheck, StaleLease):       # it says nothing of the target: a skipped job is never run again
+            raise
         except Exception as error:  # noqa: BLE001 -- a build that cannot be read is not the run's commit
             raise BuildMismatch(f"{target['id']}: {type(error).__name__}: {_text(error)}") from error
         check_build_identity(got, commit)
@@ -586,9 +693,12 @@ class _Job:
             "run the same command again once its leases have run out" if _owed(self.done) else
             "it could not be put back, and its database stays held until its infrastructure_owner releases it (run release-scope)")
 
-    def hold_again(self, scopes: SignedRestoreScopes, state: TargetState) -> None:
+    def hold_again(self, scopes: SignedRestoreScopes, state: TargetState | None) -> None:
         """The lease of a job that stopped half way: taken up when its target is still to be put back, or only its release
         was missing. Not when a person released it (given_up), nor when the restore failed: then it stays held."""
+        if state is None and _owed(self.done) and self.given_up(scopes) is None:
+            raise TargetNotRestored(f"job {self.job['job_id']} is not finished, and nothing here can put its target back: use the "
+                                    "installation it was started with")
         mine = self.done.get("scope")
         if mine is None or self.given_up(scopes) or not (_owed(self.done) or _as_it_was(self.done)):
             return
@@ -599,6 +709,7 @@ class _Job:
             raise TargetNotRestored(f"job {jid} is not finished, and this job ledger does not say that it holds {mine['resource']}: "
                                     "nothing is restored. Use the --job-ledger it was started with")
         if _owed(self.done):
+            assert state is not None
             try:
                 now = resource_of(state)
             except ValueError as error:
@@ -634,8 +745,11 @@ class _Job:
 
     # -- the target
 
-    def put_back(self, state: TargetState) -> None:
+    def put_back(self, state: TargetState | None) -> None:
         """Restore the snapshot, and reset the seeds of a job that writes: whatever became of the job (docs/03 5.6)."""
+        if not _owed(self.done):
+            return
+        assert state is not None                    # no such job starts without one, or is taken up again (hold_again)
         snapshot = self.done.get("snapshot")
         if snapshot and "restored" not in self.done:
             ok, detail = False, ""
@@ -717,7 +831,8 @@ class _Job:
         write_text_atomic(self.out, json.dumps(result, ensure_ascii=False, indent=2) + "\n")
         self._anchored(self._event("sandbox_job_end", self.done["ended_at"], {
             "outcome": result["outcome"], "testcase_sha256": self.done["testcase_sha256"],
-            "artifact_sha256": result["artifact_sha256"], "result_sha256": result_pin_hash(result)},
+            "artifact_sha256": result["artifact_sha256"], "result_sha256": result_pin_hash(result),
+            **({"stop_state": self.done["stop_state"]} if "stop_state" in self.done else {})},
             refs=(result["request_log_sha256"],)))
         ref = content_hash(result)
         self.job.update(status="EXECUTED", result_ref=ref)
@@ -765,6 +880,9 @@ class _Job:
             self.log_snapshot()
         if "started_at" in self.done:
             self.log_start()
+        stop = self.done.get("stop")
+        if stop:
+            self._anchored(self._event("stop_condition", stop["at"], {k: v for k, v in stop.items() if k != "at"}))
         self.log_result()
         if "restored" in self.done:
             self.log_restore()
@@ -774,13 +892,14 @@ class _Job:
             self.persist()
 
 
-def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, executor: Executor, state: TargetState, job_id: str,
-                testcase: str, out: Path, clock: Callable[[], str], z3_key: Ed25519PrivateKey,
+def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, executor: Executor, state: TargetState | None,
+                job_id: str, testcase: str, out: Path, clock: Callable[[], str], z3_key: Ed25519PrivateKey,
                 countersigner: AnchorCountersigner, ledger: SignedJobLedger, scopes: SignedRestoreScopes,
                 persist: Callable[[], None] = lambda: None,
                 lease_seconds: int = LEASE_SECONDS, allow_test_keys: bool = False) -> dict[str, Any]:
     """Run the planned job `job_id` on its testcase file `testcase` (a path under `root`), or finish one that stopped half
-    way; returns the job. Its result is written to `out`; `persist` writes the run record after each step. ValueError when
+    way; returns the job. Without a `state` no job that changes the target is started. Its result is written to `out`;
+    `persist` writes the run record after each step. ValueError when
     the job is refused; StaleLease when another process has it, or another step has its database (RestoreScopeHeld);
     TargetNotRestored when the target is still changed and the same command must finish it."""
     _refuse_test_key(z3_key, allow_test_keys)
@@ -800,12 +919,13 @@ def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, exec
                              "the --out it was started with")
         at = clock()
         try:
-            ready = _ready(root, writer, record, job, testcase, at, countersigner, allow_test_keys)
+            ready = _ready(root, writer, record, job, testcase, at, countersigner, allow_test_keys, executor, state is not None)
         except Exception:
             with suppress(Exception):               # the refusal is what is told; what could not be shown stays held
                 it.free_untouched(scopes, lambda: _read_log(root, writer, record, allow_test_keys))
             raise
         if ready.needs_scope:
+            assert state is not None
             it.hold(scopes, resource_of(state))
         else:
             it.free_untouched(scopes, lambda: _read_log(root, writer, record, allow_test_keys))
@@ -815,6 +935,7 @@ def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, exec
     try:
         if ready is not None:
             if it.scope is not None and (ready.reset_restores or job["safety_class"] == "S2"):
+                assert state is not None
                 shared = not_alone(state, it.scope.resource)
                 if shared is not None:
                     raise ValueError(f"{shared}: it could not be restored without undoing their writes, so job {job_id} does not start")
@@ -893,16 +1014,16 @@ def left_by(writer: AuditWriter, record: dict[str, Any], job_id: str, out: Path,
     return it.left()
 
 
-def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState, read_log: Callable[[], VerifiedLog],
+def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState | None, read_log: Callable[[], VerifiedLog],
          permit: SendPermit) -> None:
     """The job itself: its build, its snapshot, the start in the log, the executor's answer."""
     try:
-        build = _build_id(executor, ready.targets, it.record["repo_commit"])
+        build = _build_id(executor, ready.targets, it.record["repo_commit"], ready.step, permit)
     except BuildMismatch as mismatch:
         it.save(skipped=["build_mismatch", str(mismatch), it.clock()])
         return
     if it.job["safety_class"] == "S2":
-        assert it.scope is not None
+        assert it.scope is not None and state is not None
         shared = not_alone(state, it.scope.resource)    # they may have started since the checks
         if shared is not None:
             raise ValueError(f"{shared}: no snapshot is taken and job {it.job['job_id']} does not start; run the command again "
@@ -920,17 +1041,19 @@ def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState, read_l
         it.save(failed=f"the run was stopped before the job started ({aborted})")
         return
     now = it.clock()
-    if _seconds(now, ready.deadline) <= 0:
-        it.save(failed=f"the testing window ended at {ready.deadline}, before the job started")
+    if _seconds(now, ready.step.deadline) <= 0:
+        it.save(failed=f"the testing window ended at {ready.step.deadline}, before the job started")
         return
     it.save(started_at=now)
     started = it.log_start(log.tail)                # Z3 answers before the executor is called
     try:
-        seen = executor.run(dict(it.job), ready.testcase, ready.targets, ready.deadline, permit)
+        seen = executor.run(dict(it.job), ready.testcase, ready.targets, ready.step, permit)
         permit.check()                              # the proxy refused the rest, and a refusal may look like the answer wanted
         result = testresult_of(seen, ready.testcase, run_id=it.record["run_id"], job_id=it.job["job_id"], executed_at=started,
                                build_id=build)
-        step: dict[str, Any] = {"result": result, "ended_at": it.clock()}
+        now = it.clock()
+        step: dict[str, Any] = {"result": result, "ended_at": now, **({"stop": {**seen.stop, "at": now}} if seen.stop else {}),
+                                **({"stop_state": seen.stop_state} if seen.stop_state is not None else {})}
     except Exception as error:  # noqa: BLE001 -- the job did not finish, whatever was raised; the target is put back
         step = {"failed": _text(f"{type(error).__name__}: {error}")}
     it.save(**step)                                 # refused to a worker whose lease ran out (docs/03 section 5.8)

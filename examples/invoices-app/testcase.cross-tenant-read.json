@@ -1,0 +1,201 @@
+{
+  "testcase_id": "TC-033-02",
+  "threat_id": "T-033",
+  "requirement_ids": [
+    "REQ-ASVS-8.2.2",
+    "INV-AC-007"
+  ],
+  "abuse_case_id": null,
+  "source_cluster_id": null,
+  "target_ids": [
+    "tgt-staging-app"
+  ],
+  "preconditions": [
+    "invoices-app 的合成資料：tenant-a 的 inv-a、tenant-b 的 inv-b",
+    "租戶由 X-Tenant 標頭表示：這是範例程式的簡化，不是登入"
+  ],
+  "steps": [
+    "以 tenant-a GET /api/invoices/inv-b（tenant-b 的發票）",
+    "檢查回應是 403 或 404，而不是發票內容"
+  ],
+  "controls": [
+    {
+      "control_id": "CTL-01",
+      "kind": "reachability",
+      "description": "tenant-a 讀自己的發票：請求到達端點",
+      "steps": [
+        "以 tenant-a GET /api/invoices/inv-a"
+      ],
+      "expected": "200，且 invoice_id 為 inv-a"
+    },
+    {
+      "control_id": "CTL-02",
+      "kind": "oracle_can_fail",
+      "description": "正對照：tenant-b 讀自己的發票；oracle 的違反條件必須判定命中",
+      "steps": [
+        "以 tenant-b GET /api/invoices/inv-b",
+        "套用 fail_when"
+      ],
+      "expected": "200，且 invoice_id 為 inv-b"
+    }
+  ],
+  "oracle": {
+    "types": [
+      "STATUS_AND_BODY"
+    ],
+    "conditions": [
+      "違反：status 200，且 invoice_id 為 inv-b",
+      "符合：status 403 或 404"
+    ],
+    "requirement_refs": [
+      "REQ-ASVS-8.2.2",
+      "INV-AC-007"
+    ],
+    "oracle_query_id": null,
+    "oracle_query_sha256": null
+  },
+  "tool_binding": {
+    "kind": "GENERATED_SCRIPT",
+    "adapter": "http:request",
+    "params": {
+      "requests": [
+        {
+          "id": "own_invoice",
+          "target_id": "tgt-staging-app",
+          "method": "GET",
+          "path": "/api/invoices/inv-a",
+          "headers": {
+            "X-Tenant": "tenant-a"
+          }
+        },
+        {
+          "id": "owner_reads",
+          "target_id": "tgt-staging-app",
+          "method": "GET",
+          "path": "/api/invoices/inv-b",
+          "headers": {
+            "X-Tenant": "tenant-b"
+          }
+        },
+        {
+          "id": "cross_tenant",
+          "target_id": "tgt-staging-app",
+          "method": "GET",
+          "path": "/api/invoices/inv-b",
+          "headers": {
+            "X-Tenant": "tenant-a"
+          }
+        }
+      ],
+      "controls": [
+        {
+          "control_id": "CTL-01",
+          "request": "own_invoice",
+          "conditions": [
+            {
+              "status_in": [
+                200
+              ]
+            },
+            {
+              "json_equals": {
+                "pointer": "/invoice_id",
+                "value": "inv-a"
+              }
+            }
+          ]
+        },
+        {
+          "control_id": "CTL-02",
+          "request": "owner_reads",
+          "conditions": [
+            {
+              "status_in": [
+                200
+              ]
+            },
+            {
+              "json_equals": {
+                "pointer": "/invoice_id",
+                "value": "inv-b"
+              }
+            }
+          ]
+        }
+      ],
+      "test": {
+        "request": "cross_tenant",
+        "fail_when": [
+          {
+            "status_in": [
+              200
+            ]
+          },
+          {
+            "json_equals": {
+              "pointer": "/invoice_id",
+              "value": "inv-b"
+            }
+          }
+        ],
+        "pass_when": [
+          {
+            "status_in": [
+              403,
+              404
+            ]
+          }
+        ]
+      }
+    },
+    "manual_reason": null
+  },
+  "safety_class_proposed": "S0",
+  "safety_class_computed": "S0",
+  "rate_limit": {
+    "requests_per_second": 5,
+    "max_requests": 6,
+    "max_requests_per_trial": 1
+  },
+  "request_allowlist": [
+    {
+      "target_id": "tgt-staging-app",
+      "method": "GET",
+      "path": "/api/invoices/{id}",
+      "step_id": null,
+      "graphql_operation": null,
+      "graphql_document_sha256": null,
+      "object_refs": [],
+      "server_action": null
+    }
+  ],
+  "seed_manifest_ref": "docs/examples/seed-manifest.yaml",
+  "data_needed": {
+    "seed_data": [],
+    "roles": [],
+    "db_tables": []
+  },
+  "trials": {
+    "n": 1,
+    "pass_rule": "確定性測試；每個 job 3 個請求（2 個對照＋1 個測試請求）",
+    "record": [
+      "seed"
+    ],
+    "fail_k_min": 1,
+    "replay_n": 2,
+    "multi_turn_max_turns": null,
+    "sampling": null
+  },
+  "multi_turn": false,
+  "script_turns": null,
+  "strategy_template_sha256": null,
+  "artifact_sha256": "sha256:d198be70a17b3fa2d38fbef74ef42f701fcabfa7817fda720dcca3aa09f7e136",
+  "expected_error_statuses": [],
+  "access_cells": [
+    {
+      "role": "tenant_user",
+      "resource": "invoice",
+      "action": "read"
+    }
+  ]
+}

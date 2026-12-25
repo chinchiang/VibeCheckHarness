@@ -142,10 +142,10 @@
 "config_pins":
   "models": "sha256:dda12dc5f12ec65008fb87bad5c5d04f5195db742db95a6e6dc2742a008acf43"
   "agents": "sha256:9cc620a479bab648981166b6244be329afbd337dd7cfb8269eff482cbeef19dd"
-  "tools": "sha256:1be2058d50fb063d3c64a8303563fd900e719e388513d944052d1443003ed46b"
+  "tools": "sha256:f2f4c16ea8d0ab085053b012552ed31615760d18724a2f15cffddf3491a96e0e"
   "calibration": "sha256:61102d96c43291295f5de84e4c8b4bf218c5970399150e51516fcd82667de8fe"
   "crosswalk": "sha256:e83a2cd8412b3694ff5221b7b59d6abd08274edf3f8f01b0dfbcdde5d94887e8"
-  "licenses": "sha256:96a4e0262e5f57a7310d0113517a9ca7b6fad72f207c9dcece68ca6dd5043023"
+  "licenses": "sha256:3137cf41df4a324ffd08e7abc775fc97504c76dfc43ac0fcf64efd7186b8eaa7"
   "toolkit": "sha256:143294486e4cf2129db888a3f04c565b4f2bedcbc281fd82a1aa034c4ead0a66"
 "assurance_profile": "lite"
 "role_consolidation":
@@ -156,8 +156,8 @@
 - "signer": "alice"
   "key_fingerprint": "ed25519:SHA256:Ky18wBOUaXHcEHxhUsM/vuhUCjGa9bY7wyIGXDDoK1o"
   "alg": "ed25519"
-  "value": "50+mDplwS89Wp6DuncxlRoV6WDtqfZVKqkp8eruDwqzvtkIp6bfNJSYiMf0LuJBK6+xDNcqkvli8sBn0eIoSCA=="
+  "value": "k7dQnMziPfM9aoux/sHbv7+1Gzk9bVikf9OH0O5ug0sLxRx4HqzzKw6wDm48ak9VU3IJ+ITX+DAV7zNbyoi6BA=="
 - "signer": "alice"
   "key_fingerprint": "ed25519:SHA256:Ky18wBOUaXHcEHxhUsM/vuhUCjGa9bY7wyIGXDDoK1o"
   "alg": "ed25519"
-  "value": "50+mDplwS89Wp6DuncxlRoV6WDtqfZVKqkp8eruDwqzvtkIp6bfNJSYiMf0LuJBK6+xDNcqkvli8sBn0eIoSCA=="
+  "value": "k7dQnMziPfM9aoux/sHbv7+1Gzk9bVikf9OH0O5ug0sLxRx4HqzzKw6wDm48ak9VU3IJ+ITX+DAV7zNbyoi6BA=="

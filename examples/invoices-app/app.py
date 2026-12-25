@@ -29,11 +29,12 @@ class InvoicesTwinServer:
     """Local runnable HTTP twin server supporting `vulnerable` (cross-tenant IDOR) and `fixed` (403 enforced) modes."""
 
     def __init__(self, *, mode: TwinMode = "vulnerable", host: str = "127.0.0.1", port: int = 0,
-                 well_known: Path | None = None) -> None:
+                 well_known: Path | None = None, build_id: str | None = None) -> None:
         if mode not in ("vulnerable", "fixed"):
             raise ValueError(f"unsupported mode: {mode!r}")
         self.mode: TwinMode = mode
         self.well_known = well_known        # the folder that holds vibecheck-<engagement id>.txt (docs/08 §8.3)
+        self.build_id = build_id            # the commit it was built from, told in x-build-sha (ROE build_identity)
         self._server = ThreadingHTTPServer((host, port), self._make_handler())
         self._thread: threading.Thread | None = None
 
@@ -63,11 +64,16 @@ class InvoicesTwinServer:
         self.stop()
 
     def _make_handler(self) -> type[BaseHTTPRequestHandler]:
-        mode, well_known = self.mode, self.well_known
+        mode, well_known, build_id = self.mode, self.well_known, self.build_id
 
         class _Handler(BaseHTTPRequestHandler):
             def log_message(self, format: str, *args: Any) -> None:
                 _ = format, args
+
+            def end_headers(self) -> None:
+                if build_id is not None:
+                    self.send_header("x-build-sha", build_id)
+                super().end_headers()
 
             def _send_json(self, status: int, payload: dict[str, Any]) -> None:
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -113,7 +119,8 @@ if __name__ == "__main__":
 
     selected: TwinMode = "fixed" if len(sys.argv) > 1 and sys.argv[1] == "fixed" else "vulnerable"
     folder = os.environ.get("INVOICES_WELL_KNOWN_DIR")
-    srv = InvoicesTwinServer(mode=selected, port=8088, well_known=Path(folder) if folder else None)
+    srv = InvoicesTwinServer(mode=selected, port=8088, well_known=Path(folder) if folder else None,
+                              build_id=os.environ.get("INVOICES_BUILD_ID"))
     print(f"invoices-app ({selected}) listening on {srv.base_url}", flush=True)
     srv.start()
     try:

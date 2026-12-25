@@ -1,0 +1,523 @@
+{
+ "tests": "tests/test_issue_314_http_executor.py",
+ "mutations": [
+  {
+   "name": "#314: the proxy's 502 is the target's",
+   "file": "src/vibecheck/scope_proxy/client.py",
+   "old": "            raise OSError(\"the target gave no answer\")",
+   "new": "            pass",
+   "k": "goes_away"
+  },
+  {
+   "name": "#314: an answer the proxy refused is the target's",
+   "file": "src/vibecheck/scope_proxy/client.py",
+   "old": "        if refused is not None:\n            raise AnswerRefused(refused)",
+   "new": "        if False:\n            pass",
+   "k": "follows_the_conditions"
+  },
+  {
+   "name": "#314: a request that did not get out was answered",
+   "file": "src/vibecheck/scope_proxy/client.py",
+   "old": "    if ours is None:\n",
+   "new": "    if False:\n",
+   "k": "does_not_let_out"
+  },
+  {
+   "name": "#314: refusals of others are ours",
+   "file": "src/vibecheck/scope_proxy/client.py",
+   "old": "if who == ours), None)",
+   "new": "if True), None)",
+   "k": "not_ours"
+  },
+  {
+   "name": "#314: the lines of the log are read again",
+   "file": "src/vibecheck/scope_proxy/client.py",
+   "old": "        self._read += len(whole) + 1 if whole else 0\n",
+   "new": "",
+   "k": "follows_the_conditions"
+  },
+  {
+   "name": "#314: any outcome when neither holds",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "verdicts.append(None if fails is None or fails == passes else fails)",
+   "new": "verdicts.append(bool(fails))",
+   "k": "follows_the_conditions"
+  },
+  {
+   "name": "#314: both conditions count as a FAIL",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "None if fails is None or fails == passes else fails",
+   "new": "None if fails is None or (not fails and not passes) else fails",
+   "k": "both_conditions"
+  },
+  {
+   "name": "#314: tested after a control that failed",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "                if not held:\n                    break\n",
+   "new": "",
+   "k": "did_not_pass"
+  },
+  {
+   "name": "#314: a control that cannot be judged failed",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "\"ERROR\" if held is None else \"PASS\"",
+   "new": "\"PASS\"",
+   "k": "did_not_pass"
+  },
+  {
+   "name": "#314: a trial without a verdict is a PASS",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "return \"PASS\" if decided == n else \"ERROR\", controls",
+   "new": "return \"PASS\", controls",
+   "k": "follows_the_conditions"
+  },
+  {
+   "name": "#314: a stop hides the FAIL before it",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if k >= self.testcase[\"trials\"][\"fail_k_min\"]:\n",
+   "new": "        if k >= self.testcase[\"trials\"][\"fail_k_min\"] and not self.stops:\n",
+   "k": "slow_target"
+  },
+  {
+   "name": "#314: the trials that were not run passed",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "            return \"STOPPED\", controls, k, decided\n",
+   "new": "            return \"PASS\", controls, k, decided\n",
+   "k": "personal_data_stops"
+  },
+  {
+   "name": "#314: a proxy that died saw everything",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if traffic.stopped_early:\n",
+   "new": "        if False:\n",
+   "k": "proxy_that_dies"
+  },
+  {
+   "name": "#314: the proxies stay",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        finally:\n            traffic = proxies.close_job",
+   "new": "        except ValueError:\n            raise\n        else:\n            traffic = proxies.close_job",
+   "k": "no_proxy_is_left"
+  },
+  {
+   "name": "#314: the reads keep their proxy",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        finally:\n            proxies.close_job(step.run_id, job)",
+   "new": "        except ZeroDivisionError:\n            pass",
+   "k": "no_proxy_is_left"
+  },
+  {
+   "name": "#314: the lease is not asked while it waits",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        while not self.stops:\n            self.permit.check()\n",
+   "new": "        while not self.stops:\n",
+   "k": "asked_while"
+  },
+  {
+   "name": "#314: the end of the window is not looked at",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "            if ex._now() >= deadline:",
+   "new": "            if False:",
+   "k": "window_ends"
+  },
+  {
+   "name": "#314: the rate of the testcase is ignored",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "                if now >= self.next:",
+   "new": "                if True:",
+   "k": "slower_of_the_two"
+  },
+  {
+   "name": "#314: the rate of the ROE is ignored",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "slower / step.roe[\"rate_limits\"][\"per_host_rps\"]",
+   "new": "0",
+   "k": "slower_of_the_two"
+  },
+  {
+   "name": "#314: 429s do not slow it down",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "            self.slower = 2\n",
+   "new": "            pass\n",
+   "k": "rate_is_halved"
+  },
+  {
+   "name": "#314: a 429 stops the run",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if decision.action == \"throttle_half\":\n",
+   "new": "        if False:\n",
+   "k": "rate_is_halved"
+  },
+  {
+   "name": "#314: nothing stops a job",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "            self.stops.append(decision)",
+   "new": "            pass",
+   "k": "target_that_fails or personal_data or unhealthy"
+  },
+  {
+   "name": "#314: expected errors count",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "expected_error_statuses=self.testcase.get(\"expected_error_statuses\") or ()",
+   "new": "expected_error_statuses=()",
+   "k": "expected_error"
+  },
+  {
+   "name": "#314: no answer is no error",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "            failed = True\n",
+   "new": "",
+   "k": "goes_away"
+  },
+  {
+   "name": "#314: no baseline",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "            self.monitor.baselines_ms = ",
+   "new": "            _ = ",
+   "k": "slow_target"
+  },
+  {
+   "name": "#314: a small job is measured",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "if len(self.program.controls) + trials >= self.config.min_window_requests else []",
+   "new": "",
+   "k": "small_job"
+  },
+  {
+   "name": "#314: personal data is not looked for",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if answer is not None:\n            body",
+   "new": "        if False:\n            body",
+   "k": "personal_data_stops"
+  },
+  {
+   "name": "#314: escapes hide personal data",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "response_body=programs.strings(body),",
+   "new": "response_body=body,",
+   "k": "spelled_with_escapes"
+  },
+  {
+   "name": "#314: the data of the seeds is personal",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "manifest=self.step.manifest))",
+   "new": "manifest=None))",
+   "k": "synthetic_data"
+  },
+  {
+   "name": "#314: refused answers are not counted",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "            self._judge(self.monitor.record_blocked_request(job_id=self.job_id))\n",
+   "new": "",
+   "k": "proxy_refuses_stop"
+  },
+  {
+   "name": "#314: health is not checked",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "if self.health is not None and now >= self.health_at:",
+   "new": "if False:",
+   "k": "unhealthy or healthy"
+  },
+  {
+   "name": "#314: an unhealthy answer is healthy",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "ok = 200 <= _read(self.reads, target, path).status <= 299",
+   "new": "ok = _read(self.reads, target, path).status > 0",
+   "k": "unhealthy"
+  },
+  {
+   "name": "#314: health is checked at every turn",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "self.health_at = now + self.step.health_interval_seconds",
+   "new": "self.health_at = now",
+   "k": "healthy_target"
+  },
+  {
+   "name": "#314: health of any host",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "    raise ValueError(\"stop_conditions.health_url is not",
+   "new": "    return step.roe[\"targets\"][0], \"/\"\n    raise ValueError(\"stop_conditions.health_url is not",
+   "k": "said_first"
+  },
+  {
+   "name": "#314: a query of the health url is dropped",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": " and not asked.query:",
+   "new": ":",
+   "k": "said_first"
+  },
+  {
+   "name": "#314: the exclusions are found late",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "if any(safety.path_may_match(path.partition(\"?\")[0], pattern) for pattern in excluded)]",
+   "new": "if False]",
+   "k": "said_first"
+  },
+  {
+   "name": "#314: a target of another host is found late",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "                local_address(target[\"id\"], step.roe)\n            health",
+   "new": "                pass\n            health",
+   "k": "another_host"
+  },
+  {
+   "name": "#314: an error page has a build id",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if answer.status != 200:\n",
+   "new": "        if False:\n",
+   "k": "build_id"
+  },
+  {
+   "name": "#314: a proxy that does not start is the target's",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "            if isinstance(error, ProxyNotStarted):\n                raise CannotCheck(str(error)) from error\n",
+   "new": "",
+   "k": "whose_fault or skips_nothing"
+  },
+  {
+   "name": "#314: our own fault skips the job",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        except (CannotCheck, StaleLease):       # it says nothing of the target: a skipped job is never run again\n            raise\n",
+   "new": "",
+   "k": "skips_nothing"
+  },
+  {
+   "name": "#314: the runner does not ask the executor first",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "executor.problem(dict(job), tc, own, step) if skip is None else None",
+   "new": "None",
+   "k": "problem_of_the_executor"
+  },
+  {
+   "name": "#314: a job that writes starts",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if skip is None and not restores and (s2 or writes):",
+   "new": "    if skip is None and not restores and s2:",
+   "k": "may_write"
+  },
+  {
+   "name": "#314: an S2 job starts without a snapshot",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if skip is None and not restores and (s2 or writes):",
+   "new": "    if skip is None and not restores and writes and not s2:",
+   "k": "s2_job_needs"
+  },
+  {
+   "name": "#314: an unfinished job without a driver is restored",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        if state is None and _owed(self.done) and self.given_up(scopes) is None:",
+   "new": "        if False:",
+   "k": "must_still_restore"
+  },
+  {
+   "name": "#314: the reads of an S1 job are taken as proven",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if job[\"safety_class\"] == \"S0\" else None\n    step",
+   "new": "if True else None\n    step",
+   "k": "not_proven_by_its_class"
+  },
+  {
+   "name": "#314: the stop is not in the log",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        if stop:\n            self._anchored",
+   "new": "        if False:\n            self._anchored",
+   "k": "ends_the_jobs"
+  },
+  {
+   "name": "#314: later jobs run after a stop",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    _refuse_stopped(events, rid)\n",
+   "new": "",
+   "k": "ends_the_jobs"
+  },
+  {
+   "name": "#314: any RUNNING clears the stop",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "(e[\"payload\"].get(\"from\"), e[\"payload\"].get(\"to\")) == (\"STOPPED\", \"RUNNING\")",
+   "new": "e[\"payload\"].get(\"to\") == \"RUNNING\"",
+   "k": "resume_from_stopped"
+  },
+  {
+   "name": "#314: a stop of a job stops the run",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "e[\"event_type\"] == \"stop_condition\" and e[\"payload\"].get(\"scope\") != \"job\"",
+   "new": "e[\"event_type\"] == \"stop_condition\"",
+   "k": "resume_from_stopped"
+  },
+  {
+   "name": "#314: a stop without a scope stops nothing",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "e[\"event_type\"] == \"stop_condition\" and e[\"payload\"].get(\"scope\") != \"job\"",
+   "new": "e[\"event_type\"] == \"stop_condition\" and e[\"payload\"].get(\"scope\") == \"run\"",
+   "k": "resume_from_stopped"
+  },
+  {
+   "name": "#314: a stopped run is a success",
+   "file": "src/vibecheck/__main__.py",
+   "old": " and not reset_failed and stopped is None else 4",
+   "new": " and not reset_failed else 4",
+   "k": "ends_the_jobs"
+  },
+  {
+   "name": "#314: health of a target nobody has shown to be ours",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "if health[0][\"id\"] not in step.verified:",
+   "new": "if False:",
+   "k": "that_is_ours"
+  },
+  {
+   "name": "#314: a target that failed its check is ours",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "return _ownership(events, [target_id], **batch) is None",
+   "new": "return bool(_ownership(events, [target_id], **batch) or True)",
+   "k": "that_is_ours"
+  },
+  {
+   "name": "#314: a target nobody checked is ours",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        except ValueError:\n            return False\n    return frozenset",
+   "new": "        except ValueError:\n            return True\n    return frozenset",
+   "k": "that_is_ours"
+  },
+  {
+   "name": "#314: the strings of an answer are one text",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "response_body=programs.strings(body),",
+   "new": "response_body=\"\\n\".join(programs.strings(body)),",
+   "k": "phone_number"
+  },
+  {
+   "name": "#314: every job counts from zero",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if step.stop_state is not None:\n",
+   "new": "        if False:\n",
+   "k": "small_jobs or last_one_saw"
+  },
+  {
+   "name": "#314: the state is not in the log",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "**({\"stop_state\": self.done[\"stop_state\"]} if \"stop_state\" in self.done else {})",
+   "new": "**{}",
+   "k": "small_jobs"
+  },
+  {
+   "name": "#314: any line starts the counting anew",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        if e[\"seq\"] not in log.own:\n            continue\n        payload",
+   "new": "        payload",
+   "k": "counting_anew"
+  },
+  {
+   "name": "#314: a resume goes on counting",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            state = None\n    return state",
+   "new": "            pass\n    return state",
+   "k": "counting_anew"
+  },
+  {
+   "name": "#314: an end that is not the executor's counts",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "and e.get(\"zone\") == \"Z3\" and \"stop_state\" in payload",
+   "new": "and \"stop_state\" in payload",
+   "k": "counting_anew"
+  },
+  {
+   "name": "#314: each job checks the health at once",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "executor._clock() if checked is None else checked + step.health_interval_seconds",
+   "new": "executor._clock()",
+   "k": "last_one_saw"
+  },
+  {
+   "name": "#314: the next job is at full rate again",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "2 if self.monitor.rate_halved else 1",
+   "new": "1",
+   "k": "halved_rate"
+  },
+  {
+   "name": "#314: the baseline is of the first control alone",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "request = asked[i % len(asked)]",
+   "new": "request = asked[0]",
+   "k": "slow_target"
+  },
+  {
+   "name": "#314: the baseline is without the headers",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "request.path, request.headers).seconds",
+   "new": "request.path).seconds",
+   "k": "slow_target"
+  },
+  {
+   "name": "#314: a baseline nobody answers ends the job",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "            with suppress(OSError):\n                seen",
+   "new": "            if True:\n                seen",
+   "k": "nobody_answers"
+  },
+  {
+   "name": "#314: the query of the build id is in the allow-list",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "dict.fromkeys((tid, path.partition(\"?\")[0]) for tid, path in reads)",
+   "new": "dict.fromkeys(reads)",
+   "k": "behind_a_query"
+  },
+  {
+   "name": "#314: a path that cannot be sent is found late",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "if not _SENDABLE.fullmatch(path)]",
+   "new": "if False]",
+   "k": "cannot_be_read"
+  },
+  {
+   "name": "#314: the query hides an excluded path",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "safety.path_may_match(path.partition(\"?\")[0], pattern)",
+   "new": "safety.path_may_match(path, pattern)",
+   "k": "cannot_be_read"
+  },
+  {
+   "name": "#314: the class is not computed again",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    _refuse_class(root, record, job, tc, roe, seeds)\n",
+   "new": "",
+   "k": "planned"
+  },
+  {
+   "name": "#314: another class than the job's will do",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if now.level != job[\"safety_class\"] or not now.admissible:",
+   "new": "if not now.admissible:",
+   "k": "planned"
+  },
+  {
+   "name": "#314: the ROE in force need not allow the class",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if now.level != job[\"safety_class\"] or not now.admissible:",
+   "new": "if now.level != job[\"safety_class\"]:",
+   "k": "meets_the_roe"
+  },
+  {
+   "name": "#314: G4's S1 proves a read",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": " if job[\"safety_class\"] != \"S1\" else None\n    now =",
+   "new": "\n    now =",
+   "k": "planned_s1_job"
+  },
+  {
+   "name": "#314: nothing proves the reads of an S0 job",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": " if job[\"safety_class\"] != \"S1\" else None\n    now =",
+   "new": " if False else None\n    now =",
+   "k": "cross_tenant or newly_signed or from_g0b"
+  },
+  {
+   "name": "#314: the class is computed without the seed manifest",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "seeds, signed)",
+   "new": "None, signed)",
+   "k": "newly_signed or meets_the_roe"
+  }
+ ]
+}

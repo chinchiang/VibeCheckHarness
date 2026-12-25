@@ -39,8 +39,8 @@
   {
    "name": "#312: the target gets no time limit",
    "file": "src/vibecheck/runs/ownership.py",
-   "old": "timeout=ANSWER_SECONDS)",
-   "new": "timeout=30)",
+   "old": "seconds=ANSWER_SECONDS,",
+   "new": "seconds=30,",
    "k": "takes_its_time"
   },
   {
@@ -122,7 +122,7 @@
   },
   {
    "name": "#312: a refusal of any connection counts",
-   "file": "src/vibecheck/runs/ownership.py",
+   "file": "src/vibecheck/scope_proxy/client.py",
    "old": "if who == ours), None)",
    "new": "if True), None)",
    "k": "not_ours"

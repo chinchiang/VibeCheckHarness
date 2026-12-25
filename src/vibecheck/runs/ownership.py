@@ -10,7 +10,6 @@ with it. What a target answers is never told: a detail names the target, the pat
 from __future__ import annotations
 
 import hmac
-import http.client
 import json
 import re
 import tempfile
@@ -18,13 +17,13 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 from .. import safety
 from ..errors import SandboxInfraError, ScopeViolation
 from ..executor.dispatch import SendPermit
 from ..executor.ledger import SqliteJobLedger
 from ..keys.secret_store import SecretStore
+from ..scope_proxy import client
 from ..scope_proxy.job_proxy import Endpoint, JobProxies, JobTraffic, ProxyNotStarted, local_address
 from .target_checks import CannotCheck, OwnershipObservation, OwnershipStep
 
@@ -110,12 +109,10 @@ def _stopped(step: OwnershipStep) -> str | None:
 
 
 def _open(proxies: JobProxies, ledger: Path, target: dict[str, Any], path: str, step: OwnershipStep) -> Endpoint:
-    entry = {"target_id": target["id"], "method": "GET", "path": path, "step_id": None, "graphql_operation": None, "object_refs": [],
-             "server_action": None}
     try:
         lease = SqliteJobLedger(ledger, lease_seconds=_OPEN_SECONDS).claim(step.run_id, _JOB, "z3-executor", None)
         return proxies.open_job(
-            step.run_id, _JOB, {"request_allowlist": [entry], "rate_limit": {"max_requests": 1}}, step.roe,
+            step.run_id, _JOB, {"request_allowlist": [client.read_entry(target["id"], path)], "rate_limit": {"max_requests": 1}}, step.roe,
             expires_at=(datetime.now(UTC) + timedelta(seconds=_OPEN_SECONDS)).isoformat(),
             permit=SendPermit(str(ledger), lease, str(step.stop_file)), proven_reads={("GET", path)})
     except Exception as error:
@@ -125,27 +122,12 @@ def _open(proxies: JobProxies, ledger: Path, target: dict[str, Any], path: str, 
 
 
 def _get(end: Endpoint, url: str) -> tuple[int, bytes]:
-    """The proxy answers once it has the whole answer of the target, so the time limit is one for all of it."""
-    proxy = urlsplit(end.url)
-    connection = http.client.HTTPConnection(str(proxy.hostname), proxy.port, timeout=ANSWER_SECONDS)
-    try:
-        connection.request("GET", url, headers={"Host": urlsplit(url).netloc, "Proxy-Authorization": end.authorization,
-                                                "Accept-Encoding": "identity"})
-        answer = connection.getresponse()
-        return answer.status, answer.read(MAX_TOKEN_FILE + 1)
-    except TimeoutError:
-        raise TimeoutError(f"no answer within {ANSWER_SECONDS:g} seconds") from None
-    except http.client.HTTPException as error:
-        raise OSError(f"no answer that can be read ({type(error).__name__})") from None     # its text may be the answer's
-    finally:
-        connection.close()
+    answer = client.fetch(end, "GET", url, seconds=ANSWER_SECONDS, limit=MAX_TOKEN_FILE)
+    return answer.status, answer.body
 
 
 def _refusal(traffic: JobTraffic) -> str | None:
-    """Only the lines of our own request count: any program of this host can reach the port of the proxy."""
-    lines = [json.loads(line) for line in traffic.request_log.read_text(encoding="utf-8").splitlines()]
-    ours = next((line["id"] for line in lines if line["event"] == "sent"), None)
-    refused = [(line["id"], str(line["rule"])) for line in lines if line["event"] == "refused"]
-    if ours is None:
-        raise CannotCheck(f"the Scope Proxy did not let the request out ({', '.join(sorted({rule for _, rule in refused})) or 'no reason'})")
-    return next((rule for who, rule in refused if who == ours), None)
+    try:
+        return client.refusal([json.loads(line) for line in traffic.request_log.read_text(encoding="utf-8").splitlines()])
+    except client.NotSent as error:
+        raise CannotCheck(str(error)) from None

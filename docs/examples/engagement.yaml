@@ -95,10 +95,10 @@ data_transfer:                # v0.4：G0a 驗章的跨境聲明（W2 在 G0b �
 config_pins:                  # v0.4：影響安全判斷的設定檔內容 hash（E-ENG-CONFIG-PIN）；改設定就要重簽委任設定
   models: "sha256:dda12dc5f12ec65008fb87bad5c5d04f5195db742db95a6e6dc2742a008acf43"
   agents: "sha256:9cc620a479bab648981166b6244be329afbd337dd7cfb8269eff482cbeef19dd"
-  tools: "sha256:1be2058d50fb063d3c64a8303563fd900e719e388513d944052d1443003ed46b"
+  tools: "sha256:f2f4c16ea8d0ab085053b012552ed31615760d18724a2f15cffddf3491a96e0e"
   calibration: "sha256:61102d96c43291295f5de84e4c8b4bf218c5970399150e51516fcd82667de8fe"   # v0.5
   crosswalk: "sha256:865d77a32541ebe394671103092781f2d672d8b1d74fd6bbe4d662fc91fc7b13"     # v0.5
-  licenses: "sha256:96a4e0262e5f57a7310d0113517a9ca7b6fad72f207c9dcece68ca6dd5043023"
+  licenses: "sha256:3137cf41df4a324ffd08e7abc775fc97504c76dfc43ac0fcf64efd7186b8eaa7"
   toolkit: "sha256:143294486e4cf2129db888a3f04c565b4f2bedcbc281fd82a1aa034c4ead0a66"      # v0.7（審查 r8 M1）
 
 assurance_profile: team       # lite／team／full（docs/03 §6）；team：ROE 每個簽署角色由不同人擔任
@@ -108,8 +108,8 @@ signatures:
   - signer: frank
     key_fingerprint: "ed25519:SHA256:jxVczmwwV1UVWwc1NkHUt22Xr+cvAoyjbxumX4TLJE0"
     alg: ed25519
-    value: "A8kKbJ1nHAXYn0yBlxgbUHnUsLon4xWelTMEu2QxofUwT7uLeCyY0Q4PCUlXpA8uxfYYw8oAwXgmnoJA7bn6Cg=="
+    value: "S44WWZPuoLNy4cXAYrbRzOCF7gu+w1NEf53eL0xAemdlTXL5TwAbrZamrzm/X9zuVdMz9NJw1+QKSyfdl/1RDQ=="
   - signer: carol
     key_fingerprint: "ed25519:SHA256:raVQ7so30NzKYQXvVVAC60cao19GTQKdsz1Xbu2O170"
     alg: ed25519
-    value: "hzrcFz2cV3My7m4iMCrWnaBlw8RDqhsS7Uazy+eU4TXSb3LP2W44ULTzrRlFXIg2VQ+7QjEvgxX7B4yHwIfiDg=="
+    value: "nq8vhf4KUUoOl5dpkLVayWCqtzPuq9xii9bbqsx6aGVXmC9Xtnh6MqfCQ8WkGfgyYqHrzmvMlqCxtCjT4y6eAQ=="
