@@ -102,15 +102,22 @@ class Database:
         self.run(f"COMMENT ON DATABASE {self.login.database} IS '{text}'")
 
 
+@contextmanager
+def only_one():
+    """The database for this process alone: a snapshot is of all of it, whichever test changes it."""
+    import fcntl
+
+    with open(pathlib.Path(tempfile.gettempdir()) / "vch-test-postgres.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 @pytest.fixture(name="db")
 def postgres(tmp_path):
     missing = "VCH_TEST_POSTGRES_DSN names no database" if not DSN else "psql is not installed" if shutil.which("psql") is None else None
     if missing:
         (pytest.fail if os.environ.get("VCH_REQUIRE_POSTGRES") == "1" else pytest.skip)(missing)
-    import fcntl
-
-    with open(pathlib.Path(tempfile.gettempdir()) / "vch-test-postgres.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with only_one():
         it = Database(tmp_path)
         drop = "".join(f"DROP TABLE IF EXISTS {name} CASCADE;" for name in TABLES) + f"COMMENT ON DATABASE {it.login.database} IS NULL;"
         it.run(drop + "".join(f"CREATE TABLE {name} ({columns}); GRANT SELECT, INSERT, UPDATE ON {name} TO {APP_ROLE};"
