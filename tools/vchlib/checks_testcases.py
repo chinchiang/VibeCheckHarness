@@ -22,7 +22,9 @@ def tool_binding_rules(R: Report, tc: dict, w: str):
     """v0.5 (review 2026-10-25 §4.3, E-TC-TOOL): limits of a mode that the safety class cannot see.
     - schemathesis:* run only GET / HEAD operations (tools.yaml): a write would hit non-seed objects;
     - zap:baseline runs zap-api-scan.py, which scans actively unless -S is given: params.safe_mode must be true
-      (the adapter renders -S; B3_validate_artifacts rejects an artefact without it)."""
+      (the adapter renders -S; B3_validate_artifacts rejects an artefact without it);
+    - http:request (#314) runs the requests of tool_binding.params and no code: artifact_sha256 is the hash of params, so
+      what G4 approved is what runs, and each request is one the request_allowlist names."""
     tb = tc.get("tool_binding") or {}
     adapter = tb.get("adapter") or ""
     if adapter.startswith("schemathesis:"):
@@ -31,6 +33,24 @@ def tool_binding_rules(R: Report, tc: dict, w: str):
     if adapter == "zap:baseline":
         R.check((tb.get("params") or {}).get("safe_mode") is True, "E-TC-TOOL", w,
                 "zap:baseline needs params.safe_mode true (zap-api-scan.py -S); without it the scan is active (zap:active, S2)")
+    if adapter == "http:request":
+        params = tb.get("params") or {}
+        R.check(tb.get("kind") == "GENERATED_SCRIPT", "E-TC-TOOL", w, f"{adapter} is a GENERATED_SCRIPT, not {tb.get('kind')}")
+        R.check(tc.get("artifact_sha256") == content_hash(params), "E-TC-TOOL", w,
+                f"{adapter}: artifact_sha256 must be the content hash of tool_binding.params")
+        requests = [r for r in params.get("requests") or [] if isinstance(r, dict)]
+        R.check(bool(requests), "E-TC-TOOL", w, f"{adapter}: tool_binding.params has no requests")
+        other = [r.get("id") for r in requests if not any(_names(e, r) for e in tc.get("request_allowlist") or [])]
+        R.check(not other, "E-TC-TOOL", w, f"{adapter}: the requests {other} are not in the request_allowlist")
+
+
+def _names(entry: dict, request: dict) -> bool:
+    """The allow-list entry names the request: target, method and path, segment by segment; {name} is any one segment."""
+    if any(entry.get(k) != request.get(k) for k in ("target_id", "method")):
+        return False
+    template, path = (str(d.get("path", "")).split("/") for d in (entry, request))
+    return len(template) == len(path) and all(
+        t == s or (s != "" and safety.is_placeholder(t) and ":" not in t) for t, s in zip(template, path))
 
 
 def g_testcases(R: Report, c: Ctx):

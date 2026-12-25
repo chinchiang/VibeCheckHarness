@@ -30,7 +30,7 @@ components:
   - {component: datamodel-code-generator, license: MIT, obligation: "只在開發時由 schema 產生模型", usage: reference, status: OK, gate_milestone: null, evidence: ["E:orchestration-55"]}
   - {component: httpx, license: BSD-3-Clause, obligation: "保留授權聲明", usage: reference, status: OK, gate_milestone: null, evidence: ["E:orchestration-57"]}
   - {component: dnspython, license: ISC, obligation: "保留授權聲明", usage: reference, status: OK, gate_milestone: null, evidence: ["E:orchestration-58"]}
-  - {component: vibecheck, license: NOASSERTION, obligation: "工具包自有程式碼（inventory、pkgcheck adapter）；授權由組織決定", usage: w1_tool, status: OK, gate_milestone: null, evidence: ["docs/08"]}
+  - {component: vibecheck, license: NOASSERTION, obligation: "工具包自有程式碼（inventory、pkgcheck、http adapter）；授權由組織決定", usage: w1_tool, status: OK, gate_milestone: null, evidence: ["docs/08"]}
 
   # ---------- 白箱工具（tools.yaml zone Z2）----------
   - {component: Betterleaks, license: MIT, obligation: "—", usage: secrets_scanner, status: OK, gate_milestone: null, evidence: ["E:whitebox-09", "E:whitebox-49"]}

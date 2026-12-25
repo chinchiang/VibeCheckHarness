@@ -193,8 +193,18 @@ LINDDUN 七類為 Linking、Identifying、Non-repudiation、Detecting、Data Dis
 | `zap:active` | 規則式主動掃描（S2） | 同上；每次 G5。`params` 的界限見下方「ZAP 參數」 |
 | `nuclei:signed_templates` | 模板比對 | 模板的 matcher＝需求的反例條件 |
 | `playwright:api`、`playwright:ui` | 自訂 assert | oracle 直接寫成 assert（狀態碼、回應欄位、DOM、DB 狀態差異） |
+| `http:request` | 工具包自己的執行器（#314）：依 `params` 送出請求並比對條件，不執行任何產生的程式碼 | `fail_when`＝需求的反例條件，`pass_when`＝符合需求的回應；oracle 只能是 `STATUS_AND_BODY`。見下方「`http:request` 的參數」 |
 | `pyrit:orchestrator`、`promptfoo:eval`、`promptfoo:redteam_local` | 以 scorer 或 grader 評分，常是 LLM 評分 [V][E:reference_systems-19][E:reference_systems-23] | **以確定性訊號為準**（工具呼叫紀錄、canary、狀態差異）；LLM 評分只作參考 |
 | `k6:threshold` | threshold 未過時 exit 非 0 [V][E:blackbox-27] | 只用於「限流有生效」這類需求，不做容量評估 |
+
+**`http:request` 的參數**（`tool_binding.params`；`kind` 為 `GENERATED_SCRIPT`，`artifact_sha256` 必須等於 `content_hash(params)`，所以執行的就是 G4 核准的內容）[H]：
+- `requests[]`：`id`、`target_id`、`method`、`path`、`headers`、`query`、`body`（JSON）。
+- `controls[]`：每個 `controls[].control_id` 各一筆，寫明用哪個請求與要成立的條件。`oracle_can_fail` 的條件必須與 `fail_when` 相同，`oracle_can_pass` 的必須與 `pass_when` 相同。
+- `test`：`request`、`fail_when`、`pass_when`。每組條件要全部成立才算成立。
+- 條件只有四種：`status_in`、`body_contains`、`body_lacks`、`json_equals`（`pointer` 是 JSON Pointer，`value` 是要相等的值）；沒有正規表示式。每組條件至少要有一個 `status_in`；429 與 5xx 必須先列在 `expected_error_statuses`。
+- `{seed:key}` 可以用在路徑，或作為標頭、query、body 與條件的整個值。
+- 下列情況在 B3 與執行前都拒絕：請求不在 `request_allowlist`，或 Scope Proxy 會拒絕它；標頭帶有憑證；需要角色登入（#313）；多輪對話；GraphQL 與 `{created:}`（#315）；對照加試驗次數超過 `max_requests`。參考驗證器檢查 `kind`、`artifact_sha256` 與請求是否在白名單（`E-TC-TOOL`）。
+- 範例：[`testcase.cross-tenant-read.json`](../examples/invoices-app/testcase.cross-tenant-read.json)。
 
 **ZAP 參數**（`zap:*` 的 `tool_binding.params`，用 ZAP 自己的參數名稱）[H]：
 - `delayInMs`：整數，必須 ≥ ROE `rate_limits.zap_delay_ms_min`（ZAP 預設為 0 [V][E:blackbox-06]）。所有 `zap:*` 模式都檢查。

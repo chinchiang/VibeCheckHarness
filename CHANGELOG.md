@@ -6,6 +6,15 @@
 
 
 
+## 執行期：執行 S0 與不寫入的 S1 job（2026-12-24，#314 第一部分）
+
+- **問題**：`run execute-job` 沒有執行器，一律拒絕；測試案例也沒有可以直接執行的格式。
+- **決定**（使用者，2026-12-24）：步驟寫在測試案例的 `tool_binding.params`；先做 S0 與不寫入的 S1；run 層級的停止條件觸發後，同一個 run 拒絕之後的 job。
+- **新增**：`http:request`（docs/04 §4.2）：宣告式的請求與條件，不執行產生的程式碼；`executor/http_program.py` 供 B3 與執行器共用，參考驗證器有對應的 `E-TC-TOOL`。`executor/http_executor.py` 經 per-job 代理執行，並接上停止條件、build ID 與健康檢查（docs/08 §2.3）。`examples/invoices-app` 可以回應 build ID，並附一份跨租戶讀取的測試案例。
+- **修正**：停止條件的 p95 延遲原本一個慢回應就會停止 run，現在依 docs/03 §7.3 至少要 20 個請求；429 的時間窗改用自己的設定，原本用了共同的時間窗。
+- **介面改變**：`Executor` 的方法多收 `JobStep` 與 `permit`，並新增 `problem`；`JobObservation` 新增 `stop`；`TargetState` 可以沒有。
+- **尚未支援**：會寫入的 S1（#314 第二部分）、S2（#317）、登入（#313）、`{created:}` 與 GraphQL（#315）、HTTPS、重播。
+
 ## 執行期：本地目標的所有權驗證（2026-12-24，#312 第一部分）
 
 - **問題**：`run ownership-check` 沒有實作，一律拒絕；沒有所有權驗證，任何 B4 job 都不能執行。

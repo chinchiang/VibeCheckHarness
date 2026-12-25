@@ -1,0 +1,310 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The executor of B4 for `http:request` jobs that do not write (docs/08 section 2.3, docs/03 sections 5.8 and 7.3; #314).
+
+Every request goes through the Scope Proxy of the job, which decides what gets out. What is decided here is when a request
+is sent (the rate, the stop conditions) and what an answer means (http_program). What was sent, and which 403 is the
+proxy's, is taken from the proxy's request log. Observations name requests, statuses and verdicts, never what a target
+answered.
+
+The build id, the latency baseline and the health checks go through a second proxy, which lets out those reads only: they
+are not requests of the testcase and do not count against its max_requests."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager, suppress
+from datetime import UTC, datetime
+from typing import Any
+from urllib.parse import urlsplit
+
+from .. import safety
+from ..errors import SandboxInfraError
+from ..runs.artifacts import seed_manifest_doc
+from ..runs.execute_job import JobObservation, JobStep
+from ..runs.target_checks import CannotCheck
+from ..scope_proxy.client import Answer, AnswerRefused, JobClient, NotSent, read_entry
+from ..scope_proxy.job_proxy import JobProxies, ProxyNotStarted, local_address
+from . import http_program as programs
+from .dispatch import SendPermit
+from .ledger import StaleLease
+from .stop_conditions import StopConditionConfig, StopConditionMonitor, StopDecision, p95
+
+ANSWER_SECONDS = 10.0
+ANSWER_LIMIT = 10 * 2 ** 20                  # what the proxy lets through too
+BASELINE_READS = 5
+_NAP = 1.0                                   # how long a stop, or the end of the lease, may go unnoticed while nothing is sent
+
+
+def _build_path(target: dict[str, Any]) -> str | None:
+    """Where the build id of a target is read, or None. A header is on every answer: "/" unless the ROE names a path."""
+    how = target["build_identity"]
+    return None if how["method"] == "none" else how["path"] or "/"
+
+
+def _health(step: JobStep) -> tuple[dict[str, Any], str] | None:
+    """The target and the path of the ROE's health_url, or None without one; ValueError when it is not on a local target."""
+    url = (step.roe.get("stop_conditions") or {}).get("health_url")
+    if url is None:
+        return None
+    asked = urlsplit(url)
+    for target in step.roe["targets"]:
+        if target["kind"] == "http":
+            mine = urlsplit(target["base_url"])
+            if (mine.scheme, mine.hostname, mine.port) == (asked.scheme, asked.hostname, asked.port) and not asked.query:
+                local_address(target["id"], step.roe)
+                return target, asked.path or "/"
+    raise ValueError("stop_conditions.health_url is not on a target of the ROE that can be reached (a local one over http, no query)")
+
+
+class HttpExecutor:
+    """Executor. `python`: the one that has mitmproxy."""
+
+    def __init__(self, python: str, *, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
+                 now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+        self._python, self._clock, self._sleep, self._now = python, clock, sleep, now
+        self._free = clock()                  # when the ROE's rate allows the next request
+
+    def problem(self, job: dict[str, Any], testcase: dict[str, Any], targets: list[dict[str, Any]], step: JobStep) -> str | None:
+        said = programs.problems(testcase, step.roe, seed_manifest_doc(step.manifest), step.proven_reads)
+        reads = [(t["id"], path) for t in targets if (path := _build_path(t)) is not None]
+        try:
+            for target in targets:
+                local_address(target["id"], step.roe)
+            health = _health(step)
+            reads += [] if health is None else [(health[0]["id"], health[1])]
+        except Exception as error:  # noqa: BLE001 -- ScopeViolation, ValueError: whatever keeps a target from being reached
+            said.append(str(error))
+        excluded = (step.roe.get("exclusions") or {}).get("paths") or ()
+        said += [f"{tid}: the ROE has {path} in exclusions.paths, and it is read for the build id or the health of the target"
+                 for tid, path in reads if any(safety.path_may_match(path, pattern) for pattern in excluded)]
+        return "; ".join(said) or None
+
+    def observe_build_id(self, target: dict[str, Any], step: JobStep, permit: SendPermit) -> str | None:
+        path, how = _build_path(target), target["build_identity"]
+        assert path is not None
+        with self._reads([(target["id"], path)], step, permit) as client:
+            self._wait(step, permit)
+            answer = _read(client, target, path)
+        if how["method"] == "header":
+            return answer.header(how["header_name"])
+        if answer.status != 200:
+            raise OSError(f"{path} answers {answer.status}, not 200")
+        try:
+            return programs.text_at(programs.body_text(_judged(answer)), how["json_pointer"])
+        except programs.NotReadable as error:
+            raise OSError(f"{path}: {error}") from None
+
+    def run(self, job: dict[str, Any], testcase: dict[str, Any], targets: list[dict[str, Any]], step: JobStep,
+            permit: SendPermit) -> JobObservation:
+        return _Run(self, job, testcase, targets, step, permit).go()
+
+    def _wait(self, step: JobStep, permit: SendPermit) -> None:
+        """Until the ROE's rate allows a request. StaleLease when the job may not send any more."""
+        while (left := self._free - self._clock()) > 0:
+            permit.check()
+            self._sleep(min(left, _NAP))
+        self._sent(step)
+
+    def _sent(self, step: JobStep, slower: int = 1) -> None:
+        self._free = self._clock() + slower / step.roe["rate_limits"]["per_host_rps"]
+
+    @contextmanager
+    def _reads(self, reads: Sequence[tuple[str, str]], step: JobStep, permit: SendPermit) -> Iterator[JobClient]:
+        """A proxy that lets out these reads and nothing else. CannotCheck when it is not the target that keeps us from them."""
+        proxies, job = JobProxies(step.log_dir, python=self._python), permit.lease.job_id
+        entries = [read_entry(tid, path) for tid, path in dict.fromkeys(reads)]
+        try:
+            end = proxies.open_job(step.run_id, job, {"request_allowlist": entries, "rate_limit": {"max_requests": 10 ** 6}}, step.roe,
+                                   expires_at=step.deadline, permit=permit, proven_reads={("GET", path) for _, path in reads})
+        except StaleLease:
+            raise
+        except SandboxInfraError as error:
+            if isinstance(error, ProxyNotStarted):
+                raise CannotCheck(str(error)) from error
+            raise                             # the target cannot be resolved, or nothing answers there
+        except Exception as error:
+            raise CannotCheck(str(error)) from error
+        try:
+            yield JobClient(end, proxies.request_log(step.run_id, job))
+        except NotSent as error:
+            permit.check()
+            raise CannotCheck(str(error)) from error
+        finally:
+            proxies.close_job(step.run_id, job)
+
+
+def _read(client: JobClient, target: dict[str, Any], path: str) -> Answer:
+    try:
+        return client.send("GET", target["base_url"].rstrip("/") + path, seconds=ANSWER_SECONDS, limit=ANSWER_LIMIT)
+    except AnswerRefused as refused:
+        raise OSError(str(refused)) from None
+
+
+def _judged(answer: Answer) -> programs.Judged:
+    return programs.Judged(answer.status, answer.body, answer.header("Content-Type"), answer.header("Content-Encoding"))
+
+
+class _Stopped(Exception):
+    """A stop condition ended the job before this request was sent."""
+
+
+class _Run:
+    """One job on its way."""
+
+    def __init__(self, executor: HttpExecutor, job: dict[str, Any], testcase: dict[str, Any], targets: list[dict[str, Any]],
+                 step: JobStep, permit: SendPermit) -> None:
+        self.ex, self.job_id, self.testcase, self.targets, self.step, self.permit = executor, job["job_id"], testcase, targets, step, permit
+        self.program = programs.load(testcase, seed_manifest_doc(step.manifest))
+        self.config = StopConditionConfig.of(step.stop_defaults, step.roe.get("stop_conditions") or {})
+        self.monitor = StopConditionMonitor(self.config)
+        self.base_url = {t["id"]: t["base_url"].rstrip("/") for t in step.roe["targets"] if t["kind"] == "http"}
+        self.interval, self.slower = 1 / testcase["rate_limit"]["requests_per_second"], 1
+        self.next = executor._clock()         # when the testcase's own rate allows the next request
+        self.health, self.health_at = _health(step), executor._clock()
+        self.stops: list[StopDecision] = []
+        self.said: list[str] = []
+        self.client: JobClient
+        self.reads: JobClient | None = None
+
+    def go(self) -> JobObservation:
+        step, trials = self.step, self.testcase["trials"]["n"]
+        # below that many requests no latency is judged, so none is measured either
+        measured = self.targets if len(self.program.controls) + trials >= self.config.min_window_requests else []
+        baseline = [(t, path) for t in measured if (path := _build_path(t)) is not None]
+        reads = [(t["id"], path) for t, path in [*baseline, *([self.health] if self.health else [])]]
+        if not reads:
+            return self._job()
+        with self.ex._reads(reads, step, self.permit) as self.reads:
+            self.monitor.baselines_ms = {t["id"]: self._baseline(t, path) for t, path in baseline}
+            return self._job()
+
+    def _baseline(self, target: dict[str, Any], path: str) -> float:
+        assert self.reads is not None
+        seen = []
+        for _ in range(BASELINE_READS):
+            self.ex._wait(self.step, self.permit)
+            seen.append(1000 * _read(self.reads, target, path).seconds)
+        return p95(seen)
+
+    def _job(self) -> JobObservation:
+        step, proxies = self.step, JobProxies(self.step.log_dir, python=self.ex._python)
+        end = proxies.open_job(step.run_id, self.job_id, self.testcase, step.roe, expires_at=step.deadline, permit=self.permit,
+                               seed_manifest=seed_manifest_doc(step.manifest), proven_reads=step.proven_reads)
+        try:
+            self.client = JobClient(end, proxies.request_log(step.run_id, self.job_id))
+            outcome, controls, k, decided = self._requests()
+        finally:
+            traffic = proxies.close_job(step.run_id, self.job_id)
+        stop = next((s for s in self.stops if s.scope == "run"), self.stops[0] if self.stops else None)
+        if traffic.stopped_early:
+            if stop is None or stop.scope != "run":
+                raise SandboxInfraError("the Scope Proxy ended by itself, so what the job saw may be its doing")
+            outcome, k, decided = "STOPPED" if outcome != "INVALID" else outcome, 0, 0
+        return JobObservation(
+            outcome=outcome, controls=controls, k=k, n_effective=decided, observations=tuple(self.said) or ("no request was sent",),
+            request_count=traffic.sent, request_log_sha256=traffic.request_log_sha256,
+            fail_oracles=(programs.ORACLE,) if outcome == "FAIL" else (),
+            stop_reason="; ".join(dict.fromkeys(f"{s.condition}: {s.reason}" for s in self.stops)) or None,
+            stop=None if stop is None else {"condition": stop.condition, "scope": stop.scope, "target_id": stop.target_id, "detail": stop.reason})
+
+    def _requests(self) -> tuple[str, dict[str, str], int, int]:
+        """(outcome, controls, failed trials, trials with a verdict). Nothing is tested after a control that did not pass, and
+        nothing is sent after a stop condition. What the trials before a stop have shown stays."""
+        controls = {c.control_id: "NOT_RUN" for c in self.program.controls}
+        verdicts: list[bool | None] = []
+        n = self.testcase["trials"]["n"]
+        with suppress(_Stopped):
+            for control in self.program.controls:
+                held = self._holds(control.conditions, self._exchange(control.control_id, control.request))
+                controls[control.control_id] = "ERROR" if held is None else "PASS" if held else "FAIL"
+                self.said[-1] += f" -> {controls[control.control_id]}"
+                if not held:
+                    break
+            while set(controls.values()) == {"PASS"} and len(verdicts) < n:
+                answer = self._exchange(f"trial {len(verdicts) + 1}", self.program.test)
+                fails, passes = self._holds(self.program.fail_when, answer), self._holds(self.program.pass_when, answer)
+                verdicts.append(None if fails is None or fails == passes else fails)
+                self.said[-1] += {True: " -> FAIL", False: " -> PASS", None: " -> no verdict"}[verdicts[-1]]
+        k, decided = verdicts.count(True), len(verdicts) - verdicts.count(None)
+        if set(controls.values()) != {"PASS"}:
+            return "INVALID", controls, 0, 0
+        if k >= self.testcase["trials"]["fail_k_min"]:
+            return "FAIL", controls, k, decided
+        if len(verdicts) < n:
+            return "STOPPED", controls, k, decided
+        return "PASS" if decided == n else "ERROR", controls, k, decided
+
+    @staticmethod
+    def _holds(conditions: Sequence[programs.Condition], answer: Answer | None) -> bool | None:
+        """None: there is no answer, or it cannot be judged."""
+        try:
+            return None if answer is None else programs.holds(conditions, _judged(answer))
+        except programs.NotReadable:
+            return None
+
+    # -- one request
+
+    def _exchange(self, name: str, request: programs.Request) -> Answer | None:
+        """The answer, or None without one; `said` has a line of it either way. _Stopped when it was not sent."""
+        self._turn()
+        if self.stops:
+            raise _Stopped
+        answer, status, failed, started = None, None, False, self.ex._clock()
+        try:
+            answer = self.client.send(request.method, self.base_url[request.target_id] + request.path, headers=request.headers,
+                                      body=request.body, seconds=ANSWER_SECONDS, limit=ANSWER_LIMIT)
+            status = answer.status
+            self.said.append(f"{name} ({request.id}): status {status}")
+        except AnswerRefused as refused:
+            self.said.append(f"{name} ({request.id}): {refused}")
+            self._judge(self.monitor.record_blocked_request(job_id=self.job_id))
+        except OSError as error:
+            failed = True
+            self.said.append(f"{name} ({request.id}): no answer ({type(error).__name__})")
+        now = self.ex._clock()
+        self._judge(self.monitor.record_http_response(
+            job_id=self.job_id, target_id=request.target_id, status_code=status, conn_error=failed, now_s=now,
+            latency_ms=1000 * (answer.seconds if answer is not None else now - started),
+            expected_error_statuses=self.testcase.get("expected_error_statuses") or ()))
+        if answer is not None:
+            body = answer.body.decode("utf-8", "replace")
+            self._judge(self.monitor.check_response_pii(job_id=self.job_id, response_body="\n".join(programs.strings(body)),
+                                                        manifest=self.step.manifest))
+        return answer
+
+    def _judge(self, decision: StopDecision) -> None:
+        if decision.action == "throttle_half":
+            self.slower = 2
+        elif decision.triggered:
+            self.stops.append(decision)
+
+    def _turn(self) -> None:
+        """Wait until the next request may go out, by the rate of the testcase and that of the ROE. A health check is made
+        when it is due, whatever the rate of the testcase."""
+        ex, deadline = self.ex, datetime.fromisoformat(self.step.deadline)
+        while not self.stops:
+            self.permit.check()
+            if ex._now() >= deadline:
+                raise ValueError(f"the testing window ended at {self.step.deadline}, before the job did")
+            now = ex._clock()
+            if now >= ex._free:
+                if self.health is not None and now >= self.health_at:
+                    self.health_at = now + self.step.health_interval_seconds
+                    ex._sent(self.step, self.slower)
+                    self._probe(*self.health)
+                    continue
+                if now >= self.next:
+                    self.next = now + self.slower * self.interval
+                    ex._sent(self.step, self.slower)
+                    return
+            due = max(ex._free, min(self.next, self.health_at) if self.health is not None else self.next)
+            ex._sleep(min(max(due - now, 0.001), _NAP))
+
+    def _probe(self, target: dict[str, Any], path: str) -> None:
+        assert self.reads is not None
+        try:
+            ok = 200 <= _read(self.reads, target, path).status <= 299
+        except OSError:
+            ok = False
+        self._judge(self.monitor.record_health_check(ok=ok))

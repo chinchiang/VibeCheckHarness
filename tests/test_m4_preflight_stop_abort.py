@@ -100,9 +100,11 @@ def test_stop_conditions_every_03_section_7_3_row_fault_injection() -> None:
         d2 = m2.record_http_response(target_id="tgt-app", job_id="j2", status_code=503, latency_ms=50, now_s=0.0)
     assert d2 is not None and d2.triggered and d2.condition == "consecutive_5xx" and d2.action == "abort_handler"
 
-    # Row 3: p95 latency > 3000ms OR > 3x baseline
+    # Row 3: p95 latency > 3000ms OR > 3x baseline (with >= 20 requests)
     m3 = StopConditionMonitor(baseline_p95_ms=100.0)
-    d3 = m3.record_http_response(target_id="tgt-app", job_id="j3", status_code=200, latency_ms=350.0, now_s=0.0)
+    d3 = [m3.record_http_response(target_id="tgt-app", job_id="j3", status_code=200, latency_ms=350.0, now_s=0.0) for _ in range(20)]
+    assert not any(d.triggered for d in d3[:19])          # judged with >= 20 requests in the window (#314)
+    d3 = d3[19]
     assert d3.triggered and d3.condition == "p95_latency" and d3.action == "abort_handler"
 
     # Row 4: connection error / timeout ratio > 10%

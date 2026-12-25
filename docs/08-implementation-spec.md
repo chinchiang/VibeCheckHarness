@@ -271,7 +271,7 @@ class JobScope:                        # 開 job 時固定；由已核准的測�
     max_requests: int
     expires_at: str
     permit: SendPermit                 # 租約與停止檔（#311）；代理在每個請求送出前詢問
-    # 尚未加入：rate_per_s 與 max_requests_per_trial（#314）、protocols 與 edge_ip_ranges（第二段）
+    # 速率由執行器控制（#314）。尚未加入：protocols 與 edge_ip_ranges（第二段）
 
 class SendPermit:                      # executor/dispatch.py（#311）；只含純值，因為要交給代理行程
     ledger: str                        # Z3 job 帳本的 SQLite 檔；不存在就拒絕，不會建立新檔
@@ -653,12 +653,23 @@ class AnchorCountersigner(Protocol):
         - `checked_at` 是檢查開始的時間。事件時間通常與它相同；期間稽核紀錄有別的行時，取最後一行的時間（`E-AUDIT-TS`）。檢查之後 run 已經 resume 的所有權結果不再記錄，要重新檢查。
       - 有目標未通過或演練失敗時，紀錄照寫，結束碼為 4。
     - **執行 B4 job**（`runs.execute_job`，#303；CLI `run execute-job --root --run --audit-log --z3-key --anchor-state --job-ledger --job-id --testcase --out`）：推進一個已登記的 job，寫入事件、testresult 與 run 紀錄。
-      - 碰目標的部分是兩個介面：`Executor`（讀 build ID、執行 job）與 `TargetState`（快照、還原、checksum、重置種子）。**目前沒有真正的實作**（#304）；沒有時以結束碼 3 拒絕，什麼都不寫。沒有 `--at`：事件一律用各步驟的實際時間。
+      - 碰目標的部分是兩個介面：`Executor`（讀 build ID、執行 job）與 `TargetState`（快照、還原、checksum、重置種子）。`Executor` 的實作見下一項；`TargetState` **還沒有真正的實作**，所以 S2 job（#317）與會寫入的 job（#314 第二部分）在碰目標之前以結束碼 3 拒絕，什麼都不寫；已經開始、還欠還原的 job 也拒絕，不會被略過。沒有設定 `VIBECHECK_SCOPE_PROXY_PYTHON` 時沒有執行器，同樣以結束碼 3 拒絕。沒有 `--at`：事件一律用各步驟的實際時間。
+      - **執行器**（`executor.http_executor`，#314）：執行 adapter 為 `http:request` 的 S0 與不寫入的 S1 job，只限本地的 http 目標；格式見 [04 §4.2](04-threat-to-testcase.md#42-adapter-與-oracle-語意)。
+        - 每個 job 一個 per-job 代理（§11.7），測試請求全部經過它；`request_count` 與 `request_log_sha256` 取自代理的紀錄，紀錄檔放在稽核紀錄旁的 `request-logs/`（權限 0700）。build ID、延遲基準與健康檢查走另一個代理，不計入測試案例的請求數；它們與測試請求一樣受租約與停止檔約束。
+        - 先跑全部對照，任一個不是 `PASS` 就不送測試請求。每次試驗的 `fail_when` 與 `pass_when` 都成立或都不成立時沒有判定，結果不會是 `PASS`；已達 `fail_k_min` 的 `FAIL` 不受影響。
+        - 代理拒絕請求的 403、目標沒有回應時代理自己的 502，都不當成目標的回應；是誰回的由請求紀錄判斷，而且只採計自己的請求。自己的請求被代理擋下，或代理自行結束 → job 沒有完成。
+        - 速率是測試案例與 ROE `per_host_rps` 的較小值，收到 429 停止條件後減半。等待期間照樣檢查租約、停止檔、截止時間與健康檢查。
+        - 每個目標的停止條件（03 §7.3）：門檻是 `toolkit.yaml` 的預設加上 ROE 的覆寫。job 層級（PII、被擋的回應）只結束該 job；run 層級另寫 `stop_condition` 事件，**同一個 run 之後的 job 一律拒絕**，直到從 `STOPPED` resume（#307 尚未實作，所以目前只能中止該 run）；該次指令的結束碼為 4。停止之前已證明的 `FAIL` 保留，否則結果為 `STOPPED`，對照未全過則為 `INVALID`。
+        - 延遲基準：job 的請求數達到 `min_window_requests` 時，開始前對每個目標讀 5 次；更小的 job 本來就不會判定延遲。目標非常快時，3 倍基準可能只有幾毫秒，抖動也可能使 run 停止。
+        - `health_url` 必須在 ROE 的本地目標上，而且不在排除路徑內，否則執行前拒絕。
+        - **唯讀的證明**：S0 的等級由 G4 簽過，代表 B3 已證明白名單都是讀取；S1 只採信 ROE 所簽的 seed manifest（`read_only_endpoints`）。
+        - 結果、訊息與紀錄只有請求代號、狀態碼與條件是否成立，不含回應內容。
+        - 限制：`FAIL` 沒有重播（`replays: 0`），B5 還不把它當成確定證據；兩個 run 同時測同一個目標時，速率不合併計算。
       - 順序：S2 為 `snapshot_created` → `sandbox_job_start` → 執行 → `sandbox_job_end` → `snapshot_restored`／`restore_failed`；S0／S1 沒有快照與還原。會寫入的 job 結束後重置種子；沒有證實是讀取的 GET 也算寫入，多重置一次無害。
       - **拒絕**（結束碼 3，不碰目標、不寫入）：run 不是 `RUNNING`；`kill_switch` 為 true，或 run 已中止（稽核紀錄有 `kill_switch` 事件、紀錄中的狀態不是 `RUNNING`，或稽核紀錄旁有 `run abort` 寫的 `kill_switch.json`；送出 job 前再查一次，此時中止就不執行並還原目標）；測試案例是 `MANUAL` 或沒有 `artifact_sha256`；job 已不在 `PENDING`／`AWAITING_G5`；另一個 job 還沒收尾；ROE 不是最後一次 G0b 驗過的那份，或以現在的金鑰登錄重驗不過，或不在有效期與時間窗內；測試案例不是 G4 現在核准的內容；所有權沒驗過、全部失敗或已超過本批；S2 沒有 `APPROVED` 的 G5、G5 之後測試案例換過、已離開 G5 決定時的時間窗、沒有還原演練或演練超過 `restore_drill_interval_days`。
       - **狀態目錄不可信**（PR #308 資安審查）：能寫入 run 紀錄與稽核紀錄、但沒有金鑰的人，不能讓 job 執行。
         - 整份稽核紀錄先以 `audit.trust.verified_log` 驗證；驗不過 → 結束碼 8，不碰目標、不寫入。
-        - 讓 job 可以執行的行（所有權通過、演練成功、快照已還原、resume 回到 `RUNNING`、G0b／G4／G5 的決定）必須有**自己的錨點**：緊接的下一行是同一步驟的錨點（`reason` 與 `idempotency_key`）。只被後來的錨點涵蓋不算，因為 Z3 副簽時分辨不出偽造的系統行。阻止執行的行（中止、檢查失敗、種子重置失敗、已開始的 job）不論有沒有錨點都算數。
+        - 讓 job 可以執行的行（所有權通過、演練成功、快照已還原、resume 回到 `RUNNING`、G0b／G4／G5 的決定）必須有**自己的錨點**：緊接的下一行是同一步驟的錨點（`reason` 與 `idempotency_key`）。只被後來的錨點涵蓋不算，因為 Z3 副簽時分辨不出偽造的系統行。阻止執行的行（中止、停止條件、檢查失敗、種子重置失敗、已開始的 job）不論有沒有錨點都算數。
         - 不採信 run 紀錄的授權欄位：測試案例的核准與 hash 取自紀錄所釘的 G4 GateRecord，並驗證 `security_reviewer` 的簽章；job 的 `safety_class` 必須等於該測試案例的 `safety_class_computed`；`roe_ref` 必須是最後一次 G0b 驗過的 ROE；`repo_commit` 必須等於 `run_created` 的 commit；job 是否已執行、是否為 S2、快照是否已還原由紀錄判斷。
         - `sandbox_job_start` 連同 Z3 錨點一起寫入，Z3 簽了才呼叫執行器。紀錄在開始之前就被截短時，與上述兩個步驟相同，不碰目標就拒絕（結束碼 3）；檢查之後才被截短時，Z3 拒絕（`counter_regression`），job 不執行。送簽前重新驗證紀錄，之後才插入的行會讓送簽失敗。Z3 沒有回應時 job 也不執行，標 `INTERRUPTED`。
         - 限制：`run abort` 沒帶副簽器時，中止那一行沒有錨點；同時刪掉那一行與 `kill_switch.json`，Z3 無從得知。安全等級以 G4 簽過的內容為準，執行前不重跑 B3；標錯等級的測試案例由 `run plan-job` 與參考驗證器（`E-TC-SAFETY`）攔下。`ownership-check`、`restore-drill` 與 `plan-job` 仍直接讀紀錄。
@@ -678,7 +689,7 @@ class AnchorCountersigner(Protocol):
         - 帳本列只能新增，每列以 Z3 金鑰簽署（網域 `vibecheck/restore_scope/v1`），領取前驗證整張表；缺列、被改動或由別的金鑰簽署 → 結束碼 8；帳本打不開、被鎖住或不是 SQLite 檔，或別的檔案讀寫失敗 → 結束碼 9。
         - 限制：只對使用同一份帳本的 run 有效（單一主機）；從表尾截掉的列與整個檔案被刪除無法發現；`other_writers` 檢查之後才連上的寫入者看不到，要靠網路或權限隔離。更換 Z3 金鑰之後舊列驗不過，要換一份新帳本，換之前先確認沒有未釋放的租約。
       - **每個 run 一把鎖**（`runs.manifest.run_to_write`）：`run plan-job`、`execute-job`、`ownership-check`、`restore-drill`、`claim`、`unsuspend`、`expire` 與 `gate verify`／`approve` 從讀取 run 紀錄到寫回為止都持有 `<run>.lock`；拿不到時立刻以結束碼 7 拒絕，不排隊。`run abort` 不取這把鎖，不會被執行中的 job 擋住。這是檔案鎖，只在同一台主機上有效；docs/03 §5.8 的 PostgreSQL advisory lock 用在圖的執行。
-      - **限制**：`INTERRUPTED` 的 S2 即使已還原，run 進入終止狀態後驗證器仍報 `E-RUN-S2`（它要求 `RESTORED` 或 `RESTORE_FAILED`，兩者都要有測試結果）。B5 填入解讀後要一併更新 `result_ref` 與 `testresults`。whoami、預算與延遲基準留給 #304；`STOPPED` 見 #307。
+      - **限制**：`INTERRUPTED` 的 S2 即使已還原，run 進入終止狀態後驗證器仍報 `E-RUN-S2`（它要求 `RESTORED` 或 `RESTORE_FAILED`，兩者都要有測試結果）。B5 填入解讀後要一併更新 `result_ref` 與 `testresults`。whoami 見 #313；`STOPPED` 見 #307。
 - **尚未做**：`STOPPED` 的 resume（需要 ROE 的 `test_lead`；逐步指令目前不會產生 `STOPPED`）；圖的 W 與 B 階段節點（`B0_ownership_verify` 起）；`E-SEED-SIDE-EFFECT`（#236）；GateRecord 的允許工具清單欄位。
 
 
@@ -1890,7 +1901,8 @@ class SeedService(Protocol):
 - 停止只擋送往目標的請求，不擋 `execute_job` 還原目標與結束 job；執行中被停止的 job，執行器回報的結果不採用，因為代理的 403 可能看起來像測試案例要的拒絕。
 - 請求紀錄不含權杖、標頭值、query 與 body 原文；路徑中白名單沒有寫明的段以 hash 表示。紀錄檔的 sha256 就是 testresult 的 `request_log_sha256`。
 - 本地目標解析到的每個位址都必須是 loopback；`safety.ip_problem` 的本地例外另外允許公開位址，所以這裡再檢查一次。
-- 尚未支援，一律拒絕：GraphQL 與 `{created:}`（#315）、HTTPS 與非本地目標（第二段）。速率與執行器為 #314，免權杖的監聽埠與容器為 #318。
+- 目標沒有回應時由代理回 502，請求紀錄為 `no_answer`；用戶端不可把它當成目標的 5xx（#314）。
+- 尚未支援，一律拒絕：GraphQL 與 `{created:}`（#315）、HTTPS 與非本地目標（第二段）。速率由執行器控制（§2.3），免權杖的監聽埠與容器為 #318。
 - B1 的 `ScopeProxyHttpServer` 不再自動跟隨轉址；越界的 `Location` 回 403 並記錄（N-17）。它也不使用環境變數指定的代理（`HTTP_PROXY`）。
 
 **選型前的原型關卡**[H]：以本地拋棄式目標與「越界接收器」驗證候選代理；**已選定 mitmproxy（使用者，2026-12-23），但第一段尚未全部通過**：SP-01–SP-07 在 mitmproxy 12.3.2 與自製代理上都通過；SP-08 只在網路命名空間裡通過，工具容器未執行；第二段沒有執行過。見[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)。下表本身只列待驗證的事，不記結果。「要回答的問題」欄寫的都是待驗證的事，通過條件只引用本節上文已有的規則，不對任何代理或工具的行為做新的斷言。

@@ -144,10 +144,10 @@
 "config_pins":
   "models": "sha256:dda12dc5f12ec65008fb87bad5c5d04f5195db742db95a6e6dc2742a008acf43"
   "agents": "sha256:9cc620a479bab648981166b6244be329afbd337dd7cfb8269eff482cbeef19dd"
-  "tools": "sha256:1be2058d50fb063d3c64a8303563fd900e719e388513d944052d1443003ed46b"
+  "tools": "sha256:f2f4c16ea8d0ab085053b012552ed31615760d18724a2f15cffddf3491a96e0e"
   "calibration": "sha256:61102d96c43291295f5de84e4c8b4bf218c5970399150e51516fcd82667de8fe"
   "crosswalk": "sha256:865d77a32541ebe394671103092781f2d672d8b1d74fd6bbe4d662fc91fc7b13"
-  "licenses": "sha256:96a4e0262e5f57a7310d0113517a9ca7b6fad72f207c9dcece68ca6dd5043023"
+  "licenses": "sha256:3137cf41df4a324ffd08e7abc775fc97504c76dfc43ac0fcf64efd7186b8eaa7"
   "toolkit": "sha256:143294486e4cf2129db888a3f04c565b4f2bedcbc281fd82a1aa034c4ead0a66"
 "assurance_profile": "full"
 "role_consolidation": null
@@ -155,8 +155,8 @@
 - "signer": "frank"
   "key_fingerprint": "ed25519:SHA256:jxVczmwwV1UVWwc1NkHUt22Xr+cvAoyjbxumX4TLJE0"
   "alg": "ed25519"
-  "value": "YE+Cajdp2qOowRAOnCBbpSqeNc33gY+/nUqweG5v3q9joBLmb8WDEmBtQUiM2ETuL3vPwlgGvsdPJhDyiVwqAQ=="
+  "value": "wx0TlzwZ+heanAvNkL2fSL8az41e2NYVNKnI/x9VPtZtsYgP9Tfmp2V3197z8j5ObrNAm9pBAeg5ZQwlE8meDQ=="
 - "signer": "carol"
   "key_fingerprint": "ed25519:SHA256:raVQ7so30NzKYQXvVVAC60cao19GTQKdsz1Xbu2O170"
   "alg": "ed25519"
-  "value": "zgCbSiWWw1Wtfz6tQ37H0n7KAJ8LPUSdgVn7pNYGcNtiy5AKCzStEaGZ74rDuGEz0Pi0uSu6bARrqYUnxSNQDg=="
+  "value": "Oc2LZP78jg074i05blTV++1s9p46VhO3ERxFiNh9tfJd3NLngkGA3F5LgVtW9zxM606xj4sKETEs+1sjFi/NBw=="

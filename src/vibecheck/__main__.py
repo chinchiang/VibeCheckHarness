@@ -186,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
                           "proves, D5)")
 
     execute = run.add_parser("execute-job", help="run a planned B4 job and record it, or finish one that stopped half way; "
-                             "refused until an executor is available (docs/08 section 2.3; #303, #304)")
+                             "S0, and S1 that does not write, on local targets (docs/08 section 2.3; #303, #314)")
     execute.add_argument("--root", type=Path, required=True, help="bundle repository root")
     execute.add_argument("--run", dest="run_path", type=Path, required=True, help="path to the run record JSON")
     execute.add_argument("--audit-log", type=Path, required=True)
@@ -834,9 +834,9 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
         from .runs.target_checks import telling_what_is_left
 
         executor, state = jobs_run.configured_executor(), jobs_run.configured_target_state()
-        if executor is None or state is None:
-            print("vibecheck: run execute-job has nothing yet that may touch the target: it waits for the Scope Proxy "
-                  "and the real drivers, see issue #304; nothing was written", file=sys.stderr)
+        if executor is None:
+            print("vibecheck: run execute-job needs the Scope Proxy: VIBECHECK_SCOPE_PROXY_PYTHON names the Python that has "
+                  "requirements-mitmproxy.txt; nothing was written", file=sys.stderr)
             return 3
         try:
             z3_key, _ = load_key(args.z3_key, parser)
@@ -891,7 +891,12 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
         reset_failed = any(e["event_type"] == "seed_reset_failed" and e["payload"].get("job_id") == args.job_id for e in writer.events())
         if reset_failed:
             print("vibecheck: the seeds could not be reset after the job: later jobs that use them are skipped", file=sys.stderr)
-        return 0 if job["status"] in ("EXECUTED", "RESTORED") and not reset_failed else 4
+        stopped = next((e["payload"] for e in writer.events() if e["event_type"] == "stop_condition" and e["payload"].get("scope") != "job"
+                        and e["payload"].get("job_id") == args.job_id), None)
+        if stopped is not None:
+            print(f"vibecheck: a stop condition ended the job ({stopped['condition']}: {stopped['detail']}): no other job of this run "
+                  "runs, and it cannot go on yet (#307); abort it", file=sys.stderr)
+        return 0 if job["status"] in ("EXECUTED", "RESTORED") and not reset_failed and stopped is None else 4
     elif args.command == "run" and args.action in ("ownership-check", "restore-drill"):
         import json
         import sqlite3

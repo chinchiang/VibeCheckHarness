@@ -15,6 +15,11 @@ python3 examples/invoices-app/app.py vulnerable
 python3 examples/invoices-app/app.py fixed
 ```
 
+Build id: with `INVOICES_BUILD_ID` set, every answer has it in `x-build-sha` (ROE `build_identity`, method `header`).
+
+`testcase.cross-tenant-read.json` is an `http:request` testcase (`docs/04 §4.2`) for `vibecheck run execute-job`: FAIL on the
+vulnerable app, PASS on the fixed one. The tenant is the `X-Tenant` header, a simplification of this example and not a sign-in.
+
 Ownership proof (`docs/08 §8.3`): with `INVOICES_WELL_KNOWN_DIR` set, the app serves the file `vibecheck-<engagement id>.txt` of
 that folder at `/.well-known/`. The file holds the ownership token of the engagement.
 ```bash

@@ -26,6 +26,12 @@ tools:
     modes:
       api: {description: "APIRequestContext；等級由 HTTP 方法與量決定", base_class: S0, b4_executable: true, toolkit_denied: false}
       ui: {description: "瀏覽器 UI 流程", base_class: S0, b4_executable: true, toolkit_denied: false}
+  http:
+    zone: Z3
+    description: "工具包自有的 HTTP 執行器（docs/08 §2.3；#314）"
+    license_ref: vibecheck
+    modes:
+      request: {description: "照 tool_binding.params 列出的請求與判定條件執行，不執行任何程式碼；等級由 HTTP 方法與量決定", base_class: S0, b4_executable: true, toolkit_denied: false}
   schemathesis:
     zone: Z3
     description: "Schemathesis（OpenAPI 性質測試）"

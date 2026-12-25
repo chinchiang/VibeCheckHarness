@@ -347,7 +347,7 @@
   {
    "name": "#303: a job starts after its window",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    if _seconds(now, ready.deadline) <= 0:",
+   "old": "    if _seconds(now, ready.step.deadline) <= 0:",
    "new": "    if False:",
    "k": "after_its_window"
   },
@@ -368,14 +368,14 @@
   {
    "name": "#303: the command's code for a job that did not finish",
    "file": "src/vibecheck/__main__.py",
-   "old": "return 0 if job[\"status\"] in (\"EXECUTED\", \"RESTORED\") and not reset_failed else 4",
+   "old": "return 0 if job[\"status\"] in (\"EXECUTED\", \"RESTORED\") and not reset_failed and stopped is None else 4",
    "new": "return 0",
    "k": "writes_the_run"
   },
   {
    "name": "#303: the command runs without an executor",
    "file": "src/vibecheck/__main__.py",
-   "old": "        if executor is None or state is None:\n            print(\"vibecheck: run execute-job",
+   "old": "        if executor is None:\n            print(\"vibecheck: run execute-job",
    "new": "        if False:\n            print(\"vibecheck: run execute-job",
    "k": "without_an_executor"
   },

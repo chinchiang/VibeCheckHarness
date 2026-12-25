@@ -3,7 +3,7 @@
 
 Every job gets a process of its own that knows only this job, so the token of one job is worth nothing at the proxy of
 another; it asks for the job's lease and the stop file before every request (#311). MVP-1: local targets over plain http.
-Not here yet: the rate (#314), {created:} and GraphQL (#315)."""
+The rate is the executor's (executor.http_executor, #314). Not here yet: {created:} and GraphQL (#315)."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ import subprocess
 import tempfile
 import threading
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Any
@@ -211,8 +212,8 @@ class JobProxies:
             messages.close()
             raise ProxyNotStarted(f"the Scope Proxy did not start: {exc}") from exc
         running = _Running(process, log, messages)
+        assert process.stdin is not None and process.stdout is not None
         try:
-            assert process.stdin is not None and process.stdout is not None
             process.stdin.write(json.dumps({"scope": scope.to_dict(), "log": str(log.resolve())}) + "\n")
             process.stdin.flush()
             ready, _, _ = select.select([process.stdout], [], [], START_SECONDS)
@@ -222,10 +223,18 @@ class JobProxies:
             process.wait()
             messages.seek(0)
             told = messages.read()[-500:]
+            with suppress(OSError):         # what was not read by a program that ended at once
+                process.stdin.close()
+            process.stdout.close()
             messages.close()
             if isinstance(exc, (OSError, ValueError, KeyError)):
                 raise ProxyNotStarted(f"the Scope Proxy did not start: {told}") from exc
             raise
+
+    def request_log(self, run_id: str, job_id: str) -> Path:
+        """The request log of an open job, for the tool that sends its requests (client.JobClient)."""
+        with self._lock:
+            return self._jobs[(run_id, job_id)].log
 
     def close_job(self, run_id: str, job_id: str) -> JobTraffic:
         with self._lock:

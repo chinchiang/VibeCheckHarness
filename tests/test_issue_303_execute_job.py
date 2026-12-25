@@ -88,7 +88,10 @@ class Target:
         if problem is not None:
             raise problem
 
-    def observe_build_id(self, target):
+    def problem(self, job, testcase, targets, step):
+        return self.answer.pop("problem", None)
+
+    def observe_build_id(self, target, step, permit):
         self._step("build")
         return self.build
 
@@ -109,8 +112,8 @@ class Target:
         self._step("reset")
         self.row = "seed"
 
-    def run(self, job, testcase, targets, deadline, permit):
-        self.row, self.deadline, self.targets, self.permit = "changed", deadline, [x["id"] for x in targets], permit
+    def run(self, job, testcase, targets, step, permit):
+        self.row, self.deadline, self.targets, self.permit = "changed", step.deadline, [x["id"] for x in targets], permit
         self._step("run")
         if self.in_run:
             self.in_run()
@@ -655,7 +658,7 @@ def cut_back(run):
 
 def cut_during(run, target):
     """The log is cut back after the checks: while the build is read."""
-    def build(_):
+    def build(*_):
         cut_back(run)
         return target.build
 
@@ -1117,12 +1120,13 @@ def command(run, *extra):
                   "--job-id", JOB, "--testcase", TESTCASE, "--out", str(out_of(run, JOB)), "--allow-test-keys", *extra]
 
 
-def test_the_command_refuses_without_an_executor(tmp_path, capsys):
+def test_the_command_refuses_without_an_executor(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("VIBECHECK_SCOPE_PROXY_PYTHON", raising=False)
     run = s2_ready(tmp_path)
     path, args = command(run)
     ledger = run.root / "ledger.sqlite"             # the restore drill held the database in it
     before = state(run), path.read_bytes(), ledger.read_bytes()
-    assert cli.main(args) == 3 and "#304" in capsys.readouterr().err
+    assert cli.main(args) == 3 and "VIBECHECK_SCOPE_PROXY_PYTHON" in capsys.readouterr().err
     assert (state(run), path.read_bytes(), ledger.read_bytes()) == before
 
 

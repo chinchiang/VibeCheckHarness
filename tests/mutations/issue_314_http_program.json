@@ -1,0 +1,397 @@
+{
+ "tests": "tests/test_issue_314_http_program.py",
+ "mutations": [
+  {
+   "name": "#314: any adapter",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "binding[\"adapter\"] != ADAPTER,",
+   "new": "False,",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: any kind",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "binding[\"kind\"] != \"GENERATED_SCRIPT\",",
+   "new": "False,",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: a program that G4 did not approve",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "tc[\"artifact_sha256\"] != content_hash(binding[\"params\"]),",
+   "new": "False,",
+   "k": "not_the_approved"
+  },
+  {
+   "name": "#314: an oracle nobody applies",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "oracle[\"types\"] != [ORACLE] or",
+   "new": "ORACLE not in oracle[\"types\"] or",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: a query of the database nobody makes",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": " or oracle[\"oracle_query_id\"] is not None,",
+   "new": ",",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: roles nobody can sign in as",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "bool(tc[\"data_needed\"][\"roles\"]),",
+   "new": "False,",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: several turns",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "bool(tc[\"multi_turn\"]),",
+   "new": "False,",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: GraphQL",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "e.get(\"graphql_operation\") or ",
+   "new": "",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: a Server Action",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "e.get(\"server_action\") or ",
+   "new": "",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: a created object in the path",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "safety.created_refs(e[\"path\"])\n",
+   "new": "False\n",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: a created object in the body",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "or any(ref.startswith(\"{created:\") for",
+   "new": "or any(False for",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: fields nobody reads",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "extra=\"forbid\"",
+   "new": "extra=\"ignore\"",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: a request twice or unused",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "len(set(ids)) != len(ids) or set(ids) != set(used)",
+   "new": "False",
+   "k": "request_unused"
+  },
+  {
+   "name": "#314: a request twice",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "len(set(ids)) != len(ids) or ",
+   "new": "",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: controls left out",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "if sorted(c.control_id for c in spec.controls) != sorted(kinds):",
+   "new": "if False:",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: a control that shows another condition can fail",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "if same is not None and control.conditions != same:",
+   "new": "if False:",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: the same verdict twice",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "if spec.test.fail_when == spec.test.pass_when:",
+   "new": "if False:",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: two conditions in one",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "!= 1 for c in conditions",
+   "new": "== 9 for c in conditions",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: no status is needed",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        if not statuses: ",
+   "new": "        if False: ",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: an error page is a verdict",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        if wrong:\n",
+   "new": "        if False:\n",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: a 429 is a verdict",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "if s == 429 or s >= 500",
+   "new": "if s >= 500",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: a HEAD has a body",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "by_id[request].method == \"HEAD\"",
+   "new": "by_id[request].method == \"NONE\"",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: a credential in a testcase",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        if secret:\n",
+   "new": "        if False:\n",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: headers of the connection",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "or k.lower() in _OURS ",
+   "new": "",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: headers of the proxy",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": " or k.lower().startswith(\"proxy-\"))",
+   "new": ")",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: a header with a line break",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "or not _HEADER_VALUE.fullmatch(v)",
+   "new": "",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: more requests than approved",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "if needed > limit:",
+   "new": "if False:",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: the controls are not counted",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "len(spec.controls) + tc[\"trials\"][\"n\"]",
+   "new": "tc[\"trials\"][\"n\"]",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: a seed that is not there",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        if value not in self.ids:\n            raise ValueError(f\"{value!r} is not a seed of the manifest ({{created:}} waits for #315)\")\n        return self.ids[value]",
+   "new": "        return self.ids.get(value, value)",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: the proxy is not asked first",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        if rule is not None:\n",
+   "new": "        if False:\n",
+   "k": "cannot_be_run_is_refused or b3"
+  },
+  {
+   "name": "#314: the exclusions are not asked first",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "excluded_paths=tuple((roe.get(\"exclusions\") or {}).get(\"paths\") or ()),",
+   "new": "excluded_paths=(),",
+   "k": "excluded"
+  },
+  {
+   "name": "#314: every read is proven",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "proven_reads=tuple(sorted(proven_reads or ())), max",
+   "new": "proven_reads=((\"GET\", \"/api/invoices/{}\"),), max",
+   "k": "unproven"
+  },
+  {
+   "name": "#314: the seeds of the body stay names",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "self.fill(r.query), self.fill(r.body)",
+   "new": "self.fill(r.query), r.body",
+   "k": "seed_is_its_id or another_object"
+  },
+  {
+   "name": "#314: the seeds of a condition stay names",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "Condition.model_validate(self.fill(c.model_dump(exclude_unset=True)))",
+   "new": "c",
+   "k": "seed_is_its_id"
+  },
+  {
+   "name": "#314: what was written is told",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "{e['msg']}\"",
+   "new": "{e['msg']} {error}\"",
+   "k": "does_not_repeat"
+  },
+  {
+   "name": "#314: a compressed body is judged",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "if answer.encoding.strip().lower() not in (\"\", \"identity\"):",
+   "new": "if False:",
+   "k": "body_and_the_status"
+  },
+  {
+   "name": "#314: a body that is not text is judged",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "answer.body.decode(\"utf-8\")\n",
+   "new": "answer.body.decode(\"utf-8\", \"replace\")\n",
+   "k": "body_and_the_status"
+  },
+  {
+   "name": "#314: escapes hide a text",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "            parts.append(value)",
+   "new": "            pass",
+   "k": "body_and_the_status"
+  },
+  {
+   "name": "#314: a key hides a text",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "            parts += value\n",
+   "new": "",
+   "k": "body_and_the_status"
+  },
+  {
+   "name": "#314: broken JSON lacks everything",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        if \"json\" in content_type.lower():\n            raise\n",
+   "new": "",
+   "k": "body_and_the_status"
+  },
+  {
+   "name": "#314: a missing value is null",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "return found and safety.json_equal(",
+   "new": "return safety.json_equal(",
+   "k": "value_of_the_json"
+  },
+  {
+   "name": "#314: 1 is true",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "safety.json_equal(value, c.json_equals.value)",
+   "new": "value == c.json_equals.value",
+   "k": "value_of_the_json"
+  },
+  {
+   "name": "#314: the body is read whatever the status",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        return False\n    return all(_holds",
+   "new": "        pass\n    return all(_holds",
+   "k": "does_not_fit or body_and_the_status"
+  },
+  {
+   "name": "#314: B3 does not read the program",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "        violations += http_program.problems(testcase, roe, seed_manifest_doc(manifest), reads)",
+   "new": "        pass",
+   "k": "b3_reads"
+  },
+  {
+   "name": "#314: the validator does not compare the hash",
+   "file": "tools/vchlib/checks_testcases.py",
+   "old": "tc.get(\"artifact_sha256\") == content_hash(params)",
+   "new": "True",
+   "k": "reference_validator"
+  },
+  {
+   "name": "#314: the validator takes any request",
+   "file": "tools/vchlib/checks_testcases.py",
+   "old": "R.check(not other,",
+   "new": "R.check(True,",
+   "k": "reference_validator"
+  },
+  {
+   "name": "#314: the validator takes no request",
+   "file": "tools/vchlib/checks_testcases.py",
+   "old": "R.check(bool(requests),",
+   "new": "R.check(True,",
+   "k": "reference_validator"
+  },
+  {
+   "name": "#314: the validator takes any kind",
+   "file": "tools/vchlib/checks_testcases.py",
+   "old": "R.check(tb.get(\"kind\") == \"GENERATED_SCRIPT\",",
+   "new": "R.check(True,",
+   "k": "reference_validator"
+  },
+  {
+   "name": "#314: a seed is any object",
+   "file": "tools/vchlib/checks_testcases.py",
+   "old": " and \":\" not in t)",
+   "new": ")",
+   "k": "reference_validator"
+  },
+  {
+   "name": "#314: an empty segment is an object",
+   "file": "tools/vchlib/checks_testcases.py",
+   "old": "(s != \"\" and safety",
+   "new": "(safety",
+   "k": "reference_validator"
+  },
+  {
+   "name": "#314: the ROE overrides nothing",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "rules = {**defaults, **overrides}",
+   "new": "rules = {**defaults}",
+   "k": "thresholds_of"
+  },
+  {
+   "name": "#314: the 429s of the ROE are ignored",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "**(overrides.get(\"rate_limited_429\") or {})",
+   "new": "",
+   "k": "thresholds_of"
+  },
+  {
+   "name": "#314: minutes are seconds",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "60 * many[\"sustain_minutes\"]",
+   "new": "many[\"sustain_minutes\"]",
+   "k": "thresholds_of"
+  },
+  {
+   "name": "#314: the 429s share the window",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "self.rate_429_times[0] < now_s - window_429_seconds",
+   "new": "self.rate_429_times[0] < now_s - window_seconds",
+   "k": "window_of_their_own"
+  },
+  {
+   "name": "#314: one slow answer stops the run",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "            cur_p95, baseline = p95",
+   "new": "            pass\n        if judged:\n            cur_p95, baseline = p95",
+   "k": "twenty_requests"
+  },
+  {
+   "name": "#314: every target has the same baseline",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "self.baselines_ms.get(target_id, self.baseline_p95_ms)",
+   "new": "next(iter(self.baselines_ms.values()), None)",
+   "k": "twenty_requests"
+  }
+ ]
+}
