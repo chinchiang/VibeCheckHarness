@@ -532,7 +532,6 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
         access = roe.get("db_access") or {}
         if not access.get("target_id") or access.get("snapshot_method") == "none":
             raise ValueError("the ROE allows no snapshot of a database (db_access): no S2 job runs under it")
-        needed += [access["target_id"]] if access["target_id"] not in needed else []
         drill = _drill(events, access["target_id"], toolkit["restore_drill_interval_days"], at)
         skip = ("no_snapshot", drill) if drill else None
     # an unproven read counts as a write: resetting the seeds once too often changes nothing
@@ -541,7 +540,7 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
     db = (roe.get("db_access") or {}).get("target_id")
     if writes and not db:
         raise ValueError(f"job {jid} is not run: a request of it writes, and the ROE has no database (db_access) to reset the seeds in")
-    if writes and db not in needed:                 # the reset writes to it, so whose it is has to be shown as well
+    if (s2 or writes) and db not in needed:         # it is written to, so whose it is has to be shown as well
         needed.append(db)
     unowned = _ownership(events, needed, s2=s2, batch=toolkit["b4_batch"], at=at)
     if unowned:

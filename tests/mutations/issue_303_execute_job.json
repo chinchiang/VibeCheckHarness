@@ -123,8 +123,8 @@
   {
    "name": "#303: the database is not among the targets",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "needed += [access[\"target_id\"]] if access[\"target_id\"] not in needed else []",
-   "new": "needed += []",
+   "old": "    if (s2 or writes) and db not in needed:",
+   "new": "    if writes and not s2 and db not in needed:",
    "k": "is_skipped"
   },
   {

@@ -3,10 +3,10 @@
 http, and `db_comment`, for a local PostgreSQL. A target with another method cannot be checked until that is there.
 
 A database has the token of the engagement as its comment (COMMENT ON DATABASE), which is read with the read-only credential
-of the oracle (snapshot.local_postgres). An http target serves the token of the engagement at /.well-known/vibecheck-<engagement id>.txt. It is asked through a Scope
-Proxy of its own that lets this one request out: the pinned address, the ROE's exclusions, the redirects and the stop file
-are its business (section 11.7). A check is no job, so the lease that proxy asks for is in a ledger of its own, which goes
-with it. What a target answers is never told: a detail names the target, the path and the status only."""
+of the oracle (snapshot.local_postgres). An http target serves it at /.well-known/vibecheck-<engagement id>.txt. It is asked
+through a Scope Proxy of its own that lets this one request out: the pinned address, the ROE's exclusions, the redirects and
+the stop file are its business (section 11.7). A check is no job, so the lease that proxy asks for is in a ledger of its own,
+which goes with it. What a target answers is never told: a detail names the target, the path and the status only."""
 
 from __future__ import annotations
 

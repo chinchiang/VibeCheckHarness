@@ -4,8 +4,8 @@
   {
    "name": "#314: the database is not checked",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    if writes and db not in needed:",
-   "new": "    if False:",
+   "old": "    if (s2 or writes) and db not in needed:",
+   "new": "    if s2 and db not in needed:",
    "k": "was_not_checked or failed_its_check"
   },
   {
