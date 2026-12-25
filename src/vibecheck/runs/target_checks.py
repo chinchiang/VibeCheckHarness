@@ -47,7 +47,7 @@ from ..keys import crypto, jsonstrict
 from ..keys.canonical import jcs, sha256_ref
 from ..keys.registry import parse_dt, test_only_private_name
 from ..roe_rules import cname_platform_problem
-from ..snapshot.service import DrillNotStarted, SnapshotService
+from ..snapshot.service import CannotSnapshot, DrillNotStarted, SnapshotService, steady_snapshot
 from .atomic import write_text_atomic
 from .jobs import PLANNABLE_STATES
 from .manifest import note_anchor
@@ -484,13 +484,22 @@ def run_restore_drill(root: Path, writer: AuditWriter, record: dict[str, Any], *
                 raise ValueError(shared)
 
         def snapshot() -> str:
-            nonlocal taken
             try:
                 alone()
             except Exception as error:              # found late, but nothing was changed: a refusal, not a failed drill
                 raise DrillNotStarted from error
-            taken = driver.snapshot()
-            return taken
+            return driver.snapshot()
+
+        def checksum() -> str:
+            """The first one comes with the snapshot."""
+            nonlocal taken
+            if taken:
+                return driver.checksum()
+            try:
+                taken, before = steady_snapshot(driver.checksum, snapshot, driver.discard)
+            except CannotSnapshot as error:
+                raise DrillNotStarted from error
+            return before
 
         def mutate() -> None:
             nonlocal clean
@@ -504,12 +513,15 @@ def run_restore_drill(root: Path, writer: AuditWriter, record: dict[str, Any], *
 
         try:
             with renewed(lambda: scopes.renew(held), lease_seconds):
-                drill = SnapshotService().restore_drill(target_id, snapshot_fn=snapshot, mutate_fn=mutate, restore_fn=restore,
-                                                        checksum_fn=driver.checksum, at=at)
+                drill = SnapshotService().restore_drill(target_id, snapshot_fn=lambda: taken, mutate_fn=mutate, restore_fn=restore,
+                                                        checksum_fn=checksum, at=at)
         except STOPS as error:
             if clean:                               # the note says that the target may have been touched: it was not
                 with suppress(OSError):
                     out.unlink()
+                if taken:
+                    with suppress(Exception):
+                        driver.discard(taken)
             if isinstance(error, DrillNotStarted) and error.__cause__ is not None:
                 raise error.__cause__ from None
             raise
@@ -525,7 +537,7 @@ def run_restore_drill(root: Path, writer: AuditWriter, record: dict[str, Any], *
                  "fencing_token": held.fencing_token}]
 
     with telling_what_is_left(lambda: None if clean else f"the database of drill {drill_id} is NOT as it was before it, or that is "
-                              "not known: it stays held"):
+                              "not known: it stays held" + (f"; its snapshot is {taken}" if taken else "")):
         try:
             if lease is not None:
                 shared = not_alone(driver, lease.resource)

@@ -14,7 +14,7 @@ import time
 import pytest
 from pgtest import APP_DIR, APP_ROLE, DSN, OTHERS, REFS, SEEDS, TOKEN, postgres  # noqa: F401 -- a fixture (db)
 from test_gate_timing_check import MON, t
-from test_issue_302_target_checks import DB, DRILL_AT, Driver, done, drill, events, own, state
+from test_issue_302_target_checks import DB, DRILL_AT, Driver, done, drill, events, out_of, own, state
 from test_issue_302_target_checks import command as check_command
 from test_issue_303_execute_job import FRANK, G5_AT, HEIDI, JOB, Clock, Target, dies, execute, problems, result, s2_ready
 from test_issue_312_ownership import APP
@@ -30,6 +30,7 @@ from vibecheck.runs import execute_job as ex
 from vibecheck.runs import target_checks as checks
 from vibecheck.snapshot import local_postgres as pg
 from vibecheck.snapshot import logical_dump as ld
+from vibecheck.snapshot.service import SNAPSHOT_TRIES, CannotSnapshot
 
 S2 = {"safety_class": "S2"}
 S2_CASE = json.loads((APP_DIR / "testcase.cross-tenant-write-s2.json").read_text(encoding="utf-8"))
@@ -113,18 +114,36 @@ def test_a_restore_that_fails_changes_nothing(db):
         db.run("DROP VIEW IF EXISTS left_view")
 
 
-def test_an_extension_stays_as_it_is(db):
-    """Most belong to a superuser: dropping one would fail, and the whole restore with it."""
+@pytest.mark.parametrize("schema", ["public", "ext"])
+def test_an_extension_stays_as_it_is(db, schema):
+    """Most belong to a superuser: dropping one would fail, and the whole restore with it. So does dropping its schema."""
     try:
-        db.run("CREATE EXTENSION citext; ALTER TABLE orders ADD COLUMN name citext")
+        db.run(f"CREATE SCHEMA IF NOT EXISTS {schema}; CREATE EXTENSION citext SCHEMA {schema}; SET search_path = public, ext; ALTER TABLE orders ADD COLUMN name citext")
         it, asked = local_db(db), "SELECT oid FROM pg_extension WHERE extname = 'citext'"
         before, ref, oid = it.checksum(), it.snapshot(), db.run(asked)
         db.run("INSERT INTO orders VALUES ('o', 'p', 'q')")
-        it.restore(ref)
-        assert db.run(asked) == oid and it.checksum() == before
+        assert raised(lambda: it.restore(ref)) == (None, "") and db.run(asked) == oid and it.checksum() == before
     finally:
-        db.run("DROP EXTENSION IF EXISTS citext CASCADE")
+        db.run("DROP EXTENSION IF EXISTS citext CASCADE; DROP SCHEMA IF EXISTS ext")
 
+
+def test_what_belongs_to_an_extension_is_left_out(db, monkeypatch):
+    """Only a superuser can make an extension with configuration tables; a restore would add their rows once more."""
+    monkeypatch.setattr(ld, "run_sql", lambda *args, **options: "2615 77 SCHEMA \n0 88 TABLE DATA \n")
+    left_out = ld._left_out(db.login)
+    kept = [b"6; 2615 77 SCHEMA - ext o\n", b"9; 0 88 TABLE DATA public spatial o\n", b"7; 2615 7 SCHEMA - x o\n",
+            b"8; 0 889 TABLE DATA public t o\n", b"9; 1259 88 TABLE public t o\n", b"2; 3079 5 EXTENSION - citext \n"]
+    assert [ld._restored(line, left_out) for line in kept] == [False, False, True, True, True, False]
+
+
+def test_default_privileges_would_open_a_table(db):
+    try:
+        db.run(f"ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO {APP_ROLE}")
+        error, text = raised(local_db(db).snapshot)
+        assert error is CannotSnapshot and "ALTER DEFAULT PRIVILEGES" in text and files(db) == []
+    finally:
+        db.run(f"ALTER DEFAULT PRIVILEGES REVOKE SELECT ON TABLES FROM {APP_ROLE}")
+    assert local_db(db).snapshot()
 
 @pytest.mark.parametrize("harm, why", [("changed", "does not have the hash"), ("gone", "cannot read the snapshot"), ("open", "only that user may read"),
                                        ("name", "not the reference of a snapshot"), ("folder", "chmod 700")])
@@ -275,14 +294,15 @@ def test_open_private(tmp_path):
 
 # ================================================================ the drill
 
-def test_the_drill_changes_a_seed_and_makes_them_when_there_are_none(db):
+def test_the_drill_changes_a_seed_and_something_else_when_there_are_none(db):
     it = local_db(db)
-    empty = it.checksum()
-    it.mutate()
-    assert db.rows() == SEEDED and it.checksum() != empty
-    before = it.checksum()
-    it.mutate()
-    assert it.checksum() != before
+    for script in ("", SEEDS):
+        db.run(script)
+        before, ref = it.checksum(), it.snapshot()
+        it.mutate()
+        assert it.checksum() != before
+        it.restore(ref)
+        assert it.checksum() == before
 
 
 def test_a_seed_that_another_row_needs(db):
@@ -296,8 +316,12 @@ def test_a_seed_that_another_row_needs(db):
         assert raised(it.mutate)[0] is None and it.checksum() != before
         everything = ("SELECT order_id, NULL, NULL FROM orders UNION ALL SELECT NULL, doc_id, NULL FROM documents "
                       "UNION ALL SELECT NULL, NULL, invoice_id FROM invoices")
-        db.run(f"INSERT INTO needs {everything}")
-        assert raised(it.mutate)[0] is OSError
+        db.run(f"INSERT INTO needs {everything}")               # and a script that finds its seeds there changes nothing
+        before, ref, rows = it.checksum(), it.snapshot(), db.rows()
+        it.mutate()
+        assert it.checksum() != before and db.rows() == rows
+        it.restore(ref)
+        assert it.checksum() == before
     finally:
         db.run("DROP TABLE needs")
 
@@ -360,12 +384,85 @@ def test_the_drill_uses_the_seed_manifest_the_roe_signs(tmp_path, monkeypatch):
     assert "E-ROE-SEED-MANIFEST" in str(refused) and driver.calls == [] and driver.database is None
 
 
+class Busy:
+    """The application writes a row while the snapshot is taken, `writes` times."""
+    writes, noise = 0, 0
+
+    def checksum(self):
+        return f"{super().checksum()}-{self.noise}"
+
+    def snapshot(self):
+        self.noise += self.writes > 0
+        self.writes -= 1
+        return super().snapshot()
+
+
+class BusyDriver(Busy, Driver):
+    pass
+
+
+class BusyTarget(Busy, Target):
+    pass
+
+
+def test_a_drill_whose_database_changed_during_the_snapshot(tmp_path):
+    run, driver = owned(tmp_path), BusyDriver()
+    driver.writes = 1
+    assert done(drill(run, driver))["ok"] is True and len(driver.discarded) == 2
+    driver.writes, before = SNAPSHOT_TRIES, state(run)
+    refused = drill(run, driver, drill_id="drill-2")
+    assert isinstance(refused, CannotSnapshot) and "all the time" in str(refused) and state(run) == before
+    assert scopes_of(run).unreleased(DB1) is None and len(driver.discarded) == 2 + SNAPSHOT_TRIES and not out_of(run, "drill-2").exists()
+
+
+@pytest.mark.parametrize("begun", [False, True])
+def test_a_drill_that_is_interrupted_leaves_no_snapshot_that_nobody_knows(tmp_path, monkeypatch, begun):
+    """Before its change the file is of no use; after it, somebody needs it."""
+    run, driver, check = owned(tmp_path), Driver(), checks.SignedRestoreScopes.check
+
+    def interrupted(self, lease=None):
+        if begun or driver.snapshots:                   # the first check after the snapshot is right before the change
+            raise KeyboardInterrupt
+        return check(self, lease)
+    monkeypatch.setattr(*((Driver, "mutate") if begun else (checks.SignedRestoreScopes, "check")), interrupted)
+    with pytest.raises(KeyboardInterrupt) as ended:
+        drill(run, driver)
+    left = checks.left_changed(ended.value)
+    assert (driver.discarded, left) == (["snap-1"], None) if not begun else (driver.discarded == [] and "its snapshot is snap-1" in left)
+
+
 # ================================================================ the job, on a target that is not there
+
+def test_a_job_whose_database_changed_during_the_snapshot(tmp_path):
+    run, target = s2_ready(tmp_path), BusyTarget()
+    target.writes = 1
+    assert done(execute(run, target))["status"] == "RESTORED" and len(target.discarded) == 2
+
+
+def test_a_job_whose_database_changes_all_the_time_is_skipped(tmp_path):
+    run, target = s2_ready(tmp_path), BusyTarget()
+    target.writes = SNAPSHOT_TRIES
+    job = done(execute(run, target))
+    assert (job["status"], job["skip_reason"]) == ("SKIPPED", "no_snapshot") and "run" not in target.calls
+    assert len(target.discarded) == SNAPSHOT_TRIES and scopes_of(run).unreleased(DB1) is None
+
+
+def test_a_snapshot_whose_reference_cannot_be_saved_is_deleted(tmp_path, monkeypatch):
+    run, target = s2_ready(tmp_path), Target()
+    dies(run, target, 3, monkeypatch)                                   # right before that save
+    assert target.discarded == ["snap-1"] and "run" not in target.calls
+
+
+def test_a_snapshot_whose_reference_was_saved_is_not(tmp_path, monkeypatch):
+    run, target = s2_ready(tmp_path), Target()
+    dies(run, target, -3, monkeypatch)
+    assert target.discarded == []
+
 
 def test_the_seeds_are_made_before_the_snapshot(tmp_path):
     run, target = s2_ready(tmp_path), Target()
     done(execute(run, target))
-    assert target.calls[:4] == ["build", "setup", "checksum", "snapshot"] and target.calls[-1] == "reset"
+    assert target.calls[:4] == ["build", "setup", "checksum", "snapshot"] and target.calls[4] == "checksum" and target.calls[-1] == "reset"
     assert target.fingerprint == "sum-seed" and target.discarded == ["snap-1"]
 
 
@@ -402,7 +499,7 @@ def test_each_trial_of_an_s2_job_begins_with_the_snapshot(tmp_path):
 
 
 def test_a_trial_that_does_not_begin_with_the_snapshot_ends_the_job(tmp_path, monkeypatch):
-    run, target, real, sums = s2_ready(tmp_path), Trials(), Target.checksum, iter([None, "another", None])
+    run, target, real, sums = s2_ready(tmp_path), Trials(), Target.checksum, iter([None, None, "another", None])
     monkeypatch.setattr(Trials, "checksum", lambda self: next(sums) or real(self))
     job = done(execute(run, target))
     assert job["status"] == "INTERRUPTED" and target.row == "seed" and "before the first trial" in str(run.record["gaps"])

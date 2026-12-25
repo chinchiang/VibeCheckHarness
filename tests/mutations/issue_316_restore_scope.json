@@ -668,23 +668,23 @@
   },
   {
    "name": "#316: a job runs without a snapshot reference",
-   "file": "src/vibecheck/runs/execute_job.py",
-   "old": "_text(snapshot_text(state.snapshot(), \"reference\"))",
-   "new": "_text(state.snapshot())",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "ref = snapshot_text(snapshot(), \"reference\")",
+   "new": "ref = snapshot()",
    "k": "job_without_a_snapshot"
   },
   {
    "name": "#316: a job runs without a checksum",
-   "file": "src/vibecheck/runs/execute_job.py",
-   "old": "_text(snapshot_text(state.checksum(), \"checksum\"))",
-   "new": "_text(state.checksum())",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "        return snapshot_text(checksum(), \"checksum\")\n\n    before = state()",
+   "new": "        return checksum()\n\n    before = state()",
    "k": "job_without_a_snapshot"
   },
   {
    "name": "#316: a late refusal is a failed drill",
    "file": "src/vibecheck/runs/target_checks.py",
-   "old": "raise DrillNotStarted from error",
-   "new": "raise",
+   "old": "a failed drill\n                raise DrillNotStarted from error",
+   "new": "a failed drill\n                raise",
    "k": "refused_not_failed"
   },
   {

@@ -25,8 +25,8 @@
   {
    "name": "#317: extensions are restored",
    "file": "src/vibecheck/snapshot/logical_dump.py",
-   "old": "if not _EXTENSION.match(line)",
-   "new": "",
+   "old": "return not _EXTENSION.match(line) and not any(",
+   "new": "return not any(",
    "k": "extension_stays"
   },
   {
@@ -184,11 +184,11 @@
    "k": "whole_database"
   },
   {
-   "name": "#317: the drill makes no seeds",
+   "name": "#317: a drill that cannot delete changes nothing",
    "file": "src/vibecheck/snapshot/logical_dump.py",
-   "old": "        self._run_script()\n",
-   "new": "        pass\n",
-   "k": "changes_a_seed"
+   "old": "COMMENT ON TABLE {table} IS 'changed",
+   "new": "SELECT '{table}', 'changed",
+   "k": "another_row_needs or changes_a_seed"
   },
   {
    "name": "#317: the first seed that is needed ends the drill",
@@ -263,8 +263,8 @@
   {
    "name": "#317: the snapshot of a drill stays",
    "file": "src/vibecheck/runs/target_checks.py",
-   "old": "                driver.discard(taken)",
-   "new": "                pass",
+   "old": "            try:\n                driver.discard(taken)",
+   "new": "            try:\n                pass",
    "k": "deletes_its_snapshot or not_deleted"
   },
   {
@@ -280,6 +280,83 @@
    "old": "    return configured_target_state()\n",
    "new": "    return None\n",
    "k": "real_driver"
+  },
+  {
+   "name": "#317: the schema of an extension is dropped",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "SELECT '2615 ' || extnamespace",
+   "new": "SELECT '0 ' || extnamespace",
+   "k": "extension_stays"
+  },
+  {
+   "name": "#317: entries of extensions are restored",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": " and not any(entry.startswith(start) for start in left_out)",
+   "new": "",
+   "k": "belongs_to_an_extension"
+  },
+  {
+   "name": "#317: a prefix of the number is enough",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "entry.startswith(start) for",
+   "new": "entry.startswith(start[:4]) for",
+   "k": "belongs_to_an_extension"
+  },
+  {
+   "name": "#317: default privileges are not looked at",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "        _refuse_defaults(login)\n",
+   "new": "",
+   "k": "default_privileges"
+  },
+  {
+   "name": "#317: a snapshot of another state than the checksum",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "        if after == before:\n            return",
+   "new": "        if True:\n            return",
+   "k": "database_changed"
+  },
+  {
+   "name": "#317: a snapshot that is not used stays",
+   "file": "src/vibecheck/snapshot/service.py",
+   "old": "            if after != before:\n                discard(ref)",
+   "new": "            pass",
+   "k": "database_changed or all_the_time"
+  },
+  {
+   "name": "#317: a database that never rests is a failed drill",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "            except CannotSnapshot as error:\n                raise DrillNotStarted from error",
+   "new": "            except CannotSnapshot:\n                raise",
+   "k": "database_changed"
+  },
+  {
+   "name": "#317: a snapshot nobody can name stays",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            if \"snapshot\" not in it.saved:",
+   "new": "            if False:",
+   "k": "cannot_be_saved"
+  },
+  {
+   "name": "#317: a snapshot somebody can name is deleted",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            if \"snapshot\" not in it.saved:",
+   "new": "            if True:",
+   "k": "was_saved_is_not"
+  },
+  {
+   "name": "#317: an interrupted drill leaves its snapshot",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "                if taken:\n                    with",
+   "new": "                if False:\n                    with",
+   "k": "interrupted"
+  },
+  {
+   "name": "#317: an interrupted drill does not tell its snapshot",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "(f\"; its snapshot is {taken}\" if taken else \"\")",
+   "new": "\"\"",
+   "k": "interrupted"
   }
  ]
 }

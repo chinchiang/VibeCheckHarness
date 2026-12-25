@@ -53,9 +53,38 @@ class RestoreDrillRecord:
         return asdict(self)
 
 
+SNAPSHOT_TRIES = 3
+
+
 class DrillNotStarted(Exception):
-    """Raised by a drill's `snapshot_fn`: the drill may not begin. Nothing was changed, and nothing is recorded; its cause
+    """Raised by a drill's `checksum_fn` or `snapshot_fn`, before the change: the drill may not begin. Nothing was changed, and nothing is recorded; its cause
     says why."""
+
+
+class CannotSnapshot(ValueError):
+    """No snapshot of this database could be put back as it is now. Nothing was changed."""
+
+
+def steady_snapshot(checksum: Callable[[], str], snapshot: Callable[[], str], discard: Callable[[str], object]) -> tuple[str, str]:
+    """A snapshot and the checksum of the same state: the checksum before it is also the one after it. The application may
+    write in between, and a restore would never have the checksum then. CannotSnapshot after SNAPSHOT_TRIES. A snapshot that
+    is not returned is discarded."""
+    def state() -> str:
+        return snapshot_text(checksum(), "checksum")
+
+    before = state()
+    for _ in range(SNAPSHOT_TRIES):
+        ref = snapshot_text(snapshot(), "reference")
+        after = ""
+        try:
+            after = state()
+        finally:
+            if after != before:
+                discard(ref)
+        if after == before:
+            return ref, before
+        before = after
+    raise CannotSnapshot(f"the database changed during each of {SNAPSHOT_TRIES} snapshots: something writes to it all the time")
 
 
 def snapshot_text(value: Any, what: str) -> str:

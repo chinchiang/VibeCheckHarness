@@ -5,7 +5,8 @@ an S2 job, and after the restore drill that shows beforehand that it can be put 
 A snapshot is what `pg_dump` writes, a file in the folder VIBECHECK_Z3_SNAPSHOT_DIR names that only we can read. It holds all
 the data of the database and is not encrypted; it is deleted once the database was seen to be as it was (discard). Its
 reference is its hash, compared before it is restored. `pg_restore` puts it back in one transaction: it works, or nothing
-is changed. Extensions stay as they are, as only a superuser may drop most of them.
+is changed. Extensions stay as they are, as only a superuser may drop most of them: with the schemas
+they are in and the rows of their configuration tables, which a restore can neither drop nor empty.
 
 The checksum is the hash of the whole database as SQL: definitions, rows, sequences and permissions, so also of what a
 restore does not undo, a table that is new since the snapshot. It is the same after a restore, as the rows then lie in
@@ -34,6 +35,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from ..keys.secret_store import SecretStore, open_private
+from .service import CannotSnapshot
 from .local_postgres import APPLICATION, LocalPostgresState, Login, _key, _list, _table, _text, end_session, run_sql, session_environment
 
 SNAPSHOT_DIR_ENV = "VIBECHECK_Z3_SNAPSHOT_DIR"
@@ -153,15 +155,36 @@ def _hash(file: BinaryIO) -> str:
     return f"sha256:{digest.hexdigest()}"
 
 
+def _refuse_defaults(login: Login) -> None:
+    """A dump tells permissions as they differ from those PostgreSQL gives. Tables that are made again would get the defaults
+    of the database on top: the application could read what it could not read before."""
+    if run_sql(login, "SELECT 1 FROM pg_default_acl WHERE defaclrole = (SELECT oid FROM pg_roles WHERE rolname = current_user) LIMIT 1;",
+               read_only=True).strip():
+        raise CannotSnapshot("the role of snapshot_credential_ref has default privileges (ALTER DEFAULT PRIVILEGES): a restore would "
+                             "give them to every table it makes again")
+
+
+def _left_out(login: Login) -> set[bytes]:
+    """How the entries begin, after their number, that would touch what belongs to an extension."""
+    rows = run_sql(login, "SELECT '2615 ' || extnamespace || ' SCHEMA ' FROM pg_extension UNION "
+                          "SELECT '0 ' || unnest(extconfig) || ' TABLE DATA ' FROM pg_extension;", read_only=True)
+    return {row.encode() for row in rows.splitlines()}
+
+
+def _restored(line: bytes, left_out: set[bytes]) -> bool:
+    entry = line.partition(b"; ")[2]
+    return not _EXTENSION.match(line) and not any(entry.startswith(start) for start in left_out)
+
+
 def load(login: Login, folder: Path, ref: str) -> None:
     """Put the snapshot back, all of it or nothing."""
     path = file_of(folder, ref)
     with open_private(path, "the snapshot") as file:
         if _hash(file) != ref:
             raise ValueError(f"{path}: the snapshot does not have the hash it was made with: it is not restored")
-    entries: list[bytes] = []
+    entries, left_out = list[bytes](), _left_out(login)
     _run_tool(login, "pg_restore", ["--list", str(path)], entries.append)
-    kept = b"".join(line for line in b"".join(entries).splitlines(keepends=True) if not _EXTENSION.match(line))
+    kept = b"".join(line for line in b"".join(entries).splitlines(keepends=True) if _restored(line, left_out))
     handle, name = tempfile.mkstemp(dir=folder, suffix=".list")
     try:
         with os.fdopen(handle, "wb") as out:
@@ -227,7 +250,9 @@ class LocalDatabase(LocalPostgresState):
         return checksum_of(self._login("snapshot_credential_ref"))
 
     def snapshot(self) -> str:
-        return dump(self._login("snapshot_credential_ref"), self._folder)
+        login = self._login("snapshot_credential_ref")
+        _refuse_defaults(login)
+        return dump(login, self._folder)
 
     def restore(self, snapshot_ref: str) -> None:
         load(self._login("snapshot_credential_ref"), self._folder, snapshot_ref)
@@ -236,7 +261,8 @@ class LocalDatabase(LocalPostgresState):
         file_of(self._folder, snapshot_ref).unlink(missing_ok=True)
 
     def mutate(self) -> None:
-        """Change what the seeds are: delete one, or make them when none can be deleted."""
+        """Delete a seed. When none is there, or other rows need them all, change the comment of a table: a restore undoes that
+        too, and the checksum is sure to show it."""
         login = self._login("snapshot_credential_ref")
         for seed in self._it["seeds"].values():
             table = _table(seed["table"])
@@ -244,4 +270,5 @@ class LocalDatabase(LocalPostgresState):
                 if run_sql(login, f"DELETE FROM {table} t WHERE to_jsonb(t) ->> ({_key(seed['table'])})::text = {_text(seed['id'])} "
                            "RETURNING 'deleted';", read_only=False).strip():
                     return
-        self._run_script()
+        table = _table(next(iter(self._it["seeds"].values()))["table"])
+        run_sql(login, f"COMMENT ON TABLE {table} IS 'changed by the restore drill {os.urandom(8).hex()}';", read_only=False)

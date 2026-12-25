@@ -58,7 +58,7 @@ from ..keys.registry import by_fingerprint, parse_dt, signature_ok
 from ..models import validate_record
 from ..safety import is_mutation, path_shape
 from ..snapshot import RESTORE_RETRIES
-from ..snapshot.service import snapshot_text
+from ..snapshot.service import snapshot_text, steady_snapshot
 from .artifacts import PinnedSeedManifest, load_pinned_seed_manifest, refuse_unsigned, require, seed_manifest_doc
 from .atomic import write_text_atomic
 from .jobs import approved_testcase
@@ -1162,11 +1162,17 @@ def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState | None,
             raise ValueError(f"{shared}: no snapshot is taken and job {it.job['job_id']} does not start; run the command again "
                              "once they stopped and its lease has run out")
         try:
-            checksum, ref = _text(snapshot_text(state.checksum(), "checksum")), _text(snapshot_text(state.snapshot(), "reference"))
+            ref, checksum = map(_text, steady_snapshot(state.checksum, state.snapshot, state.discard))
         except Exception as error:  # noqa: BLE001 -- a snapshot that failed, whatever it raised: the job does not run
             it.save(skipped=["no_snapshot", _text(f"the snapshot failed: {type(error).__name__}: {error}"), it.clock()])
             return
-        it.save(snapshot={"ref": ref, "checksum": checksum, "at": it.clock()})
+        try:
+            it.save(snapshot={"ref": ref, "checksum": checksum, "at": it.clock()})
+        except BaseException:
+            if "snapshot" not in it.saved:          # nothing would name the file, and the job did not start
+                with suppress(Exception):
+                    state.discard(ref)
+            raise
         it.log_snapshot()
     log = read_log()
     now = it.clock()

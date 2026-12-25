@@ -318,12 +318,9 @@ class LocalPostgresState:
             return None
         return "the comment of the database the credentials lead to is not the token of this engagement"
 
-    def _run_script(self) -> None:
-        run_sql(self._login("snapshot_credential_ref"), self._sql(self._it["reset"]["script_sha256"]), read_only=False)
-
     def _put_back(self) -> str:
         """Run the script; the hash of what the seeds are then."""
-        self._run_script()
+        run_sql(self._login("snapshot_credential_ref"), self._sql(self._it["reset"]["script_sha256"]), read_only=False)
         answer = run_sql(self._login("oracle_readonly_credential_ref"), self._rows_sql(), read_only=True)
         seeds, said = [key for keys in self._by_table().values() for key in keys], answer.splitlines()
         if len(said) < len(seeds) + len(self._tables()):
