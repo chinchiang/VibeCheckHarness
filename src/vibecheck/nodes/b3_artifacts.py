@@ -195,7 +195,7 @@ def validate_b3_artifact(
     if inventory is not None:
         violations += seed_side_effect_problems(inventory, seed_manifest_doc(manifest) or {})
 
-    if testcase["tool_binding"]["adapter"] == http_program.ADAPTER:
+    if (testcase.get("tool_binding") or {}).get("adapter") == http_program.ADAPTER:
         violations += http_program.problems(testcase, roe, seed_manifest_doc(manifest), reads)
 
     allowed_hosts = _roe_allowed_hosts(roe)
