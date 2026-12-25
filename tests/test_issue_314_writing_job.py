@@ -10,16 +10,18 @@ import json
 
 import pytest
 from pgtest import APP_DIR, REFS, SEEDS, TOKEN, postgres  # noqa: F401 -- a fixture (db)
-from test_g0b_gate_writer import COMMIT
+from test_g0b_gate_writer import COMMIT, ROOT
 from test_gate_timing_check import MON, t
 from test_issue_302_target_checks import DB, Verifier, done, events, own
 from test_issue_302_target_checks import command as check_command
-from test_issue_303_execute_job import S1_CASE, S1_JOB, Clock, Target, execute, expire, problems, result, s1_run  # noqa: F401
+from test_issue_303_execute_job import S1_CASE, S1_JOB, Clock, Target, execute, expire, problems, result, s1_run, state  # noqa: F401
 from test_issue_310_job_proxy import PYTHON
 from test_issue_312_ownership import APP, PATH
 from test_issue_314_http_executor import CASE_PATH, JOB_ID, approved, command, local, shifted
 from test_issue_316_restore_scope import LATER, scopes_of
 
+from vibecheck.keys import yamlstrict
+from vibecheck.keys.canonical import content_hash
 from vibecheck.runs import execute_job as ex
 from vibecheck.runs.target_checks import OwnershipObservation
 from vibecheck.snapshot import local_postgres as pg
@@ -64,6 +66,39 @@ def test_a_target_that_cannot_be_put_back_refuses_the_job(s1_run):  # noqa: F811
     refused = execute(s1_run, target, S1_JOB, testcase=S1_CASE)
     assert isinstance(refused, ValueError) and "no way back" in str(refused) and target.calls == []
     assert s1_run.record["jobs"][S1_JOB]["status"] == "PENDING"
+
+
+def another_object(manifest):
+    manifest["seeds"]["u2_order"]["id"] = "ord-of-a-customer"
+
+
+def write_said_to_be_a_read(manifest):
+    request = json.loads((ROOT / S1_CASE).read_text(encoding="utf-8"))["request_allowlist"][0]
+    manifest["read_only_endpoints"] = [{"method": request["method"], "path": request["path"], "reason": "said by nobody"}]
+
+
+@pytest.mark.parametrize("forge", [another_object, write_said_to_be_a_read])
+def test_the_seed_manifest_in_use_is_the_one_the_roe_signs(s1_run, monkeypatch, forge):  # noqa: F811
+    """Who writes the run record names a manifest of their own there, and puts the signed one in its place once it was
+    read: the ROE was checked with the second."""
+    ref, read = s1_run.record["config_refs"]["seed_manifest"], ex.load_pinned_seed_manifest
+    signed = (s1_run.root / ref["path"]).read_text(encoding="utf-8")
+    forged = yamlstrict.load(signed)
+    forge(forged)
+    file = s1_run.root / "manifest-of-somebody.yaml"
+    file.write_text(json.dumps(forged), encoding="utf-8")
+    ref.update(path=file.name, sha256=content_hash(forged))
+
+    def then_changed(*args, **options):
+        manifest = read(*args, **options)
+        file.write_text(signed, encoding="utf-8")
+        return manifest
+
+    monkeypatch.setattr(ex, "load_pinned_seed_manifest", then_changed)
+    target, before = Target(), state(s1_run)
+    refused = execute(s1_run, target, S1_JOB, testcase=S1_CASE)
+    assert "E-ROE-SEED-MANIFEST" in str(refused) and "in use" in str(refused), refused
+    assert (target.calls, target.database, state(s1_run)) == ([], None, before)
 
 
 @pytest.mark.parametrize("asked", ["foreign", "not known"])

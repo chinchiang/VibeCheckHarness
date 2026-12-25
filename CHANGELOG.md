@@ -13,6 +13,7 @@
 - **新增**：`snapshot/local_postgres.py` 建立、重置並核對種子；`db_comment` 所有權驗證（#312 的一部分）；環境變數 `VIBECHECK_Z3_SQL_DIR`；`reseed_per_trial`（docs/08 §2.3、§5.3、§11.6）。`examples/invoices-app` 可以修改發票，並附種子腳本與跨租戶修改的測試案例。
 - **行為改變**：會寫入的 job 在開始之前建立種子，失敗時略過（`seed_setup_failed`）；ROE 沒有 `db_access` 時拒絕。
 - **審查後修正**（PR #325，7 項）：`psql` 15 以前的版本拒絕；種子以主鍵確認存在；寫入前以現在的憑證再核對資料庫註解；排除任一本機名稱就排除整台本機；停止條件成立後不再重置種子；伺服器不支援連線檢查（Windows）時仍可使用，逾時改由程式結束連線；過長的 SQL 在碰資料庫之前拒絕。
+- **資安審查後修正**（PR #325）：使用中的 seed manifest 直接與 ROE 所簽的 hash 比對；原本比對的是重驗 ROE 時再讀一次的內容，中間換過檔案就不會發現。docs/08 補充重置用的資料庫帳號不可以是超級使用者。
 - **介面改變**：`TargetState` 新增 `use`、`refusal`、`not_ours`、`setup_seeds`，`reset_seeds` 多收指紋；`JobStep` 新增 `reseed`。
 - **尚未支援**：S2、快照與遠端資料庫（#317）、`dns_txt` 與 `platform_project`（#312）、登入（#313）、`{created:}`（#315）。
 

@@ -669,7 +669,7 @@ class AnchorCountersigner(Protocol):
         - 結果、訊息與紀錄只有請求代號、狀態碼與條件是否成立，不含回應內容。
         - 限制：`FAIL` 沒有重播（`replays: 0`），B5 還不把它當成確定證據；兩個 run 同時測同一個目標時，速率不合併計算。
       - **種子的建立與重置**（`snapshot.local_postgres`，#314）：會寫入的 S1 job 使用，只限本地的 PostgreSQL 14 以上，`reset.method` 必須是 `seed_script`。需要 `psql` 15 以上（更早的版本只印出最後一個查詢的結果，所以拒絕）、`VIBECHECK_Z3_SECRET_STORE` 與 `VIBECHECK_Z3_SQL_DIR`（§5.3）。
-        - 憑證格式為 `postgresql://user:password@host:port/database`；主機與連接埠必須等於 ROE 的 `db_access.endpoint`。腳本以 `snapshot_credential_ref` 執行，核對以 `oracle_readonly_credential_ref` 執行（唯讀交易）；兩者必須連到同一個資料庫。`exclusions.hosts` 列了 `localhost`、`127.0.0.1` 或 `::1` 任何一個，三個名稱都拒絕。
+        - 憑證格式為 `postgresql://user:password@host:port/database`；主機與連接埠必須等於 ROE 的 `db_access.endpoint`。腳本以 `snapshot_credential_ref` 執行，核對以 `oracle_readonly_credential_ref` 執行（唯讀交易）；兩者必須連到同一個資料庫。`snapshot_credential_ref` 的帳號不可以是超級使用者，也只應有腳本需要的權限：擁有種子資料表的應用程式可以在表上放觸發程序（trigger），腳本寫入時會以這個帳號的權限執行；程式不檢查這一點。`exclusions.hosts` 列了 `localhost`、`127.0.0.1` 或 `::1` 任何一個，三個名稱都拒絕。
         - 資料庫目標也必須在這一批通過所有權驗證；ROE 沒有 `db_access` 就拒絕。寫入之前以現在的憑證再核對一次資料庫註解：驗證之後憑證可能改指別的資料庫。不符或查不到 → 結束碼 3，什麼都不寫。
         - **建立**：job 開始之前執行腳本、記下指紋，再執行一次。種子的 ID 必須是其資料表的主鍵值；主鍵必須只有一欄，否則無法判斷種子是否存在。兩次指紋不同、少了任何一個種子，或腳本出錯 → `SKIPPED`（`seed_setup_failed`），不寫 `sandbox_job_start`。
         - **重置**：job 結束後（包括失敗與中止）執行腳本，指紋必須與建立時相同，否則 `seed_reset_failed`。`reseed_per_trial: true` 時每次試驗之前也重置並核對；停止條件成立或時間窗結束之後不再重置，以免失敗的重置蓋掉停止紀錄。重置前先檢查租約與停止檔，失敗則 job 沒有完成。
@@ -684,6 +684,7 @@ class AnchorCountersigner(Protocol):
         - 讓 job 可以執行的行（所有權通過、演練成功、快照已還原、resume 回到 `RUNNING`、G0b／G4／G5 的決定）必須有**自己的錨點**：緊接的下一行是同一步驟的錨點（`reason` 與 `idempotency_key`）。只被後來的錨點涵蓋不算，因為 Z3 副簽時分辨不出偽造的系統行。阻止執行的行（中止、停止條件、檢查失敗、種子重置失敗、已開始的 job）不論有沒有錨點都算數。
         - 不採信 run 紀錄的授權欄位：測試案例的核准與 hash 取自紀錄所釘的 G4 GateRecord，並驗證 `security_reviewer` 的簽章；job 的 `safety_class` 必須等於該測試案例的 `safety_class_computed`；`roe_ref` 必須是最後一次 G0b 驗過的 ROE；`repo_commit` 必須等於 `run_created` 的 commit；job 是否已執行、是否為 S2、快照是否已還原由紀錄判斷。
         - 執行前以目前的 ROE、釘住的 `tools.yaml` 與 seed manifest **重新計算安全等級**（docs/04 §5）；與 job 的等級不同，或 ROE 不允許該等級 → 結束碼 3，不碰目標、不寫入，也不標成略過。所以新簽的 ROE 禁用工具或等級後，先前規劃的 job 不會執行；不經 `run plan-job` 寫進 run 紀錄的 job 也一樣。GET 是讀取的證明：S0 與 S2 採用 G4 簽過的等級，S1 只採信 seed manifest。
+        - 使用中的 seed manifest 直接與 ROE 所簽的 `db_access.seed_manifest_sha256` 比對（PR #325 資安審查）：run 紀錄裡的路徑與 hash 沒有簽章，而重驗 ROE 時檔案會再讀一次，中間可能被換過。不同 → `E-ROE-SEED-MANIFEST`，結束碼 3，不碰目標、不寫入。限制：ROE 沒有 `db_access` 時沒有簽署的 hash，不寫入的 S1 只能依 run 紀錄的 hash。
         - `sandbox_job_start` 連同 Z3 錨點一起寫入，Z3 簽了才呼叫執行器。紀錄在開始之前就被截短時，與上述兩個步驟相同，不碰目標就拒絕（結束碼 3）；檢查之後才被截短時，Z3 拒絕（`counter_regression`），job 不執行。送簽前重新驗證紀錄，之後才插入的行會讓送簽失敗。Z3 沒有回應時 job 也不執行，標 `INTERRUPTED`。
         - 限制：`run abort` 沒帶副簽器時，中止那一行沒有錨點；同時刪掉那一行與 `kill_switch.json`，Z3 無從得知。G4 簽核時就把會改變狀態的 GET 誤標成讀取、seed manifest 也沒有宣告它時，執行前無法發現：W0 inventory 的證明只有 `run plan-job --inventory` 看得到。`ownership-check`、`restore-drill` 與 `plan-job` 仍直接讀紀錄。
       - **本批**：S0／S1 共用一次所有權驗證，至多 `b4_batch.max_jobs` 個 job、`b4_batch.max_minutes` 分鐘；S2 自成一批，驗證之後不能有別的 job，S2 之後的 job 也要重新驗證，而且資料庫目標也要通過。

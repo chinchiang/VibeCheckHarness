@@ -517,6 +517,9 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
         raise ValueError(f"another job started at {at}: the results of a run are ordered by their time; run the command again")
     manifest = load_pinned_seed_manifest(root, record, consumer="B4")
     _verify_roe_again(root, record, at, manifest, allow_test_keys)
+    access = roe.get("db_access")
+    if access and access["seed_manifest_sha256"] != manifest.sha256:        # the check above read the file once more
+        raise ValueError(f"the seed manifest in use hashes to {manifest.sha256}, not to what the ROE signs (E-ROE-SEED-MANIFEST)")
     tc = approved_testcase(root, record, testcase)
     if tc["testcase_id"] != job["testcase_id"]:
         raise ValueError(f"{testcase} is testcase {tc['testcase_id']}, job {jid} is planned on {job['testcase_id']}")

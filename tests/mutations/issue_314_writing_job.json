@@ -133,6 +133,13 @@
    "old": "\"ownership_proof\": target.get(\"ownership_proof\")",
    "new": "\"ownership_proof\": None",
    "k": "from_g0b"
+  },
+  {
+   "name": "#314: the seed manifest in use is not compared with the signed one",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if access and access[\"seed_manifest_sha256\"] != manifest.sha256:",
+   "new": "    if False:",
+   "k": "roe_signs"
   }
  ]
 }
