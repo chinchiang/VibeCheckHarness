@@ -403,9 +403,9 @@ def test_whose_fault_it_is_that_no_build_is_read(tmp_path, site, change, error):
     """A job whose build cannot be read is skipped for good, so what is not the target's must not look like it."""
     job = Job(tmp_path, site)
     change(job)
-    with pytest.raises(error) as raised:
+    with pytest.raises(Exception) as raised:
         job.executor.observe_build_id(job.target, job.step, job.permit)
-    assert not isinstance(raised.value, job_proxy.ProxyNotStarted)
+    assert isinstance(raised.value, error) and not isinstance(raised.value, job_proxy.ProxyNotStarted)
 
 
 # ================================================================ from G0b to the result, with the command
