@@ -112,6 +112,27 @@
    "old": "                if self.step.reseed is not None:",
    "new": "                if False:",
    "k": "each_trial"
+  },
+  {
+   "name": "#314: the database may be another one by now",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            _refuse_foreign(state, job_id)\n",
+   "new": "",
+   "k": "shown_to_be_ours or since_the_ownership"
+  },
+  {
+   "name": "#314: a database that is not ours is no reason",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if why is not None:\n        raise ValueError(f\"job {jid} is not run: {why}. Check",
+   "new": "    if False:\n        raise ValueError(f\"job {jid} is not run: {why}. Check",
+   "k": "shown_to_be_ours"
+  },
+  {
+   "name": "#314: the proof is not handed on",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "\"ownership_proof\": target.get(\"ownership_proof\")",
+   "new": "\"ownership_proof\": None",
+   "k": "from_g0b"
   }
  ]
 }

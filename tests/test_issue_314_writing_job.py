@@ -9,7 +9,7 @@ import copy
 import json
 
 import pytest
-from pgtest import APP_DIR, SEEDS, TOKEN, postgres  # noqa: F401 -- a fixture (db)
+from pgtest import APP_DIR, REFS, SEEDS, TOKEN, postgres  # noqa: F401 -- a fixture (db)
 from test_g0b_gate_writer import COMMIT
 from test_gate_timing_check import MON, t
 from test_issue_302_target_checks import DB, Verifier, done, events, own
@@ -64,6 +64,19 @@ def test_a_target_that_cannot_be_put_back_refuses_the_job(s1_run):  # noqa: F811
     refused = execute(s1_run, target, S1_JOB, testcase=S1_CASE)
     assert isinstance(refused, ValueError) and "no way back" in str(refused) and target.calls == []
     assert s1_run.record["jobs"][S1_JOB]["status"] == "PENDING"
+
+
+@pytest.mark.parametrize("asked", ["foreign", "not known"])
+def test_a_database_that_is_not_shown_to_be_ours_now_is_not_written_to(s1_run, monkeypatch, asked):  # noqa: F811
+    target = Target()
+    target.foreign = "another comment"
+    if asked == "not known":
+        monkeypatch.setattr(target, "not_ours", lambda: target._step("ask"), raising=False)
+        target.fail["ask"] = 1
+    refused = execute(s1_run, target, S1_JOB, testcase=S1_CASE)
+    assert isinstance(refused, ValueError) and ("another comment" if asked == "foreign" else "cannot be told") in str(refused)
+    assert "setup" not in target.calls and "run" not in target.calls and s1_run.record["jobs"][S1_JOB]["status"] == "PENDING"
+    assert scopes_of(s1_run).unreleased("db-1") is None
 
 
 def test_a_run_stopped_before_the_seeds_are_made(s1_run, monkeypatch):  # noqa: F811
@@ -342,6 +355,16 @@ def test_a_secret_store_that_cannot_be_used(tmp_path, monkeypatch, capfd, db):
     db.store.chmod(0o644)
     assert command(run, monkeypatch) == 3 and "chmod 600" in capfd.readouterr().err
     app.stop()
+
+
+def test_credentials_changed_since_the_ownership_check(tmp_path, monkeypatch, capfd, db):
+    """The check was of one database, and the secret store leads to another on the same server by now."""
+    run, app = twin(tmp_path, monkeypatch, db)
+    db.values.update({ref: db.values[ref].rpartition("/")[0] + "/postgres" for ref in REFS.values()})
+    assert db.store.exists() and command(run, monkeypatch) == 3
+    app.stop()
+    assert "is not the token of this engagement" in capfd.readouterr().err
+    assert run.record["jobs"][JOB_ID]["status"] == "PENDING" and app.rows.changes == 0
 
 
 def test_a_database_with_another_comment_is_not_written_to(tmp_path, monkeypatch, capfd, db):

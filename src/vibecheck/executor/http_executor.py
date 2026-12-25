@@ -246,6 +246,7 @@ class _Run:
                     break
             while set(controls.values()) == {"PASS"} and len(verdicts) < n:
                 if self.step.reseed is not None:            # what the controls and the trial before it changed
+                    self._refuse_late()
                     self.step.reseed()
                 answer = self._exchange(f"trial {len(verdicts) + 1}", self.program.test)
                 fails, passes = self._holds(self.program.fail_when, answer), self._holds(self.program.pass_when, answer)
@@ -304,14 +305,20 @@ class _Run:
         elif decision.triggered:
             self.stops.append(decision)
 
+    def _refuse_late(self) -> None:
+        """Nothing is done for a job that a stop condition or the end of its window has ended."""
+        if self.stops:
+            raise _Stopped
+        if self.ex._now() >= datetime.fromisoformat(self.step.deadline):
+            raise ValueError(f"the testing window ended at {self.step.deadline}, before the job did")
+
     def _turn(self) -> None:
         """Wait until the next request may go out, by the rate of the testcase and that of the ROE. A health check is made
         when it is due, whatever the rate of the testcase."""
-        ex, deadline = self.ex, datetime.fromisoformat(self.step.deadline)
+        ex = self.ex
         while not self.stops:
             self.permit.check()
-            if ex._now() >= deadline:
-                raise ValueError(f"the testing window ended at {self.step.deadline}, before the job did")
+            self._refuse_late()
             now = ex._clock()
             if now >= ex._free:
                 if self.health is not None and now >= self.health_at:

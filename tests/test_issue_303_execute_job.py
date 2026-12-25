@@ -67,7 +67,7 @@ class Target:
     observation, `fail` maps a step to what it raises (or to how many times it fails). `db`: the database it is; `others`:
     who else writes to it."""
 
-    db, others, refuses, database = "db-1", (), None, None
+    db, others, refuses, database, foreign = "db-1", (), None, None, None
 
     def __init__(self, *, build=COMMIT[:12], fail=None, in_run=None, **answer):
         self.row, self.saved, self.calls, self.build, self.answer = "seed", {}, [], build, answer
@@ -113,6 +113,9 @@ class Target:
 
     def refusal(self, job):
         return self.refuses
+
+    def not_ours(self):
+        return self.foreign
 
     def setup_seeds(self):
         self._step("setup")

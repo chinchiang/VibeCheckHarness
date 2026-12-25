@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import hmac
 import json
-import re
 import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
@@ -23,7 +22,7 @@ from .. import safety
 from ..errors import SandboxInfraError, ScopeViolation
 from ..executor.dispatch import SendPermit
 from ..executor.ledger import SqliteJobLedger
-from ..keys.secret_store import SecretStore
+from ..keys.secret_store import SecretStore, ownership_token
 from ..scope_proxy import client
 from ..scope_proxy.job_proxy import Endpoint, JobProxies, JobTraffic, ProxyNotStarted, local_address
 from ..snapshot import local_postgres
@@ -33,7 +32,6 @@ ANSWER_SECONDS = 10.0
 MAX_TOKEN_FILE = 4096
 _JOB = "ownership"
 _OPEN_SECONDS = 120                     # for how long the proxy of a check lets anything out: it has to start first
-_TOKEN = re.compile(r"[A-Za-z0-9_-]{32,512}")
 
 
 def well_known_path(roe: Mapping[str, Any]) -> str:
@@ -65,10 +63,7 @@ class TargetVerifier:
         return _stopped(step)
 
     def _token(self, target: dict[str, Any]) -> str:
-        token = self._secrets.get(target["ownership_proof"]["token_ref"])
-        if not _TOKEN.fullmatch(token):
-            raise ValueError("the ownership token must be 32 to 512 letters, digits, '-' and '_'")
-        return token
+        return ownership_token(self._secrets, target["ownership_proof"]["token_ref"])
 
     def _login(self, target: dict[str, Any], step: OwnershipStep) -> local_postgres.Login:
         access = step.roe.get("db_access") or {}
@@ -79,17 +74,17 @@ class TargetVerifier:
 
     def _comment(self, target: dict[str, Any], step: OwnershipStep) -> OwnershipObservation:
         try:
-            comment: str | OSError = local_postgres.database_comment(self._login(target, step))
+            ours: bool | OSError = local_postgres.comment_is(self._login(target, step), self._token(target))
         except ValueError as error:                             # LoginFailed too: it is not the database's fault
             raise CannotCheck(str(error)) from error
         except OSError as error:
-            comment = error
+            ours = error
         stopped = _stopped(step)
         if stopped is not None:
             raise CannotCheck(stopped)
-        if isinstance(comment, OSError):
-            raise comment
-        if not hmac.compare_digest(comment.strip().encode(), self._token(target).encode()):
+        if isinstance(ours, OSError):
+            raise ours
+        if not ours:
             return OwnershipObservation(False, detail="the comment of the database is not the token of this engagement")
         return OwnershipObservation(True, detail="the comment of the database is the token")
 

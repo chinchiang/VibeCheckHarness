@@ -4,6 +4,7 @@
 Before: there was no executor, so no job could be run; and nothing fed the stop conditions of docs/03 section 7.3."""
 
 import copy
+import dataclasses
 import json
 import pathlib
 import socket
@@ -114,6 +115,34 @@ class Job:
 
 def stop_of(seen, field):
     return (seen.stop or {}).get(field)
+
+
+def test_no_seeds_are_put_back_once_a_stop_condition_holds(tmp_path, site):
+    """The database is down after the first trial: a reset that fails would lose the stop."""
+    site.answer = cross_tenant(says("oops", 500))
+    job, asked = Job(tmp_path, site, n=3, stop={"max_consecutive_5xx": 1}), []
+
+    def reseed():
+        asked.append(len(site.requests))
+        if len(asked) > 1:
+            raise OSError("the database is down")
+    job.step = dataclasses.replace(job.step, reseed=reseed)
+    try:
+        seen = job.run()
+    except OSError as error:
+        seen = error
+    assert not isinstance(seen, OSError) and len(asked) == 1 and seen.outcome == "STOPPED" and stop_of(seen, "scope") == "run"
+
+
+def test_no_seeds_are_put_back_after_the_window(tmp_path, site, monkeypatch):
+    job, asked = Job(tmp_path, site, n=3), []
+
+    def last(handler):
+        monkeypatch.setattr(job.executor, "_now", lambda: datetime.now(UTC) + timedelta(hours=2))
+        FORBIDDEN(handler)
+    site.answer = cross_tenant(last)
+    job.step = dataclasses.replace(job.step, reseed=lambda: asked.append(1))
+    assert "testing window ended" in str(job.failed()) and len(asked) == 1
 
 
 # ================================================================ what the answers mean

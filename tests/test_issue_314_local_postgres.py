@@ -132,12 +132,43 @@ def test_a_script_that_fails_changes_nothing(db):
 
 
 def test_quotes_in_names_and_ids(db):
-    manifest = manifest_of(db, script=SEEDS + "DROP TABLE IF EXISTS \"o'\"\"x\"; CREATE TABLE \"o'\"\"x\" AS SELECT 'it''s \\ me' AS id;")
+    manifest = manifest_of(db, script=SEEDS + "DROP TABLE IF EXISTS \"o'\"\"x\"; CREATE TABLE \"o'\"\"x\" (\"i'd\" text PRIMARY KEY);"
+                           "INSERT INTO \"o'\"\"x\" VALUES ('it''s \\ me');")
     manifest["seeds"]["u1_doc"].update(table="public.o'\"x", id="it's \\ me")
     try:
         assert raised(state_of(db, manifest=manifest).setup_seeds) == (None, "")
     finally:
         db.run("DROP TABLE IF EXISTS \"o'\"\"x\"")
+
+
+def numbered(db, key, script=""):
+    """The seeds, two of which are rows 1 and 2 of a table with numbers as ids; `key`: its columns."""
+    manifest = manifest_of(db, script=SEEDS + f"DROP TABLE IF EXISTS vch_n; CREATE TABLE vch_n ({key}); INSERT INTO vch_n VALUES (1, 2);" + script)
+    for seed, number in (("u1_doc", "1"), ("u2_order", "2")):
+        manifest["seeds"][seed].update(table="vch_n", id=number)
+    return raised(state_of(db, manifest=manifest).setup_seeds)
+
+
+@pytest.mark.parametrize("key, script, why", [
+    ("id integer PRIMARY KEY, owner integer", "", r"does not make the seeds \['u2_order'\]"),            # row 1 has a 2 in it
+    ("id integer PRIMARY KEY, owner integer", "INSERT INTO vch_n VALUES (2, 1);", None),
+    ("owner integer, id integer PRIMARY KEY", "INSERT INTO vch_n VALUES (2, 1);", None),
+    ("id integer UNIQUE, owner integer", "", "no primary key of one column"),
+    ("id integer, owner integer, PRIMARY KEY (id, owner)", "", "no primary key of one column")],
+    ids=["elsewhere", "there", "second_column", "unique", "two_columns"])
+def test_a_seed_is_there_when_its_key_is(db, key, script, why):
+    try:
+        error, text = numbered(db, key, script)
+    finally:
+        db.run("DROP TABLE IF EXISTS vch_n")
+    assert error is None if why is None else error is ValueError and re.search(why, text), text
+
+
+def test_an_answer_that_is_too_short_is_no_answer(db, monkeypatch):
+    state, real = state_of(db, count="SELECT 1 WHERE false", params=()), pg.run_sql
+    monkeypatch.setattr(pg, "run_sql", lambda login, sql, **options: real(login, sql, **options).rpartition("invoices|")[0])
+    error, text = raised(state.setup_seeds)
+    assert error is ValueError and "did not show every result" in text
 
 
 # ================================================================ what is refused before the database is touched
@@ -227,6 +258,13 @@ def test_a_credential_that_is_not_for_this_endpoint(db, ref, value):
     assert ref in said and "is not postgresql://" in said and "s3cret" not in said
 
 
+@pytest.mark.parametrize("endpoint", ["localhost", "127.0.0.1", "[::1]"])
+@pytest.mark.parametrize("excluded", ["localhost", "127.0.0.1", "::1", "LOCALHOST."])
+def test_every_name_of_this_computer_is_excluded_with_one(endpoint, excluded):
+    error, text = raised(pg.local_endpoint, f"{endpoint}:5432", [excluded])
+    assert error is ValueError and "exclusions.hosts" in text and raised(pg.local_endpoint, f"{endpoint}:5432", ["db.example.com"])[0] is None
+
+
 def test_the_name_localhost_is_not_looked_up(db):
     db.values.update({ref: db.values[ref].replace("127.0.0.1", "localhost") for ref in REFS.values()})
     state = state_of(db, roe=roe_of(db, endpoint=db.endpoint.replace("127.0.0.1", "localhost")))
@@ -239,7 +277,47 @@ def test_psql_is_needed(db, monkeypatch):
     assert "psql" in why_not(state_of(db))
 
 
+@pytest.mark.parametrize("said, why", [
+    ("psql (PostgreSQL) 14.11 (Ubuntu 14.11-0ubuntu0.22.04.1)", "psql 14 is too old"), ("psql (PostgreSQL) 9.6.24", "psql 9 is too old"),
+    ("psql (PostgreSQL) 15.0", None), ("psql (PostgreSQL) 18beta1", None), ("busybox", "does not say which version")],
+    ids=["14", "9", "15", "18", "none"])
+def test_psql_has_to_show_every_result(tmp_path, monkeypatch, said, why):
+    fake = tmp_path / "psql"
+    fake.write_text(f"#!/bin/sh\necho '{said}'\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(pg.shutil, "which", lambda name: str(fake))
+    error, text = raised(pg.psql)
+    assert error is None if why is None else error is ValueError and why in text
+
+
+def test_a_check_too_long_for_a_command_is_refused_first(db):
+    """300 seeds fit. The refusal comes before the script changed anything."""
+    manifest = manifest_of(db)
+    manifest["seeds"].update({f"s{i}": {"table": "orders", "id": f"{i:036d}"} for i in range(300)})
+    roe = roe_of(db, oracle_tables=[f"public.table_{i}" for i in range(10)])
+    state = state_of(db, roe=roe, manifest=manifest)
+    assert state.refusal(S1) is None and not pg._too_long(pg._command(state._rows_sql()), windows=True)
+    manifest["seeds"].update({f"s{i}": {"table": "orders", "id": f"{i:036d}"} for i in range(3000)})
+    assert "more than a command of this computer" in why_not(state_of(db, roe=roe, manifest=manifest))
+
+
+@pytest.mark.parametrize("length, windows, too_long", [(131_071, False, False), (131_072, False, True), (32_761, True, False), (32_762, True, True)],
+                         ids=["linux", "linux_over", "windows", "windows_over"])
+def test_how_long_a_command_may_be(length, windows, too_long):
+    assert pg._too_long(["psql", "x" * length], windows=windows) is too_long and pg._too_long(["psql", "é" * 70_000], windows=False)
+
+
 # ================================================================ which database it is
+
+def test_the_database_the_credentials_lead_to_has_to_be_ours(db):
+    db.comment(TOKEN)
+    assert state_of(db).not_ours() is None
+    db.comment("the token of somebody else")
+    assert "is not the token" in str(state_of(db).not_ours())
+    roe = roe_of(db)
+    next(t for t in roe["targets"] if t["id"] == "tgt-staging-db")["ownership_proof"]["method"] = "platform_project"
+    db.comment(TOKEN)
+    assert "db_comment" in str(state_of(db, roe=roe).not_ours())
 
 def test_the_database_is_named_by_what_it_is(db):
     name = state_of(db).resource()
@@ -269,7 +347,7 @@ def test_no_credential_is_on_the_command_line_and_nothing_of_ours_in_its_environ
     monkeypatch.setattr(pg.subprocess, "run", lambda command, **options: seen.append((command, options["env"])) or real(command, **options))
     raised(db.run, "SELECT 1")
     command, env = seen[0]
-    assert not any(db.login.password in part or db.login.user in part or "postgresql://" in part for part in command)
+    assert "-c" in command and not any(db.login.password in part or db.login.user in part or "postgresql://" in part for part in command)
     assert env["PGPASSWORD"] == db.login.password and not {"PGSERVICE", "VIBECHECK_Z3_SECRET_STORE", "HOME"} & set(env)
     assert "s3cret" not in repr(pg.Login("127.0.0.1", 5432, "u", "s3cret", "d"))
 
@@ -297,12 +375,20 @@ def test_a_statement_that_takes_too_long(db, monkeypatch):
         db.run("SELECT pg_sleep(20)")
 
 
-def test_a_database_that_does_not_answer(db, monkeypatch):
-    """Nothing the script still did is kept: the server ends what nobody listens to."""
+@pytest.mark.parametrize("by", ["the server", "us"])
+def test_a_database_that_does_not_answer(db, monkeypatch, by):
+    """Nothing the script still did is kept. A server that cannot tell that nobody listens (Windows) is told to end it."""
+    real = pg._run
+    if by == "us":
+        monkeypatch.setattr(pg, "_command", lambda sql, made=pg._command: [part.replace("client_connection_check", "no_such") for part in made(sql)])
+    else:
+        monkeypatch.setattr(pg, "_run", lambda login, sql, *args, **options: "" if "pg_terminate" in sql else real(login, sql, *args, **options))
     monkeypatch.setattr(pg, "PSQL_SECONDS", 1)
-    with pytest.raises(TimeoutError) as error:
-        db.run("INSERT INTO invoices VALUES ('late', 'a', 1); SELECT pg_sleep(4)")
-    assert "late" not in str(error.value) and error.value.__cause__ is None and error.value.__suppress_context__
+    try:
+        error = db.run("INSERT INTO invoices VALUES ('late', 'a', 1); SELECT pg_sleep(4)")
+    except Exception as raised:  # noqa: BLE001
+        error = raised
+    assert type(error) is TimeoutError and "late" not in str(error) and error.__cause__ is None and error.__suppress_context__
     monkeypatch.undo()
     db.run("LOCK TABLE invoices")                                           # once the other one is over
     assert not any("late" in row for row in db.rows())
@@ -355,7 +441,7 @@ def test_nothing_answers_at_the_endpoint(db, tmp_path):
     ({"target": {**TARGET, "ownership_proof": {"method": "db_comment", "token_ref": REFS["snapshot_credential_ref"]}}}, "ownership token"),
 ])
 def test_what_keeps_us_from_checking_is_no_failed_check(db, tmp_path, monkeypatch, options, why):
-    monkeypatch.setattr(pg, "database_comment", lambda login: pytest.fail("the database was asked"))
+    monkeypatch.setattr(pg, "run_sql", lambda *args, **options: pytest.fail("the database was asked"))
     with pytest.raises(CannotCheck, match=why):
         look(db, tmp_path, **options)
 

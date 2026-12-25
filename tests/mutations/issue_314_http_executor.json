@@ -116,8 +116,8 @@
   {
    "name": "#314: the end of the window is not looked at",
    "file": "src/vibecheck/executor/http_executor.py",
-   "old": "            if ex._now() >= deadline:",
-   "new": "            if False:",
+   "old": "        if self.ex._now() >= datetime.fromisoformat(self.step.deadline):",
+   "new": "        if False:",
    "k": "window_ends"
   },
   {
@@ -518,6 +518,20 @@
    "old": "seeds, signed)",
    "new": "None, signed)",
    "k": "newly_signed or meets_the_roe"
+  },
+  {
+   "name": "#314: the seeds are put back after a stop",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "                    self._refuse_late()\n                    self.step.reseed()",
+   "new": "                    self.step.reseed()",
+   "k": "no_seeds_are"
+  },
+  {
+   "name": "#314: a stop does not keep the seeds from being put back",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if self.stops:\n            raise _Stopped\n        if self.ex",
+   "new": "        if self.ex",
+   "k": "no_seeds_are"
   }
  ]
 }

@@ -66,9 +66,9 @@
   },
   {
    "name": "#312: a weak token is used",
-   "file": "src/vibecheck/runs/ownership.py",
-   "old": "        if not _TOKEN.fullmatch(token):",
-   "new": "        if False:",
+   "file": "src/vibecheck/keys/secret_store.py",
+   "old": "    if not _TOKEN.fullmatch(token):",
+   "new": "    if False:",
    "k": "does_not_give"
   },
   {

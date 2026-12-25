@@ -11,7 +11,7 @@
   {
    "name": "#314: an excluded host is written to",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "    if safety.host_excluded(host, excluded_hosts):",
+   "old": "    if any(safety.host_excluded(name, excluded_hosts) for name in _LOCAL):",
    "new": "    if False:",
    "k": "excluded_host"
   },
@@ -60,8 +60,8 @@
   {
    "name": "#314: psql runs the script's commands",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "f\"SELECT 1 WHERE false;\\n{sql}\"",
-   "new": "sql",
+   "old": "\"-c\", text]",
+   "new": "\"-c\", sql]",
    "k": "command_of_psql"
   },
   {
@@ -95,8 +95,8 @@
   {
    "name": "#314: an abandoned script goes on",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "               \"client_connection_check_interval\": \"1s\", ",
-   "new": "               ",
+   "old": "'client_connection_check_interval', '1s'",
+   "new": "'client_connection_check_interval', '0'",
    "k": "does_not_answer"
   },
   {
@@ -172,36 +172,36 @@
   {
    "name": "#314: only the refusal asks for the script",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "            self._sql(self._it[\"reset\"][\"script_sha256\"])\n            self._rows_sql()\n",
-   "new": "            self._rows_sql()\n",
+   "old": "            _command(self._sql(self._it[\"reset\"][\"script_sha256\"]))\n",
+   "new": "",
    "k": "cannot_be_used or that_was_signed"
   },
   {
    "name": "#314: the queries are not looked at first",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "            self._rows_sql()\n        except",
-   "new": "        except",
+   "old": "            _command(self._rows_sql())\n",
+   "new": "",
    "k": "cannot_be_used"
   },
   {
    "name": "#314: the seeds' own tables are left out",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": ", *(seed[\"table\"] for seed in seeds.values())}",
-   "new": "}",
+   "old": "[\"oracle_tables\"], *self._by_table()}",
+   "new": "[\"oracle_tables\"]}",
    "k": "does_not_put_back"
   },
   {
    "name": "#314: the oracle's tables are left out",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "{*self._it[\"db_access\"][\"oracle_tables\"], *(",
-   "new": "{*(",
+   "old": "{*self._it[\"db_access\"][\"oracle_tables\"], *self._by_table()}",
+   "new": "{*self._by_table()}",
    "k": "does_not_put_back"
   },
   {
    "name": "#314: the rows are only counted",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": ", encode(sha256(convert_to(coalesce(string_agg(r, chr(10) ORDER BY r COLLATE \\\"C\\\"), ''), \"\n                f\"'UTF8')), 'hex') FROM",
-   "new": "\"\n                f\" FROM",
+   "old": "count(*), encode(sha256(convert_to(coalesce(string_agg(r, chr(10) ORDER BY r COLLATE \\\"C\\\"), ''), \"\n            f\"'UTF8')), 'hex') FROM",
+   "new": "count(*)\"\n            f\" FROM",
    "k": "does_not_put_back"
   },
   {
@@ -248,16 +248,16 @@
   },
   {
    "name": "#314: the comment only has to hold the token",
-   "file": "src/vibecheck/runs/ownership.py",
-   "old": "not hmac.compare_digest(comment.strip().encode(), self._token(target).encode())",
-   "new": "self._token(target) not in comment",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "hmac.compare_digest(database_comment(login).strip().encode(), token.encode())",
+   "new": "token in database_comment(login)",
    "k": "comment_of_the_database"
   },
   {
    "name": "#314: the comment is not compared",
    "file": "src/vibecheck/runs/ownership.py",
-   "old": "if not hmac.compare_digest(comment.strip().encode(), self._token(target).encode()):",
-   "new": "if False:",
+   "old": "        if not ours:",
+   "new": "        if False:",
    "k": "comment_of_the_database or without_a_comment"
   },
   {
@@ -270,8 +270,8 @@
   {
    "name": "#314: a stop during the check is not seen",
    "file": "src/vibecheck/runs/ownership.py",
-   "old": "        stopped = _stopped(step)\n        if stopped is not None:\n            raise CannotCheck(stopped)\n        if isinstance(comment, OSError):",
-   "new": "        if isinstance(comment, OSError):",
+   "old": "            raise CannotCheck(stopped)\n        if isinstance(ours, OSError):",
+   "new": "            pass\n        if isinstance(ours, OSError):",
    "k": "while_the_comment"
   },
   {
@@ -280,6 +280,118 @@
    "old": "                return _stopped(step)\n",
    "new": "                return None\n",
    "k": "keeps_us_from"
+  },
+  {
+   "name": "#314: only the name in the endpoint is excluded",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "for name in _LOCAL):",
+   "new": "for name in (host, _LOCAL[host])):",
+   "k": "every_name"
+  },
+  {
+   "name": "#314: an old psql is used",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "    if _version(found) < MIN_PSQL:",
+   "new": "    if False:",
+   "k": "every_result"
+  },
+  {
+   "name": "#314: psql 14 is new enough",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "MIN_PSQL = 15",
+   "new": "MIN_PSQL = 14",
+   "k": "every_result"
+  },
+  {
+   "name": "#314: a short answer is taken for one",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "        if len(said) < len(seeds) + len(self._tables()):",
+   "new": "        if False:",
+   "k": "too_short"
+  },
+  {
+   "name": "#314: only the lines of the seeds are counted",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "len(seeds) + len(self._tables())",
+   "new": "len(seeds)",
+   "k": "too_short"
+  },
+  {
+   "name": "#314: the id may be in any column",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "to_jsonb(t) ->> k.name = s.id)",
+   "new": "s.id IN (SELECT value FROM jsonb_each_text(to_jsonb(t))))",
+   "k": "key_is"
+  },
+  {
+   "name": "#314: a key of two columns is a key",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": " AND i.indnkeyatts = 1",
+   "new": "",
+   "k": "key_is"
+  },
+  {
+   "name": "#314: any unique column is the key",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "AND i.indisprimary ",
+   "new": "AND i.indisunique ",
+   "k": "key_is"
+  },
+  {
+   "name": "#314: a table without a key is not told",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "        if no_key:",
+   "new": "        if False:",
+   "k": "key_is"
+  },
+  {
+   "name": "#314: a long command is found out by running it",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "    if _too_long(command, windows=sys.platform == \"win32\"):",
+   "new": "    if False:",
+   "k": "too_long_for"
+  },
+  {
+   "name": "#314: the length is counted in characters",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "max(len(part.encode()) for part in command)",
+   "new": "max(len(part) for part in command)",
+   "k": "how_long"
+  },
+  {
+   "name": "#314: Windows has the limit of Linux",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "if windows else",
+   "new": "if False else",
+   "k": "how_long"
+  },
+  {
+   "name": "#314: a script the server does not end goes on",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "        with suppress(OSError, ValueError):\n            _run(",
+   "new": "        if login is None:\n            _run(",
+   "k": "does_not_answer"
+  },
+  {
+   "name": "#314: a server without the check is not used",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": " EXCEPTION WHEN OTHERS THEN NULL; ",
+   "new": "",
+   "k": "does_not_answer"
+  },
+  {
+   "name": "#314: whose the database is now is not asked",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "        if comment_is(self._login(\"oracle_readonly_credential_ref\"), ownership_token(self._secrets, proof[\"token_ref\"])):",
+   "new": "        if True:",
+   "k": "to_be_ours"
+  },
+  {
+   "name": "#314: another proof counts as a comment",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "        if proof.get(\"method\") != \"db_comment\":",
+   "new": "        if False:",
+   "k": "to_be_ours"
   }
  ]
 }

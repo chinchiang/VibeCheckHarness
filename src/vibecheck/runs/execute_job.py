@@ -148,6 +148,10 @@ class TargetState(ScopedDriver, Protocol):
     def refusal(self, job: Mapping[str, Any]) -> str | None:
         """Why this one cannot put the target back after the job, or None. The target is not touched."""
 
+    def not_ours(self) -> str | None:
+        """Why the database that would be changed is not shown to be the engagement's, or None: the credentials may lead to
+        another one than when its ownership was checked. Only read from; an exception when it cannot be asked."""
+
     def snapshot(self) -> str: ...
     def restore(self, snapshot_ref: str) -> None: ...
     def checksum(self) -> str: ...
@@ -190,6 +194,7 @@ def database_of(roe: dict[str, Any], seeds: dict[str, Any] | None) -> dict[str, 
     reset, queries = manifest.get("reset") or {}, manifest.get("oracle_queries") or {}
     rows = {key: {"table": seed["table"], "id": seed["id"]} for key, seed in (manifest.get("seeds") or {}).items()}
     query = queries.get(reset.get("verify_query_id"))
+    target: dict[str, Any] = next((t for t in roe.get("targets") or [] if t["id"] == access.get("target_id")), {})
 
     def given(param: str) -> str:
         kind, _, name = param.partition(":")
@@ -199,6 +204,7 @@ def database_of(roe: dict[str, Any], seeds: dict[str, Any] | None) -> dict[str, 
 
     return {"db_access": {k: access.get(k) for k in ("target_id", "endpoint", "snapshot_credential_ref", "oracle_readonly_credential_ref",
                                                      "oracle_tables")},
+            "ownership_proof": target.get("ownership_proof"),
             "excluded_hosts": list((roe.get("exclusions") or {}).get("hosts") or ()), "reset": dict(reset), "seeds": rows,
             "verify_query": None if query is None else {"sql_sha256": query["sql_sha256"], "params": [given(p) for p in query["params"]]}}
 
@@ -949,6 +955,15 @@ class _Job:
             self.persist()
 
 
+def _refuse_foreign(state: TargetState, jid: str) -> None:
+    try:
+        why = state.not_ours()
+    except Exception as error:
+        raise ValueError(f"job {jid} is not run: whose the database is cannot be told ({type(error).__name__}: {error})") from error
+    if why is not None:
+        raise ValueError(f"job {jid} is not run: {why}. Check its ownership again (E-RUN-OWNERSHIP)")
+
+
 def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, executor: Executor, state: TargetState | None,
                 job_id: str, testcase: str, out: Path, clock: Callable[[], str], z3_key: Ed25519PrivateKey,
                 countersigner: AnchorCountersigner, ledger: SignedJobLedger, scopes: SignedRestoreScopes,
@@ -983,7 +998,9 @@ def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, exec
             raise
         if ready.database is not None:
             assert state is not None
-            it.hold(scopes, resource_of(state))
+            resource = resource_of(state)
+            _refuse_foreign(state, job_id)
+            it.hold(scopes, resource)
         else:
             it.free_untouched(scopes, lambda: _read_log(root, writer, record, allow_test_keys))
     else:

@@ -668,15 +668,15 @@ class AnchorCountersigner(Protocol):
         - **唯讀的證明**：S0 的等級由 G4 簽過，代表 B3 已證明白名單都是讀取；S1 只採信 ROE 所簽的 seed manifest（`read_only_endpoints`）。
         - 結果、訊息與紀錄只有請求代號、狀態碼與條件是否成立，不含回應內容。
         - 限制：`FAIL` 沒有重播（`replays: 0`），B5 還不把它當成確定證據；兩個 run 同時測同一個目標時，速率不合併計算。
-      - **種子的建立與重置**（`snapshot.local_postgres`，#314）：會寫入的 S1 job 使用，只限本地的 PostgreSQL 14 以上，`reset.method` 必須是 `seed_script`。需要 `psql`、`VIBECHECK_Z3_SECRET_STORE` 與 `VIBECHECK_Z3_SQL_DIR`（§5.3）。
-        - 憑證格式為 `postgresql://user:password@host:port/database`；主機與連接埠必須等於 ROE 的 `db_access.endpoint`。腳本以 `snapshot_credential_ref` 執行，核對以 `oracle_readonly_credential_ref` 執行（唯讀交易）；兩者必須連到同一個資料庫。
-        - 資料庫目標也必須在這一批通過所有權驗證；ROE 沒有 `db_access` 就拒絕。
-        - **建立**：job 開始之前執行腳本、記下指紋，再執行一次。兩次指紋不同、少了任何一個種子，或腳本出錯 → `SKIPPED`（`seed_setup_failed`），不寫 `sandbox_job_start`。
-        - **重置**：job 結束後（包括失敗與中止）執行腳本，指紋必須與建立時相同，否則 `seed_reset_failed`。`reseed_per_trial: true` 時每次試驗之前也重置並核對；此時先檢查租約與停止檔，失敗則 job 沒有完成。
+      - **種子的建立與重置**（`snapshot.local_postgres`，#314）：會寫入的 S1 job 使用，只限本地的 PostgreSQL 14 以上，`reset.method` 必須是 `seed_script`。需要 `psql` 15 以上（更早的版本只印出最後一個查詢的結果，所以拒絕）、`VIBECHECK_Z3_SECRET_STORE` 與 `VIBECHECK_Z3_SQL_DIR`（§5.3）。
+        - 憑證格式為 `postgresql://user:password@host:port/database`；主機與連接埠必須等於 ROE 的 `db_access.endpoint`。腳本以 `snapshot_credential_ref` 執行，核對以 `oracle_readonly_credential_ref` 執行（唯讀交易）；兩者必須連到同一個資料庫。`exclusions.hosts` 列了 `localhost`、`127.0.0.1` 或 `::1` 任何一個，三個名稱都拒絕。
+        - 資料庫目標也必須在這一批通過所有權驗證；ROE 沒有 `db_access` 就拒絕。寫入之前以現在的憑證再核對一次資料庫註解：驗證之後憑證可能改指別的資料庫。不符或查不到 → 結束碼 3，什麼都不寫。
+        - **建立**：job 開始之前執行腳本、記下指紋，再執行一次。種子的 ID 必須是其資料表的主鍵值；主鍵必須只有一欄，否則無法判斷種子是否存在。兩次指紋不同、少了任何一個種子，或腳本出錯 → `SKIPPED`（`seed_setup_failed`），不寫 `sandbox_job_start`。
+        - **重置**：job 結束後（包括失敗與中止）執行腳本，指紋必須與建立時相同，否則 `seed_reset_failed`。`reseed_per_trial: true` 時每次試驗之前也重置並核對；停止條件成立或時間窗結束之後不再重置，以免失敗的重置蓋掉停止紀錄。重置前先檢查租約與停止檔，失敗則 job 沒有完成。
         - **指紋**：`oracle_tables` 與種子所在的表中，任一欄等於種子 ID 的每一列，加上 `verify_query_id` 的查詢結果，取 sha256。只保存 hash。應用程式在這些表新增含種子 ID 的列（例如呼叫紀錄）時，腳本也要清掉它們。
-        - 腳本以 `psql -c` 整份交給伺服器，前面固定加上一段 SQL，所以其中的 psql 指令（`\!`）不會執行；除非腳本自己提交，否則是同一個交易。憑證只經環境變數傳遞，不在命令列。錯誤只留 SQLSTATE。每個敘述最多 30 秒，整份最多 60 秒。
+        - 腳本以 `psql -c` 整份交給伺服器，前面固定加上一段 SQL，所以其中的 psql 指令（`\!`）不會執行；除非腳本自己提交，否則是同一個交易。憑證只經環境變數傳遞，不在命令列。錯誤只留 SQLSTATE。每個敘述最多 30 秒，整份最多 60 秒；逾時就結束該連線在伺服器上的工作。SQL 超過本機單一指令的長度上限（Linux 131,071 位元組；Windows 整行 32,766 字元）時，在碰資料庫之前拒絕。
         - 進度檔記下資料庫、種子與腳本的 hash（只有參照，沒有憑證），中斷後依此復原，不受之後改過的 ROE 或 manifest 影響。
-        - 限制：腳本的結果要固定（例如不能寫入目前時間）；最大 100 KB；內容在執行期間會出現在本機的行程列表，所以只能放合成資料。不含種子 ID 的列若有改變，只有 `verify_query_id` 查得到時才會發現。逾時而沒有回應的寫入若在重置之後才生效，不會被發現。不寫入的 job 不會建立種子。
+        - 限制：腳本的結果要固定（例如不能寫入目前時間）；最大 100 KB（Windows 約 32 KB）；內容在執行期間會出現在本機的行程列表，所以只能放合成資料。不含種子 ID 的列若有改變，只有 `verify_query_id` 查得到時才會發現。逾時而沒有回應的寫入若在重置之後才生效，不會被發現。不寫入的 job 不會建立種子。
       - 順序：S2 為 `snapshot_created` → `sandbox_job_start` → 執行 → `sandbox_job_end` → `snapshot_restored`／`restore_failed`；S0／S1 沒有快照與還原。會寫入的 S1 在 `sandbox_job_start` 之前建立種子，結束後重置；沒有證實是讀取的 GET 也算寫入，多重置一次無害。
       - **拒絕**（結束碼 3，不碰目標、不寫入）：run 不是 `RUNNING`；`kill_switch` 為 true，或 run 已中止（稽核紀錄有 `kill_switch` 事件、紀錄中的狀態不是 `RUNNING`，或稽核紀錄旁有 `run abort` 寫的 `kill_switch.json`；送出 job 前再查一次，此時中止就不執行並還原目標）；測試案例是 `MANUAL` 或沒有 `artifact_sha256`；job 已不在 `PENDING`／`AWAITING_G5`；另一個 job 還沒收尾；ROE 不是最後一次 G0b 驗過的那份，或以現在的金鑰登錄重驗不過，或不在有效期與時間窗內；測試案例不是 G4 現在核准的內容；所有權沒驗過、全部失敗或已超過本批；S2 沒有 `APPROVED` 的 G5、G5 之後測試案例換過、已離開 G5 決定時的時間窗、沒有還原演練或演練超過 `restore_drill_interval_days`。
       - **狀態目錄不可信**（PR #308 資安審查）：能寫入 run 紀錄與稽核紀錄、但沒有金鑰的人，不能讓 job 執行。

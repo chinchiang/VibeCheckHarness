@@ -5,6 +5,7 @@ their values. No message of this module carries a value."""
 from __future__ import annotations
 
 import os
+import re
 import stat
 import sys
 from collections.abc import Mapping
@@ -14,6 +15,7 @@ from . import jsonstrict
 
 STORE_ENV = "VIBECHECK_Z3_SECRET_STORE"
 MAX_BYTES = 1024 * 1024
+_TOKEN = re.compile(r"[A-Za-z0-9_-]{32,512}")
 
 
 def read_private(path: Path, what: str, max_bytes: int) -> bytes:
@@ -52,3 +54,11 @@ class SecretStore:
         if reference not in self._values:
             raise ValueError(f"the secret store does not have {reference}")
         return self._values[reference]
+
+
+def ownership_token(secrets: SecretStore, reference: str) -> str:
+    """The token that shows whose a target is, or ValueError when it is easy to guess or none a file or comment can hold."""
+    token = secrets.get(reference)
+    if not _TOKEN.fullmatch(token):
+        raise ValueError("the ownership token must be 32 to 512 letters, digits, '-' and '_'")
+    return token
