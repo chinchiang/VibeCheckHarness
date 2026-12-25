@@ -149,13 +149,6 @@
    "k": "cannot_be_used"
   },
   {
-   "name": "#314: an S2 job gets no snapshot",
-   "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "        if job[\"safety_class\"] == \"S2\":\n",
-   "new": "        if False:\n",
-   "k": "s2_job"
-  },
-  {
    "name": "#314: a restore instead of a script",
    "file": "src/vibecheck/snapshot/local_postgres.py",
    "old": ".get(\"method\") != \"seed_script\"",
@@ -368,8 +361,8 @@
   {
    "name": "#314: a script the server does not end goes on",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "        with suppress(OSError, ValueError):\n            _run(",
-   "new": "        if login is None:\n            _run(",
+   "old": "    except TimeoutError:\n        end_session(login, name)\n",
+   "new": "    except TimeoutError:\n",
    "k": "does_not_answer"
   },
   {

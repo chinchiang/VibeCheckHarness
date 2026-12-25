@@ -25,6 +25,10 @@ PostgreSQL (`schema.sql`) that the app uses: `InvoicesTwinServer(rows=...)`, as 
 command below keeps them in memory. `seeds.sql` puts the two seeds back and `seed-count.sql` is the verify query: put both in
 the folder of `VIBECHECK_Z3_SQL_DIR` under their hash, and the hashes in the seed manifest (`docs/08 §2.3`).
 
+`testcase.cross-tenant-write-s2.json` is the same as an S2 job, for an app that also writes what `seeds.sql` does not put back:
+the whole database is put back. It needs `db_access.snapshot_method: logical_dump` and the app's role in
+`db_access.application_roles` of the ROE, a `run restore-drill` and a G5 (`tests/test_issue_317_snapshots.py`).
+
 Ownership proof (`docs/08 §8.3`): with `INVOICES_WELL_KNOWN_DIR` set, the app serves the file `vibecheck-<engagement id>.txt` of
 that folder at `/.well-known/`. The file holds the ownership token of the engagement.
 ```bash

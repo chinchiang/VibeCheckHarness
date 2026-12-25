@@ -757,7 +757,7 @@ stateDiagram-v2
 - **durability**[H]：有外部副作用的節點（`B4_*`、`B0_ownership_verify`、Gate Service 寫入）使用同步 checkpoint；非同步模式在當機時可能遺失最後一個 checkpoint，讓已完成的副作用在 resume 時重做。
 - **job 的原子領取、租約與 fencing**[H]：Z3 job 帳本（上面）是派送的權威。領取 job 以資料庫交易＋唯一 job 鍵＋條件更新完成，產生持有者、以資料庫時間計算的租約期限，與**單調遞增的 fencing token**；同時搶領只有一方成功。worker 續租、寫結果、每次發出新的副作用都帶 token；Scope Proxy、Sandbox 派送端與 Model Gateway 在**出口**檢查 token 與租約（只靠 worker 自我檢查不夠）。權威不可達、租約過期、kill switch 或 token 過舊時拒絕新請求，舊 worker 的遲到結果不能覆寫新狀態。fencing 擋得住新請求，擋不住已經送出的請求：開始衝突操作前，要先核對前次在途請求的效果。
 - **結果不明**[H]：派送前先持久化意圖、操作 ID 與預算保留，完成後記錄回應與費用。已送出但沒有持久化結果（包括服務成功後 worker 當機）一律是「結果不明」，沿用 `INTERRUPTED` 的安全方向：**不自動重送**寫入、種子建立與沒有冪等保證的外部操作；先以操作 ID、唯讀核對或供應商狀態查詢釐清，釐清不了就交人工，費用標為不確定。只有證明未執行、且重新通過授權時才重新派送；S2 另要完成還原核對與新的 G5（重新核准本身不證明前次沒有副作用）。上面的 LLM 快取只避免「已成功持久化」的重複呼叫，不保證當機窗口內不重複計費。
-- **還原範圍的排他權**[H]：命名空間只區分資料，整庫快照還原會一起還原同一資料庫上的所有寫入。凡是 `snapshot_restore`（S2 還原、`reset.method: snapshot_restore`、還原演練）都要先取得**該資料庫（或叢集）層級**的排他租約：以實際被快照的資源為鍵（不同 ROE 目標別名指向同一資源時共用一把鎖），從快照前持有到還原與驗證完成，跨 job、跨 run 都互斥；只鎖 job ID 或 run ID 不夠。排他範圍包含測試寫入、種子重置、背景工作與外部使用者的寫入；任何一個停不下來或隔離不了，就**禁止整庫還原**，改用獨立的拋棄式目標或不跑該工作流。失去租約時停止新副作用與還原，先核對資料狀態，再由重新取得排他權的復原流程處理；舊 worker 不能執行遲到的還原。優先做法是每個 run 一個獨立資料庫。實作（#316）：租約存在 Z3 job 帳本的 SQLite 檔，只擋得住使用同一份帳本的 run；租約到期不等於釋放，要由原 job 還原並核對後釋放，或由 `infrastructure_owner` 簽署解除（[08 §2.3](08-implementation-spec.md)）。碰資料庫的真正驅動程式尚未實作（#317）。
+- **還原範圍的排他權**[H]：命名空間只區分資料，整庫快照還原會一起還原同一資料庫上的所有寫入。凡是 `snapshot_restore`（S2 還原、`reset.method: snapshot_restore`、還原演練）都要先取得**該資料庫（或叢集）層級**的排他租約：以實際被快照的資源為鍵（不同 ROE 目標別名指向同一資源時共用一把鎖），從快照前持有到還原與驗證完成，跨 job、跨 run 都互斥；只鎖 job ID 或 run ID 不夠。排他範圍包含測試寫入、種子重置、背景工作與外部使用者的寫入；任何一個停不下來或隔離不了，就**禁止整庫還原**，改用獨立的拋棄式目標或不跑該工作流。失去租約時停止新副作用與還原，先核對資料狀態，再由重新取得排他權的復原流程處理；舊 worker 不能執行遲到的還原。優先做法是每個 run 一個獨立資料庫。實作（#316）：租約存在 Z3 job 帳本的 SQLite 檔，只擋得住使用同一份帳本的 run；租約到期不等於釋放，要由原 job 還原並核對後釋放，或由 `infrastructure_owner` 簽署解除（[08 §2.3](08-implementation-spec.md)）。碰資料庫的驅動程式目前只支援本地 PostgreSQL（#317）。
 - `B4_s2_restore` 是**補償步驟**：中止、失敗、kill switch 觸發時由 `abort_handler` 也會執行，由 checkpoint 中的 `jobs` 狀態驅動。
 - 每個 `CMD*` 節點的輸出都要先經 Policy Engine 驗證，才寫入 state。
 - **稽核事件**在節點重新執行時可能重複送出；每個事件帶 `idempotency_key`（run_id＋節點＋冪等鍵）。v0.5（審查 2026-10-25 T-8）起去重在**寫入端**：Audit Writer 收到已寫過的 `idempotency_key` 時不寫新行，回傳原本那一行的 `seq`；所以稽核檔中同一 run 的冪等鍵永遠唯一，validator 把重複當錯誤（`E-AUDIT-IDEMPOTENCY`）。v0.4 寫的「仍然寫入、讀取時去重」與 validator 矛盾（resume 或重試過的 run 會驗不過），已移除 [H]。
@@ -1047,9 +1047,9 @@ v0.1 沒有定義 Z3 如何碰到 staging DB。v0.2 的設計（全部 [H]；ROE
 
 | 項目 | 設計 |
 |---|---|
-| 授權來源 | ROE `db_access` 區塊：`endpoint`（host:port，列為 ROE 目標，`kind: database`）、`snapshot_method`（`provider_api`／`logical_dump`／`none`）、`snapshot_credential_ref`、`oracle_readonly_credential_ref`、`oracle_tables`、`seed_manifest_ref`。由基礎設施擁有者在 ROE 中簽署 |
+| 授權來源 | ROE `db_access` 區塊：`endpoint`（host:port，列為 ROE 目標，`kind: database`）、`snapshot_method`（`provider_api`／`logical_dump`／`none`）、`snapshot_credential_ref`、`oracle_readonly_credential_ref`、`oracle_tables`、`seed_manifest_ref`，以及選填的 `application_roles`（受測應用程式的資料庫帳號，只有它們的連線不算其他寫入者）。由基礎設施擁有者在 ROE 中簽署 |
 | 執行區 | **Z3 的 Snapshot Service**；憑證只在 Z3 secret store |
-| 網路路徑 | Snapshot Service → Scope Proxy（TCP 轉送模式，只允許 `db_access.endpoint`，只接受 Snapshot Service 身分）→ staging DB。`provider_api` 模式則經 Scope Proxy 連到 ROE 列出的雲端 API 端點 |
+| 網路路徑 | Snapshot Service → Scope Proxy（TCP 轉送模式，只允許 `db_access.endpoint`，只接受 Snapshot Service 身分）→ staging DB。`provider_api` 模式則經 Scope Proxy 連到 ROE 列出的雲端 API 端點。目前只支援 `logical_dump` 與本地 PostgreSQL，直接連線；TCP 轉送與遠端資料庫尚未實作（#326） |
 | 快照與還原憑證 | `snapshot_credential_ref`：只能對 staging DB 做快照與還原，不能碰其他 DB；只在 `B4_s2_snapshot`、`B4_s2_restore`、`abort_handler`、還原演練中使用 |
 | oracle 讀取憑證 | `oracle_readonly_credential_ref`：DB 唯讀角色，只對 `oracle_tables` 有 SELECT 權限；用於測試前後的狀態比對（例如 [04 §6](04-threat-to-testcase.md#6-完整範例) 範例 A 的發票資料列比對） |
 | 測試前狀態擷取 | `oracle_capture(run_id, job_id, tables)`：在 job 執行前，用 **oracle 唯讀憑證**（不是快照憑證）擷取 `oracle_tables` 中相關資料列的 hash，存在 Z3，回傳 `before_ref`。S1 job 沒有 DB 快照，也能用這個方法做前後比對 |
@@ -1058,7 +1058,7 @@ v0.1 沒有定義 Z3 如何碰到 staging DB。v0.2 的設計（全部 [H]；ROE
 | 種子資料 | seed manifest（`seed-manifest.schema.json`）的 `seeds.<key>` 列出每個種子物件的 `id`、`table`、`owner_role` 與所屬資源的路徑樣板 `path_templates[]`，`reset` 記錄重置方式，`create_only_endpoints[]` 列出可建立新物件的端點（§7.1 寫入範圍規則）；有狀態改變的 S1 job 結束後、S2 還原後都依 manifest 重置。**生命週期**：每個 run 有自己的命名空間前綴（`namespace`，例如 `vc-{run_id}-`）；建立種子本身是一個冪等的 S1 job（`seeding: {job_kind: S1_seed, idempotent: true}`），同樣經 Scope Proxy 執行、受 S1 的規則約束；LLM 機率型測試可設 `reseed_per_trial`，每次試驗前重建；run 結束時依 `teardown.method`（`delete_namespace`／`restore_snapshot`／`manual`）清除。範例 manifest 是 `vc-{run_id}-`、`delete_namespace`、`reseed_per_trial: true`；這些生命週期欄位只由 schema 檢查形狀，`create_only_endpoints[]` 的目標必須是 ROE 的 http 目標（`E-SEED-MANIFEST`）。**重置失敗**：之後所有使用同一份 seed manifest 的 job 標 `SKIPPED`（`skip_reason: seed_reset_failed`），寫稽核事件 `seed_reset_failed`，列入 B6 未能測試清單；其他 job 繼續 [H] |
 | 還原演練 | 「快照 → 修改一筆種子資料 → 還原 → 驗證 checksum」，結果寫成 `restore_drill` 稽核事件並存 `restore_drill_ref`。**每個 S2 job 開始前**，必須有一筆成功的 `restore_drill` 事件，且距今不超過 `toolkit.restore_drill_interval_days`（預設 7 天）；沒有就由 `B4_preflight` 先做一次演練。演練失敗 → 該 run 的所有 S2 job 略過 |
 | ROE 排除清單 | DB 目標的主機 ＝ `endpoint` 的 host 部分；`endpoint` 的格式必須是 `host:port` 或 `[IPv6]:port`，無法解析 → `E-ROE-DB-SCOPE`。比對前主機先正規化（去掉結尾的 `.`、大小寫摺疊、IDNA 轉換），正規化後不能在 `exclusions.hosts`（同樣正規化）中（精確比對，或符合 `*.` 前置萬用字元樣板，§7.1）；`db_access.endpoint` 的主機必須是某個 ROE DB 目標的主機，也不能被排除；違反 → validator 拒絕該 ROE（`E-ROE-DB-SCOPE`）。04 §5 的安全等級演算法第 4 步也對 DB 目標套用主機排除（→ S3）[H] |
-| 還原的排他權 | 整庫還原前取得資料庫層級的排他租約，並確認背景工作與外部寫入已停止；做不到就不還原（§5.8）。這也是 v0.4 把整庫還原限制在 S2、種子改用命名空間刪除的原因。租約與檢查已實作（#316），查詢其他寫入者的驅動程式尚未實作（#317）。種子重置已可用於本地 PostgreSQL（#314，08 §2.3） |
+| 還原的排他權 | 整庫還原前取得資料庫層級的排他租約，並確認背景工作與外部寫入已停止；做不到就不還原（§5.8）。這也是 v0.4 把整庫還原限制在 S2、種子改用命名空間刪除的原因。租約與檢查（#316）、快照與其他寫入者的查詢（#317）、種子重置（#314）都已可用於本地 PostgreSQL（08 §2.3） |
 | `snapshot_method: none` | 不能執行 S2；需要 DB oracle 的測試改用只看 API 回應的 oracle，或標 `MANUAL` |
 
 **做不到**：快照只能還原 DB；已經送出的 email、webhook、第三方呼叫無法撤回，所以 ROE 必須讓外部整合處於 sandbox 模式（[02 B0](02-methodology.md#b0-roe-與範圍g0b機器可驗證)）。

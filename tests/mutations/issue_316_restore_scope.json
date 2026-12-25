@@ -200,14 +200,14 @@
   {
    "name": "#316: a restore over other writers",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "after this one\n                self._refuse_shared(state)\n",
+   "old": "after this one\n                self.refuse_shared(state)\n",
    "new": "after this one\n",
    "k": "before_the_restore"
   },
   {
    "name": "#316: a reset by restore over other writers",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": ".get(\"reset_restores\"):\n                self._refuse_shared(state)\n",
+   "old": ".get(\"reset_restores\"):\n                self.refuse_shared(state)\n",
    "new": ".get(\"reset_restores\"):\n                pass\n",
    "k": "need_the_database_alone"
   },
@@ -235,8 +235,8 @@
   {
    "name": "#316: the database is not released",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "            it.let_go(scopes)\n            it.record_all()",
-   "new": "            it.record_all()",
+   "old": "            it.let_go(scopes)\n            try:\n",
+   "new": "            try:\n",
    "k": "until_it_is_restored or no_lease_to_be_logged"
   },
   {

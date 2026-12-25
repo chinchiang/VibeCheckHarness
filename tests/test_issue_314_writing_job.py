@@ -273,20 +273,20 @@ def test_a_job_that_writes_without_a_database_is_refused(tmp_path, monkeypatch):
 class Rows:
     """The invoices of the example app in the test database."""
 
-    def __init__(self, db):
-        self.db, self.changes = db, 0
+    def __init__(self, db, login=None):
+        self.db, self.login, self.changes = db, login, 0
 
     def get(self, invoice_id):
         assert invoice_id.replace("-", "").isalnum()
-        row = self.db.run(f"SELECT to_jsonb(i) FROM invoices i WHERE invoice_id = '{invoice_id}'")
+        row = self.db.run(f"SELECT to_jsonb(i) FROM invoices i WHERE invoice_id = '{invoice_id}'", self.login)
         return json.loads(row) if row else None
 
     def set_amount(self, invoice_id, amount_usd):
         self.changes += 1
-        self.db.run(f"UPDATE invoices SET amount_usd = {amount_usd} WHERE invoice_id = '{invoice_id}'")
+        self.db.run(f"UPDATE invoices SET amount_usd = {amount_usd} WHERE invoice_id = '{invoice_id}'", self.login)
 
 
-def twin(tmp_path, monkeypatch, db, mode="vulnerable", *, script=None, trials=1, started=True):
+def twin(tmp_path, monkeypatch, db, mode="vulnerable", *, script=None, trials=1, started=True, testcase=WRITE, rows=None, access=None):
     """The example app on the test database, and a run whose G4 approved the write test, up to its job."""
     from app import InvoicesTwinServer
 
@@ -299,12 +299,12 @@ def twin(tmp_path, monkeypatch, db, mode="vulnerable", *, script=None, trials=1,
     if script:
         db.script = db.put(script)
     shifted(monkeypatch)
-    app = InvoicesTwinServer(mode=mode, well_known=served, build_id=COMMIT, rows=Rows(db))
+    app = InvoicesTwinServer(mode=mode, well_known=served, build_id=COMMIT, rows=rows or Rows(db))
     app.start()
 
     def roe(doc):
         next(x for x in doc["targets"] if x["id"] == DB)["endpoint"] = db.endpoint
-        doc["db_access"].update(endpoint=db.endpoint, oracle_tables=["invoices", "agent_tool_calls", "orders"])
+        doc["db_access"].update(endpoint=db.endpoint, oracle_tables=["invoices", "agent_tool_calls", "orders"], **(access or {}))
 
     def seeds(doc):
         doc["reset"]["script_sha256"] = db.script
@@ -312,7 +312,7 @@ def twin(tmp_path, monkeypatch, db, mode="vulnerable", *, script=None, trials=1,
 
     def case(doc):
         doc.clear()
-        doc.update(copy.deepcopy(WRITE))
+        doc.update(copy.deepcopy(testcase))
         doc["trials"]["n"] = trials
         doc["rate_limit"]["max_requests"] = 6
     monkeypatch.setenv(pg.SQL_DIR_ENV, str(db.sql_dir))

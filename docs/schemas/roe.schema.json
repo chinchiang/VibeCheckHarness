@@ -55,6 +55,7 @@
   "oracle_readonly_credential_ref":{"type":"string"},
   "oracle_readonly_attested":{"const":true,"description":"基礎設施擁有者聲明 oracle 憑證只有 oracle_tables 的 SELECT 權限"},
   "oracle_tables":{"type":"array","items":{"type":"string"},"minItems":1},
+  "application_roles":{"type":"array","items":{"type":"string","minLength":1,"maxLength":63},"uniqueItems":true,"description":"選填（#317）：受測應用程式連線用的資料庫帳號。整庫快照與還原時只有這些帳號的連線不算其他寫入者；沒有填時，任何其他連線都會讓 S2 與還原演練拒絕。不能是 snapshot_credential_ref 的帳號"},
   "seed_manifest_ref":{"type":"string"},
   "seed_manifest_sha256":{"$ref":"common.schema.json#/$defs/sha256","description":"v0.4：seed manifest 內容的 hash（sha256(JCS)），由基礎設施擁有者在 ROE 上簽署。create_only_endpoints、state_changing_reads、read_only_endpoints 直接決定一個請求是 S1 還是 S3，所以必須由基礎設施擁有者簽署，而不只是在 G4 綁 hash（E-ROE-SEED-MANIFEST）"}},
   "required":["target_id","endpoint","snapshot_method","snapshot_credential_ref","oracle_readonly_credential_ref","oracle_readonly_attested","oracle_tables","seed_manifest_ref","seed_manifest_sha256"]},{"type":"null"}],"description":"docs/03 §7.6；由基礎設施擁有者在 ROE 中簽署"},

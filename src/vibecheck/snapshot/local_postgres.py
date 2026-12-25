@@ -14,7 +14,8 @@ A seed is there when a row of its table has its id as the primary key. What the 
 tables of the seeds and of db_access.oracle_tables, and of what the verify query answers. A change of another row is not
 seen. A script has to leave the same rows each time: one that writes the time of day into them is refused.
 
-Not here: snapshots, and who else is connected, which a restore of the whole database needs (#317)."""
+Snapshots, and who else is connected, are in snapshot.logical_dump (#317). A database elsewhere waits for the TCP mode of the
+Scope Proxy (#326)."""
 
 from __future__ import annotations
 
@@ -40,6 +41,7 @@ from .. import safety
 from ..keys.secret_store import SecretStore, ownership_token, read_private
 
 SQL_DIR_ENV = "VIBECHECK_Z3_SQL_DIR"
+APPLICATION = "vibecheck-z3"         # how the sessions of this module are named, before a random part
 MAX_SQL = 100_000
 MAX_ARGUMENT, MAX_WINDOWS_COMMAND = 131_071, 32_766          # bytes of one argument (Linux), characters of all of them
 MIN_PSQL = 15                        # the one before it shows the last result of a string only
@@ -66,7 +68,7 @@ def local_endpoint(endpoint: str, excluded_hosts: Iterable[str]) -> tuple[str, i
     """The address and the port of `db_access.endpoint`, or ValueError when it is not on this computer."""
     host = safety.endpoint_host(endpoint)
     if host not in _LOCAL:
-        raise ValueError(f"{endpoint}: only a local database is supported (#317)")
+        raise ValueError(f"{endpoint}: only a local database is supported (#326)")
     if any(safety.host_excluded(name, excluded_hosts) for name in _LOCAL):       # they are all this computer
         raise ValueError(f"{endpoint}: the host is in ROE exclusions.hosts")
     return _LOCAL[host], int(endpoint.rpartition(":")[2])
@@ -135,14 +137,27 @@ def _too_long(command: list[str], *, windows: bool) -> bool:
 def run_sql(login: Login, sql: str, *, read_only: bool) -> str:
     """What `sql` answers, a line for each row. OSError when nothing answers there, or a statement fails (its SQLSTATE);
     LoginFailed; TimeoutError, and what still runs is ended then; ValueError when it cannot be asked (_command)."""
-    name = f"vibecheck-z3-{secrets.token_hex(8)}"
+    name = f"{APPLICATION}-{secrets.token_hex(8)}"
     try:
         return _run(login, sql, name, read_only=read_only, seconds=PSQL_SECONDS)
     except TimeoutError:
-        with suppress(OSError, ValueError):
-            _run(login, f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = {_text(name)}", "vibecheck-z3",
-                 read_only=True, seconds=END_SECONDS)
+        end_session(login, name)
         raise
+
+
+def end_session(login: Login, name: str) -> None:
+    """End what the server still does for a session of ours that nobody waits for."""
+    with suppress(OSError, ValueError):
+        _run(login, f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = {_text(name)}", APPLICATION,
+             read_only=True, seconds=END_SECONDS)
+
+
+def session_environment(login: Login, name: str, options: Mapping[str, str] | None = None) -> dict[str, str]:
+    """What a tool of PostgreSQL needs to connect; the password is nowhere else. `options`: settings of the session."""
+    return _environment() | {
+        "PGHOST": login.host, "PGPORT": str(login.port), "PGUSER": login.user, "PGPASSWORD": login.password, "PGDATABASE": login.database,
+        "PGOPTIONS": " ".join(f"-c {option}={value}" for option, value in (options or {}).items()),
+        "PGCONNECT_TIMEOUT": str(CONNECT_SECONDS), "PGCLIENTENCODING": "UTF8", "PGAPPNAME": name, "LC_ALL": "C"}
 
 
 def _run(login: Login, sql: str, name: str, *, read_only: bool, seconds: float) -> str:
@@ -150,10 +165,7 @@ def _run(login: Login, sql: str, name: str, *, read_only: bool, seconds: float) 
                "TimeZone": "UTC",
                # rows a policy hides are an error, not rows that are not there
                **({"default_transaction_read_only": "on", "row_security": "off"} if read_only else {})}
-    env = _environment() | {
-        "PGHOST": login.host, "PGPORT": str(login.port), "PGUSER": login.user, "PGPASSWORD": login.password, "PGDATABASE": login.database,
-        "PGOPTIONS": " ".join(f"-c {option}={value}" for option, value in options.items()), "PGCONNECT_TIMEOUT": str(CONNECT_SECONDS),
-        "PGCLIENTENCODING": "UTF8", "PGAPPNAME": name, "LC_ALL": "C"}
+    env = session_environment(login, name, options)
     command = _command(sql)
     try:
         done = subprocess.run(command, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=seconds, check=False)
@@ -203,13 +215,17 @@ def _list(values: Iterable[str]) -> str:
     return _text(json.dumps(found, ensure_ascii=False))
 
 
+def _key(table: str) -> str:
+    """The query for the name of the column that is the table's primary key, when it is one column."""
+    return ("SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0] "
+            f"WHERE i.indrelid = {_text(_table(table))}::regclass AND i.indisprimary AND i.indnkeyatts = 1")
+
+
 def _there(table: str, ids: Iterable[str]) -> str:
     """A line for each id: t or f, whether a row has it as its primary key; k: the table has none of one column."""
-    key = ("SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0] "
-           f"WHERE i.indrelid = {_text(_table(table))}::regclass AND i.indisprimary AND i.indnkeyatts = 1")
     return (f"SELECT CASE WHEN k.name IS NULL THEN 'k' WHEN EXISTS (SELECT 1 FROM {_table(table)} t WHERE to_jsonb(t) ->> k.name = s.id) "
             f"THEN 't' ELSE 'f' END FROM jsonb_array_elements_text({_list(ids)}) WITH ORDINALITY s(id, n) "
-            f"CROSS JOIN (SELECT ({key})::text) k(name) ORDER BY s.n;")
+            f"CROSS JOIN (SELECT ({_key(table)})::text) k(name) ORDER BY s.n;")
 
 
 def _rows(table: str) -> str:
@@ -220,7 +236,7 @@ def _rows(table: str) -> str:
 
 
 class LocalPostgresState:
-    """TargetState of a local PostgreSQL whose seeds a script puts back. `use` says which; it is asked before the others."""
+    """The seeds of a local PostgreSQL, which a script puts back. `use` says which; it is asked before the others."""
 
     def __init__(self, secrets: SecretStore, sql_dir: Path) -> None:
         self._secrets, self._sql_dir = secrets, sql_dir
@@ -230,10 +246,8 @@ class LocalPostgresState:
         self._it = database
 
     def refusal(self, job: Mapping[str, Any]) -> str | None:
-        if job["safety_class"] == "S2":
-            return "an S2 job needs snapshots of the database, which wait for issue #317"
         if self._it["reset"].get("method") != "seed_script":
-            return "the seeds are reset by a restore of the database, which waits for issue #317"
+            return "reset.method of the seed manifest is not seed_script: seeds are put back by their script here"
         try:
             psql()
             self._login("snapshot_credential_ref")
@@ -304,9 +318,12 @@ class LocalPostgresState:
             return None
         return "the comment of the database the credentials lead to is not the token of this engagement"
 
+    def _run_script(self) -> None:
+        run_sql(self._login("snapshot_credential_ref"), self._sql(self._it["reset"]["script_sha256"]), read_only=False)
+
     def _put_back(self) -> str:
         """Run the script; the hash of what the seeds are then."""
-        run_sql(self._login("snapshot_credential_ref"), self._sql(self._it["reset"]["script_sha256"]), read_only=False)
+        self._run_script()
         answer = run_sql(self._login("oracle_readonly_credential_ref"), self._rows_sql(), read_only=True)
         seeds, said = [key for keys in self._by_table().values() for key in keys], answer.splitlines()
         if len(said) < len(seeds) + len(self._tables()):
@@ -328,15 +345,3 @@ class LocalPostgresState:
     def reset_seeds(self, fingerprint: str | None) -> None:
         if self._put_back() != fingerprint:
             raise ValueError("the rows of the seeds are not those from before the job")
-
-    def snapshot(self) -> str:
-        raise NotImplementedError("snapshots wait for issue #317")
-
-    def restore(self, snapshot_ref: str) -> None:
-        raise NotImplementedError("restores wait for issue #317")
-
-    def checksum(self) -> str:
-        raise NotImplementedError("snapshots wait for issue #317")
-
-    def other_writers(self) -> list[str]:
-        raise NotImplementedError("who else is connected is asked from issue #317 on")

@@ -181,6 +181,14 @@ def load_pinned_seed_manifest(root: Path, record: dict[str, Any], *, consumer: s
     return PinnedSeedManifest(doc, ref["path"], actual)
 
 
+def refuse_unsigned(manifest: PinnedSeedManifest, roe: dict[str, Any]) -> None:
+    """ValueError unless the seed manifest in use is the one the ROE signs: the run record, which names it, is not signed, and
+    a check of the ROE reads the file once more. A ROE without db_access signs none."""
+    access = roe.get("db_access")
+    if access and access["seed_manifest_sha256"] != manifest.sha256:
+        raise ValueError(f"the seed manifest in use hashes to {manifest.sha256}, not to what the ROE signs (E-ROE-SEED-MANIFEST)")
+
+
 class ResumeBlocked(Exception):
     """A run may not resume: artifacts its completed nodes produced (or run_init needs) are missing."""
 

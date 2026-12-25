@@ -123,6 +123,7 @@ jobs:
           sudo systemctl start postgresql.service
           pg_isready --timeout=30
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE vch_test LOGIN PASSWORD 'vch_test'"
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE vch_app LOGIN PASSWORD 'vch_app'"
           sudo -u postgres createdb --owner=vch_test --encoding=UTF8 --template=template0 vch_test
       - name: Checkpointer compatibility on SQLite and on PostgreSQL
         run: python -m pytest -q -rs tests/test_lgapi_1121_compat.py tests/test_m1_graph.py tests/test_issue_214_run_record.py
@@ -133,7 +134,7 @@ jobs:
           "$RUNNER_TEMP/proxy/bin/python" -m pip install --require-hashes -r requirements-mitmproxy.txt
           echo "VIBECHECK_SCOPE_PROXY_PYTHON=$RUNNER_TEMP/proxy/bin/python" >> "$GITHUB_ENV"
       - name: Seeds and jobs that write (issue #314)
-        run: python -m pytest -q -rs tests/test_issue_314_local_postgres.py tests/test_issue_314_writing_job.py
+        run: python -m pytest -q -rs tests/test_issue_314_local_postgres.py tests/test_issue_314_writing_job.py tests/test_issue_317_snapshots.py
 
   # The Scope Proxy of a B4 job against a throwaway target (issue #310). VCH_REQUIRE_SCOPE_PROXY=1 turns a skipped test
   # into a failure.
@@ -224,6 +225,7 @@ jobs:
           sudo systemctl start postgresql.service
           pg_isready --timeout=30
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE vch_test LOGIN PASSWORD 'vch_test'"
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE vch_app LOGIN PASSWORD 'vch_app'"
           sudo -u postgres createdb --owner=vch_test --encoding=UTF8 --template=template0 vch_test
       - name: Run the mutation lists this pull request touched (shard ${{ matrix.shard }} of 4)
         shell: bash

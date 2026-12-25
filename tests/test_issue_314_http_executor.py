@@ -915,7 +915,7 @@ def test_an_s2_job_needs_what_restores_the_target(tmp_path):
     run, target = s2_ready(tmp_path), FakeTarget()
     before = state(run)
     refused = execute(run, target, state=None)
-    assert isinstance(refused, ValueError) and "#317" in str(refused) and target.calls == [] and state(run) == before
+    assert isinstance(refused, ValueError) and "VIBECHECK_Z3_SNAPSHOT_DIR" in str(refused) and target.calls == [] and state(run) == before
 
 
 def test_a_job_that_must_still_restore_its_target(tmp_path):

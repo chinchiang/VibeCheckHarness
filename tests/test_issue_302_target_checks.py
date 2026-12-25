@@ -56,9 +56,23 @@ class Verifier:
 
 
 class Driver(Database):
+    database = refuses = foreign = None
+
     def __init__(self, **options):
         super().__init__(**options)
-        self.calls = []
+        self.calls, self.discarded = [], []
+
+    def use(self, database):
+        self.database = database
+
+    def refusal(self, job):
+        return self.refuses if job == {"safety_class": "S2"} else "not asked for a snapshot"
+
+    def not_ours(self):
+        return self.foreign
+
+    def discard(self, ref):
+        self.discarded.append(ref)
 
     def resource(self):
         return "db-1"
@@ -561,7 +575,7 @@ def command(run, action, step_id, *more):
     return code
 
 
-@pytest.mark.parametrize("action, says", [("ownership-check", "VIBECHECK_Z3_SECRET_STORE"), ("restore-drill", "issue #317")])
+@pytest.mark.parametrize("action, says", [("ownership-check", "VIBECHECK_Z3_SECRET_STORE"), ("restore-drill", "VIBECHECK_Z3_SNAPSHOT_DIR")])
 def test_the_commands_refuse_without_a_real_implementation(tmp_path, monkeypatch, capsys, action, says):
     monkeypatch.delenv("VIBECHECK_Z3_SECRET_STORE", raising=False)
     run = verified(tmp_path)

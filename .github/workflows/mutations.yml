@@ -46,6 +46,7 @@ jobs:
           sudo systemctl start postgresql.service
           pg_isready --timeout=30
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE vch_test LOGIN PASSWORD 'vch_test'"
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE vch_app LOGIN PASSWORD 'vch_app'"
           sudo -u postgres createdb --owner=vch_test --encoding=UTF8 --template=template0 vch_test
       - name: Run every mutation list (shard ${{ matrix.shard }} of 4)
         shell: bash

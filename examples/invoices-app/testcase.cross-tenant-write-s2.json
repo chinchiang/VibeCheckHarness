@@ -1,0 +1,221 @@
+{
+  "testcase_id": "TC-033-04",
+  "threat_id": "T-033",
+  "requirement_ids": [
+    "REQ-ASVS-8.2.2",
+    "INV-AC-007"
+  ],
+  "abuse_case_id": null,
+  "source_cluster_id": null,
+  "target_ids": [
+    "tgt-staging-app"
+  ],
+  "preconditions": [
+    "seed manifest 的兩張發票：tenant-a 的 tenant_a_invoice、tenant-b 的 tenant_b_invoice；job 開始前以重置腳本建立",
+    "應用程式改發票時，會在重置腳本不處理的表留下紀錄：只還原種子不夠，所以提議 S2（整庫快照與還原）",
+    "租戶由 X-Tenant 標頭表示：這是範例程式的簡化，不是登入"
+  ],
+  "steps": [
+    "以 tenant-a PATCH tenant-b 的發票，把金額改為 1",
+    "檢查回應是 403 或 404，而不是改好的發票"
+  ],
+  "controls": [
+    {
+      "control_id": "CTL-01",
+      "kind": "reachability",
+      "description": "tenant-a 讀自己的發票：請求到達端點",
+      "steps": [
+        "以 tenant-a GET /api/invoices/{seed:tenant_a_invoice}"
+      ],
+      "expected": "200，且 owner 為 tenant-a"
+    },
+    {
+      "control_id": "CTL-02",
+      "kind": "oracle_can_fail",
+      "description": "正對照：tenant-b 改自己的發票；oracle 的違反條件必須判定命中",
+      "steps": [
+        "以 tenant-b PATCH /api/invoices/{seed:tenant_b_invoice}",
+        "套用 fail_when"
+      ],
+      "expected": "200，且 amount_usd 為 1"
+    }
+  ],
+  "oracle": {
+    "types": [
+      "STATUS_AND_BODY"
+    ],
+    "conditions": [
+      "違反：status 200，且 amount_usd 為 1",
+      "符合：status 403 或 404"
+    ],
+    "requirement_refs": [
+      "REQ-ASVS-8.2.2",
+      "INV-AC-007"
+    ],
+    "oracle_query_id": null,
+    "oracle_query_sha256": null
+  },
+  "tool_binding": {
+    "kind": "GENERATED_SCRIPT",
+    "adapter": "http:request",
+    "params": {
+      "requests": [
+        {
+          "id": "own_invoice",
+          "target_id": "tgt-staging-app",
+          "method": "GET",
+          "path": "/api/invoices/{seed:tenant_a_invoice}",
+          "headers": {
+            "X-Tenant": "tenant-a"
+          }
+        },
+        {
+          "id": "owner_changes",
+          "target_id": "tgt-staging-app",
+          "method": "PATCH",
+          "path": "/api/invoices/{seed:tenant_b_invoice}",
+          "headers": {
+            "X-Tenant": "tenant-b"
+          },
+          "body": {
+            "amount_usd": 1
+          }
+        },
+        {
+          "id": "cross_tenant",
+          "target_id": "tgt-staging-app",
+          "method": "PATCH",
+          "path": "/api/invoices/{seed:tenant_b_invoice}",
+          "headers": {
+            "X-Tenant": "tenant-a"
+          },
+          "body": {
+            "amount_usd": 1
+          }
+        }
+      ],
+      "controls": [
+        {
+          "control_id": "CTL-01",
+          "request": "own_invoice",
+          "conditions": [
+            {
+              "status_in": [
+                200
+              ]
+            },
+            {
+              "json_equals": {
+                "pointer": "/owner",
+                "value": "tenant-a"
+              }
+            }
+          ]
+        },
+        {
+          "control_id": "CTL-02",
+          "request": "owner_changes",
+          "conditions": [
+            {
+              "status_in": [
+                200
+              ]
+            },
+            {
+              "json_equals": {
+                "pointer": "/amount_usd",
+                "value": 1
+              }
+            }
+          ]
+        }
+      ],
+      "test": {
+        "request": "cross_tenant",
+        "fail_when": [
+          {
+            "status_in": [
+              200
+            ]
+          },
+          {
+            "json_equals": {
+              "pointer": "/amount_usd",
+              "value": 1
+            }
+          }
+        ],
+        "pass_when": [
+          {
+            "status_in": [
+              403,
+              404
+            ]
+          }
+        ]
+      }
+    },
+    "manual_reason": null
+  },
+  "safety_class_proposed": "S2",
+  "safety_class_computed": "S2",
+  "rate_limit": {
+    "requests_per_second": 5,
+    "max_requests": 6,
+    "max_requests_per_trial": 1
+  },
+  "request_allowlist": [
+    {
+      "target_id": "tgt-staging-app",
+      "method": "GET",
+      "path": "/api/invoices/{seed:tenant_a_invoice}",
+      "step_id": null,
+      "graphql_operation": null,
+      "graphql_document_sha256": null,
+      "object_refs": [],
+      "server_action": null
+    },
+    {
+      "target_id": "tgt-staging-app",
+      "method": "PATCH",
+      "path": "/api/invoices/{seed:tenant_b_invoice}",
+      "step_id": null,
+      "graphql_operation": null,
+      "graphql_document_sha256": null,
+      "object_refs": [],
+      "server_action": null
+    }
+  ],
+  "seed_manifest_ref": "docs/examples/seed-manifest.yaml",
+  "data_needed": {
+    "seed_data": [
+      "tenant_a_invoice",
+      "tenant_b_invoice"
+    ],
+    "roles": [],
+    "db_tables": []
+  },
+  "trials": {
+    "n": 1,
+    "pass_rule": "確定性測試；每個 job 3 個請求（2 個對照＋1 個測試請求）",
+    "record": [
+      "seed"
+    ],
+    "fail_k_min": 1,
+    "replay_n": 2,
+    "multi_turn_max_turns": null,
+    "sampling": null
+  },
+  "multi_turn": false,
+  "script_turns": null,
+  "strategy_template_sha256": null,
+  "artifact_sha256": "sha256:10512854b6e305d922d0fc025b167aaf62ca33aadd51cda427617458a10f24da",
+  "expected_error_statuses": [],
+  "access_cells": [
+    {
+      "role": "tenant_user",
+      "resource": "invoice",
+      "action": "update"
+    }
+  ]
+}

@@ -1,0 +1,285 @@
+{
+ "tests": "tests/test_issue_317_snapshots.py",
+ "mutations": [
+  {
+   "name": "#317: a changed snapshot is restored",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "        if _hash(file) != ref:",
+   "new": "        if False:",
+   "k": "not_the_one_taken"
+  },
+  {
+   "name": "#317: a reference is a path",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "    if named is None:\n        raise ValueError(f\"{ref!r}",
+   "new": "    if False:\n        raise ValueError(f\"{ref!r}",
+   "k": "not_the_one_taken"
+  },
+  {
+   "name": "#317: a restore in pieces",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "\"--single-transaction\", ",
+   "new": "",
+   "k": "fails_changes_nothing"
+  },
+  {
+   "name": "#317: extensions are restored",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "if not _EXTENSION.match(line)",
+   "new": "",
+   "k": "extension_stays"
+  },
+  {
+   "name": "#317: a restore without the rows",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "[\"--clean\", \"--if-exists\", ",
+   "new": "[\"--clean\", \"--if-exists\", \"--schema-only\", ",
+   "k": "whole_database"
+  },
+  {
+   "name": "#317: a tool runs for too long",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "threading.Timer(TOOL_SECONDS, end)",
+   "new": "threading.Timer(TOOL_SECONDS * 8, end)",
+   "k": "waits_too_long"
+  },
+  {
+   "name": "#317: the server goes on after a timeout",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "        if late.is_set():\n            end_session(login, session)",
+   "new": "        if late.is_set():",
+   "k": "waits_too_long"
+  },
+  {
+   "name": "#317: the end of a tool is not looked at",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "        if code != 0:",
+   "new": "        if False:",
+   "k": "fails_changes_nothing or leaves_no_file"
+  },
+  {
+   "name": "#317: an error quotes what the tool said",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "{known[0] if known else f'exit {code}'}",
+   "new": "{(said.seek(0), said.read())}",
+   "k": "no_row_in"
+  },
+  {
+   "name": "#317: a failed snapshot leaves its file",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "        with suppress(OSError):\n            os.unlink(name)\n        raise",
+   "new": "        raise",
+   "k": "leaves_no_file"
+  },
+  {
+   "name": "#317: the folder is open to others",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "stat.S_IMODE(seen.st_mode) & 0o077",
+   "new": "False",
+   "k": "cannot_be_used"
+  },
+  {
+   "name": "#317: the folder is a file",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "    if not stat.S_ISDIR(seen.st_mode):",
+   "new": "    if False:",
+   "k": "cannot_be_used"
+  },
+  {
+   "name": "#317: the checksum is of the definitions",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "[\"--format=plain\", ",
+   "new": "[\"--format=plain\", \"--schema-only\", ",
+   "k": "checksum_is_of_everything"
+  },
+  {
+   "name": "#317: the checksum is of the rows",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "[\"--format=plain\", ",
+   "new": "[\"--format=plain\", \"--data-only\", ",
+   "k": "checksum_is_of_everything"
+  },
+  {
+   "name": "#317: the checksum leaves permissions out",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "[\"--format=plain\", ",
+   "new": "[\"--format=plain\", \"--no-privileges\", ",
+   "k": "checksum_is_of_everything"
+  },
+  {
+   "name": "#317: the declared roles are not expected",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "             f\"AND NOT usename::text IN (SELECT jsonb_array_elements_text({_list(expected)}));\"",
+   "new": "             f\"AND {_list(expected)} IS NOT NULL;\"",
+   "k": "declared_roles"
+  },
+  {
+   "name": "#317: a prepared transaction is nobody",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "             \"SELECT 'p' || to_json(owner) FROM pg_prepared_xacts WHERE database = current_database();\")",
+   "new": "             \"\")",
+   "k": "moment_to_end"
+  },
+  {
+   "name": "#317: a session of ours is told at once",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "range(OURS_TURNS)",
+   "new": "range(1)",
+   "k": "moment_to_end"
+  },
+  {
+   "name": "#317: any method will do",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "            if method != \"logical_dump\":",
+   "new": "            if False:",
+   "k": "could_not_be_put_back"
+  },
+  {
+   "name": "#317: our own role is expected",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": ".user in self._roles:",
+   "new": ".user in []:",
+   "k": "could_not_be_put_back"
+  },
+  {
+   "name": "#317: pg_dump is not asked for",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "                tool(\"pg_dump\")\n",
+   "new": "",
+   "k": "tools_are_needed"
+  },
+  {
+   "name": "#317: pg_restore is not asked for",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "                tool(\"pg_restore\")\n",
+   "new": "",
+   "k": "tools_are_needed"
+  },
+  {
+   "name": "#317: the folder is not asked for",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "                self._folder  # noqa",
+   "new": "                pass  # noqa",
+   "k": "cannot_be_used"
+  },
+  {
+   "name": "#317: the seeds are not asked for",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "        return super().refusal(job)",
+   "new": "        return None",
+   "k": "reset_by_a_restore or could_not_be_put_back"
+  },
+  {
+   "name": "#317: a snapshot stays",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": ".unlink(missing_ok=True)",
+   "new": ".exists()",
+   "k": "whole_database"
+  },
+  {
+   "name": "#317: a snapshot is deleted once",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "missing_ok=True",
+   "new": "missing_ok=False",
+   "k": "whole_database"
+  },
+  {
+   "name": "#317: the drill makes no seeds",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "        self._run_script()\n",
+   "new": "        pass\n",
+   "k": "changes_a_seed"
+  },
+  {
+   "name": "#317: the first seed that is needed ends the drill",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "            with suppress(OSError):                 # another row",
+   "new": "            with suppress(KeyError):                 # another row",
+   "k": "another_row_needs"
+  },
+  {
+   "name": "#317: a snapshot of what the job must not keep",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "                it.discard(state)",
+   "new": "                pass",
+   "k": "before_the_snapshot or says_it_was"
+  },
+  {
+   "name": "#317: a snapshot that was not put back is deleted",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": ".get(\"restored\", {\"ok\": False})[\"ok\"]",
+   "new": ".get(\"restored\", {\"ok\": True}) is not None",
+   "k": "is_kept"
+  },
+  {
+   "name": "#317: a trial of an S2 job runs the script",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            if \"snapshot\" not in it.done:",
+   "new": "            if True:",
+   "k": "trial_of_an_s2"
+  },
+  {
+   "name": "#317: a trial does not begin with the snapshot",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            if database.checksum() != it.done[\"snapshot\"][\"checksum\"]:",
+   "new": "            if False:",
+   "k": "does_not_begin"
+  },
+  {
+   "name": "#317: the snapshot method is not told",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": ", \"snapshot_method\", \"application_roles\")",
+   "new": ", \"application_roles\")",
+   "k": "could_not_be_put_back"
+  },
+  {
+   "name": "#317: the application roles are not told",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": ", \"snapshot_method\", \"application_roles\")",
+   "new": ", \"snapshot_method\")",
+   "k": "declared_roles"
+  },
+  {
+   "name": "#317: the drill does not ask whose the database is",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    if foreign is not None:",
+   "new": "    if False:",
+   "k": "does_not_start"
+  },
+  {
+   "name": "#317: the drill does not ask for a way back",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    if refusal is not None:\n        raise ValueError(f\"the drill",
+   "new": "    if False:\n        raise ValueError(f\"the drill",
+   "k": "does_not_start"
+  },
+  {
+   "name": "#317: the drill believes any seed manifest",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    refuse_unsigned(manifest, roe)\n",
+   "new": "",
+   "k": "manifest_the_roe_signs"
+  },
+  {
+   "name": "#317: the snapshot of a drill stays",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "                driver.discard(taken)",
+   "new": "                pass",
+   "k": "deletes_its_snapshot or not_deleted"
+  },
+  {
+   "name": "#317: the snapshot of a failed drill is deleted",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "        if taken and clean:",
+   "new": "        if taken:",
+   "k": "did_not_restore"
+  },
+  {
+   "name": "#317: the drill has no driver",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    return configured_target_state()\n",
+   "new": "    return None\n",
+   "k": "real_driver"
+  }
+ ]
+}

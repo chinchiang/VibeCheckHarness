@@ -434,6 +434,10 @@ class SnapshotMethod(Enum):
     none = 'none'
 
 
+class ApplicationRole(RootModel[str]):
+    root: Annotated[str, Field(max_length=63, min_length=1)]
+
+
 class DbAccess(SchemaModel):
     model_config = ConfigDict(
         extra='forbid',
@@ -458,6 +462,12 @@ class DbAccess(SchemaModel):
         ),
     ]
     oracle_tables: Annotated[list[str], Field(min_length=1)]
+    application_roles: Annotated[
+        list[ApplicationRole] | None,
+        Field(
+            description='選填（#317）：受測應用程式連線用的資料庫帳號。整庫快照與還原時只有這些帳號的連線不算其他寫入者；沒有填時，任何其他連線都會讓 S2 與還原演練拒絕。不能是 snapshot_credential_ref 的帳號'
+        ),
+    ] = None
     seed_manifest_ref: str
     seed_manifest_sha256: Annotated[
         common_schema.Sha256,
