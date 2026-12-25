@@ -210,7 +210,8 @@ def test_a_script_that_is_not_the_one_that_was_signed(db):
         state.setup_seeds()
 
 
-@pytest.mark.parametrize("content, why", [(b"SELECT '\xff'", "not UTF-8"), (b"SELECT 1\0", "NUL"), (b" " * (pg.MAX_SQL + 1), "larger than")])
+@pytest.mark.parametrize("content, why", [(b"SELECT '\xff'", "not UTF-8"), (b"SELECT 1\0", "NUL"), (b" " * (pg.MAX_SQL + 1), "larger than")],
+                         ids=["bytes", "nul", "long"])     # an id is in an environment variable, which Windows limits
 def test_a_file_that_is_no_sql(db, content, why):
     named = pg.hashlib.sha256(content).hexdigest()
     path = db.sql_dir / f"{named}.sql"
@@ -282,10 +283,8 @@ def test_psql_is_needed(db, monkeypatch):
     ("psql (PostgreSQL) 15.0", None), ("psql (PostgreSQL) 18beta1", None), ("busybox", "does not say which version")],
     ids=["14", "9", "15", "18", "none"])
 def test_psql_has_to_show_every_result(tmp_path, monkeypatch, said, why):
-    fake = tmp_path / "psql"
-    fake.write_text(f"#!/bin/sh\necho '{said}'\n")
-    fake.chmod(0o755)
-    monkeypatch.setattr(pg.shutil, "which", lambda name: str(fake))
+    monkeypatch.setattr(pg.shutil, "which", lambda name: str(tmp_path / "psql"))
+    monkeypatch.setattr(pg.subprocess, "run", lambda command, **options: subprocess.CompletedProcess(command, 0, said.encode(), b""))
     error, text = raised(pg.psql)
     assert error is None if why is None else error is ValueError and why in text
 
