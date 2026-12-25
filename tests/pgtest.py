@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The PostgreSQL of the tests of #314: the database VCH_TEST_POSTGRES_DSN names, with the tables of the example app. They are
+"""The PostgreSQL of the tests of #314 and #317: the database VCH_TEST_POSTGRES_DSN names, with the tables of the example app. They are
 skipped without it, or without psql; with VCH_REQUIRE_POSTGRES=1 (CI) that is a failure. The comment of a database and the
 tables are there once, so one test at a time has them, also across processes."""
 
@@ -8,7 +8,10 @@ import json
 import os
 import pathlib
 import shutil
+import subprocess
 import tempfile
+from contextlib import contextmanager
+from dataclasses import replace
 
 import pytest
 
@@ -18,6 +21,7 @@ from vibecheck.snapshot import local_postgres as pg
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 APP_DIR = ROOT / "examples" / "invoices-app"
 DSN = os.environ.get("VCH_TEST_POSTGRES_DSN")
+APP_ROLE = "vch_app"                 # the role of the application under test; its password is its name
 REFS = {"snapshot_credential_ref": "vault://engagements/eng-acme-invoices-2026q4/db/snapshot",
         "oracle_readonly_credential_ref": "vault://engagements/eng-acme-invoices-2026q4/db/oracle-ro"}
 TOKEN_REF = "vault://engagements/eng-acme-invoices-2026q4/ownership-token"
@@ -51,8 +55,26 @@ class Database:
         self.login = pg.Login(host, int(port), user, password, DSN.rpartition("/")[2])
         self.script, self.count = self.put(SEEDS), self.put(COUNT)
 
-    def run(self, sql):
-        return pg.run_sql(self.login, sql, read_only=False)
+    @property
+    def app_login(self):
+        return replace(self.login, user=APP_ROLE, password=APP_ROLE)
+
+    def run(self, sql, login=None):
+        return pg.run_sql(login or self.login, sql, read_only=False)
+
+    @contextmanager
+    def session(self, login=None, sql="", name="the app"):
+        """Somebody who stays connected, after `sql`."""
+        process = subprocess.Popen([pg.psql(), "-X", "-A", "-t", "-q"], env=pg.session_environment(login or self.login, name), text=True,
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        try:
+            process.stdin.write(f"{sql}\nSELECT 'ready';\n")
+            process.stdin.flush()
+            while process.stdout.readline().strip() != "ready":
+                assert process.poll() is None
+            yield
+        finally:
+            process.communicate()
 
     def put(self, sql):
         """A file of the SQL folder; its hash."""
@@ -80,18 +102,26 @@ class Database:
         self.run(f"COMMENT ON DATABASE {self.login.database} IS '{text}'")
 
 
+@contextmanager
+def only_one():
+    """The database for this process alone: a snapshot is of all of it, whichever test changes it."""
+    import fcntl
+
+    with open(pathlib.Path(tempfile.gettempdir()) / "vch-test-postgres.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 @pytest.fixture(name="db")
 def postgres(tmp_path):
     missing = "VCH_TEST_POSTGRES_DSN names no database" if not DSN else "psql is not installed" if shutil.which("psql") is None else None
     if missing:
         (pytest.fail if os.environ.get("VCH_REQUIRE_POSTGRES") == "1" else pytest.skip)(missing)
-    import fcntl
-
-    with open(pathlib.Path(tempfile.gettempdir()) / "vch-test-postgres.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with only_one():
         it = Database(tmp_path)
         drop = "".join(f"DROP TABLE IF EXISTS {name} CASCADE;" for name in TABLES) + f"COMMENT ON DATABASE {it.login.database} IS NULL;"
-        it.run(drop + "".join(f"CREATE TABLE {name} ({columns});" for name, columns in TABLES.items()))
+        it.run(drop + "".join(f"CREATE TABLE {name} ({columns}); GRANT SELECT, INSERT, UPDATE ON {name} TO {APP_ROLE};"
+                              for name, columns in TABLES.items()))
         try:
             yield it
         finally:

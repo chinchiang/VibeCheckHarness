@@ -2,11 +2,13 @@
 """One B4 job from its approval to its result, recorded in the run (#303; docs/02 B4, docs/03 sections 5.5 to 5.8).
 
     S2       snapshot_created, sandbox_job_start, the job, sandbox_job_end, snapshot_restored / restore_failed
-    S0 / S1  sandbox_job_start, the job, sandbox_job_end; the seeds are made before a job that writes, and reset after it
+    S0 / S1  sandbox_job_start, the job, sandbox_job_end
+
+The seeds are made before a job that writes (before its snapshot), and reset after it (after its restore).
 
 What touches the target is behind two interfaces. Executor runs `http:request` jobs (executor.http_executor, #314).
-TargetState puts back the seeds of a local PostgreSQL (snapshot.local_postgres, #314). It has no snapshots yet: an S2 job is
-refused before the target is touched (#317).
+TargetState puts back the seeds of a local PostgreSQL (snapshot.local_postgres, #314), and the whole of it for an S2 job
+(snapshot.logical_dump, #317).
 
 Everything that can refuse a job is checked before the target is touched. How far the job is stands in the signed
 progress file beside its result (`<out>.progress`), written before and after each step on the target, and the job is held
@@ -40,7 +42,7 @@ from collections.abc import Callable, Iterable, Mapping
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -56,8 +58,8 @@ from ..keys.registry import by_fingerprint, parse_dt, signature_ok
 from ..models import validate_record
 from ..safety import is_mutation, path_shape
 from ..snapshot import RESTORE_RETRIES
-from ..snapshot.service import snapshot_text
-from .artifacts import PinnedSeedManifest, load_pinned_seed_manifest, require, seed_manifest_doc
+from ..snapshot.service import snapshot_text, steady_snapshot
+from .artifacts import PinnedSeedManifest, load_pinned_seed_manifest, refuse_unsigned, require, seed_manifest_doc
 from .atomic import write_text_atomic
 from .jobs import approved_testcase
 from .manifest import config_dir_of, config_path, note_anchor
@@ -65,6 +67,9 @@ from .release_scope import who_released
 from .target_checks import (LEASE_SECONDS, SNAPSHOT_SERVICE, STOPS, CannotCheck, Z3_EXECUTOR, _event_time, _is_signed, _refuse_id, _refuse_test_key,
                             _refuse_time, _refuse_unwritable, _roe_in_force, _signed, _since_g0b, _text, refuse_cut_back, stop_file,
                             telling_what_is_left)
+
+if TYPE_CHECKING:
+    from ..snapshot.logical_dump import LocalDatabase
 
 PROGRESS_DOMAIN = "vibecheck/job_progress/v1"
 RUN_CONTROLLER = {"kind": "system", "id": "run-controller"}
@@ -154,6 +159,10 @@ class TargetState(ScopedDriver, Protocol):
 
     def snapshot(self) -> str: ...
     def restore(self, snapshot_ref: str) -> None: ...
+
+    def discard(self, snapshot_ref: str) -> None:
+        """Delete a snapshot that is not needed any more. Deleting it again is no error; `use` need not be called before."""
+
     def checksum(self) -> str: ...
 
     def setup_seeds(self) -> str:
@@ -177,14 +186,15 @@ def configured_executor() -> Executor | None:
     return HttpExecutor(python) if python else None
 
 
-def configured_target_state() -> TargetState | None:
+def configured_target_state() -> LocalDatabase | None:
     """The target state `run execute-job` uses, or None without the secret store or the folder of the SQL files (docs/08
     section 5.3). ValueError when the store cannot be used."""
     from ..keys.secret_store import STORE_ENV, SecretStore
-    from ..snapshot.local_postgres import SQL_DIR_ENV, LocalPostgresState
+    from ..snapshot.local_postgres import SQL_DIR_ENV
+    from ..snapshot.logical_dump import SNAPSHOT_DIR_ENV, LocalDatabase
 
-    store, sql_dir = os.environ.get(STORE_ENV), os.environ.get(SQL_DIR_ENV)
-    return LocalPostgresState(SecretStore(Path(store)), Path(sql_dir)) if store and sql_dir else None
+    store, sql_dir, snapshots = (os.environ.get(name) for name in (STORE_ENV, SQL_DIR_ENV, SNAPSHOT_DIR_ENV))
+    return LocalDatabase(SecretStore(Path(store)), Path(sql_dir), Path(snapshots) if snapshots else None) if store and sql_dir else None
 
 
 def database_of(roe: dict[str, Any], seeds: dict[str, Any] | None) -> dict[str, Any]:
@@ -203,7 +213,7 @@ def database_of(roe: dict[str, Any], seeds: dict[str, Any] | None) -> dict[str, 
         return rows[name]["id"] if kind == "seed" else name
 
     return {"db_access": {k: access.get(k) for k in ("target_id", "endpoint", "snapshot_credential_ref", "oracle_readonly_credential_ref",
-                                                     "oracle_tables")},
+                                                     "oracle_tables", "snapshot_method", "application_roles")},
             "ownership_proof": target.get("ownership_proof"),
             "excluded_hosts": list((roe.get("exclusions") or {}).get("hosts") or ()), "reset": dict(reset), "seeds": rows,
             "verify_query": None if query is None else {"sql_sha256": query["sql_sha256"], "params": [given(p) for p in query["params"]]}}
@@ -517,9 +527,7 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
         raise ValueError(f"another job started at {at}: the results of a run are ordered by their time; run the command again")
     manifest = load_pinned_seed_manifest(root, record, consumer="B4")
     _verify_roe_again(root, record, at, manifest, allow_test_keys)
-    access = roe.get("db_access")
-    if access and access["seed_manifest_sha256"] != manifest.sha256:        # the check above read the file once more
-        raise ValueError(f"the seed manifest in use hashes to {manifest.sha256}, not to what the ROE signs (E-ROE-SEED-MANIFEST)")
+    refuse_unsigned(manifest, roe)                  # the check above read the file once more
     tc = approved_testcase(root, record, testcase)
     if tc["testcase_id"] != job["testcase_id"]:
         raise ValueError(f"{testcase} is testcase {tc['testcase_id']}, job {jid} is planned on {job['testcase_id']}")
@@ -564,7 +572,8 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
     if database is not None:
         if state is None:
             raise ValueError(f"job {jid} is not run: " + (
-                "an S2 job needs snapshots of the database, which wait for issue #317" if s2 else
+                "an S2 job needs snapshots of the database: set VIBECHECK_Z3_SECRET_STORE, VIBECHECK_Z3_SQL_DIR and "
+                "VIBECHECK_Z3_SNAPSHOT_DIR (docs/08 section 5.3)" if s2 else
                 "a request of it writes, or is a read that nothing proves to be one, and nothing here can reset the seeds: set "
                 "VIBECHECK_Z3_SECRET_STORE and VIBECHECK_Z3_SQL_DIR (docs/08 section 5.3). A read is declared in read_only_endpoints "
                 "of the seed manifest"))
@@ -801,7 +810,7 @@ class _Job:
             with suppress(StaleLease):
                 scopes.release(lease)
 
-    def _refuse_shared(self, state: TargetState) -> None:
+    def refuse_shared(self, state: TargetState) -> None:
         resource = self.done["scope"]["resource"]
         problem = not_alone(state, resource)
         if problem is not None:
@@ -821,7 +830,7 @@ class _Job:
             ok, detail = False, ""
             for _ in range(1 + RESTORE_RETRIES):
                 self.still_ours()                   # a late restore would undo the work of the job after this one
-                self._refuse_shared(state)
+                self.refuse_shared(state)
                 try:
                     state.restore(snapshot["ref"])
                     ok = state.checksum() == snapshot["checksum"]
@@ -835,13 +844,19 @@ class _Job:
                 and self.done.get("restored", {"ok": True})["ok"]:
             self.still_ours()                       # a late reset writes to what may be another job's
             if (self.done.get("scope") or {}).get("reset_restores"):
-                self._refuse_shared(state)
+                self.refuse_shared(state)
             try:
                 state.reset_seeds(self.done.get("seeded"))
                 detail = ""
             except Exception as error:  # noqa: BLE001 -- a reset that failed, whatever it raised
                 detail = _text(f"{type(error).__name__}: {error}") or "it failed"
             self.save(seeds={"ok": not detail, "detail": detail, "at": self.clock()})
+
+    def discard(self, state: TargetState | None) -> None:
+        """Delete the snapshot of a job whose target is as it was. It holds the whole database; one that was not put back stays,
+        for whoever has to do that."""
+        if state is not None and "snapshot" in self.done and self.saved.get("restored", {"ok": False})["ok"]:
+            state.discard(self.done["snapshot"]["ref"])
 
     # -- the log and the run record
 
@@ -1061,7 +1076,10 @@ def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, exec
             if "skipped" not in it.done:
                 it.put_back(state)
             it.let_go(scopes)
-            it.record_all()
+            try:
+                it.record_all()
+            finally:
+                it.discard(state)
             it.save(sealed=True)
     except StaleLease:
         it.let_go(scopes)
@@ -1109,20 +1127,7 @@ def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState | None,
     except BuildMismatch as mismatch:
         it.save(skipped=["build_mismatch", str(mismatch), it.clock()])
         return
-    if it.job["safety_class"] == "S2":
-        assert it.scope is not None and state is not None
-        shared = not_alone(state, it.scope.resource)    # they may have started since the checks
-        if shared is not None:
-            raise ValueError(f"{shared}: no snapshot is taken and job {it.job['job_id']} does not start; run the command again "
-                             "once they stopped and its lease has run out")
-        try:
-            checksum, ref = _text(snapshot_text(state.checksum(), "checksum")), _text(snapshot_text(state.snapshot(), "reference"))
-        except Exception as error:  # noqa: BLE001 -- a snapshot that failed, whatever it raised: the job does not run
-            it.save(skipped=["no_snapshot", _text(f"the snapshot failed: {type(error).__name__}: {error}"), it.clock()])
-            return
-        it.save(snapshot={"ref": ref, "checksum": checksum, "at": it.clock()})
-        it.log_snapshot()
-    elif ready.writes:
+    if ready.writes:
         database = state
         assert database is not None                 # _ready refused the job without one
         over = _over(it, ready, read_log(), it.clock())
@@ -1140,10 +1145,36 @@ def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState | None,
         def reseed() -> None:
             permit.check()
             it.still_ours()
-            database.reset_seeds(seeded)
+            if "snapshot" not in it.done:
+                database.reset_seeds(seeded)
+                return
+            it.refuse_shared(database)              # an S2 job changes more than the script puts back
+            database.restore(it.done["snapshot"]["ref"])
+            if database.checksum() != it.done["snapshot"]["checksum"]:
+                raise ValueError("the database is not what it was before the first trial")
 
         if ready.reseeds:
             under = replace(under, reseed=reseed)
+    if it.job["safety_class"] == "S2":                  # after its seeds, which are there again when it is restored
+        assert it.scope is not None and state is not None
+        shared = not_alone(state, it.scope.resource)    # they may have started since the checks
+        if shared is not None:
+            raise ValueError(f"{shared}: no snapshot is taken and job {it.job['job_id']} does not start; run the command again "
+                             "once they stopped and its lease has run out")
+        try:
+            ref, checksum = map(_text, steady_snapshot(state.checksum, state.snapshot, state.discard))
+        except Exception as error:  # noqa: BLE001 -- a snapshot that failed, whatever it raised: the job does not run
+            it.save(skipped=["no_snapshot", _text(f"the snapshot failed: {type(error).__name__}: {error}"), it.clock()])
+            return
+        try:
+            it.save(snapshot={"ref": ref, "checksum": checksum, "at": it.clock()})
+        except BaseException:
+            with suppress(Exception):               # the job did not start: what the file holds is what is to be put back
+                it.load()
+                if (it.done.get("snapshot") or {}).get("ref") != ref:       # nothing would name the snapshot
+                    state.discard(ref)
+            raise
+        it.log_snapshot()
     log = read_log()
     now = it.clock()
     over = _over(it, ready, log, now)

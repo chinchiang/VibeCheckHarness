@@ -22,7 +22,7 @@ from vibecheck.snapshot import local_postgres as pg
 
 MANIFEST = yaml.safe_load((ROOT / "docs/examples/seed-manifest.yaml").read_text(encoding="utf-8"))
 ROE = yaml.safe_load((ROOT / "docs/examples/roe.yaml").read_text(encoding="utf-8"))
-S1, S2 = {"safety_class": "S1"}, {"safety_class": "S2"}
+S1 = {"safety_class": "S1"}
 TARGET = {"id": "tgt-staging-db", "kind": "database", "ownership_proof": {"method": "db_comment", "token_ref": TOKEN_REF}}
 
 
@@ -173,13 +173,6 @@ def test_an_answer_that_is_too_short_is_no_answer(db, monkeypatch):
 
 # ================================================================ what is refused before the database is touched
 
-def test_an_s2_job_waits_for_snapshots(db):
-    assert "#317" in why_not(state_of(db), S2)
-    for asked in (state_of(db).snapshot, state_of(db).checksum, state_of(db).other_writers, lambda: state_of(db).restore("snap-1")):
-        with pytest.raises(NotImplementedError, match="#317"):
-            asked()
-
-
 def changed(doc, *path, value):
     for key in path[:-1]:
         doc = doc[key]
@@ -187,7 +180,7 @@ def changed(doc, *path, value):
 
 
 @pytest.mark.parametrize("path, value, why", [
-    (("reset", "method"), "snapshot_restore", "#317"),
+    (("reset", "method"), "snapshot_restore", "is not seed_script"),
     (("reset", "script_sha256"), None, "no script_sha256"),
     (("reset", "script_sha256"), digest("SELECT 2"), "cannot read the SQL file"),
     (("oracle_queries", "Q-seed-count", "sql_sha256"), digest("SELECT 3"), "cannot read the SQL file"),

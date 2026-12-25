@@ -243,7 +243,7 @@ def test_writers_that_come_before_the_snapshot_stop_the_job(tmp_path):
 
     target.observe_build_id = build
     refused = execute(run, target)
-    assert isinstance(refused, ValueError) and "no snapshot is taken" in str(refused) and target.calls == []
+    assert isinstance(refused, ValueError) and "no snapshot is taken" in str(refused) and target.calls == ["setup"]
     assert scopes_of(run).unreleased(DB1) is None and events(run, "snapshot_created") == []
     del target.observe_build_id
     target.others = []
@@ -277,7 +277,7 @@ def test_a_job_that_lost_its_database_restores_nothing(tmp_path):
     assert target.row == "seed" and scopes_of(run).unreleased(DB1) is None
 
 
-@pytest.mark.parametrize("at_save, status", [(-3, "INTERRUPTED"), (4, "INTERRUPTED"), (5, "RESTORED"), (-6, "RESTORED")])
+@pytest.mark.parametrize("at_save, status", [(-4, "INTERRUPTED"), (5, "INTERRUPTED"), (6, "RESTORED"), (-7, "RESTORED")])
 def test_the_database_of_a_job_that_died_is_free_once_the_job_is_finished(tmp_path, monkeypatch, at_save, status):
     run, target = s2_ready(tmp_path), Target()
     dies(run, target, at_save, monkeypatch)
@@ -330,7 +330,7 @@ def test_a_database_that_was_not_restored_stays_held(tmp_path):
     (lambda run, target: setattr(target, "db", "") or {}, "is NOT restored")])
 def test_a_job_is_finished_only_on_its_own_database_and_ledger(tmp_path, monkeypatch, change, says):
     run, target = s2_ready(tmp_path), Target()
-    dies(run, target, 4, monkeypatch)
+    dies(run, target, 5, monkeypatch)
     options = change(run, target)
     refused = execute(run, target, clock=Clock(LATER), **options)
     assert isinstance(refused, ex.TargetNotRestored) and says in str(refused) and "restore" not in target.calls
@@ -596,7 +596,7 @@ def test_a_key_that_was_revoked_releases_nothing(tmp_path):
 
 def test_a_job_restores_nothing_in_a_database_that_was_released(tmp_path, monkeypatch):
     run, target = s2_ready(tmp_path), Target()
-    dies(run, target, 4, monkeypatch)
+    dies(run, target, 5, monkeypatch)
     release(run)
     other_holds(run)
     job = done(execute(run, target, clock=Clock(LATER)))

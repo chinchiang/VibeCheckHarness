@@ -8,8 +8,10 @@ import os
 import re
 import stat
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
+from typing import BinaryIO
 
 from . import jsonstrict
 
@@ -18,9 +20,10 @@ MAX_BYTES = 1024 * 1024
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{32,512}")
 
 
-def read_private(path: Path, what: str, max_bytes: int) -> bytes:
-    """The bytes of a plain file that only we can read, or ValueError. `what` names it in a message. Windows has no such
-    permission bits: there its folder has to keep others out."""
+@contextmanager
+def open_private(path: Path, what: str) -> Iterator[BinaryIO]:
+    """A plain file that only we can read, or ValueError. `what` names it in a message. Windows has no such permission bits:
+    there its folder has to keep others out."""
     try:
         with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
                                | getattr(os, "O_BINARY", 0)), "rb") as f:
@@ -30,9 +33,15 @@ def read_private(path: Path, what: str, max_bytes: int) -> bytes:
             if sys.platform != "win32" and (seen.st_uid != os.geteuid() or stat.S_IMODE(seen.st_mode) & 0o077):
                 raise ValueError(f"{path}: {what} must belong to the user that runs this, and only that user may read "
                                  "it (chmod 600)")
-            data = f.read(max_bytes + 1)
+            yield f
     except OSError as error:
         raise ValueError(f"{path}: cannot read {what}: {error.strerror}") from error
+
+
+def read_private(path: Path, what: str, max_bytes: int) -> bytes:
+    """The bytes of such a file (open_private), or ValueError."""
+    with open_private(path, what) as f:
+        data = f.read(max_bytes + 1)
     if len(data) > max_bytes:
         raise ValueError(f"{path}: {what} is larger than {max_bytes} bytes")
     return data

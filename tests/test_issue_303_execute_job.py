@@ -71,6 +71,7 @@ class Target:
 
     def __init__(self, *, build=COMMIT[:12], fail=None, in_run=None, **answer):
         self.row, self.saved, self.calls, self.build, self.answer = "seed", {}, [], build, answer
+        self.discarded = []
         self.fail, self.in_run = dict(fail or {}), in_run
 
     def resource(self):
@@ -103,6 +104,9 @@ class Target:
     def restore(self, ref):
         self._step("restore")
         self.row = self.saved[ref]
+
+    def discard(self, ref):
+        self.discarded.append(ref)
 
     def checksum(self):
         self._step("checksum")
@@ -653,7 +657,7 @@ def test_a_snapshot_that_was_not_restored_is_known_from_the_log(tmp_path, monkey
     run = low_ready(tmp_path, monkeypatch, (S0_CASE, S0_JOB), (TESTCASE, JOB))
     done(drill(run, at=t(MON, "21:25:00")))
     assert not isinstance(decide(run, "G5", HEIDI, FRANK, at=G5_AT), ValueError)
-    dies(run, Target(), 3, monkeypatch)
+    dies(run, Target(), 4, monkeypatch)
     run.record["jobs"][JOB].update(status="INTERRUPTED", snapshot_ref=None)
     forge(run, "snapshot_restored", {"job_id": JOB, "verified": True}, JOB, at="21:41:00")
     if covered:
@@ -710,7 +714,7 @@ def test_a_line_put_in_after_the_log_was_verified_starts_no_job(tmp_path, monkey
     def verified_log(*args, **options):
         log = real(*args, **options)
         count[0] += 1
-        if count[0] == 2:                           # the one the start is countersigned over
+        if count[0] == 3:                           # the one the start is countersigned over
             forge(run, "kill_switch", {"reason": "stop", "signer": "heidi"}, at="21:41:00")
         return log
 
@@ -766,8 +770,8 @@ def seeds_lost(run):
     (None, Target(build="f" * 12), "build_mismatch", ["build"]),
     (None, Target(build=None), "build_mismatch", ["build"]),
     (None, Target(fail={"build": OSError("no route")}), "build_mismatch", ["build"]),
-    (None, Target(fail={"snapshot": OSError("disk")}), "no_snapshot", ["build", "checksum", "snapshot"]),
-    (None, Target(fail={"checksum": OSError("disk")}), "no_snapshot", ["build", "checksum"]),
+    (None, Target(fail={"snapshot": OSError("disk")}), "no_snapshot", ["build", "setup", "checksum", "snapshot"]),
+    (None, Target(fail={"checksum": OSError("disk")}), "no_snapshot", ["build", "setup", "checksum"]),
 ])
 def test_a_job_that_cannot_run_is_skipped_with_its_gap(tmp_path, change, target, reason, calls):
     run = s2_ready(tmp_path)
@@ -854,7 +858,7 @@ def test_a_seed_reset_that_fails_skips_the_later_jobs(s1_run):
 def test_a_job_does_not_start_after_its_window(tmp_path):
     run = s2_ready(tmp_path)
     done(own(run, batch="own-2", at=t(MON, "22:50:00")))
-    times = iter([t(MON, "22:59:58"), t(MON, "22:59:59"), t(MON, "23:00:00"), t(MON, "23:00:01")])
+    times = iter([t(MON, "22:59:57"), t(MON, "22:59:58"), t(MON, "22:59:59"), t(MON, "23:00:00"), t(MON, "23:00:01")])
     target = Target()
     job = done(execute(run, target, clock=lambda: next(times)))
     assert (job["status"], job["restore_verified"]) == ("INTERRUPTED", True) and "run" not in target.calls
@@ -902,10 +906,10 @@ def dies(run, target, at_save, monkeypatch):
     expire(run)
 
 
-# the saves of an S2 job: 1 facts, 2 snapshot, 3 started, 4 result, 5 restored, 6 seeds (an unproven read), 7 sealed
+# the saves of an S2 job: 1 facts, 2 seeds made (an unproven read), 3 snapshot, 4 started, 5 result, 6 restored, 7 seeds, 8 sealed
 @pytest.mark.parametrize("at_save, status, ran", [
-    (2, "RESTORED", 1), (-2, "INTERRUPTED", 0), (3, "INTERRUPTED", 0), (-3, "INTERRUPTED", 0), (4, "INTERRUPTED", 1),
-    (-4, "RESTORED", 1), (5, "RESTORED", 1), (-5, "RESTORED", 1), (7, "RESTORED", 1), (-7, "RESTORED", 1),
+    (2, "RESTORED", 1), (-2, "RESTORED", 1), (3, "RESTORED", 1), (-3, "INTERRUPTED", 0), (4, "INTERRUPTED", 0), (-4, "INTERRUPTED", 0),
+    (5, "INTERRUPTED", 1), (-5, "RESTORED", 1), (6, "RESTORED", 1), (-6, "RESTORED", 1), (8, "RESTORED", 1), (-8, "RESTORED", 1),
 ])
 def test_a_job_that_stopped_is_finished_and_not_run_again(tmp_path, monkeypatch, at_save, status, ran):
     run, target = s2_ready(tmp_path), Target()
@@ -1091,7 +1095,7 @@ def test_the_lease_is_renewed_while_the_job_runs(tmp_path):
 
 def test_a_progress_file_that_is_not_the_jobs_is_not_used(tmp_path, monkeypatch):
     run, target = s2_ready(tmp_path), Target()
-    dies(run, target, -4, monkeypatch)
+    dies(run, target, -5, monkeypatch)
     path = ex.progress_path(out_of(run, JOB))
     doc = json.loads(path.read_text(encoding="utf-8"))
     doc["result"]["outcome"] = "FAIL"
@@ -1102,7 +1106,7 @@ def test_a_progress_file_that_is_not_the_jobs_is_not_used(tmp_path, monkeypatch)
 
 def test_a_run_that_ended_meanwhile_still_has_its_target_restored(tmp_path, monkeypatch):
     run, target = s2_ready(tmp_path), Target()
-    dies(run, target, -3, monkeypatch)
+    dies(run, target, -4, monkeypatch)
     target.row, run.record["status"] = "changed", "ABORTED"
     before = run.log.read_bytes()
     assert isinstance(execute(run, target), AuditConflict) and target.row == "seed" and run.log.read_bytes() == before

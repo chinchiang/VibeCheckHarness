@@ -10,10 +10,12 @@ import sqlite3
 import subprocess
 import sys
 import uuid
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
 import pytest
+from pgtest import only_one
 from test_audit_log import bundle_copy
 from test_g0b_gate_writer import EVENING
 from test_g1_checkpoint_forgery import approved_g1
@@ -313,9 +315,10 @@ def store(request, tmp_path):
             if os.environ.get(PG_REQUIRED_ENV) == "1":
                 pytest.fail(f"{PG_REQUIRED_ENV}=1 but {reason}")
             pytest.skip(reason)
-    opened = Store(request.param, tmp_path)
-    yield opened
-    opened.close()
+    with only_one() if request.param == "postgres" else nullcontext():
+        opened = Store(request.param, tmp_path)
+        yield opened
+        opened.close()
 
 
 def run_arguments(state_dir: Path, run_id: str, **more: Any) -> dict[str, Any]:

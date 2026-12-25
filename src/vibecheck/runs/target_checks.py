@@ -3,8 +3,8 @@
 5.5 and 7.6): the ownership of the ROE's targets (`ownership_check`, run.ownership_results) and the restore drill of the
 ROE's database (`restore_drill`, run.restore_drill_ref).
 
-What touches the target is behind two interfaces, OwnershipVerifier (runs.ownership, #312) and DrillDriver, which has no
-real implementation yet (#317). The commands refuse without one (configured_verifier, configured_drill_driver).
+What touches the target is behind two interfaces, OwnershipVerifier (runs.ownership, #312) and DrillDriver
+(snapshot.logical_dump, #317). The commands refuse without one (configured_verifier, configured_drill_driver).
 
 A step: everything that can refuse it is checked before the target is touched; `out` is created with a note that the
 step started; the results are signed with the Z3 key and take the note's place; the event and its anchor are written
@@ -30,7 +30,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,7 +47,7 @@ from ..keys import crypto, jsonstrict
 from ..keys.canonical import jcs, sha256_ref
 from ..keys.registry import parse_dt, test_only_private_name
 from ..roe_rules import cname_platform_problem
-from ..snapshot.service import DrillNotStarted, SnapshotService
+from ..snapshot.service import CannotSnapshot, DrillNotStarted, SnapshotService, steady_snapshot
 from .atomic import write_text_atomic
 from .jobs import PLANNABLE_STATES
 from .manifest import note_anchor
@@ -97,8 +97,13 @@ class OwnershipVerifier(Protocol):
 
 class DrillDriver(ScopedDriver, Protocol):
     """The restore drill's four steps on the ROE's database; what it is, and who else writes to it (ScopedDriver). An
-    exception is a failed step; its message is kept, so it must not carry a credential."""
+    exception is a failed step; its message is kept, so it must not carry a credential. `use`, `refusal` and `not_ours` are
+    those of execute_job.TargetState: a drill proves that an S2 job can be put back."""
 
+    def use(self, database: Mapping[str, Any]) -> None: ...
+    def refusal(self, job: Mapping[str, Any]) -> str | None: ...
+    def not_ours(self) -> str | None: ...
+    def discard(self, snapshot_ref: str) -> None: ...
     def snapshot(self) -> str: ...
     def mutate(self) -> None: ...
     def restore(self, snapshot_ref: str) -> None: ...
@@ -122,8 +127,11 @@ def stop_file(writer: AuditWriter) -> Path:
 
 
 def configured_drill_driver() -> DrillDriver | None:
-    """The driver `run restore-drill` uses: none until #317."""
-    return None
+    """The driver `run restore-drill` uses, or None without the secret store or the folder of the SQL files (docs/08 section
+    5.3). ValueError when the store cannot be used."""
+    from .execute_job import configured_target_state            # it imports this module
+
+    return configured_target_state()
 
 
 def _payload(result: dict[str, Any]) -> bytes:
@@ -416,6 +424,28 @@ def _let_go(scopes: SignedRestoreScopes, lease: ScopeLease) -> None:
         scopes.release(lease)
 
 
+def _use(driver: DrillDriver, root: Path, record: dict[str, Any], roe: dict[str, Any]) -> None:
+    """Tell the driver which database it is, or ValueError: it could not be put back, or is not shown to be ours any more."""
+    from .artifacts import ArtifactBlocked, load_pinned_seed_manifest, refuse_unsigned, seed_manifest_doc
+    from .execute_job import database_of                        # it imports this module
+
+    try:
+        manifest = load_pinned_seed_manifest(root, record, consumer="B4")
+    except ArtifactBlocked as error:
+        raise ValueError(str(error)) from error
+    refuse_unsigned(manifest, roe)
+    driver.use(database_of(roe, seed_manifest_doc(manifest)))
+    refusal = driver.refusal({"safety_class": "S2"})
+    if refusal is not None:
+        raise ValueError(f"the drill does not start, as the target could not be put back after it: {refusal}")
+    try:
+        foreign = driver.not_ours()
+    except Exception as error:
+        raise ValueError(f"the drill does not start: whose the database is cannot be told ({type(error).__name__}: {error})") from error
+    if foreign is not None:
+        raise ValueError(f"the drill does not start: {foreign}. Check its ownership again (E-RUN-OWNERSHIP)")
+
+
 def run_restore_drill(root: Path, writer: AuditWriter, record: dict[str, Any], *, driver: DrillDriver, drill_id: str,
                       out: Path, at: str, z3_key: Ed25519PrivateKey, countersigner: AnchorCountersigner,
                       scopes: SignedRestoreScopes, lease_seconds: int = LEASE_SECONDS, allow_test_keys: bool = False) -> dict[str, Any]:
@@ -435,8 +465,10 @@ def run_restore_drill(root: Path, writer: AuditWriter, record: dict[str, Any], *
                          "is changed in it")
 
     step, lease, clean = f"drill:{drill_id}", None, True        # clean: the database is as it was before this step
+    taken = ""                                                  # its snapshot
     if not out.exists():
         _refuse_step(writer, events, roe, "restore_drill", drill_id, out, at, countersigner)   # before the driver is asked
+        _use(driver, root, record, roe)
         lease = scopes.claim(resource_of(driver), rid, step, SNAPSHOT_SERVICE["id"])
 
     def touch() -> list[dict[str, Any]]:
@@ -458,6 +490,17 @@ def run_restore_drill(root: Path, writer: AuditWriter, record: dict[str, Any], *
                 raise DrillNotStarted from error
             return driver.snapshot()
 
+        def checksum() -> str:
+            """The first one comes with the snapshot."""
+            nonlocal taken
+            if taken:
+                return driver.checksum()
+            try:
+                taken, before = steady_snapshot(driver.checksum, snapshot, driver.discard)
+            except CannotSnapshot as error:
+                raise DrillNotStarted from error
+            return before
+
         def mutate() -> None:
             nonlocal clean
             scopes.check(held)
@@ -470,21 +513,31 @@ def run_restore_drill(root: Path, writer: AuditWriter, record: dict[str, Any], *
 
         try:
             with renewed(lambda: scopes.renew(held), lease_seconds):
-                drill = SnapshotService().restore_drill(target_id, snapshot_fn=snapshot, mutate_fn=mutate, restore_fn=restore,
-                                                        checksum_fn=driver.checksum, at=at)
+                drill = SnapshotService().restore_drill(target_id, snapshot_fn=lambda: taken, mutate_fn=mutate, restore_fn=restore,
+                                                        checksum_fn=checksum, at=at)
         except STOPS as error:
             if clean:                               # the note says that the target may have been touched: it was not
                 with suppress(OSError):
                     out.unlink()
+                if taken:
+                    with suppress(Exception):
+                        driver.discard(taken)
             if isinstance(error, DrillNotStarted) and error.__cause__ is not None:
                 raise error.__cause__ from None
             raise
-        clean = drill.restored
-        return [{"ok": drill.ok, "detail": _text(drill.detail), "restored": drill.restored, "resource": held.resource,
+        clean, detail = drill.restored, drill.detail
+        if taken and clean:                                     # it holds the whole database
+            try:
+                driver.discard(taken)
+            except Exception as error:  # noqa: BLE001 -- the drill did what it is for; whoever reads this deletes the file
+                detail += f"; its snapshot {taken} was not deleted ({type(error).__name__}: {error})"
+        elif taken:
+            detail += f"; its snapshot is kept: {taken}"
+        return [{"ok": drill.ok, "detail": _text(detail), "restored": drill.restored, "resource": held.resource,
                  "fencing_token": held.fencing_token}]
 
     with telling_what_is_left(lambda: None if clean else f"the database of drill {drill_id} is NOT as it was before it, or that is "
-                              "not known: it stays held"):
+                              "not known: it stays held" + (f"; its snapshot is {taken}" if taken else "")):
         try:
             if lease is not None:
                 shared = not_alone(driver, lease.resource)

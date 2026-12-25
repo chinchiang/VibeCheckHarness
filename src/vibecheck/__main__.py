@@ -203,7 +203,7 @@ def main(argv: list[str] | None = None) -> int:
     own_check = run.add_parser("ownership-check", help="check the ownership of the ROE's targets and record it "
                                "(ownership_check); needs VIBECHECK_Z3_SECRET_STORE and VIBECHECK_SCOPE_PROXY_PYTHON (docs/08 section 5.3)")
     drill = run.add_parser("restore-drill", help="run the restore drill of the ROE's database and record it "
-                           "(restore_drill); refused until a driver is available (docs/08 section 2.3; #302, #317)")
+                           "(restore_drill); needs VIBECHECK_Z3_SECRET_STORE, VIBECHECK_Z3_SQL_DIR and VIBECHECK_Z3_SNAPSHOT_DIR (docs/08 section 5.3)")
     for check, id_flag, id_help in ((own_check, "--batch-id", "name of this batch of checks"),
                                     (drill, "--drill-id", "name of this drill")):
         check.add_argument("--root", type=Path, required=True, help="bundle repository root")
@@ -915,14 +915,14 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
             parser.error(f"--at: not a valid RFC 3339 date-time with timezone offset: {args.at!r}")
         try:
             verifier = target_checks.configured_verifier() if args.action == "ownership-check" else None
+            driver = target_checks.configured_drill_driver() if args.action == "restore-drill" else None
         except ValueError as exc:
             print(f"vibecheck: {exc}; nothing was written", file=sys.stderr)
             return 3
-        driver = target_checks.configured_drill_driver()
         if (verifier if args.action == "ownership-check" else driver) is None:
             print(f"vibecheck: run {args.action} has nothing that may touch the target: " + (
                 "set VIBECHECK_Z3_SECRET_STORE and VIBECHECK_SCOPE_PROXY_PYTHON (docs/08 section 5.3)"
-                if args.action == "ownership-check" else "it waits for a real driver, see issue #317")
+                if args.action == "ownership-check" else "set VIBECHECK_Z3_SECRET_STORE, VIBECHECK_Z3_SQL_DIR and VIBECHECK_Z3_SNAPSHOT_DIR (docs/08 section 5.3)")
                 + "; nothing was written", file=sys.stderr)
             return 3
         try:

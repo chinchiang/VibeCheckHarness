@@ -25,8 +25,8 @@
   {
    "name": "#314: the seeds are not made",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    elif ready.writes:",
-   "new": "    elif False:",
+   "old": "    if ready.writes:\n        database = state",
+   "new": "    if False:\n        database = state",
    "k": "seeds_that_cannot or told_which"
   },
   {
@@ -74,8 +74,8 @@
   {
    "name": "#314: a trial resets after a stop",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "            permit.check()\n            it.still_ours()\n            database",
-   "new": "            it.still_ours()\n            database",
+   "old": "            permit.check()\n            it.still_ours()\n            if \"snapshot\"",
+   "new": "            it.still_ours()\n            if \"snapshot\"",
    "k": "without_its_seeds"
   },
   {
@@ -137,8 +137,8 @@
   {
    "name": "#314: the seed manifest in use is not compared with the signed one",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    if access and access[\"seed_manifest_sha256\"] != manifest.sha256:",
-   "new": "    if False:",
+   "old": "    refuse_unsigned(manifest, roe) ",
+   "new": "    pass ",
    "k": "roe_signs"
   }
  ]
