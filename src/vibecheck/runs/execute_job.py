@@ -345,6 +345,20 @@ def _verify_roe_again(root: Path, record: dict[str, Any], at: str, manifest: Pin
         raise ValueError(f"the ROE does not verify now ({check.outcome}): " + "; ".join(check.result.problems))
 
 
+def _refuse_class(root: Path, record: dict[str, Any], job: dict[str, Any], tc: dict[str, Any], roe: dict[str, Any],
+                  seeds: dict[str, Any] | None) -> None:
+    """The class computed now, under the ROE and seed manifest in force, is the job's, and that ROE allows it: the ROE may be
+    another one than when the job was planned, and a job written into the run record was never planned. That a GET reads is
+    what the W0 inventory showed B3, which is not at hand: for S0 and S2 G4's signature on the class says it, S1 needs the
+    seed manifest to declare it."""
+    pinned = root / (require(root, record, "tools", consumer="B4") or {})["path"]
+    signed = {(r["method"], str(path_shape(r["path"]))) for r in tc["request_allowlist"]} if job["safety_class"] != "S1" else None
+    now = policy.SafetyClassifier().classify(tc, roe, yamlstrict.load(pinned.read_text(encoding="utf-8")), seeds, signed)
+    if now.level != job["safety_class"] or not now.admissible:
+        raise ValueError(f"job {job['job_id']} is {job['safety_class']}, and under the ROE in force its testcase is {now.level}"
+                         f"{'' if now.admissible else ', which is not allowed'} (E-RUN-JOB): " + "; ".join(now.trace))
+
+
 def _refuse_g5(root: Path, writer: AuditWriter, log: VerifiedLog, record: dict[str, Any], job: dict[str, Any], tc: dict[str, Any],
                roe: dict[str, Any], at: str) -> None:
     """The job's G5 approved it, as the log pins it, its signatures verify now, and `at` is in the window it was decided in."""
@@ -497,6 +511,7 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
             "an S2 job needs snapshots of the database, which wait for issue #317" if s2 else
             "a request of it writes, or is a read that nothing proves to be one, and the seeds cannot be reset yet (issue #314). A "
             "read is declared in read_only_endpoints of the seed manifest"))
+    _refuse_class(root, record, job, tc, roe, seeds)
     # G4 signed the class, and S0 says that B3 proved every request of the allow-list to be a read
     reads = {(r["method"], str(path_shape(r["path"]))) for r in tc["request_allowlist"]} if job["safety_class"] == "S0" else None
     step = JobStep(rid, roe, manifest, toolkit["stop_condition_defaults"], reads,

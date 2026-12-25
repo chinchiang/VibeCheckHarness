@@ -476,6 +476,48 @@
    "old": "safety.path_may_match(path.partition(\"?\")[0], pattern)",
    "new": "safety.path_may_match(path, pattern)",
    "k": "cannot_be_read"
+  },
+  {
+   "name": "#314: the class is not computed again",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    _refuse_class(root, record, job, tc, roe, seeds)\n",
+   "new": "",
+   "k": "planned"
+  },
+  {
+   "name": "#314: another class than the job's will do",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if now.level != job[\"safety_class\"] or not now.admissible:",
+   "new": "if not now.admissible:",
+   "k": "planned"
+  },
+  {
+   "name": "#314: the ROE in force need not allow the class",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "if now.level != job[\"safety_class\"] or not now.admissible:",
+   "new": "if now.level != job[\"safety_class\"]:",
+   "k": "meets_the_roe"
+  },
+  {
+   "name": "#314: G4's S1 proves a read",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": " if job[\"safety_class\"] != \"S1\" else None\n    now =",
+   "new": "\n    now =",
+   "k": "planned_s1_job"
+  },
+  {
+   "name": "#314: nothing proves the reads of an S0 job",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": " if job[\"safety_class\"] != \"S1\" else None\n    now =",
+   "new": " if False else None\n    now =",
+   "k": "cross_tenant or newly_signed or from_g0b"
+  },
+  {
+   "name": "#314: the class is computed without the seed manifest",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "seeds, signed)",
+   "new": "None, signed)",
+   "k": "newly_signed or meets_the_roe"
   }
  ]
 }

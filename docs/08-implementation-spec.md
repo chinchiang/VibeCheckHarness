@@ -673,8 +673,9 @@ class AnchorCountersigner(Protocol):
         - 整份稽核紀錄先以 `audit.trust.verified_log` 驗證；驗不過 → 結束碼 8，不碰目標、不寫入。
         - 讓 job 可以執行的行（所有權通過、演練成功、快照已還原、resume 回到 `RUNNING`、G0b／G4／G5 的決定）必須有**自己的錨點**：緊接的下一行是同一步驟的錨點（`reason` 與 `idempotency_key`）。只被後來的錨點涵蓋不算，因為 Z3 副簽時分辨不出偽造的系統行。阻止執行的行（中止、停止條件、檢查失敗、種子重置失敗、已開始的 job）不論有沒有錨點都算數。
         - 不採信 run 紀錄的授權欄位：測試案例的核准與 hash 取自紀錄所釘的 G4 GateRecord，並驗證 `security_reviewer` 的簽章；job 的 `safety_class` 必須等於該測試案例的 `safety_class_computed`；`roe_ref` 必須是最後一次 G0b 驗過的 ROE；`repo_commit` 必須等於 `run_created` 的 commit；job 是否已執行、是否為 S2、快照是否已還原由紀錄判斷。
+        - 執行前以目前的 ROE、釘住的 `tools.yaml` 與 seed manifest **重新計算安全等級**（docs/04 §5）；與 job 的等級不同，或 ROE 不允許該等級 → 結束碼 3，不碰目標、不寫入，也不標成略過。所以新簽的 ROE 禁用工具或等級後，先前規劃的 job 不會執行；不經 `run plan-job` 寫進 run 紀錄的 job 也一樣。GET 是讀取的證明：S0 與 S2 採用 G4 簽過的等級，S1 只採信 seed manifest。
         - `sandbox_job_start` 連同 Z3 錨點一起寫入，Z3 簽了才呼叫執行器。紀錄在開始之前就被截短時，與上述兩個步驟相同，不碰目標就拒絕（結束碼 3）；檢查之後才被截短時，Z3 拒絕（`counter_regression`），job 不執行。送簽前重新驗證紀錄，之後才插入的行會讓送簽失敗。Z3 沒有回應時 job 也不執行，標 `INTERRUPTED`。
-        - 限制：`run abort` 沒帶副簽器時，中止那一行沒有錨點；同時刪掉那一行與 `kill_switch.json`，Z3 無從得知。安全等級以 G4 簽過的內容為準，執行前不重跑 B3；標錯等級的測試案例由 `run plan-job` 與參考驗證器（`E-TC-SAFETY`）攔下。`ownership-check`、`restore-drill` 與 `plan-job` 仍直接讀紀錄。
+        - 限制：`run abort` 沒帶副簽器時，中止那一行沒有錨點；同時刪掉那一行與 `kill_switch.json`，Z3 無從得知。G4 簽核時就把會改變狀態的 GET 誤標成讀取、seed manifest 也沒有宣告它時，執行前無法發現：W0 inventory 的證明只有 `run plan-job --inventory` 看得到。`ownership-check`、`restore-drill` 與 `plan-job` 仍直接讀紀錄。
       - **本批**：S0／S1 共用一次所有權驗證，至多 `b4_batch.max_jobs` 個 job、`b4_batch.max_minutes` 分鐘；S2 自成一批，驗證之後不能有別的 job，S2 之後的 job 也要重新驗證，而且資料庫目標也要通過。
       - **略過**（`SKIPPED`、`job_skipped` 事件、`gaps`；結束碼 4）：該 job 的目標失去所有權（`ownership_failed`）；最近一次演練失敗或快照失敗（`no_snapshot`）；版本不符或讀不到（`build_mismatch`）；種子重置曾失敗（`seed_reset_failed`）。
       - **testresult 由執行期組成**，不採信執行器的推導值：任一對照不是 `PASS` 就是 `INVALID`；`precondition_reached`、`positive_control` 由對照算出；次數、oracle 或請求數不符合測試案例的回覆，視同沒有執行完。沒有白箱來源的威脅，`cluster_ids` 是由 run 與威脅算出的保留編號（`K-` 加 12 位數字），B5 以它建立 `black_box` 叢集；在那之前驗證器對該結果報 `E-CLUSTER-ORIGIN` 與 `E-TRACE`。

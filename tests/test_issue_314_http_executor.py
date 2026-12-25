@@ -626,6 +626,111 @@ def test_a_read_of_s1_is_not_proven_by_its_class(tmp_path, monkeypatch, site, tc
     assert [s.proven_reads for s in steps] == [reads] and steps[0].log_dir == run.log.parent / "request-logs"
 
 
+def signed_again(run, change=None, seeds=None):
+    """The people sign another ROE after the job was planned; G0b and the ownership check pass again."""
+    folder = run.root / "docs/examples"
+    if seeds:
+        rewrite(folder / "seed-manifest.yaml", seeds)
+
+    def roe(doc):
+        doc["db_access"]["seed_manifest_sha256"] = content_hash(yaml.safe_load((folder / "seed-manifest.yaml").read_text(encoding="utf-8")))
+        if change:
+            change(doc)
+    rewrite(folder / "roe.yaml", roe, signers=[s["signer"] for s in yaml.safe_load((folder / "roe.yaml").read_text(encoding="utf-8"))["signatures"]])
+    decided = run.g0b(at=t(MON, "21:25:00"), gate_record_id="GR-G0b-again")
+    assert decided["outcome"] == "VERIFIED", decided
+    done(own(run, batch="own-2", at=t(MON, "21:30:00")))
+
+
+def seeded(case):
+    """The same testcase on the two seeds: the proxy lets a write or an undeclared read through on their paths."""
+    paths = [f"/api/invoices/{{seed:tenant_{x}_invoice}}" for x in "ab"]
+    case["request_allowlist"] = [{**case["request_allowlist"][0], "path": path} for path in paths]
+    text = json.dumps(case["tool_binding"]["params"])
+    for x in "ab":
+        text = text.replace(f"inv-{x}", f"{{seed:tenant_{x}_invoice}}")
+    case["tool_binding"]["params"] = json.loads(text)
+
+
+def without_http(doc):
+    doc["activities"]["allowed_tools"].remove("http")
+
+
+def without_s0(doc):
+    doc["activities"]["allowed_safety_classes"].remove("S0")
+
+
+def writing(doc):
+    doc["state_changing_reads"].append({"target_id": APP, "method": "GET", "path_template": "/api/invoices/{id}"})
+
+
+@pytest.mark.parametrize("change, seeds, why", [(without_http, None, "not in ROE allowed_tools"), (without_s0, None, "which is not allowed"),
+                                                (None, writing, "state-changing")], ids=["tool", "class", "read"])
+def test_a_planned_job_meets_the_roe_in_force(tmp_path, monkeypatch, site, capfd, change, seeds, why):
+    """Before: only `plan-job` computed the class, so a job planned under the ROE before ran under one that forbids it."""
+    shifted(monkeypatch)
+    run = local(tmp_path, site.url, tc=seeded)
+    done(own(run))
+    approved(run, monkeypatch)
+    signed_again(run, change, seeds)
+    before = state(run)
+    code, said = command(run, monkeypatch), capfd.readouterr().err
+    assert code == 3 and "under the ROE in force" in said and why in said, said
+    assert state(run) == before and site.requests == [] and not out_of(run, JOB_ID).exists()
+
+
+def test_a_planned_job_runs_under_a_newly_signed_roe_that_allows_it(tmp_path, monkeypatch, site, capfd):
+    shifted(monkeypatch)
+    run = local(tmp_path, site.url, tc=seeded)
+    done(own(run))
+    approved(run, monkeypatch)
+    signed_again(run, lambda doc: doc["activities"]["allowed_tools"].remove("k6"))
+    assert command(run, monkeypatch) == 0, capfd.readouterr().err
+    assert result(run, JOB_ID)["outcome"] == "FAIL"
+
+
+def a_delete(case):
+    seeded(case)
+    case["request_allowlist"].append({**case["request_allowlist"][0], "method": "DELETE"})
+
+
+def elsewhere(case):
+    case["request_allowlist"].append({**case["request_allowlist"][0], "target_id": "tgt-other"})
+
+
+def other_target(doc):
+    app = next(x for x in doc["targets"] if x["id"] == APP)
+    doc["targets"].append({**copy.deepcopy(app), "id": "tgt-other"})
+
+
+@pytest.mark.parametrize("tc, change, why", [(a_delete, None, "its testcase is S1"), (elsewhere, other_target, "not in testcase target_ids")],
+                         ids=["write", "target"])
+def test_a_job_that_was_never_planned_has_its_class_computed(tmp_path, monkeypatch, site, capfd, tc, change, why):
+    """G4 signed a testcase that says S0 and is not, and the job is written into the run record: `plan-job` refuses it."""
+    shifted(monkeypatch)
+    run = local(tmp_path, site.url, tc=tc, change=change)
+    done(own(run))
+    monkeypatch.setitem(ITEMS, "G4", [CASE_PATH])
+    g4(run, at=G4_AT)
+    with pytest.raises(ValueError, match="B3"):
+        plan(run, JOB_ID, testcase=CASE_PATH, target=APP)
+    run.record["jobs"][JOB_ID] = {"job_id": JOB_ID, "testcase_id": CASE["testcase_id"], "safety_class": "S0", "target_id": APP, "status": "PENDING",
+                                  "g5_record_id": None, "snapshot_ref": None, "restore_verified": False, "result_ref": None, "skip_reason": None}
+    before = state(run)
+    code, said = command(run, monkeypatch), capfd.readouterr().err
+    assert code == 3 and "under the ROE in force" in said and why in said, said
+    assert state(run) == before and site.requests == []
+
+
+def test_a_planned_s1_job_needs_its_reads_declared(tmp_path, monkeypatch, site):
+    """G4's signature on S1 does not say that a GET reads, also where the seeds can be reset."""
+    run = local(tmp_path, site.url, tc=as_s1)
+    done(own(run))
+    approved(run, monkeypatch)
+    refused = execute(run, FakeTarget(), JOB_ID, testcase=CASE_PATH)
+    assert isinstance(refused, ValueError) and "under the ROE in force its testcase is S3" in str(refused), refused
+
+
 def test_a_testcase_that_changed_after_g4(tmp_path, monkeypatch, site, capfd):
     shifted(monkeypatch)
     run = local(tmp_path, site.url)
