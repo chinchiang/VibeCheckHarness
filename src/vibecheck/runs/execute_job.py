@@ -1169,8 +1169,9 @@ def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState | None,
         try:
             it.save(snapshot={"ref": ref, "checksum": checksum, "at": it.clock()})
         except BaseException:
-            if "snapshot" not in it.saved:          # nothing would name the file, and the job did not start
-                with suppress(Exception):
+            with suppress(Exception):               # the job did not start: what the file holds is what is to be put back
+                it.load()
+                if (it.done.get("snapshot") or {}).get("ref") != ref:       # nothing would name the snapshot
                     state.discard(ref)
             raise
         it.log_snapshot()

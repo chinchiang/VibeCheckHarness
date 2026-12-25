@@ -12,7 +12,7 @@
 - **決定**（使用者，2026-12-25）：受測應用程式的資料庫帳號寫在 ROE，由基礎設施擁有者簽署；先支援本機直接連線，TCP 轉送與遠端資料庫另開 #326。
 - **新增**：`snapshot/logical_dump.py` 以 `pg_dump`、`pg_restore` 對本地 PostgreSQL 做整庫快照、還原與 checksum，並查詢其他寫入者；環境變數 `VIBECHECK_Z3_SNAPSHOT_DIR`；ROE 選填欄位 `db_access.application_roles`（docs/08 §2.3、§5.3）。`examples/invoices-app` 附一份 S2 測試案例。
 - **行為改變**：S2 job 在快照之前先建立種子；`reseed_per_trial` 時每次試驗前還原快照；還原並核對後刪除快照檔，失敗時保留。還原演練開始前先比對 seed manifest 與 ROE 簽署的 hash，並重新確認資料庫的所有權。
-- **審查後修正**（PR #327，5 項）：擴充套件所在的 schema 與設定資料表不還原，原本會讓還原失敗；快照與 checksum 確認是同一個狀態；演練的修改一定會改變 checksum；中斷時不留下沒有紀錄的快照檔；快照帳號有 `ALTER DEFAULT PRIVILEGES` 時拒絕，否則還原會讓應用程式多出權限。
+- **審查後修正**（PR #327，6 項）：進度檔寫不進去時（例如磁碟已滿），不再還原剛刪掉的快照而誤鎖資料庫；擴充套件所在的 schema 與設定資料表不還原，原本會讓還原失敗；快照與 checksum 確認是同一個狀態；演練的修改一定會改變 checksum；中斷時不留下沒有紀錄的快照檔；快照帳號有 `ALTER DEFAULT PRIVILEGES` 時拒絕，否則還原會讓應用程式多出權限。
 - **介面改變**：`TargetState` 新增 `discard`；`DrillDriver` 新增 `use`、`refusal`、`not_ours`、`discard`。
 - **限制**：快照檔沒有加密；快照帳號必須擁有所有物件；其他人透過同一個應用程式寫入的資料會被還原蓋掉而無法發現；資料庫以外的效果無法還原。
 - **尚未支援**：遠端資料庫（#326）、`provider_api`、以快照重置種子。

@@ -16,7 +16,7 @@ from pgtest import APP_DIR, APP_ROLE, DSN, OTHERS, REFS, SEEDS, TOKEN, postgres 
 from test_gate_timing_check import MON, t
 from test_issue_302_target_checks import DB, DRILL_AT, Driver, done, drill, events, out_of, own, state
 from test_issue_302_target_checks import command as check_command
-from test_issue_303_execute_job import FRANK, G5_AT, HEIDI, JOB, Clock, Target, dies, execute, problems, result, s2_ready
+from test_issue_303_execute_job import expire, FRANK, G5_AT, HEIDI, JOB, Clock, Target, dies, execute, problems, result, s2_ready
 from test_issue_312_ownership import APP
 from test_issue_314_http_executor import approved, command
 from test_issue_314_local_postgres import manifest_of, raised, roe_of, why_not
@@ -453,6 +453,44 @@ def test_a_snapshot_whose_reference_cannot_be_saved_is_deleted(tmp_path, monkeyp
     assert target.discarded == ["snap-1"] and "run" not in target.calls
 
 
+class Files(Target):
+    """A snapshot that was deleted cannot be restored."""
+
+    def snapshot(self):
+        self.made = f"snap-{len(self.discarded) + 1}"
+        self.saved[self.made] = self.saved[super().snapshot()]
+        return self.made
+
+    def restore(self, ref):
+        if ref in self.discarded:
+            raise FileNotFoundError(f"{ref} was deleted")
+        super().restore(ref)
+
+
+@pytest.mark.parametrize("written", [False, True])
+def test_a_job_that_cannot_write_its_progress_after_the_snapshot(tmp_path, monkeypatch, written):
+    """The disk is full: nothing was changed, so nothing is put back. When only the folder could not be synced, the file names
+    the snapshot, and it is still needed."""
+    run, target, failed = s2_ready(tmp_path), Files(), []
+    real = ex.write_text_atomic
+
+    def write(path, text):
+        if "snapshot" in json.loads(text) and not failed:
+            failed.append(path)
+            if written:
+                real(path, text)
+            raise OSError(28, "No space left on device")
+        real(path, text)
+    monkeypatch.setattr(ex, "write_text_atomic", write)
+    refused = execute(run, target)
+    assert isinstance(refused, OSError) and "No space left" in str(refused) and "run" not in target.calls, refused
+    assert target.calls.count("restore") == written and target.discarded == ([] if written else ["snap-1"])
+    assert scopes_of(run).unreleased(DB1) is None and run.record["status"] != "FAILED"
+    expire(run)
+    job = done(execute(run, target))
+    assert job["status"] == ("INTERRUPTED" if written else "RESTORED") and len(target.discarded) == (1 if written else 2)
+
+
 def test_a_snapshot_whose_reference_was_saved_is_not(tmp_path, monkeypatch):
     run, target = s2_ready(tmp_path), Target()
     dies(run, target, -3, monkeypatch)
@@ -485,7 +523,6 @@ def test_a_snapshot_that_could_not_be_deleted_is_deleted_by_the_same_command(tmp
     monkeypatch.setattr(target, "discard", lambda ref: raises(target), raising=False)
     assert isinstance(execute(run, target), OSError) and target.row == "seed"
     monkeypatch.undo()
-    from test_issue_303_execute_job import expire
     expire(run)
     assert done(execute(run, target, clock=Clock(LATER)))["status"] == "RESTORED"
     assert target.discarded == ["snap-1"] and target.calls.count("run") == 1

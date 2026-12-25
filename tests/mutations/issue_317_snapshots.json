@@ -333,16 +333,16 @@
   {
    "name": "#317: a snapshot nobody can name stays",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "            if \"snapshot\" not in it.saved:",
-   "new": "            if False:",
-   "k": "cannot_be_saved"
+   "old": "                if (it.done.get(\"snapshot\") or {}).get(\"ref\") != ref:",
+   "new": "                if False:",
+   "k": "cannot_be_saved or cannot_write_its"
   },
   {
    "name": "#317: a snapshot somebody can name is deleted",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "            if \"snapshot\" not in it.saved:",
-   "new": "            if True:",
-   "k": "was_saved_is_not"
+   "old": "                if (it.done.get(\"snapshot\") or {}).get(\"ref\") != ref:",
+   "new": "                if True:",
+   "k": "was_saved_is_not or cannot_write_its"
   },
   {
    "name": "#317: an interrupted drill leaves its snapshot",
@@ -357,6 +357,13 @@
    "old": "(f\"; its snapshot is {taken}\" if taken else \"\")",
    "new": "\"\"",
    "k": "interrupted"
+  },
+  {
+   "name": "#317: a job whose progress was not written restores the snapshot it deleted",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "                it.load()\n                if (it.done",
+   "new": "                if (it.saved",
+   "k": "cannot_write_its"
   }
  ]
 }
