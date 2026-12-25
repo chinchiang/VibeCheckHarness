@@ -12,6 +12,7 @@
 - **決定**（使用者，2026-12-24）：步驟寫在測試案例的 `tool_binding.params`；先做 S0 與不寫入的 S1；run 層級的停止條件觸發後，同一個 run 拒絕之後的 job。
 - **新增**：`http:request`（docs/04 §4.2）：宣告式的請求與條件，不執行產生的程式碼；`executor/http_program.py` 供 B3 與執行器共用，參考驗證器有對應的 `E-TC-TOOL`。`executor/http_executor.py` 經 per-job 代理執行，並接上停止條件、build ID 與健康檢查（docs/08 §2.3）。`examples/invoices-app` 可以回應 build ID，並附一份跨租戶讀取的測試案例。
 - **修正**：停止條件的 p95 延遲原本一個慢回應就會停止 run，現在依 docs/03 §7.3 至少要 20 個請求；429 的時間窗改用自己的設定，原本用了共同的時間窗。
+- **審查後修正**：健康檢查只送到這一批已驗證所有權的目標；代理不會轉送的標頭、含空白的路徑在執行前拒絕；停止條件的計數跨 job 累計（`sandbox_job_end` 的 `stop_state`）；延遲基準改量 job 的對照請求，3 倍上限至少 300 ms；PII 逐一檢查每個字串；`build_identity.path` 可以帶 query；參考驗證器遇到不是清單的 `params.requests` 不再當掉。
 - **介面改變**：`Executor` 的方法多收 `JobStep` 與 `permit`，並新增 `problem`；`JobObservation` 新增 `stop`；`TargetState` 可以沒有。
 - **尚未支援**：會寫入的 S1（#314 第二部分）、S2（#317）、登入（#313）、`{created:}` 與 GraphQL（#315）、HTTPS、重播。
 

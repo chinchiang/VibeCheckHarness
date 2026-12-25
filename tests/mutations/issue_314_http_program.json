@@ -165,8 +165,8 @@
   {
    "name": "#314: headers of the connection",
    "file": "src/vibecheck/executor/http_program.py",
-   "old": "or k.lower() in _OURS ",
-   "new": "",
+   "old": " or k.lower() in _OURS | NOT_FORWARDED",
+   "new": " or k.lower() in NOT_FORWARDED",
    "k": "cannot_be_run_is_refused"
   },
   {
@@ -179,8 +179,8 @@
   {
    "name": "#314: a header with a line break",
    "file": "src/vibecheck/executor/http_program.py",
-   "old": "or not _HEADER_VALUE.fullmatch(v)",
-   "new": "",
+   "old": "if not _HEADER_VALUE.fullmatch(v))",
+   "new": "if False)",
    "k": "cannot_be_run_is_refused"
   },
   {
@@ -392,6 +392,97 @@
    "old": "self.baselines_ms.get(target_id, self.baseline_p95_ms)",
    "new": "next(iter(self.baselines_ms.values()), None)",
    "k": "twenty_requests"
+  },
+  {
+   "name": "#314: a header the proxy drops",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": " or k.lower() in _OURS | NOT_FORWARDED",
+   "new": " or k.lower() in _OURS",
+   "k": "cannot_be_run_is_refused"
+  },
+  {
+   "name": "#314: a path nobody can send",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "if _UNSENDABLE.search(path):",
+   "new": "if False:",
+   "k": "cannot_be_run_is_refused or seed_fills"
+  },
+  {
+   "name": "#314: what a seed fills in is not judged",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "for k, v in headers.items() if not",
+   "new": "for k, v in r.headers.items() if not",
+   "k": "seed_fills"
+  },
+  {
+   "name": "#314: requests that are no list",
+   "file": "tools/vchlib/checks_testcases.py",
+   "old": "if isinstance(given, list) else []",
+   "new": "",
+   "k": "reference_validator"
+  },
+  {
+   "name": "#314: three times nothing is a limit",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "max(MIN_LATENCY_CAP_MS, baseline * cfg.latency_baseline_multiplier)",
+   "new": "baseline * cfg.latency_baseline_multiplier",
+   "k": "300_ms"
+  },
+  {
+   "name": "#314: the texts are one",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "hit for text in texts for hit",
+   "new": "hit for text in ['\\n'.join(texts)] for hit",
+   "k": "two_numbers"
+  },
+  {
+   "name": "#314: the state has every sample",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "for t, bad, conn, ms, counted in w.samples if counted][-_KEPT:]",
+   "new": "for t, bad, conn, ms, counted in w.samples if counted]",
+   "k": "state_is_small"
+  },
+  {
+   "name": "#314: a clock set back is the future",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "now_s - max(0.0, epoch_s - ms / 1000)",
+   "new": "now_s - (epoch_s - ms / 1000)",
+   "k": "clock_set_back"
+  },
+  {
+   "name": "#314: what is old still counts",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "return None if t is None else round(1000 * (epoch_s - (now_s - t)))",
+   "new": "return None if t is None else round(1000 * epoch_s)",
+   "k": "goes_on_counting"
+  },
+  {
+   "name": "#314: the 5xx in a row are forgotten",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "\"consecutive_5xx\": w.consecutive_5xx,",
+   "new": "\"consecutive_5xx\": 0,",
+   "k": "goes_on_counting"
+  },
+  {
+   "name": "#314: connection errors are answers",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "1 if bad else 2 if conn else 0",
+   "new": "1 if bad else 0",
+   "k": "goes_on_counting"
+  },
+  {
+   "name": "#314: the start of the 429s is forgotten",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "\"since_429\": at(w.rate_429_since)",
+   "new": "\"since_429\": at(w.rate_429_last)",
+   "k": "go_on_too"
+  },
+  {
+   "name": "#314: the health failures are forgotten",
+   "file": "src/vibecheck/executor/stop_conditions.py",
+   "old": "\"health_failures\": self._health_failures,",
+   "new": "\"health_failures\": 0,",
+   "k": "go_on_too"
   }
  ]
 }

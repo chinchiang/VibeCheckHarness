@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .. import safety
 from ..keys import jsonstrict
 from ..keys.canonical import content_hash
-from ..scope_proxy.job_rules import JobGate, JobScope, Refused, Target
+from ..scope_proxy.job_rules import NOT_FORWARDED, JobGate, JobScope, Refused, Target
 from .dispatch import SendPermit
 from .ledger import JobLease
 
@@ -34,6 +34,7 @@ _HEADER_VALUE = re.compile(r"[!-~]([ -~]*[!-~])?")
 _CREDENTIAL = re.compile(r"authorization|cookie|token|secret|password|session|api-?key|credential", re.I)
 _OURS = frozenset({"host", "content-type", "content-length", "content-encoding", "transfer-encoding", "connection", "accept-encoding",
                    "expect", "upgrade", "te", "trailer"})
+_UNSENDABLE = re.compile(r"[\s\x00-\x1f\x7f]")               # http.client sends no such path
 
 
 class _Model(BaseModel):
@@ -140,10 +141,16 @@ class _Seeds:
         return tuple(Condition.model_validate(self.fill(c.model_dump(exclude_unset=True))) for c in given)
 
     def request(self, r: RequestSpec) -> Request:
+        """What a seed has filled in is judged like what the testcase says itself: nothing of it is seen again before it is sent."""
         path = "/" + "/".join(self.fill(s) for s in r.path.split("/")[1:])
-        query, body = self.fill(r.query), self.fill(r.body)
+        query, body, headers = self.fill(r.query), self.fill(r.body), self.fill(r.headers)
+        if _UNSENDABLE.search(path):
+            raise ValueError(f"request {r.id}: its path has a space or a control character")
+        bad = sorted(k for k, v in headers.items() if not _HEADER_VALUE.fullmatch(v))
+        if bad:
+            raise ValueError(f"request {r.id}: the headers {bad} cannot be set to such a value")
         return Request(r.id, r.target_id, r.method, path + ("?" + urlencode(query) if query else ""),
-                       tuple(self.fill(r.headers).items()) + (() if body is None else (("Content-Type", "application/json"),)),
+                       tuple(headers.items()) + (() if body is None else (("Content-Type", "application/json"),)),
                        None if body is None else json.dumps(body, ensure_ascii=False).encode())
 
 
@@ -229,8 +236,9 @@ def _structure(spec: ProgramSpec, tc: Mapping[str, Any]) -> list[str]:
         if request in by_id and by_id[request].method == "HEAD" and any(c.status_in is None for c in conditions):
             out.append(f"{name}: the answer to a HEAD has no body to judge")
     for r in spec.requests:
-        bad = sorted(k for k, v in r.headers.items() if not _HEADER.fullmatch(k) or not _HEADER_VALUE.fullmatch(v)
-                     or k.lower() in _OURS or k.lower().startswith("proxy-"))
+        # the proxy drops some without a word: the target would not get the request that is judged
+        bad = sorted(k for k in r.headers if not _HEADER.fullmatch(k) or k.lower() in _OURS | NOT_FORWARDED
+                     or k.lower().startswith("proxy-"))
         secret = sorted(k for k in r.headers if _CREDENTIAL.search(k))
         if bad:
             out.append(f"request {r.id}: the headers {bad} cannot be set")

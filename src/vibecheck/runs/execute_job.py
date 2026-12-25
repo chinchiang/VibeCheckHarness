@@ -36,7 +36,7 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -78,7 +78,8 @@ _BUILD_ID = re.compile(r"[0-9a-f]{7,64}")
 class JobObservation:
     """What the executor saw of a job. The testresult is made from it here: what follows from the controls (INVALID,
     precondition_reached, positive_control) is worked out, never taken from the executor. `controls`: control id ->
-    PASS / FAIL / ERROR / NOT_RUN. `stop`: the stop condition that was met (condition, scope: run or job, target_id, detail)."""
+    PASS / FAIL / ERROR / NOT_RUN. `stop`: the stop condition that was met (condition, scope: run or job, target_id, detail).
+    `stop_state`: what the stop conditions of the next job go on from; it is in the log, and holds nothing a target answered."""
 
     outcome: str
     controls: Mapping[str, str]
@@ -92,13 +93,15 @@ class JobObservation:
     replay_k: int = 0
     stop_reason: str | None = None
     stop: Mapping[str, Any] | None = None
+    stop_state: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
 class JobStep:
     """What a job runs under. `deadline`: the end of the testing window or of the ROE. `proven_reads`: what is known to be a
     read besides the endpoints of the seed manifest. `stop_defaults`: toolkit.yaml stop_condition_defaults, which the ROE
-    overrides. `log_dir`: where the request logs stay."""
+    overrides. `log_dir`: where the request logs stay. `verified`: the targets whose ownership the current batch has shown;
+    nothing is sent to another one. `stop_state`: JobObservation.stop_state of the job before this one."""
 
     run_id: str
     roe: dict[str, Any]
@@ -107,6 +110,8 @@ class JobStep:
     proven_reads: set[tuple[str, str]] | None
     deadline: str
     log_dir: Path
+    verified: frozenset[str]
+    stop_state: Mapping[str, Any] | None = None
 
     @property
     def health_interval_seconds(self) -> float:
@@ -284,6 +289,21 @@ def _refuse_stopped(events: list[dict[str, Any]], rid: str) -> None:
                          "A stopped run cannot go on yet (#307): abort it and start a new one")
 
 
+def _stop_state(log: VerifiedLog) -> dict[str, Any] | None:
+    """What the stop conditions of the last finished job of the run had counted, or None after a resume from STOPPED. Only a
+    line with an anchor of its own counts: another one could start the counting anew."""
+    state = None
+    for e in log.events:
+        if e["seq"] not in log.own:
+            continue
+        payload = e["payload"]
+        if e["event_type"] == "sandbox_job_end" and e.get("zone") == "Z3" and "stop_state" in payload:
+            state = payload["stop_state"]
+        elif e["event_type"] == "run_status_changed" and (payload.get("from"), payload.get("to")) == ("STOPPED", "RUNNING"):
+            state = None
+    return state
+
+
 def _refuse_unrestored(events: list[dict[str, Any]], jid: str) -> None:
     """No job of the run has touched the target and left it, as the log tells: this one never, another one restored."""
     of = {kind: {e["payload"].get("job_id") for e in events if e["event_type"] == kind}
@@ -382,6 +402,16 @@ def _ownership(events: list[dict[str, Any]], needed: list[str], *, s2: bool, bat
     return f"{failed} failed the ownership check" if failed else None
 
 
+def _verified(events: list[dict[str, Any]], targets: Iterable[str], **batch: Any) -> frozenset[str]:
+    """Those of the targets whose ownership was shown for this batch."""
+    def shown(target_id: str) -> bool:
+        try:
+            return _ownership(events, [target_id], **batch) is None
+        except ValueError:
+            return False
+    return frozenset(t for t in targets if shown(t))
+
+
 def _drill(events: list[dict[str, Any]], db: str, days: float, at: str) -> str | None:
     """Why the job is skipped (the last restore drill failed), or None; ValueError when there is none that is new enough."""
     drills = [e for e in events if e.get("event_type") == "restore_drill" and e["payload"].get("target_id") == db]
@@ -470,7 +500,8 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
     # G4 signed the class, and S0 says that B3 proved every request of the allow-list to be a read
     reads = {(r["method"], str(path_shape(r["path"]))) for r in tc["request_allowlist"]} if job["safety_class"] == "S0" else None
     step = JobStep(rid, roe, manifest, toolkit["stop_condition_defaults"], reads,
-                   min(t for t in (end, not_after) if t is not None).isoformat(), writer.path.parent.absolute() / "request-logs")
+                   min(t for t in (end, not_after) if t is not None).isoformat(), writer.path.parent.absolute() / "request-logs",
+                   _verified(events, targets, s2=s2, batch=toolkit["b4_batch"], at=at), _stop_state(log))
     own = [targets[t] for t in tc["target_ids"]]
     problem = executor.problem(dict(job), tc, own, step) if skip is None else None
     if problem is not None:
@@ -785,7 +816,8 @@ class _Job:
         write_text_atomic(self.out, json.dumps(result, ensure_ascii=False, indent=2) + "\n")
         self._anchored(self._event("sandbox_job_end", self.done["ended_at"], {
             "outcome": result["outcome"], "testcase_sha256": self.done["testcase_sha256"],
-            "artifact_sha256": result["artifact_sha256"], "result_sha256": result_pin_hash(result)},
+            "artifact_sha256": result["artifact_sha256"], "result_sha256": result_pin_hash(result),
+            **({"stop_state": self.done["stop_state"]} if "stop_state" in self.done else {})},
             refs=(result["request_log_sha256"],)))
         ref = content_hash(result)
         self.job.update(status="EXECUTED", result_ref=ref)
@@ -1005,7 +1037,8 @@ def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState | None,
         result = testresult_of(seen, ready.testcase, run_id=it.record["run_id"], job_id=it.job["job_id"], executed_at=started,
                                build_id=build)
         now = it.clock()
-        step: dict[str, Any] = {"result": result, "ended_at": now, **({"stop": {**seen.stop, "at": now}} if seen.stop else {})}
+        step: dict[str, Any] = {"result": result, "ended_at": now, **({"stop": {**seen.stop, "at": now}} if seen.stop else {}),
+                                **({"stop_state": seen.stop_state} if seen.stop_state is not None else {})}
     except Exception as error:  # noqa: BLE001 -- the job did not finish, whatever was raised; the target is put back
         step = {"failed": _text(f"{type(error).__name__}: {error}")}
     it.save(**step)                                 # refused to a worker whose lease ran out (docs/03 section 5.8)

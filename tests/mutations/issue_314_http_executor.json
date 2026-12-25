@@ -193,8 +193,8 @@
   {
    "name": "#314: escapes hide personal data",
    "file": "src/vibecheck/executor/http_executor.py",
-   "old": "\"\\n\".join(programs.strings(body))",
-   "new": "body",
+   "old": "response_body=programs.strings(body),",
+   "new": "response_body=body,",
    "k": "spelled_with_escapes"
   },
   {
@@ -249,7 +249,7 @@
   {
    "name": "#314: the exclusions are found late",
    "file": "src/vibecheck/executor/http_executor.py",
-   "old": "if any(safety.path_may_match(path, pattern) for pattern in excluded)]",
+   "old": "if any(safety.path_may_match(path.partition(\"?\")[0], pattern) for pattern in excluded)]",
    "new": "if False]",
    "k": "said_first"
   },
@@ -357,6 +357,125 @@
    "old": " and not reset_failed and stopped is None else 4",
    "new": " and not reset_failed else 4",
    "k": "ends_the_jobs"
+  },
+  {
+   "name": "#314: health of a target nobody has shown to be ours",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "if health[0][\"id\"] not in step.verified:",
+   "new": "if False:",
+   "k": "that_is_ours"
+  },
+  {
+   "name": "#314: a target that failed its check is ours",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "return _ownership(events, [target_id], **batch) is None",
+   "new": "return bool(_ownership(events, [target_id], **batch) or True)",
+   "k": "that_is_ours"
+  },
+  {
+   "name": "#314: a target nobody checked is ours",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        except ValueError:\n            return False\n    return frozenset",
+   "new": "        except ValueError:\n            return True\n    return frozenset",
+   "k": "that_is_ours"
+  },
+  {
+   "name": "#314: the strings of an answer are one text",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "response_body=programs.strings(body),",
+   "new": "response_body=\"\\n\".join(programs.strings(body)),",
+   "k": "phone_number"
+  },
+  {
+   "name": "#314: every job counts from zero",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if step.stop_state is not None:\n",
+   "new": "        if False:\n",
+   "k": "small_jobs or last_one_saw"
+  },
+  {
+   "name": "#314: the state is not in the log",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "**({\"stop_state\": self.done[\"stop_state\"]} if \"stop_state\" in self.done else {})",
+   "new": "**{}",
+   "k": "small_jobs"
+  },
+  {
+   "name": "#314: any line starts the counting anew",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        if e[\"seq\"] not in log.own:\n            continue\n        payload",
+   "new": "        payload",
+   "k": "counting_anew"
+  },
+  {
+   "name": "#314: a resume goes on counting",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            state = None\n    return state",
+   "new": "            pass\n    return state",
+   "k": "counting_anew"
+  },
+  {
+   "name": "#314: an end that is not the executor's counts",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "and e.get(\"zone\") == \"Z3\" and \"stop_state\" in payload",
+   "new": "and \"stop_state\" in payload",
+   "k": "counting_anew"
+  },
+  {
+   "name": "#314: each job checks the health at once",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "executor._clock() if checked is None else checked + step.health_interval_seconds",
+   "new": "executor._clock()",
+   "k": "last_one_saw"
+  },
+  {
+   "name": "#314: the next job is at full rate again",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "2 if self.monitor.rate_halved else 1",
+   "new": "1",
+   "k": "halved_rate"
+  },
+  {
+   "name": "#314: the baseline is of the first control alone",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "request = asked[i % len(asked)]",
+   "new": "request = asked[0]",
+   "k": "slow_target"
+  },
+  {
+   "name": "#314: the baseline is without the headers",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "request.path, request.headers).seconds",
+   "new": "request.path).seconds",
+   "k": "slow_target"
+  },
+  {
+   "name": "#314: a baseline nobody answers ends the job",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "            with suppress(OSError):\n                seen",
+   "new": "            if True:\n                seen",
+   "k": "nobody_answers"
+  },
+  {
+   "name": "#314: the query of the build id is in the allow-list",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "dict.fromkeys((tid, path.partition(\"?\")[0]) for tid, path in reads)",
+   "new": "dict.fromkeys(reads)",
+   "k": "behind_a_query"
+  },
+  {
+   "name": "#314: a path that cannot be sent is found late",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "if not _SENDABLE.fullmatch(path)]",
+   "new": "if False]",
+   "k": "cannot_be_read"
+  },
+  {
+   "name": "#314: the query hides an excluded path",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "safety.path_may_match(path.partition(\"?\")[0], pattern)",
+   "new": "safety.path_may_match(path, pattern)",
+   "k": "cannot_be_read"
   }
  ]
 }

@@ -6,11 +6,13 @@ is sent (the rate, the stop conditions) and what an answer means (http_program).
 proxy's, is taken from the proxy's request log. Observations name requests, statuses and verdicts, never what a target
 answered.
 
-The build id, the latency baseline and the health checks go through a second proxy, which lets out those reads only: they
-are not requests of the testcase and do not count against its max_requests."""
+The build id, the latency baseline (the reads of the controls) and the health checks go through a second proxy, which lets
+out those reads only: they do not count against the max_requests of the testcase. The stop conditions go on from what the
+job before this one saw (JobStep.stop_state)."""
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, suppress
@@ -33,11 +35,13 @@ from .stop_conditions import StopConditionConfig, StopConditionMonitor, StopDeci
 ANSWER_SECONDS = 10.0
 ANSWER_LIMIT = 10 * 2 ** 20                  # what the proxy lets through too
 BASELINE_READS = 5
+_SENDABLE = re.compile(r"/[!-\"$-~]*")
 _NAP = 1.0                                   # how long a stop, or the end of the lease, may go unnoticed while nothing is sent
 
 
 def _build_path(target: dict[str, Any]) -> str | None:
-    """Where the build id of a target is read, or None. A header is on every answer: "/" unless the ROE names a path."""
+    """Where the build id of a target is read (it may have a query), or None. A header is on every answer: "/" unless the ROE
+    names a path."""
     how = target["build_identity"]
     return None if how["method"] == "none" else how["path"] or "/"
 
@@ -72,12 +76,18 @@ class HttpExecutor:
             for target in targets:
                 local_address(target["id"], step.roe)
             health = _health(step)
-            reads += [] if health is None else [(health[0]["id"], health[1])]
+            if health is not None:
+                reads.append((health[0]["id"], health[1]))
+                if health[0]["id"] not in step.verified:
+                    said.append(f"stop_conditions.health_url is on {health[0]['id']}, whose ownership this batch has not shown: "
+                                "run ownership-check for it first")
         except Exception as error:  # noqa: BLE001 -- ScopeViolation, ValueError: whatever keeps a target from being reached
             said.append(str(error))
         excluded = (step.roe.get("exclusions") or {}).get("paths") or ()
         said += [f"{tid}: the ROE has {path} in exclusions.paths, and it is read for the build id or the health of the target"
-                 for tid, path in reads if any(safety.path_may_match(path, pattern) for pattern in excluded)]
+                 for tid, path in reads if any(safety.path_may_match(path.partition("?")[0], pattern) for pattern in excluded)]
+        said += [f"{tid}: {path!r} is read for the build id or the health of the target, and cannot be sent: ASCII without a space or #"
+                 for tid, path in reads if not _SENDABLE.fullmatch(path)]
         return "; ".join(said) or None
 
     def observe_build_id(self, target: dict[str, Any], step: JobStep, permit: SendPermit) -> str | None:
@@ -113,10 +123,10 @@ class HttpExecutor:
     def _reads(self, reads: Sequence[tuple[str, str]], step: JobStep, permit: SendPermit) -> Iterator[JobClient]:
         """A proxy that lets out these reads and nothing else. CannotCheck when it is not the target that keeps us from them."""
         proxies, job = JobProxies(step.log_dir, python=self._python), permit.lease.job_id
-        entries = [read_entry(tid, path) for tid, path in dict.fromkeys(reads)]
+        entries = [read_entry(tid, path) for tid, path in dict.fromkeys((tid, path.partition("?")[0]) for tid, path in reads)]
         try:
             end = proxies.open_job(step.run_id, job, {"request_allowlist": entries, "rate_limit": {"max_requests": 10 ** 6}}, step.roe,
-                                   expires_at=step.deadline, permit=permit, proven_reads={("GET", path) for _, path in reads})
+                                   expires_at=step.deadline, permit=permit, proven_reads={("GET", entry["path"]) for entry in entries})
         except StaleLease:
             raise
         except SandboxInfraError as error:
@@ -134,9 +144,9 @@ class HttpExecutor:
             proxies.close_job(step.run_id, job)
 
 
-def _read(client: JobClient, target: dict[str, Any], path: str) -> Answer:
+def _read(client: JobClient, target: dict[str, Any], path: str, headers: Sequence[tuple[str, str]] = ()) -> Answer:
     try:
-        return client.send("GET", target["base_url"].rstrip("/") + path, seconds=ANSWER_SECONDS, limit=ANSWER_LIMIT)
+        return client.send("GET", target["base_url"].rstrip("/") + path, headers=headers, seconds=ANSWER_SECONDS, limit=ANSWER_LIMIT)
     except AnswerRefused as refused:
         raise OSError(str(refused)) from None
 
@@ -158,10 +168,13 @@ class _Run:
         self.program = programs.load(testcase, seed_manifest_doc(step.manifest))
         self.config = StopConditionConfig.of(step.stop_defaults, step.roe.get("stop_conditions") or {})
         self.monitor = StopConditionMonitor(self.config)
+        if step.stop_state is not None:
+            self.monitor.load(step.stop_state, executor._clock(), executor._now().timestamp())
         self.base_url = {t["id"]: t["base_url"].rstrip("/") for t in step.roe["targets"] if t["kind"] == "http"}
-        self.interval, self.slower = 1 / testcase["rate_limit"]["requests_per_second"], 1
+        self.interval, self.slower = 1 / testcase["rate_limit"]["requests_per_second"], 2 if self.monitor.rate_halved else 1
         self.next = executor._clock()         # when the testcase's own rate allows the next request
-        self.health, self.health_at = _health(step), executor._clock()
+        checked = self.monitor.health_checked_at          # by the job before this one, maybe
+        self.health, self.health_at = _health(step), executor._clock() if checked is None else checked + step.health_interval_seconds
         self.stops: list[StopDecision] = []
         self.said: list[str] = []
         self.client: JobClient
@@ -171,20 +184,29 @@ class _Run:
         step, trials = self.step, self.testcase["trials"]["n"]
         # below that many requests no latency is judged, so none is measured either
         measured = self.targets if len(self.program.controls) + trials >= self.config.min_window_requests else []
-        baseline = [(t, path) for t in measured if (path := _build_path(t)) is not None]
-        reads = [(t["id"], path) for t, path in [*baseline, *([self.health] if self.health else [])]]
+        baseline = [(t, asked) for t in measured if (asked := self._controls_read(t))]
+        reads = [(t["id"], r.path) for t, asked in baseline for r in asked]
+        reads += [] if self.health is None else [(self.health[0]["id"], self.health[1])]
         if not reads:
             return self._job()
         with self.ex._reads(reads, step, self.permit) as self.reads:
-            self.monitor.baselines_ms = {t["id"]: self._baseline(t, path) for t, path in baseline}
+            self.monitor.baselines_ms = {t["id"]: self._baseline(t, asked) for t, asked in baseline}
             return self._job()
 
-    def _baseline(self, target: dict[str, Any], path: str) -> float:
+    def _controls_read(self, target: dict[str, Any]) -> list[programs.Request]:
+        """The GETs of the controls: how fast the target answers what this job asks of it. The request of the test is not sent
+        before the controls have passed."""
+        return [r for r in dict.fromkeys(c.request for c in self.program.controls) if r.method == "GET" and r.target_id == target["id"]]
+
+    def _baseline(self, target: dict[str, Any], asked: list[programs.Request]) -> float:
+        """0 when nothing was answered: only the absolute limit holds then, and the job finds out what is wrong."""
         assert self.reads is not None
         seen = []
-        for _ in range(BASELINE_READS):
+        for i in range(max(BASELINE_READS, len(asked))):
+            request = asked[i % len(asked)]
             self.ex._wait(self.step, self.permit)
-            seen.append(1000 * _read(self.reads, target, path).seconds)
+            with suppress(OSError):
+                seen.append(1000 * _read(self.reads, target, request.path, request.headers).seconds)
         return p95(seen)
 
     def _job(self) -> JobObservation:
@@ -206,7 +228,8 @@ class _Run:
             request_count=traffic.sent, request_log_sha256=traffic.request_log_sha256,
             fail_oracles=(programs.ORACLE,) if outcome == "FAIL" else (),
             stop_reason="; ".join(dict.fromkeys(f"{s.condition}: {s.reason}" for s in self.stops)) or None,
-            stop=None if stop is None else {"condition": stop.condition, "scope": stop.scope, "target_id": stop.target_id, "detail": stop.reason})
+            stop=None if stop is None else {"condition": stop.condition, "scope": stop.scope, "target_id": stop.target_id, "detail": stop.reason},
+            stop_state=self.monitor.state(self.ex._clock(), self.ex._now().timestamp()))
 
     def _requests(self) -> tuple[str, dict[str, str], int, int]:
         """(outcome, controls, failed trials, trials with a verdict). Nothing is tested after a control that did not pass, and
@@ -269,7 +292,7 @@ class _Run:
             expected_error_statuses=self.testcase.get("expected_error_statuses") or ()))
         if answer is not None:
             body = answer.body.decode("utf-8", "replace")
-            self._judge(self.monitor.check_response_pii(job_id=self.job_id, response_body="\n".join(programs.strings(body)),
+            self._judge(self.monitor.check_response_pii(job_id=self.job_id, response_body=programs.strings(body),
                                                         manifest=self.step.manifest))
         return answer
 
@@ -307,4 +330,4 @@ class _Run:
             ok = 200 <= _read(self.reads, target, path).status <= 299
         except OSError:
             ok = False
-        self._judge(self.monitor.record_health_check(ok=ok))
+        self._judge(self.monitor.record_health_check(ok=ok, now_s=self.ex._clock()))

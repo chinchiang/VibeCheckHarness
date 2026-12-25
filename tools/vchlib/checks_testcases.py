@@ -38,7 +38,8 @@ def tool_binding_rules(R: Report, tc: dict, w: str):
         R.check(tb.get("kind") == "GENERATED_SCRIPT", "E-TC-TOOL", w, f"{adapter} is a GENERATED_SCRIPT, not {tb.get('kind')}")
         R.check(tc.get("artifact_sha256") == content_hash(params), "E-TC-TOOL", w,
                 f"{adapter}: artifact_sha256 must be the content hash of tool_binding.params")
-        requests = [r for r in params.get("requests") or [] if isinstance(r, dict)]
+        given = params.get("requests")
+        requests = [r for r in given if isinstance(r, dict)] if isinstance(given, list) else []
         R.check(bool(requests), "E-TC-TOOL", w, f"{adapter}: tool_binding.params has no requests")
         other = [r.get("id") for r in requests if not any(_names(e, r) for e in tc.get("request_allowlist") or [])]
         R.check(not other, "E-TC-TOOL", w, f"{adapter}: the requests {other} are not in the request_allowlist")

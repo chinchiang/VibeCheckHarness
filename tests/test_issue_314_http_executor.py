@@ -18,7 +18,7 @@ from test_audit_log import Z3_KEY, z3
 from test_g0b_gate_writer import COMMIT, rewrite
 from test_gate_timing_check import MON, t
 from test_issue_302_target_checks import command as check_command
-from test_issue_302_target_checks import done, events, own
+from test_issue_302_target_checks import Verifier, done, events, own
 from test_issue_303_execute_job import DRILL_AT, G4_AT, JOB_AT, Clock, execute, out_of, problems, result, state
 from test_issue_303_execute_job import Target as FakeTarget
 from test_issue_310_job_proxy import PYTHON, pytestmark  # noqa: F401 -- the mark skips this file without a proxy
@@ -26,6 +26,7 @@ from test_issue_312_ownership import APP, PATH, TOKEN, Site, says, store, target
 from test_roe_gate_approver_check import g4, verified
 
 from vibecheck import __main__ as cli
+from vibecheck.audit.trust import VerifiedLog
 from vibecheck.executor import SendPermit, SqliteJobLedger, StaleLease, http_executor
 from vibecheck.executor.http_executor import HttpExecutor
 from vibecheck.keys.canonical import content_hash
@@ -33,7 +34,7 @@ from vibecheck.keys.secret_store import STORE_ENV
 from vibecheck.runs import execute_job as ex
 from vibecheck.runs.artifacts import PinnedSeedManifest
 from vibecheck.runs.manifest import write_run
-from vibecheck.runs.target_checks import CannotCheck
+from vibecheck.runs.target_checks import CannotCheck, OwnershipObservation
 from vibecheck.scope_proxy import job_proxy
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -71,7 +72,8 @@ def site():
 class Job:
     """One job on a site: its testcase, its ROE and its lease."""
 
-    def __init__(self, tmp_path, site, *, n=1, rps=1000, host_rps=1000, exclusions=(), stop=None, deadline=None, build=BUILD, seeds=None, **case):
+    def __init__(self, tmp_path, site, *, n=1, rps=1000, host_rps=1000, exclusions=(), stop=None, deadline=None, build=BUILD, seeds=None, verified=(APP,), state=None,
+                 **case):
         self.dir, self.site, self.tc = tmp_path, site, copy.deepcopy(CASE)
         self.tc["trials"]["n"] = n
         self.tc["rate_limit"].update(requests_per_second=rps, max_requests=n + 2)
@@ -83,7 +85,7 @@ class Job:
         self.ledger = SqliteJobLedger(tmp_path / "ledger.sqlite", lease_seconds=600)
         self.permit = SendPermit(str(tmp_path / "ledger.sqlite"), self.ledger.claim("run-1", "job-1", "z3-executor", None), str(self.stop_file))
         self.step = ex.JobStep("run-1", self.roe, PinnedSeedManifest.unverified_for_test(seeds or {"seeds": {}}), DEFAULTS, READS,
-                               deadline or (datetime.now(UTC) + timedelta(hours=1)).isoformat(), tmp_path / "logs")
+                               deadline or (datetime.now(UTC) + timedelta(hours=1)).isoformat(), tmp_path / "logs", frozenset(verified), state)
         self.executor = HttpExecutor(PYTHON)
 
     def problem(self):
@@ -295,22 +297,42 @@ def test_a_target_that_goes_away_stops_the_run(tmp_path, site):
     assert (seen.outcome, stop_of(seen, "condition")) == ("STOPPED", "conn_error_ratio") and seen.request_count == 20
 
 
+def slow(handler):
+    time.sleep(0.35)
+    vulnerable(handler)
+
+
 def test_a_slow_target_stops_the_run(tmp_path, site):
-    """Three times slower than it was right before the job."""
-    def slow(handler):
-        time.sleep(0.25)
-        vulnerable(handler)
-    site.answer = lambda handler: (vulnerable if handler.path == "/" else slow)(handler)
+    """Three times slower than it was right before the job, on what the job itself asks for."""
+    site.answer = lambda handler: (vulnerable if len(site.requests) <= 5 else slow)(handler)
     seen = Job(tmp_path, site, n=30).run()
     assert stop_of(seen, "condition") == "p95_latency" and seen.request_count == 20
-    assert [p for p, _ in site.requests[:6]] == ["/"] * 5 + ["/api/invoices/inv-a"]
+    assert [p.rpartition("/")[2] for p, _ in site.requests[:8]] == ["inv-a", "inv-b", "inv-a", "inv-b", "inv-a", "inv-a", "inv-b", "inv-b"]
+    assert [{k.lower(): v for k, v in dict(h).items()}.get("x-tenant") for _, h in site.requests[:2]] == ["tenant-a", "tenant-b"]        # as the job sends them
     assert seen.outcome == "FAIL"                           # what the trials before the stop have shown stays
+
+
+def test_an_endpoint_that_is_slower_than_the_home_page(tmp_path, site):
+    """Before, the latency was measured on "/", and a healthy target stopped the run."""
+    site.answer = lambda handler: (vulnerable if handler.path == "/" else slow)(handler)
+    seen = Job(tmp_path, site, n=19).run()
+    assert (seen.outcome, seen.stop, seen.request_count) == ("FAIL", None, 21)
+
+
+def test_a_baseline_nobody_answers(tmp_path, site):
+    site.answer = lambda handler: handler.connection.close()
+    job = Job(tmp_path, site, n=30)
+    try:
+        seen = job.run()
+    except OSError as error:
+        pytest.fail(f"the job did not finish: {error}")
+    assert (seen.outcome, seen.controls["CTL-01"], seen.request_count) == ("INVALID", "ERROR", 1)
 
 
 def test_a_small_job_measures_nothing(tmp_path, site):
     job = Job(tmp_path, site)
     job.run()
-    assert "/" not in job.paths()
+    assert len(job.paths()) == 3
 
 
 def test_personal_data_stops_the_job_alone(tmp_path, site):
@@ -333,6 +355,14 @@ def test_personal_data_in_a_control(tmp_path, site):
     seen = job.run()
     assert (seen.outcome, dict(seen.controls), seen.request_count) == ("INVALID", {"CTL-01": "PASS", "CTL-02": "NOT_RUN"}, 1)
     assert stop_of(seen, "condition") == "pii_detected" and job.testresult(seen)["outcome"] == "INVALID"
+
+
+def test_numbers_beside_each_other_are_no_phone_number(tmp_path, site):
+    """Before, the strings of the answer were looked at as one text."""
+    body = json.dumps({"invoice_id": "inv-b", "items": ["1001", "1002", "1003"]})
+    site.answer = cross_tenant(says(body, 200, ("Content-Type", "application/json")))
+    seen = Job(tmp_path, site, n=3).run()
+    assert (seen.outcome, seen.k, seen.stop) == ("FAIL", 3, None)
 
 
 def test_the_synthetic_data_of_the_seeds_stops_nothing(tmp_path, site):
@@ -375,6 +405,34 @@ def test_health_is_checked_while_the_job_waits(tmp_path, site):
     assert stop_of(seen, "condition") == "health_check_failed" and seen.outcome == "INVALID" and time.monotonic() - started < 15
 
 
+def test_jobs_go_on_from_the_health_the_last_one_saw(tmp_path, site):
+    """Before, each job made its first check anew, and no small job ever saw three."""
+    site.answer, state, stops = healthy(500), None, []
+    for n in range(4):
+        (tmp_path / str(n)).mkdir()
+        job = Job(tmp_path / str(n), site, state=state, stop={"health_url": site.url + "/health"})
+        seen = job.run()
+        state = json.loads(json.dumps(seen.stop_state))
+        stops.append((job.paths().count("/health"), stop_of(seen, "condition")))
+        if n:
+            state["health_checked_at"] -= 30_000            # the next job starts half a minute later
+    assert stops == [(1, None), (1, None), (2, None), (3, "health_check_failed")]       # the second was not due
+
+
+def test_a_job_goes_on_at_the_halved_rate(tmp_path, site):
+    first = Job(tmp_path, site, n=3, expected_error_statuses=[])
+    site.answer = says("", 429)
+    now = 1000 * int(time.time())
+    left = {"targets": {APP: {"samples": [], "consecutive_5xx": 0, "times_429": [now] * 3, "since_429": now, "last_429": now}},
+            "health_failures": 0, "health_checked_at": None}
+    assert first.run().stop_state["targets"][APP]["samples"][0][1] == 0
+    came = []
+    site.answer = lambda handler: (came.append(time.monotonic()), vulnerable(handler))
+    (tmp_path / "next").mkdir()
+    assert Job(tmp_path / "next", site, rps=2, state=left).run().outcome == "FAIL"
+    assert min(b - a for a, b in zip(came, came[1:], strict=False)) > 0.8           # a second, not half of one
+
+
 # ================================================================ the build id
 ENDPOINT = {"method": "endpoint", "header_name": None, "path": "/build", "json_pointer": "/git/sha"}
 
@@ -393,6 +451,23 @@ def test_the_build_id(tmp_path, site, build, answer, seen):
     else:
         assert job.executor.observe_build_id(job.target, job.step, job.permit) == seen
     assert job.paths() == [build["path"] or "/"]
+
+
+def test_a_build_id_behind_a_query(tmp_path, site):
+    """Before, the proxy refused it, and no job of the target could run."""
+    site.answer = lambda handler: says(json.dumps({"git": {"sha": COMMIT if handler.path == "/build?x=1&y=a%20b" else "0"}}))(handler)
+    job = Job(tmp_path, site, build={**ENDPOINT, "path": "/build?x=1&y=a%20b"})
+    assert job.problem() is None
+    try:
+        assert job.executor.observe_build_id(job.target, job.step, job.permit) == COMMIT
+    except CannotCheck as error:
+        pytest.fail(f"it was not read: {error}")
+
+
+@pytest.mark.parametrize("path, why", [("/build x", "cannot be sent"), ("/build#x", "cannot be sent"), ("/b\u00fcild", "cannot be sent"),
+                                       ("/admin/build?x=1", "in exclusions.paths")], ids=range(4))
+def test_a_build_id_that_cannot_be_read(tmp_path, site, path, why):
+    assert why in Job(tmp_path, site, build={**ENDPOINT, "path": path}, exclusions=["/admin/build"]).problem_text()
 
 
 @pytest.mark.parametrize("change, error", [
@@ -613,6 +688,69 @@ def test_a_stop_condition_ends_the_jobs_of_the_run(tmp_path, monkeypatch, site, 
     site.answer = vulnerable
     assert command(run, monkeypatch, "job-http-002", at=t(MON, "21:50:00")) == 3
     assert "a stop condition stopped run" in capfd.readouterr().err and len(site.requests) == sent
+
+
+def test_small_jobs_stop_the_run_together(tmp_path, monkeypatch, site, capfd):
+    """Before, every job counted from zero, and any number of them went on with a target that was down."""
+    shifted(monkeypatch)
+    run = local(tmp_path, site.url, max_consecutive_5xx=3)
+    done(own(run))
+    jobs = [f"job-http-00{n}" for n in range(1, 5)]
+    approved(run, monkeypatch, *jobs)
+    site.answer = lambda handler: (says("", 503) if "/api/" in handler.path else vulnerable)(handler)
+    codes = [command(run, monkeypatch, job, at=t(MON, f"21:5{n}:00")) for n, job in enumerate(jobs)]
+    assert codes == [4 if n == 2 else 0 if n < 2 else 3 for n in range(4)], capfd.readouterr().err
+    assert [p for p, _ in site.requests].count("/api/invoices/inv-a") == 3
+    assert [e["payload"]["job_id"] for e in events(run, "stop_condition")] == [jobs[2]] and problems(run) == []
+
+
+OTHER = "tgt-b"
+
+
+@pytest.mark.parametrize("checked, code", [(None, 3), (False, 3), (True, 0)])
+def test_health_is_asked_only_of_a_target_that_is_ours(tmp_path, monkeypatch, site, capfd, checked, code):
+    """Before, the target of the health_url got requests although nobody had shown that it is ours."""
+    shifted(monkeypatch)
+    other = Site(vulnerable)
+
+    def two(doc):
+        mine = next(x for x in doc["targets"] if x["id"] == APP)
+        doc["targets"].append({**copy.deepcopy(mine), "id": OTHER, "base_url": other.url})
+        doc["stop_conditions"]["health_url"] = other.url + "/health"
+    try:
+        run = local(tmp_path, site.url, change=two)
+        real = ex._ownership
+        done(own(run, Verifier(**{} if checked else {OTHER: OwnershipObservation(False, "no")})))
+        if checked is None:             # an older log, from before the target was in the ROE, has no line of it
+            drop = lambda e: {**e, "payload": {**e["payload"], "results": [r for r in e["payload"]["results"] if r["target_id"] != OTHER]}}  # noqa: E731
+            monkeypatch.setattr(ex, "_ownership", lambda events, *a, **k: real(
+                [drop(e) if e["event_type"] == "ownership_check" else e for e in events], *a, **k))
+        approved(run, monkeypatch)
+        before = state(run)
+        assert command(run, monkeypatch) == code, capfd.readouterr().err
+        if code:
+            assert OTHER in (said := capfd.readouterr().err) and "ownership-check" in said
+            assert (state(run), site.requests, other.requests) == (before, [], [])
+        else:
+            assert [p for p, _ in other.requests] == ["/health"]
+    finally:
+        other.shutdown()
+        other.server_close()
+
+
+def ended(seq, state=None, zone="Z3"):
+    return {"seq": seq, "event_type": "sandbox_job_end", "zone": zone, "payload": {} if state is None else {"stop_state": state}}
+
+
+RESUME = {"seq": 9, "event_type": "run_status_changed", "zone": "Z1", "payload": {"from": "STOPPED", "to": "RUNNING"}}
+
+
+@pytest.mark.parametrize("lines, own_lines, state", [
+    ([], (), None), ([ended(1, 1), ended(2, 2)], (1, 2), 2), ([ended(1, 1), ended(2, 2)], (1,), 1), ([ended(1, 1), ended(2)], (1, 2), 1),
+    ([ended(1, 1), ended(2, 2, "Z2")], (1, 2), 1), ([ended(1, 1), RESUME], (1, 9), None), ([ended(1, 1), RESUME], (1,), 1),
+    ([ended(1, 1), {**RESUME, "payload": {"from": "WAITING_GATE", "to": "RUNNING"}}], (1, 9), 1)], ids=range(8))
+def test_nobody_starts_the_counting_anew(lines, own_lines, state):
+    assert ex._stop_state(VerifiedLog(lines, "", frozenset(own_lines))) == state
 
 
 # ================================================================ what a stop condition lets happen after it
