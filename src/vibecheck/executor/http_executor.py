@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The executor of B4 for `http:request` jobs that do not write (docs/08 section 2.3, docs/03 sections 5.8 and 7.3; #314).
+"""The executor of B4 for `http:request` jobs (docs/08 section 2.3, docs/03 sections 5.8 and 7.3; #314).
 
 Every request goes through the Scope Proxy of the job, which decides what gets out. What is decided here is when a request
 is sent (the rate, the stop conditions) and what an answer means (http_program). What was sent, and which 403 is the
@@ -245,6 +245,9 @@ class _Run:
                 if not held:
                     break
             while set(controls.values()) == {"PASS"} and len(verdicts) < n:
+                if self.step.reseed is not None:            # what the controls and the trial before it changed
+                    self._refuse_late()
+                    self.step.reseed()
                 answer = self._exchange(f"trial {len(verdicts) + 1}", self.program.test)
                 fails, passes = self._holds(self.program.fail_when, answer), self._holds(self.program.pass_when, answer)
                 verdicts.append(None if fails is None or fails == passes else fails)
@@ -302,14 +305,20 @@ class _Run:
         elif decision.triggered:
             self.stops.append(decision)
 
+    def _refuse_late(self) -> None:
+        """Nothing is done for a job that a stop condition or the end of its window has ended."""
+        if self.stops:
+            raise _Stopped
+        if self.ex._now() >= datetime.fromisoformat(self.step.deadline):
+            raise ValueError(f"the testing window ended at {self.step.deadline}, before the job did")
+
     def _turn(self) -> None:
         """Wait until the next request may go out, by the rate of the testcase and that of the ROE. A health check is made
         when it is due, whatever the rate of the testcase."""
-        ex, deadline = self.ex, datetime.fromisoformat(self.step.deadline)
+        ex = self.ex
         while not self.stops:
             self.permit.check()
-            if ex._now() >= deadline:
-                raise ValueError(f"the testing window ended at {self.step.deadline}, before the job did")
+            self._refuse_late()
             now = ex._clock()
             if now >= ex._free:
                 if self.health is not None and now >= self.health_at:

@@ -123,8 +123,8 @@
   {
    "name": "#303: the database is not among the targets",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "needed += [access[\"target_id\"]] if access[\"target_id\"] not in needed else []",
-   "new": "needed += []",
+   "old": "    if (s2 or writes) and db not in needed:",
+   "new": "    if writes and not s2 and db not in needed:",
    "k": "is_skipped"
   },
   {
@@ -347,8 +347,8 @@
   {
    "name": "#303: a job starts after its window",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    if _seconds(now, ready.step.deadline) <= 0:",
-   "new": "    if False:",
+   "old": " if _seconds(now, ready.step.deadline) <= 0 else None",
+   "new": " if False else None",
    "k": "after_its_window"
   },
   {
@@ -438,8 +438,8 @@
   {
    "name": "#303: an abort after the checks is not seen",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    aborted = _aborted(it.writer, _believed(log))   # it",
-   "new": "    aborted = None  # it",
+   "old": "    aborted = _aborted(it.writer, _believed(log))\n    if aborted is not None:\n        return",
+   "new": "    aborted = None\n    if aborted is not None:\n        return",
    "k": "aborted_after"
   },
   {

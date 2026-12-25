@@ -60,15 +60,15 @@
   {
    "name": "#312: a method that is not there is looked for",
    "file": "src/vibecheck/runs/ownership.py",
-   "old": "if method != \"well_known_path\":",
+   "old": "if method not in (\"well_known_path\", \"db_comment\"):",
    "new": "if False:",
    "k": "not_there_yet"
   },
   {
    "name": "#312: a weak token is used",
-   "file": "src/vibecheck/runs/ownership.py",
-   "old": "        if not _TOKEN.fullmatch(token):",
-   "new": "        if False:",
+   "file": "src/vibecheck/keys/secret_store.py",
+   "old": "    if not _TOKEN.fullmatch(token):",
+   "new": "    if False:",
    "k": "does_not_give"
   },
   {

@@ -70,6 +70,12 @@ def test_the_postgres_driver_is_hashed_and_its_job_cannot_skip(lh):
     assert "services" not in job and "container" not in job              # no image to pin
     assert any("tools/lock_hashes.py --check" in c and "requirements-pg.txt" in c for c in steps)
     assert any("pytest" in c and "tests/test_lgapi_1121_compat.py" in c for c in steps)
+    # the seeds of a job that writes (#314); a mutation run without the database would report every one of its lines
+    assert job["env"]["VCH_REQUIRE_SCOPE_PROXY"] == "1"
+    assert any("pytest" in c and "test_issue_314_local_postgres.py" in c and "test_issue_314_writing_job.py" in c for c in steps)
+    for other in (workflow("validate.yml")["jobs"]["mutations"], *workflow("mutations.yml")["jobs"].values()):
+        assert other["env"]["VCH_TEST_POSTGRES_DSN"] == job["env"]["VCH_TEST_POSTGRES_DSN"]
+        assert any("createdb --owner=vch_test" in str(s.get("run")) for s in other["steps"])
     sources = "".join(p.read_text(encoding="utf-8") for d in ("src", "tools") for p in (ROOT / d).rglob("*.py"))
     assert "import psycopg" not in sources
 

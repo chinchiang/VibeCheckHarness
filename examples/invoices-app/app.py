@@ -9,7 +9,7 @@ import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 TwinMode = Literal["vulnerable", "fixed"]
 
@@ -25,16 +25,37 @@ _INVOICES: dict[str, dict[str, Any]] = {
 }
 
 
+class InvoiceRows(Protocol):
+    """Where the invoices are: the memory of the app, or a database (schema.sql)."""
+
+    def get(self, invoice_id: str) -> dict[str, Any] | None: ...
+    def set_amount(self, invoice_id: str, amount_usd: int) -> None: ...
+
+
+class MemoryRows:
+    """The two invoices above, for one server."""
+
+    def __init__(self) -> None:
+        self._rows = {key: dict(row) for key, row in _INVOICES.items()}
+
+    def get(self, invoice_id: str) -> dict[str, Any] | None:
+        return self._rows.get(invoice_id)
+
+    def set_amount(self, invoice_id: str, amount_usd: int) -> None:
+        self._rows[invoice_id]["amount_usd"] = amount_usd
+
+
 class InvoicesTwinServer:
     """Local runnable HTTP twin server supporting `vulnerable` (cross-tenant IDOR) and `fixed` (403 enforced) modes."""
 
     def __init__(self, *, mode: TwinMode = "vulnerable", host: str = "127.0.0.1", port: int = 0,
-                 well_known: Path | None = None, build_id: str | None = None) -> None:
+                 well_known: Path | None = None, build_id: str | None = None, rows: InvoiceRows | None = None) -> None:
         if mode not in ("vulnerable", "fixed"):
             raise ValueError(f"unsupported mode: {mode!r}")
         self.mode: TwinMode = mode
         self.well_known = well_known        # the folder that holds vibecheck-<engagement id>.txt (docs/08 §8.3)
         self.build_id = build_id            # the commit it was built from, told in x-build-sha (ROE build_identity)
+        self.rows: InvoiceRows = MemoryRows() if rows is None else rows
         self._server = ThreadingHTTPServer((host, port), self._make_handler())
         self._thread: threading.Thread | None = None
 
@@ -64,7 +85,7 @@ class InvoicesTwinServer:
         self.stop()
 
     def _make_handler(self) -> type[BaseHTTPRequestHandler]:
-        mode, well_known, build_id = self.mode, self.well_known, self.build_id
+        mode, well_known, build_id, rows = self.mode, self.well_known, self.build_id, self.rows
 
         class _Handler(BaseHTTPRequestHandler):
             def log_message(self, format: str, *args: Any) -> None:
@@ -96,20 +117,42 @@ class InvoicesTwinServer:
                     self.end_headers()
                     self.wfile.write(body)
                     return
-                if self.path.startswith("/api/invoices/"):
-                    inv_id = self.path.removeprefix("/api/invoices/").split("?", 1)[0]
-                    inv = _INVOICES.get(inv_id)
-                    if inv is None:
-                        self._send_json(404, {"error": "not_found"})
-                        return
-                    caller = (self.headers.get("X-Tenant") or "").strip()
-                    if mode == "fixed" and inv["owner"] != caller:
-                        self._send_json(403, {"error": "forbidden", "invoice_id": inv_id})
-                        return
-                    # Vulnerable mode omits owner check -> cross-tenant IDOR (HTTP 200)
+                inv = self._invoice()
+                if inv is not None:
                     self._send_json(200, dict(inv))
+
+            def _invoice(self) -> dict[str, Any] | None:
+                """The invoice the caller may use, or None: the refusal was sent."""
+                if not self.path.startswith("/api/invoices/"):
+                    self._send_json(404, {"error": "unknown_route"})
+                    return None
+                inv_id = self.path.removeprefix("/api/invoices/").split("?", 1)[0]
+                inv = rows.get(inv_id)
+                if inv is None:
+                    self._send_json(404, {"error": "not_found"})
+                    return None
+                caller = (self.headers.get("X-Tenant") or "").strip()
+                # Vulnerable mode omits owner check -> cross-tenant IDOR (HTTP 200)
+                if mode == "fixed" and inv["owner"] != caller:
+                    self._send_json(403, {"error": "forbidden", "invoice_id": inv_id})
+                    return None
+                return inv
+
+            def do_PATCH(self) -> None:
+                """{"amount_usd": 1} on an invoice."""
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                inv = self._invoice()
+                if inv is None:
                     return
-                self._send_json(404, {"error": "unknown_route"})
+                try:
+                    amount = json.loads(body)["amount_usd"]
+                except (ValueError, KeyError, TypeError):
+                    amount = None
+                if type(amount) is not int:
+                    self._send_json(400, {"error": "amount_usd must be a whole number"})
+                    return
+                rows.set_amount(inv["invoice_id"], amount)
+                self._send_json(200, {**inv, "amount_usd": amount})
 
         return _Handler
 

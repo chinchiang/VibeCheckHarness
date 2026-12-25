@@ -2,11 +2,11 @@
 """One B4 job from its approval to its result, recorded in the run (#303; docs/02 B4, docs/03 sections 5.5 to 5.8).
 
     S2       snapshot_created, sandbox_job_start, the job, sandbox_job_end, snapshot_restored / restore_failed
-    S0 / S1  sandbox_job_start, the job, sandbox_job_end; the seeds are reset after a job that writes
+    S0 / S1  sandbox_job_start, the job, sandbox_job_end; the seeds are made before a job that writes, and reset after it
 
 What touches the target is behind two interfaces. Executor runs `http:request` jobs (executor.http_executor, #314).
-TargetState has no real implementation yet: a job that writes waits for the seeds of #314, an S2 job for #317, and both are
-refused before the target is touched.
+TargetState puts back the seeds of a local PostgreSQL (snapshot.local_postgres, #314). It has no snapshots yet: an S2 job is
+refused before the target is touched (#317).
 
 Everything that can refuse a job is checked before the target is touched. How far the job is stands in the signed
 progress file beside its result (`<out>.progress`), written before and after each step on the target, and the job is held
@@ -38,7 +38,7 @@ import os
 import re
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import nullcontext, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -101,7 +101,8 @@ class JobStep:
     """What a job runs under. `deadline`: the end of the testing window or of the ROE. `proven_reads`: what is known to be a
     read besides the endpoints of the seed manifest. `stop_defaults`: toolkit.yaml stop_condition_defaults, which the ROE
     overrides. `log_dir`: where the request logs stay. `verified`: the targets whose ownership the current batch has shown;
-    nothing is sent to another one. `stop_state`: JobObservation.stop_state of the job before this one."""
+    nothing is sent to another one. `stop_state`: JobObservation.stop_state of the job before this one. `reseed`: puts the
+    seeds back before each trial, or raises; None when the seed manifest does not want that, or the job does not write."""
 
     run_id: str
     roe: dict[str, Any]
@@ -112,6 +113,7 @@ class JobStep:
     log_dir: Path
     verified: frozenset[str]
     stop_state: Mapping[str, Any] | None = None
+    reseed: Callable[[], None] | None = None
 
     @property
     def health_interval_seconds(self) -> float:
@@ -139,10 +141,27 @@ class TargetState(ScopedDriver, Protocol):
     """The ROE's database and the run's seeds; what it is, and who else writes to it (ScopedDriver). An exception is a
     failed step; its message is kept (no credential)."""
 
+    def use(self, database: Mapping[str, Any]) -> None:
+        """Which database and seeds (database_of), from the verified ROE and seed manifest or a signed progress file. Called
+        before anything else."""
+
+    def refusal(self, job: Mapping[str, Any]) -> str | None:
+        """Why this one cannot put the target back after the job, or None. The target is not touched."""
+
+    def not_ours(self) -> str | None:
+        """Why the database that would be changed is not shown to be the engagement's, or None: the credentials may lead to
+        another one than when its ownership was checked. Only read from; an exception when it cannot be asked."""
+
     def snapshot(self) -> str: ...
     def restore(self, snapshot_ref: str) -> None: ...
     def checksum(self) -> str: ...
-    def reset_seeds(self) -> None: ...
+
+    def setup_seeds(self) -> str:
+        """Make the seeds, and say what they are: a text reset_seeds compares with. An exception when they are not all there,
+        or a reset would not leave them the same."""
+
+    def reset_seeds(self, fingerprint: str | None) -> None:
+        """Put the seeds back; an exception when they are not what setup_seeds said (None: it was not asked)."""
 
 
 class TargetNotRestored(Exception):
@@ -159,8 +178,35 @@ def configured_executor() -> Executor | None:
 
 
 def configured_target_state() -> TargetState | None:
-    """The target state `run execute-job` uses: none until the seeds of #314 and the snapshots of #317."""
-    return None
+    """The target state `run execute-job` uses, or None without the secret store or the folder of the SQL files (docs/08
+    section 5.3). ValueError when the store cannot be used."""
+    from ..keys.secret_store import STORE_ENV, SecretStore
+    from ..snapshot.local_postgres import SQL_DIR_ENV, LocalPostgresState
+
+    store, sql_dir = os.environ.get(STORE_ENV), os.environ.get(SQL_DIR_ENV)
+    return LocalPostgresState(SecretStore(Path(store)), Path(sql_dir)) if store and sql_dir else None
+
+
+def database_of(roe: dict[str, Any], seeds: dict[str, Any] | None) -> dict[str, Any]:
+    """What a TargetState needs of the ROE and the seed manifest. It holds references, no credential, and is kept in the
+    progress file: a job that stopped half way is put back as it was begun, whatever these files say by then."""
+    access, manifest = roe.get("db_access") or {}, seeds or {}
+    reset, queries = manifest.get("reset") or {}, manifest.get("oracle_queries") or {}
+    rows = {key: {"table": seed["table"], "id": seed["id"]} for key, seed in (manifest.get("seeds") or {}).items()}
+    query = queries.get(reset.get("verify_query_id"))
+    target: dict[str, Any] = next((t for t in roe.get("targets") or [] if t["id"] == access.get("target_id")), {})
+
+    def given(param: str) -> str:
+        kind, _, name = param.partition(":")
+        if kind == "seed" and name not in rows:
+            raise ValueError(f"the verify query of the seed manifest names the seed {name}, which is not in it")
+        return rows[name]["id"] if kind == "seed" else name
+
+    return {"db_access": {k: access.get(k) for k in ("target_id", "endpoint", "snapshot_credential_ref", "oracle_readonly_credential_ref",
+                                                     "oracle_tables")},
+            "ownership_proof": target.get("ownership_proof"),
+            "excluded_hosts": list((roe.get("exclusions") or {}).get("hosts") or ()), "reset": dict(reset), "seeds": rows,
+            "verify_query": None if query is None else {"sql_sha256": query["sql_sha256"], "params": [given(p) for p in query["params"]]}}
 
 
 def progress_path(out: Path) -> Path:
@@ -322,8 +368,9 @@ class _Ready:
     step: JobStep
     writes: bool
     skip: tuple[str, str] | None         # (skip_reason, why)
-    needs_scope: bool                    # it holds the database across runs (#316)
+    database: dict[str, Any] | None      # what it changes (database_of), and holds across runs (#316)
     reset_restores: bool                 # its seeds are reset by a restore of the whole database
+    reseeds: bool                        # its seeds are put back before each trial too
 
 
 def _seconds(a: str, b: str) -> float:
@@ -440,9 +487,9 @@ def _drill(events: list[dict[str, Any]], db: str, days: float, at: str) -> str |
 
 
 def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[str, Any], testcase: str, at: str,
-           countersigner: AnchorCountersigner, allow_test_keys: bool, executor: Executor, restores: bool) -> _Ready:
+           countersigner: AnchorCountersigner, allow_test_keys: bool, executor: Executor, state: TargetState | None) -> _Ready:
     """What the job needs to run now, or ValueError (IntegrityError: the log does not verify): nothing is written and the
-    target is not touched. `restores`: there is a TargetState, which puts the target back after a job that changes it."""
+    target is not touched. `state`: puts the target back after a job that changes it."""
     jid, rid, s2 = job["job_id"], record["run_id"], job["safety_class"] == "S2"
     if record["status"] != "RUNNING":
         raise ValueError(f"run {rid} is {record['status']}: a job runs while the run is RUNNING (E-RUN-STATUS)")
@@ -470,6 +517,9 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
         raise ValueError(f"another job started at {at}: the results of a run are ordered by their time; run the command again")
     manifest = load_pinned_seed_manifest(root, record, consumer="B4")
     _verify_roe_again(root, record, at, manifest, allow_test_keys)
+    access = roe.get("db_access")
+    if access and access["seed_manifest_sha256"] != manifest.sha256:        # the check above read the file once more
+        raise ValueError(f"the seed manifest in use hashes to {manifest.sha256}, not to what the ROE signs (E-ROE-SEED-MANIFEST)")
     tc = approved_testcase(root, record, testcase)
     if tc["testcase_id"] != job["testcase_id"]:
         raise ValueError(f"{testcase} is testcase {tc['testcase_id']}, job {jid} is planned on {job['testcase_id']}")
@@ -491,26 +541,37 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
         access = roe.get("db_access") or {}
         if not access.get("target_id") or access.get("snapshot_method") == "none":
             raise ValueError("the ROE allows no snapshot of a database (db_access): no S2 job runs under it")
-        needed += [access["target_id"]] if access["target_id"] not in needed else []
         drill = _drill(events, access["target_id"], toolkit["restore_drill_interval_days"], at)
         skip = ("no_snapshot", drill) if drill else None
+    # an unproven read counts as a write: resetting the seeds once too often changes nothing
+    seeds = seed_manifest_doc(manifest)
+    writes = job["safety_class"] != "S0" and any(is_mutation(r, None, seeds) for r in tc["request_allowlist"])
+    db = (roe.get("db_access") or {}).get("target_id")
+    if writes and not db:
+        raise ValueError(f"job {jid} is not run: a request of it writes, and the ROE has no database (db_access) to reset the seeds in")
+    if (s2 or writes) and db not in needed:         # it is written to, so whose it is has to be shown as well
+        needed.append(db)
     unowned = _ownership(events, needed, s2=s2, batch=toolkit["b4_batch"], at=at)
     if unowned:
         skip = ("ownership_failed", unowned)
     elif tc.get("seed_manifest_ref") and any(e.get("event_type") == "seed_reset_failed" for e in events):
         skip = ("seed_reset_failed", "the seeds could not be reset after an earlier job")
     targets = {t["id"]: t for t in roe["targets"]}
-    # an unproven read counts as a write: resetting the seeds once too often changes nothing
-    seeds = seed_manifest_doc(manifest)
-    writes = job["safety_class"] != "S0" and any(is_mutation(r, None, seeds) for r in tc["request_allowlist"])
     reset_restores = writes and ((seeds or {}).get("reset") or {}).get("method") == "snapshot_restore"
     # any job that writes to the database, or a restore of another run would undo its writes, and keep half of them
-    needs_scope = skip is None and (s2 or reset_restores or (writes and bool((roe.get("db_access") or {}).get("target_id"))))
-    if skip is None and not restores and (s2 or writes):
-        raise ValueError(f"job {jid} is not run: " + (
-            "an S2 job needs snapshots of the database, which wait for issue #317" if s2 else
-            "a request of it writes, or is a read that nothing proves to be one, and the seeds cannot be reset yet (issue #314). A "
-            "read is declared in read_only_endpoints of the seed manifest"))
+    needs_scope = skip is None and (s2 or writes)
+    database = database_of(roe, seeds) if needs_scope else None
+    if database is not None:
+        if state is None:
+            raise ValueError(f"job {jid} is not run: " + (
+                "an S2 job needs snapshots of the database, which wait for issue #317" if s2 else
+                "a request of it writes, or is a read that nothing proves to be one, and nothing here can reset the seeds: set "
+                "VIBECHECK_Z3_SECRET_STORE and VIBECHECK_Z3_SQL_DIR (docs/08 section 5.3). A read is declared in read_only_endpoints "
+                "of the seed manifest"))
+        state.use(database)
+        refusal = state.refusal(job)
+        if refusal is not None:
+            raise ValueError(f"job {jid} is not run, as the target could not be put back after it: {refusal}")
     _refuse_class(root, record, job, tc, roe, seeds)
     # G4 signed the class, and S0 says that B3 proved every request of the allow-list to be a read
     reads = {(r["method"], str(path_shape(r["path"]))) for r in tc["request_allowlist"]} if job["safety_class"] == "S0" else None
@@ -521,7 +582,7 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
     problem = executor.problem(dict(job), tc, own, step) if skip is None else None
     if problem is not None:
         raise ValueError(f"job {jid} cannot be run: {problem}")
-    return _Ready(tc, own, step, writes, skip, needs_scope, reset_restores)
+    return _Ready(tc, own, step, writes, skip, database, reset_restores, writes and bool((seeds or {}).get("reseed_per_trial")))
 
 
 # ------------------------------------------------------------------ the result
@@ -696,9 +757,14 @@ class _Job:
     def hold_again(self, scopes: SignedRestoreScopes, state: TargetState | None) -> None:
         """The lease of a job that stopped half way: taken up when its target is still to be put back, or only its release
         was missing. Not when a person released it (given_up), nor when the restore failed: then it stays held."""
-        if state is None and _owed(self.done) and self.given_up(scopes) is None:
-            raise TargetNotRestored(f"job {self.job['job_id']} is not finished, and nothing here can put its target back: use the "
-                                    "installation it was started with")
+        if _owed(self.done) and self.given_up(scopes) is None:
+            why = "" if state is None else None
+            if state is not None and "database" in self.done:
+                state.use(self.done["database"])
+                why = state.refusal(self.job)
+            if why is not None:
+                raise TargetNotRestored(f"job {self.job['job_id']} is not finished, and nothing here can put its target back"
+                                        f"{f' ({why})' if why else ''}: use the installation it was started with")
         mine = self.done.get("scope")
         if mine is None or self.given_up(scopes) or not (_owed(self.done) or _as_it_was(self.done)):
             return
@@ -771,7 +837,7 @@ class _Job:
             if (self.done.get("scope") or {}).get("reset_restores"):
                 self._refuse_shared(state)
             try:
-                state.reset_seeds()
+                state.reset_seeds(self.done.get("seeded"))
                 detail = ""
             except Exception as error:  # noqa: BLE001 -- a reset that failed, whatever it raised
                 detail = _text(f"{type(error).__name__}: {error}") or "it failed"
@@ -892,6 +958,15 @@ class _Job:
             self.persist()
 
 
+def _refuse_foreign(state: TargetState, jid: str) -> None:
+    try:
+        why = state.not_ours()
+    except Exception as error:
+        raise ValueError(f"job {jid} is not run: whose the database is cannot be told ({type(error).__name__}: {error})") from error
+    if why is not None:
+        raise ValueError(f"job {jid} is not run: {why}. Check its ownership again (E-RUN-OWNERSHIP)")
+
+
 def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, executor: Executor, state: TargetState | None,
                 job_id: str, testcase: str, out: Path, clock: Callable[[], str], z3_key: Ed25519PrivateKey,
                 countersigner: AnchorCountersigner, ledger: SignedJobLedger, scopes: SignedRestoreScopes,
@@ -919,14 +994,16 @@ def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, exec
                              "the --out it was started with")
         at = clock()
         try:
-            ready = _ready(root, writer, record, job, testcase, at, countersigner, allow_test_keys, executor, state is not None)
+            ready = _ready(root, writer, record, job, testcase, at, countersigner, allow_test_keys, executor, state)
         except Exception:
             with suppress(Exception):               # the refusal is what is told; what could not be shown stays held
                 it.free_untouched(scopes, lambda: _read_log(root, writer, record, allow_test_keys))
             raise
-        if ready.needs_scope:
+        if ready.database is not None:
             assert state is not None
-            it.hold(scopes, resource_of(state))
+            resource = resource_of(state)
+            _refuse_foreign(state, job_id)
+            it.hold(scopes, resource)
         else:
             it.free_untouched(scopes, lambda: _read_log(root, writer, record, allow_test_keys))
     else:
@@ -966,6 +1043,7 @@ def execute_job(root: Path, writer: AuditWriter, record: dict[str, Any], *, exec
                 scope = {} if it.scope is None else {"scope": {
                     "resource": it.scope.resource, "token": it.scope.fencing_token, "reset_restores": ready.reset_restores}}
                 it.save(testcase_sha256=content_hash(ready.testcase), writes=ready.writes, **scope,
+                        **({} if ready.database is None else {"database": ready.database}),
                         **({"skipped": [*ready.skip, at]} if ready.skip is not None else {}))
                 if ready.skip is None:
                     try:
@@ -1014,9 +1092,18 @@ def left_by(writer: AuditWriter, record: dict[str, Any], job_id: str, out: Path,
     return it.left()
 
 
+def _over(it: _Job, ready: _Ready, log: VerifiedLog, now: str) -> str | None:
+    """Why the job may not start any more, or None: the run may have been aborted since the checks."""
+    aborted = _aborted(it.writer, _believed(log))
+    if aborted is not None:
+        return f"the run was stopped before the job started ({aborted})"
+    return f"the testing window ended at {ready.step.deadline}, before the job started" if _seconds(now, ready.step.deadline) <= 0 else None
+
+
 def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState | None, read_log: Callable[[], VerifiedLog],
          permit: SendPermit) -> None:
-    """The job itself: its build, its snapshot, the start in the log, the executor's answer."""
+    """The job itself: its build, its snapshot or its seeds, the start in the log, the executor's answer."""
+    under = ready.step
     try:
         build = _build_id(executor, ready.targets, it.record["repo_commit"], ready.step, permit)
     except BuildMismatch as mismatch:
@@ -1035,19 +1122,38 @@ def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState | None,
             return
         it.save(snapshot={"ref": ref, "checksum": checksum, "at": it.clock()})
         it.log_snapshot()
+    elif ready.writes:
+        database = state
+        assert database is not None                 # _ready refused the job without one
+        over = _over(it, ready, read_log(), it.clock())
+        if over is not None:                        # making the seeds writes to the database
+            it.save(failed=over)
+            return
+        it.still_ours()
+        try:
+            seeded = _text(snapshot_text(database.setup_seeds(), "fingerprint of the seeds"))
+        except Exception as error:  # noqa: BLE001 -- seeds that are not there, whatever was raised: the job does not run
+            it.save(skipped=["seed_setup_failed", _text(f"{type(error).__name__}: {error}"), it.clock()])
+            return
+        it.save(seeded=seeded)
+
+        def reseed() -> None:
+            permit.check()
+            it.still_ours()
+            database.reset_seeds(seeded)
+
+        if ready.reseeds:
+            under = replace(under, reseed=reseed)
     log = read_log()
-    aborted = _aborted(it.writer, _believed(log))   # it may have been aborted since the checks
-    if aborted is not None:
-        it.save(failed=f"the run was stopped before the job started ({aborted})")
-        return
     now = it.clock()
-    if _seconds(now, ready.step.deadline) <= 0:
-        it.save(failed=f"the testing window ended at {ready.step.deadline}, before the job started")
+    over = _over(it, ready, log, now)
+    if over is not None:
+        it.save(failed=over)
         return
     it.save(started_at=now)
     started = it.log_start(log.tail)                # Z3 answers before the executor is called
     try:
-        seen = executor.run(dict(it.job), ready.testcase, ready.targets, ready.step, permit)
+        seen = executor.run(dict(it.job), ready.testcase, ready.targets, under, permit)
         permit.check()                              # the proxy refused the rest, and a refusal may look like the answer wanted
         result = testresult_of(seen, ready.testcase, run_id=it.record["run_id"], job_id=it.job["job_id"], executed_at=started,
                                build_id=build)

@@ -1,0 +1,342 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The seeds of a local PostgreSQL (docs/08 sections 5.3 and 11.6; #314): what puts them back after a job that writes, and
+the comment of the database that proves whose it is (#312).
+
+SQL is run by `psql`, which comes with PostgreSQL. It gets it with `-c`, as one string that begins with SQL: the server reads
+all of it, in one transaction unless it says otherwise, and psql none of it, so a script has no `\\!` that runs a shell. No
+credential is on a command line, and of an error only the SQLSTATE is told, as its text may quote a row.
+
+The script of the seed manifest and its verify query are files named after their hash (`<64 hex>.sql`) in the folder that
+VIBECHECK_Z3_SQL_DIR names. The infrastructure owner signed the hashes with the ROE; a file is compared with its hash each
+time it is used.
+
+A seed is there when a row of its table has its id as the primary key. What the seeds are is told by a hash of every row that has the id of a seed in one of its columns, in the
+tables of the seeds and of db_access.oracle_tables, and of what the verify query answers. A change of another row is not
+seen. A script has to leave the same rows each time: one that writes the time of day into them is refused.
+
+Not here: snapshots, and who else is connected, which a restore of the whole database needs (#317)."""
+
+from __future__ import annotations
+
+import functools
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+from collections.abc import Iterable, Mapping
+from contextlib import suppress
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlsplit
+
+from .. import safety
+from ..keys.secret_store import SecretStore, ownership_token, read_private
+
+SQL_DIR_ENV = "VIBECHECK_Z3_SQL_DIR"
+MAX_SQL = 100_000
+MAX_ARGUMENT, MAX_WINDOWS_COMMAND = 131_071, 32_766          # bytes of one argument (Linux), characters of all of them
+MIN_PSQL = 15                        # the one before it shows the last result of a string only
+STATEMENT_SECONDS, PSQL_SECONDS, CONNECT_SECONDS, END_SECONDS = 30, 60.0, 5, 10.0
+_SHA256 = re.compile(r"sha256:([0-9a-f]{64})")
+_SQLSTATE = re.compile(r"^(?:ERROR|FATAL|PANIC): +([0-9A-Z]{5})$", re.MULTILINE)
+_LOCAL = {"localhost": "127.0.0.1", "127.0.0.1": "127.0.0.1", "::1": "::1"}       # not looked up: a name could lead elsewhere
+
+
+class LoginFailed(ValueError):
+    """Something answers at the endpoint, and does not let us in: the credential, or not a PostgreSQL we can use."""
+
+
+@dataclass(frozen=True)
+class Login:
+    host: str
+    port: int
+    user: str
+    password: str = field(repr=False)
+    database: str
+
+
+def local_endpoint(endpoint: str, excluded_hosts: Iterable[str]) -> tuple[str, int]:
+    """The address and the port of `db_access.endpoint`, or ValueError when it is not on this computer."""
+    host = safety.endpoint_host(endpoint)
+    if host not in _LOCAL:
+        raise ValueError(f"{endpoint}: only a local database is supported (#317)")
+    if any(safety.host_excluded(name, excluded_hosts) for name in _LOCAL):       # they are all this computer
+        raise ValueError(f"{endpoint}: the host is in ROE exclusions.hosts")
+    return _LOCAL[host], int(endpoint.rpartition(":")[2])
+
+
+def login_of(secrets: SecretStore, reference: str, endpoint: str, excluded_hosts: Iterable[str]) -> Login:
+    """The credential `reference`: postgresql://user:password@host:port/database, on the endpoint of the ROE. ValueError, which
+    names the reference only."""
+    host, port = local_endpoint(endpoint, excluded_hosts)
+    text = secrets.get(reference)
+    try:
+        url = urlsplit(text)
+        said = url.scheme, safety.endpoint_host(url.netloc.rpartition("@")[2]), url.port, url.query, url.fragment
+        user, password, database = (unquote(part or "", errors="strict") for part in (url.username, url.password, url.path[1:]))
+    except ValueError:
+        raise ValueError(f"{reference} is not postgresql://user:password@host:port/database") from None    # it may quote it
+    if said != ("postgresql", safety.endpoint_host(endpoint), port, "", "") or not (user and password and database) \
+            or "\0" in user + password + database:
+        raise ValueError(f"{reference} is not postgresql://user:password@{endpoint}/database, the endpoint of the ROE")
+    return Login(host, port, user, password, database)
+
+
+def _environment() -> dict[str, str]:
+    return {name: os.environ[name] for name in ("PATH", "SYSTEMROOT") if name in os.environ}
+
+
+@functools.lru_cache
+def _version(path: str) -> int:
+    try:
+        said = subprocess.run([path, "--version"], env=_environment(), stdin=subprocess.DEVNULL, capture_output=True, timeout=END_SECONDS,
+                              check=False).stdout
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ValueError(f"psql cannot be run ({type(error).__name__})") from None
+    major = re.search(rb"\) (\d+)", said)
+    if major is None:
+        raise ValueError("psql does not say which version it is")
+    return int(major[1])
+
+
+def psql() -> str:
+    found = shutil.which("psql")
+    if found is None:
+        raise ValueError("psql (the client of PostgreSQL) is not on the PATH")
+    if _version(found) < MIN_PSQL:
+        raise ValueError(f"psql {_version(found)} is too old: {MIN_PSQL} or later is needed, as an older one does not show every result")
+    return found
+
+
+def _command(sql: str) -> list[str]:
+    """The command that runs `sql`, or ValueError when this computer takes none that long."""
+    # A string that begins with a backslash would be a command of psql: this one never does. What it begins with has a server
+    # end what nobody listens to any more; one that cannot (on Windows, or before version 14) goes on without
+    text = ("DO $vch$ BEGIN PERFORM set_config('client_connection_check_interval', '1s', false); EXCEPTION WHEN OTHERS THEN NULL; "
+            f"END $vch$;\n{sql}")
+    command = [psql(), "-X", "-w", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=sqlstate", "-c", text]
+    if _too_long(command, windows=sys.platform == "win32"):
+        raise ValueError(f"the SQL has {len(text)} characters, more than a command of this computer may have")
+    return command
+
+
+def _too_long(command: list[str], *, windows: bool) -> bool:
+    return len(subprocess.list2cmdline(command)) > MAX_WINDOWS_COMMAND if windows else \
+        max(len(part.encode()) for part in command) > MAX_ARGUMENT
+
+
+def run_sql(login: Login, sql: str, *, read_only: bool) -> str:
+    """What `sql` answers, a line for each row. OSError when nothing answers there, or a statement fails (its SQLSTATE);
+    LoginFailed; TimeoutError, and what still runs is ended then; ValueError when it cannot be asked (_command)."""
+    name = f"vibecheck-z3-{secrets.token_hex(8)}"
+    try:
+        return _run(login, sql, name, read_only=read_only, seconds=PSQL_SECONDS)
+    except TimeoutError:
+        with suppress(OSError, ValueError):
+            _run(login, f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = {_text(name)}", "vibecheck-z3",
+                 read_only=True, seconds=END_SECONDS)
+        raise
+
+
+def _run(login: Login, sql: str, name: str, *, read_only: bool, seconds: float) -> str:
+    options = {"standard_conforming_strings": "on", "statement_timeout": f"{STATEMENT_SECONDS}s", "lock_timeout": f"{STATEMENT_SECONDS}s",
+               "TimeZone": "UTC",
+               # rows a policy hides are an error, not rows that are not there
+               **({"default_transaction_read_only": "on", "row_security": "off"} if read_only else {})}
+    env = _environment() | {
+        "PGHOST": login.host, "PGPORT": str(login.port), "PGUSER": login.user, "PGPASSWORD": login.password, "PGDATABASE": login.database,
+        "PGOPTIONS": " ".join(f"-c {option}={value}" for option, value in options.items()), "PGCONNECT_TIMEOUT": str(CONNECT_SECONDS),
+        "PGCLIENTENCODING": "UTF8", "PGAPPNAME": name, "LC_ALL": "C"}
+    command = _command(sql)
+    try:
+        done = subprocess.run(command, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=seconds, check=False)
+    except subprocess.TimeoutExpired:
+        raise TimeoutError(f"the database did not answer within {seconds:g} seconds") from None      # it would quote the SQL
+    if done.returncode == 2:
+        try:
+            socket.create_connection((login.host, login.port), timeout=CONNECT_SECONDS).close()
+        except OSError as error:
+            raise OSError(f"nothing answers at the endpoint of the database ({type(error).__name__})") from None
+        raise LoginFailed("the database does not accept the credential (or is not PostgreSQL, or has no such database)")
+    if done.returncode != 0:
+        state = _SQLSTATE.search(done.stderr.decode("utf-8", "replace"))
+        raise OSError(f"the SQL failed ({'SQLSTATE ' + state[1] if state else f'psql exit {done.returncode}'})")
+    return done.stdout.decode("utf-8")
+
+
+def database_comment(login: Login) -> str:
+    return run_sql(login, "SELECT coalesce(shobj_description(oid, 'pg_database'), '') FROM pg_database WHERE datname = current_database()",
+                   read_only=True)
+
+
+def comment_is(login: Login, token: str) -> bool:
+    """The comment of the database is this ownership token."""
+    return hmac.compare_digest(database_comment(login).strip().encode(), token.encode())
+
+
+def _text(value: str) -> str:
+    if "\0" in value:
+        raise ValueError("a text of the seed manifest has a NUL")
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _table(name: str) -> str:
+    """`table` or `schema.table`, quoted."""
+    parts = name.split(".")
+    if len(parts) > 2 or not all(parts) or "\0" in name:
+        raise ValueError(f"{name!r} is not the name of a table")
+    return ".".join('"' + part.replace('"', '""') + '"' for part in parts)
+
+
+def _list(values: Iterable[str]) -> str:
+    """A JSON array, as a text of SQL."""
+    found = list(values)
+    if any("\0" in value for value in found):
+        raise ValueError("a text of the seed manifest has a NUL")
+    return _text(json.dumps(found, ensure_ascii=False))
+
+
+def _there(table: str, ids: Iterable[str]) -> str:
+    """A line for each id: t or f, whether a row has it as its primary key; k: the table has none of one column."""
+    key = ("SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0] "
+           f"WHERE i.indrelid = {_text(_table(table))}::regclass AND i.indisprimary AND i.indnkeyatts = 1")
+    return (f"SELECT CASE WHEN k.name IS NULL THEN 'k' WHEN EXISTS (SELECT 1 FROM {_table(table)} t WHERE to_jsonb(t) ->> k.name = s.id) "
+            f"THEN 't' ELSE 'f' END FROM jsonb_array_elements_text({_list(ids)}) WITH ORDINALITY s(id, n) "
+            f"CROSS JOIN (SELECT ({key})::text) k(name) ORDER BY s.n;")
+
+
+def _rows(table: str) -> str:
+    """How many rows of the table have one of vch.ids in a column, and their hash."""
+    return (f"SELECT {_text(table)}, count(*), encode(sha256(convert_to(coalesce(string_agg(r, chr(10) ORDER BY r COLLATE \"C\"), ''), "
+            f"'UTF8')), 'hex') FROM (SELECT to_jsonb(t)::text AS r FROM {_table(table)} t WHERE EXISTS (SELECT 1 FROM "
+            "jsonb_each_text(to_jsonb(t)) f WHERE f.value IN (SELECT jsonb_array_elements_text(current_setting('vch.ids')::jsonb)))) s;")
+
+
+class LocalPostgresState:
+    """TargetState of a local PostgreSQL whose seeds a script puts back. `use` says which; it is asked before the others."""
+
+    def __init__(self, secrets: SecretStore, sql_dir: Path) -> None:
+        self._secrets, self._sql_dir = secrets, sql_dir
+        self._it: Mapping[str, Any] = {}
+
+    def use(self, database: Mapping[str, Any]) -> None:
+        self._it = database
+
+    def refusal(self, job: Mapping[str, Any]) -> str | None:
+        if job["safety_class"] == "S2":
+            return "an S2 job needs snapshots of the database, which wait for issue #317"
+        if self._it["reset"].get("method") != "seed_script":
+            return "the seeds are reset by a restore of the database, which waits for issue #317"
+        try:
+            psql()
+            self._login("snapshot_credential_ref")
+            self._login("oracle_readonly_credential_ref")
+            _command(self._sql(self._it["reset"]["script_sha256"]))
+            _command(self._rows_sql())
+        except ValueError as error:
+            return str(error)
+        return None
+
+    def _login(self, reference: str) -> Login:
+        access = self._it["db_access"]
+        return login_of(self._secrets, access[reference], access["endpoint"], self._it["excluded_hosts"])
+
+    def _sql(self, digest: str | None) -> str:
+        """The file with this hash, or ValueError."""
+        named = _SHA256.fullmatch(digest or "")
+        if named is None:
+            raise ValueError("the seed manifest has no script_sha256 of its reset script")
+        path = self._sql_dir / f"{named[1]}.sql"
+        data = read_private(path, "the SQL file", MAX_SQL)
+        if hashlib.sha256(data).hexdigest() != named[1]:
+            raise ValueError(f"{path}: the content does not have that hash: it is not the one the seed manifest names")
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ValueError(f"{path}: the SQL file is not UTF-8") from None
+        if "\0" in text:
+            raise ValueError(f"{path}: the SQL file has a NUL")
+        return text
+
+    def _by_table(self) -> dict[str, list[str]]:
+        """The keys of the seeds, by their table."""
+        found: dict[str, list[str]] = {}
+        for key, seed in self._it["seeds"].items():
+            found.setdefault(seed["table"], []).append(key)
+        return found
+
+    def _tables(self) -> list[str]:
+        return sorted({*self._it["db_access"]["oracle_tables"], *self._by_table()})
+
+    def _rows_sql(self) -> str:
+        """A line for each seed (_there), one for each table (_rows), and the answer of the verify query."""
+        seeds, query = self._it["seeds"], self._it["verify_query"]
+        if query is None:
+            raise ValueError("reset.verify_query_id of the seed manifest names none of its oracle_queries")
+        there = [_there(table, [seeds[key]["id"] for key in keys]) for table, keys in self._by_table().items()]
+        given = f"({', '.join(map(_text, query['params']))})" if query["params"] else ""
+        verify = self._sql(query["sql_sha256"]).strip().rstrip(";")
+        return "\n".join([*there, f"SET vch.ids = {_list(sorted({seed['id'] for seed in seeds.values()}))};", *map(_rows, self._tables()),
+                          f"PREPARE vch_verify AS {verify}\n;", f"EXECUTE vch_verify{given};"])
+
+    def resource(self) -> str:
+        """The cluster and the database, by the numbers they have whatever their address. ValueError when the two credentials
+        of the ROE do not lead to the same one: what is checked would not be what was reset."""
+        name = "SELECT 'postgresql:' || system_identifier || '/' || (SELECT oid FROM pg_database WHERE datname = current_database()) " \
+               "FROM pg_control_system()"
+        seen = {run_sql(self._login(ref), name, read_only=True).strip() for ref in ("snapshot_credential_ref", "oracle_readonly_credential_ref")}
+        if len(seen) != 1:
+            raise ValueError("the credentials of db_access lead to different databases")
+        return seen.pop()
+
+    def not_ours(self) -> str | None:
+        proof = self._it["ownership_proof"] or {}
+        if proof.get("method") != "db_comment":
+            return "only its comment (db_comment) shows whose a database is here"
+        if comment_is(self._login("oracle_readonly_credential_ref"), ownership_token(self._secrets, proof["token_ref"])):
+            return None
+        return "the comment of the database the credentials lead to is not the token of this engagement"
+
+    def _put_back(self) -> str:
+        """Run the script; the hash of what the seeds are then."""
+        run_sql(self._login("snapshot_credential_ref"), self._sql(self._it["reset"]["script_sha256"]), read_only=False)
+        answer = run_sql(self._login("oracle_readonly_credential_ref"), self._rows_sql(), read_only=True)
+        seeds, said = [key for keys in self._by_table().values() for key in keys], answer.splitlines()
+        if len(said) < len(seeds) + len(self._tables()):
+            raise ValueError("psql did not show every result: what the seeds are is not known")
+        no_key = sorted({self._it["seeds"][key]["table"] for key, there in zip(seeds, said, strict=False) if there == "k"})
+        if no_key:
+            raise ValueError(f"the tables {no_key} have no primary key of one column: whether their seeds are there cannot be told")
+        missing = [key for key, there in zip(seeds, said, strict=False) if there != "t"]
+        if missing:
+            raise ValueError(f"the reset script does not make the seeds {missing}")
+        return "sha256:" + hashlib.sha256(answer.encode()).hexdigest()
+
+    def setup_seeds(self) -> str:
+        first, second = self._put_back(), self._put_back()
+        if first != second:
+            raise ValueError("the reset script leaves other rows the second time: whether it put the seeds back could not be told")
+        return second
+
+    def reset_seeds(self, fingerprint: str | None) -> None:
+        if self._put_back() != fingerprint:
+            raise ValueError("the rows of the seeds are not those from before the job")
+
+    def snapshot(self) -> str:
+        raise NotImplementedError("snapshots wait for issue #317")
+
+    def restore(self, snapshot_ref: str) -> None:
+        raise NotImplementedError("restores wait for issue #317")
+
+    def checksum(self) -> str:
+        raise NotImplementedError("snapshots wait for issue #317")
+
+    def other_writers(self) -> list[str]:
+        raise NotImplementedError("who else is connected is asked from issue #317 on")

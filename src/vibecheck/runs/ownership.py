@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 """The ownership check of a target (docs/02 B0, docs/08 section 8.3; #312). Here: `well_known_path`, for a local target over
-http. A target with another method cannot be checked until that is there.
+http, and `db_comment`, for a local PostgreSQL. A target with another method cannot be checked until that is there.
 
-The target serves the token of the engagement at /.well-known/vibecheck-<engagement id>.txt. It is asked through a Scope
-Proxy of its own that lets this one request out: the pinned address, the ROE's exclusions, the redirects and the stop file
-are its business (section 11.7). A check is no job, so the lease that proxy asks for is in a ledger of its own, which goes
-with it. What a target answers is never told: a detail names the target, the path and the status only."""
+A database has the token of the engagement as its comment (COMMENT ON DATABASE), which is read with the read-only credential
+of the oracle (snapshot.local_postgres). An http target serves it at /.well-known/vibecheck-<engagement id>.txt. It is asked
+through a Scope Proxy of its own that lets this one request out: the pinned address, the ROE's exclusions, the redirects and
+the stop file are its business (section 11.7). A check is no job, so the lease that proxy asks for is in a ledger of its own,
+which goes with it. What a target answers is never told: a detail names the target, the path and the status only."""
 
 from __future__ import annotations
 
 import hmac
 import json
-import re
 import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
@@ -22,16 +22,16 @@ from .. import safety
 from ..errors import SandboxInfraError, ScopeViolation
 from ..executor.dispatch import SendPermit
 from ..executor.ledger import SqliteJobLedger
-from ..keys.secret_store import SecretStore
+from ..keys.secret_store import SecretStore, ownership_token
 from ..scope_proxy import client
 from ..scope_proxy.job_proxy import Endpoint, JobProxies, JobTraffic, ProxyNotStarted, local_address
+from ..snapshot import local_postgres
 from .target_checks import CannotCheck, OwnershipObservation, OwnershipStep
 
 ANSWER_SECONDS = 10.0
 MAX_TOKEN_FILE = 4096
 _JOB = "ownership"
 _OPEN_SECONDS = 120                     # for how long the proxy of a check lets anything out: it has to start first
-_TOKEN = re.compile(r"[A-Za-z0-9_-]{32,512}")
 
 
 def well_known_path(roe: Mapping[str, Any]) -> str:
@@ -46,10 +46,14 @@ class TargetVerifier:
 
     def problem(self, target: dict[str, Any], step: OwnershipStep) -> str | None:
         method = target["ownership_proof"]["method"]
-        if method != "well_known_path":
+        if method not in ("well_known_path", "db_comment"):
             return f"{method} cannot be checked yet (#312)"
         try:
             self._token(target)
+            if method == "db_comment":
+                self._login(target, step)
+                local_postgres.psql()
+                return _stopped(step)
             local_address(target["id"], step.roe)
         except (ValueError, ScopeViolation) as error:
             return str(error)
@@ -59,15 +63,37 @@ class TargetVerifier:
         return _stopped(step)
 
     def _token(self, target: dict[str, Any]) -> str:
-        token = self._secrets.get(target["ownership_proof"]["token_ref"])
-        if not _TOKEN.fullmatch(token):
-            raise ValueError("the ownership token must be 32 to 512 letters, digits, '-' and '_'")
-        return token
+        return ownership_token(self._secrets, target["ownership_proof"]["token_ref"])
+
+    def _login(self, target: dict[str, Any], step: OwnershipStep) -> local_postgres.Login:
+        access = step.roe.get("db_access") or {}
+        if access.get("target_id") != target["id"]:
+            raise ValueError("its comment is read with the credential of db_access, which is for another target")
+        return local_postgres.login_of(self._secrets, access["oracle_readonly_credential_ref"], access["endpoint"],
+                                       (step.roe.get("exclusions") or {}).get("hosts") or ())
+
+    def _comment(self, target: dict[str, Any], step: OwnershipStep) -> OwnershipObservation:
+        try:
+            ours: bool | OSError = local_postgres.comment_is(self._login(target, step), self._token(target))
+        except ValueError as error:                             # LoginFailed too: it is not the database's fault
+            raise CannotCheck(str(error)) from error
+        except OSError as error:
+            ours = error
+        stopped = _stopped(step)
+        if stopped is not None:
+            raise CannotCheck(stopped)
+        if isinstance(ours, OSError):
+            raise ours
+        if not ours:
+            return OwnershipObservation(False, detail="the comment of the database is not the token of this engagement")
+        return OwnershipObservation(True, detail="the comment of the database is the token")
 
     def verify(self, target: dict[str, Any], step: OwnershipStep) -> OwnershipObservation:
         problem = self.problem(target, step)
         if problem is not None:
             raise CannotCheck(problem)
+        if target["ownership_proof"]["method"] == "db_comment":
+            return self._comment(target, step)
         token, path = self._token(target), well_known_path(step.roe)
         status, body, refused = self._read(target, path, step)
         if refused:

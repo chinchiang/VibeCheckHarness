@@ -5,6 +5,7 @@ their values. No message of this module carries a value."""
 from __future__ import annotations
 
 import os
+import re
 import stat
 import sys
 from collections.abc import Mapping
@@ -14,25 +15,33 @@ from . import jsonstrict
 
 STORE_ENV = "VIBECHECK_Z3_SECRET_STORE"
 MAX_BYTES = 1024 * 1024
+_TOKEN = re.compile(r"[A-Za-z0-9_-]{32,512}")
+
+
+def read_private(path: Path, what: str, max_bytes: int) -> bytes:
+    """The bytes of a plain file that only we can read, or ValueError. `what` names it in a message. Windows has no such
+    permission bits: there its folder has to keep others out."""
+    try:
+        with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                               | getattr(os, "O_BINARY", 0)), "rb") as f:
+            seen = os.fstat(f.fileno())
+            if not stat.S_ISREG(seen.st_mode):
+                raise ValueError(f"{path}: {what} is not a file")
+            if sys.platform != "win32" and (seen.st_uid != os.geteuid() or stat.S_IMODE(seen.st_mode) & 0o077):
+                raise ValueError(f"{path}: {what} must belong to the user that runs this, and only that user may read "
+                                 "it (chmod 600)")
+            data = f.read(max_bytes + 1)
+    except OSError as error:
+        raise ValueError(f"{path}: cannot read {what}: {error.strerror}") from error
+    if len(data) > max_bytes:
+        raise ValueError(f"{path}: {what} is larger than {max_bytes} bytes")
+    return data
 
 
 class SecretStore:
     def __init__(self, path: Path) -> None:
-        """ValueError unless the file is a plain one that only we can read, and holds references and their values. Windows
-        has no such permission bits: there its folder has to keep others out."""
-        try:
-            with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)), "rb") as f:
-                seen = os.fstat(f.fileno())
-                if not stat.S_ISREG(seen.st_mode):
-                    raise ValueError(f"{path}: the secret store is not a file")
-                if sys.platform != "win32" and (seen.st_uid != os.geteuid() or stat.S_IMODE(seen.st_mode) & 0o077):
-                    raise ValueError(f"{path}: the secret store must belong to the user that runs this, and only that user may read "
-                                     "it (chmod 600)")
-                data = f.read(MAX_BYTES + 1)
-        except OSError as error:
-            raise ValueError(f"{path}: cannot read the secret store: {error.strerror}") from error
-        if len(data) > MAX_BYTES:
-            raise ValueError(f"{path}: the secret store is larger than {MAX_BYTES} bytes")
+        """ValueError unless the file is private to us (read_private), and holds references and their values."""
+        data = read_private(path, "the secret store", MAX_BYTES)
         try:
             values = jsonstrict.loads(data.decode("utf-8"))
         except ValueError:
@@ -45,3 +54,11 @@ class SecretStore:
         if reference not in self._values:
             raise ValueError(f"the secret store does not have {reference}")
         return self._values[reference]
+
+
+def ownership_token(secrets: SecretStore, reference: str) -> str:
+    """The token that shows whose a target is, or ValueError when it is easy to guess or none a file or comment can hold."""
+    token = secrets.get(reference)
+    if not _TOKEN.fullmatch(token):
+        raise ValueError("the ownership token must be 32 to 512 letters, digits, '-' and '_'")
+    return token

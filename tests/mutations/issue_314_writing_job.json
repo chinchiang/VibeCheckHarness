@@ -1,0 +1,145 @@
+{
+ "tests": "tests/test_issue_314_writing_job.py",
+ "mutations": [
+  {
+   "name": "#314: the database is not checked",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if (s2 or writes) and db not in needed:",
+   "new": "    if s2 and db not in needed:",
+   "k": "was_not_checked or failed_its_check"
+  },
+  {
+   "name": "#314: a job without a database",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if writes and not db:",
+   "new": "    if False:",
+   "k": "without_a_database"
+  },
+  {
+   "name": "#314: the refusal is not asked",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        if refusal is not None:\n            raise ValueError(f\"job {jid} is not run, as",
+   "new": "        if False:\n            raise ValueError(f\"job {jid} is not run, as",
+   "k": "cannot_be_put_back"
+  },
+  {
+   "name": "#314: the seeds are not made",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    elif ready.writes:",
+   "new": "    elif False:",
+   "k": "seeds_that_cannot or told_which"
+  },
+  {
+   "name": "#314: seeds that were not made skip nothing",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            it.save(skipped=[\"seed_setup_failed\", _text(f\"{type(error).__name__}: {error}\"), it.clock()])\n            return\n",
+   "new": "            seeded = \"x\"\n",
+   "k": "seeds_that_cannot"
+  },
+  {
+   "name": "#314: a stop before the seeds is not seen",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        if over is not None:                        # making",
+   "new": "        if False:                        # making",
+   "k": "before_the_seeds"
+  },
+  {
+   "name": "#314: a stop after the seeds is not seen",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    over = _over(it, ready, log, now)\n    if over is not None:",
+   "new": "    over = _over(it, ready, log, now)\n    if False:",
+   "k": "while_the_seeds"
+  },
+  {
+   "name": "#314: the seeds are made without the lease",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        it.still_ours()\n        try:\n            seeded",
+   "new": "        try:\n            seeded",
+   "k": "lost_the_job"
+  },
+  {
+   "name": "#314: the seeds are put back whatever the manifest says",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        if ready.reseeds:",
+   "new": "        if True:",
+   "k": "does_not_want"
+  },
+  {
+   "name": "#314: the seeds are not put back before a trial",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            under = replace(under, reseed=reseed)",
+   "new": "            pass",
+   "k": "before_a_trial"
+  },
+  {
+   "name": "#314: a trial resets after a stop",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            permit.check()\n            it.still_ours()\n            database",
+   "new": "            it.still_ours()\n            database",
+   "k": "without_its_seeds"
+  },
+  {
+   "name": "#314: a reset is not compared with the seeds",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "self.done.get(\"seeded\")",
+   "new": "None",
+   "k": "as_it_was_begun or told_which"
+  },
+  {
+   "name": "#314: a finished job uses the files of today",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "                state.use(self.done[\"database\"])\n",
+   "new": "                pass\n",
+   "k": "as_it_was_begun"
+  },
+  {
+   "name": "#314: another installation says the reset failed",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "                why = state.refusal(self.job)",
+   "new": "                why = None",
+   "k": "cannot_put_it_back"
+  },
+  {
+   "name": "#314: a verify query about no seed",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        if kind == \"seed\" and name not in rows:",
+   "new": "        if False:",
+   "k": "that_is_not_there"
+  },
+  {
+   "name": "#314: the executor does not ask for the seeds",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "                if self.step.reseed is not None:",
+   "new": "                if False:",
+   "k": "each_trial"
+  },
+  {
+   "name": "#314: the database may be another one by now",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            _refuse_foreign(state, job_id)\n",
+   "new": "",
+   "k": "shown_to_be_ours or since_the_ownership"
+  },
+  {
+   "name": "#314: a database that is not ours is no reason",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if why is not None:\n        raise ValueError(f\"job {jid} is not run: {why}. Check",
+   "new": "    if False:\n        raise ValueError(f\"job {jid} is not run: {why}. Check",
+   "k": "shown_to_be_ours"
+  },
+  {
+   "name": "#314: the proof is not handed on",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "\"ownership_proof\": target.get(\"ownership_proof\")",
+   "new": "\"ownership_proof\": None",
+   "k": "from_g0b"
+  },
+  {
+   "name": "#314: the seed manifest in use is not compared with the signed one",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if access and access[\"seed_manifest_sha256\"] != manifest.sha256:",
+   "new": "    if False:",
+   "k": "roe_signs"
+  }
+ ]
+}

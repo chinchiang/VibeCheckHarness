@@ -20,6 +20,11 @@ Build id: with `INVOICES_BUILD_ID` set, every answer has it in `x-build-sha` (RO
 `testcase.cross-tenant-read.json` is an `http:request` testcase (`docs/04 §4.2`) for `vibecheck run execute-job`: FAIL on the
 vulnerable app, PASS on the fixed one. The tenant is the `X-Tenant` header, a simplification of this example and not a sign-in.
 
+`testcase.cross-tenant-write.json` is the same for `PATCH /api/invoices/{id}` (S1: it writes). It needs the invoices in a local
+PostgreSQL (`schema.sql`) that the app uses: `InvoicesTwinServer(rows=...)`, as in `tests/test_issue_314_writing_job.py`; the
+command below keeps them in memory. `seeds.sql` puts the two seeds back and `seed-count.sql` is the verify query: put both in
+the folder of `VIBECHECK_Z3_SQL_DIR` under their hash, and the hashes in the seed manifest (`docs/08 §2.3`).
+
 Ownership proof (`docs/08 §8.3`): with `INVOICES_WELL_KNOWN_DIR` set, the app serves the file `vibecheck-<engagement id>.txt` of
 that folder at `/.well-known/`. The file holds the ownership token of the engagement.
 ```bash

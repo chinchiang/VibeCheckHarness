@@ -116,8 +116,8 @@
   {
    "name": "#314: the end of the window is not looked at",
    "file": "src/vibecheck/executor/http_executor.py",
-   "old": "            if ex._now() >= deadline:",
-   "new": "            if False:",
+   "old": "        if self.ex._now() >= datetime.fromisoformat(self.step.deadline):",
+   "new": "        if False:",
    "k": "window_ends"
   },
   {
@@ -291,22 +291,22 @@
   {
    "name": "#314: a job that writes starts",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    if skip is None and not restores and (s2 or writes):",
-   "new": "    if skip is None and not restores and s2:",
+   "old": "    needs_scope = skip is None and (s2 or writes)",
+   "new": "    needs_scope = skip is None and s2",
    "k": "may_write"
   },
   {
    "name": "#314: an S2 job starts without a snapshot",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    if skip is None and not restores and (s2 or writes):",
-   "new": "    if skip is None and not restores and writes and not s2:",
+   "old": "    needs_scope = skip is None and (s2 or writes)",
+   "new": "    needs_scope = skip is None and writes and not s2",
    "k": "s2_job_needs"
   },
   {
    "name": "#314: an unfinished job without a driver is restored",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "        if state is None and _owed(self.done) and self.given_up(scopes) is None:",
-   "new": "        if False:",
+   "old": "            why = \"\" if state is None else None",
+   "new": "            why = None",
    "k": "must_still_restore"
   },
   {
@@ -518,6 +518,20 @@
    "old": "seeds, signed)",
    "new": "None, signed)",
    "k": "newly_signed or meets_the_roe"
+  },
+  {
+   "name": "#314: the seeds are put back after a stop",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "                    self._refuse_late()\n                    self.step.reseed()",
+   "new": "                    self.step.reseed()",
+   "k": "no_seeds_are"
+  },
+  {
+   "name": "#314: a stop does not keep the seeds from being put back",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if self.stops:\n            raise _Stopped\n        if self.ex",
+   "new": "        if self.ex",
+   "k": "no_seeds_are"
   }
  ]
 }
