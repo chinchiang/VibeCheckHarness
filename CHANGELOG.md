@@ -6,6 +6,15 @@
 
 
 
+## 執行期：會寫入的 S1 job 與種子重置（2026-12-25，#314 第二部分）
+
+- **問題**：會寫入的 S1 job 一律拒絕，因為沒有東西能把種子資料復原；資料庫目標的所有權也無法驗證。
+- **決定**（使用者，2026-12-25）：以 `psql` 對本地 PostgreSQL 執行 hash 相符的 SQL 腳本；會寫入的 S1 也要在同一批證明資料庫的所有權。
+- **新增**：`snapshot/local_postgres.py` 建立、重置並核對種子；`db_comment` 所有權驗證（#312 的一部分）；環境變數 `VIBECHECK_Z3_SQL_DIR`；`reseed_per_trial`（docs/08 §2.3、§5.3、§11.6）。`examples/invoices-app` 可以修改發票，並附種子腳本與跨租戶修改的測試案例。
+- **行為改變**：會寫入的 job 在開始之前建立種子，失敗時略過（`seed_setup_failed`）；ROE 沒有 `db_access` 時拒絕。
+- **介面改變**：`TargetState` 新增 `use`、`refusal`、`setup_seeds`，`reset_seeds` 多收指紋；`JobStep` 新增 `reseed`。
+- **尚未支援**：S2、快照與遠端資料庫（#317）、`dns_txt` 與 `platform_project`（#312）、登入（#313）、`{created:}`（#315）。
+
 ## 執行期：執行 S0 與不寫入的 S1 job（2026-12-24，#314 第一部分）
 
 - **問題**：`run execute-job` 沒有執行器，一律拒絕；測試案例也沒有可以直接執行的格式。

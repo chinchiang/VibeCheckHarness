@@ -18,8 +18,8 @@
   {
    "name": "Phase4 C-6: fixed invoices-app omits owner check",
    "file": "examples/invoices-app/app.py",
-   "old": "                    if mode == \"fixed\" and inv[\"owner\"] != caller:\n                        self._send_json(403, {\"error\": \"forbidden\", \"invoice_id\": inv_id})\n                        return",
-   "new": "                    if False:\n                        self._send_json(403, {\"error\": \"forbidden\", \"invoice_id\": inv_id})\n                        return",
+   "old": "                if mode == \"fixed\" and inv[\"owner\"] != caller:",
+   "new": "                if False:",
    "k": "invoices_twin_selftest_detects_vulnerable_and_passes_fixed_control"
   }
  ]

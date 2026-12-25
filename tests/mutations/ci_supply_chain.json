@@ -186,8 +186,8 @@
   {
    "name": "the PR mutation job runs without the development tools",
    "file": ".github/workflows/validate.yml",
-   "old": "      - run: python -m pip install --require-hashes -r requirements-dev.txt\n      - name: Run the mutation lists",
-   "new": "      - name: Run the mutation lists",
+   "old": "      - run: python -m pip install --require-hashes -r requirements-dev.txt\n      - name: Start the PostgreSQL server of the runner image (issue #314)",
+   "new": "      - name: Start the PostgreSQL server of the runner image (issue #314)",
    "k": "install_the_development_tools_too"
   },
   {

@@ -641,7 +641,8 @@ class AnchorCountersigner(Protocol):
     - **threat 的 `review`**（#298，2026-12-23）：G3 紀錄錨定之後，`decide_gate` 改寫每個決定到的 threat 檔的 `review`：accept 寫 `ACCEPTED`，reject／over_cap 寫 `REJECTED`，其他寫 `NEEDS_INFO`；`gate_record_id` 寫該 G3（有 `carried_from` 時寫來源紀錄），檔案格式（JSON／YAML）不變（`E-TRACE-THREAT-REVIEW`）。`review` 不在核准雜湊內，所以 G3 的 `item_sha256` 與 artifact 不受影響。被拒絕的 G3 不改動任何 threat 檔。同一 threat 被兩次 G3 決定時，檔案只記錄較晚的那次。
     - **目標的所有權驗證與還原演練**（`runs.target_checks`，#302；CLI `run ownership-check --batch-id … [--target …]`、`run restore-drill --drill-id …`，兩者都要 `--root --run --audit-log --z3-key --anchor-state --out`，演練另要 `--job-ledger`）：B4 執行 job 之前需要的兩種紀錄。
       - 碰目標的部分是兩個介面：`OwnershipVerifier`（逐目標驗證，方法一律取自 ROE）與 `DrillDriver`（快照、修改一筆種子資料、還原、checksum）。`DrillDriver` **還沒有真正的實作**（#317），`run restore-drill` 以結束碼 3 拒絕，什麼都不寫。
-      - **`OwnershipVerifier` 的實作**（`runs.ownership`，#312）：目前只有 `well_known_path`，而且只限本地的 http 目標；其他三種方法還不能檢查。讀取 `/.well-known/vibecheck-<engagement id>.txt`，去掉頭尾空白後必須與 token 完全相同；狀態碼不是 200、任何轉址、超過 4 KiB、10 秒內沒有完整回應，都是失敗。每個目標用一個自己的 per-job 代理（§11.7），白名單只有這一個請求；這不是 job，所以租約放在用完即刪的暫存帳本。token 至少 32 個字元，由 `token_ref` 到 `VIBECHECK_Z3_SECRET_STORE` 查得；結果、紀錄與錯誤訊息都不含 token 與目標回應的內容。缺少該變數或 `VIBECHECK_SCOPE_PROXY_PYTHON`，或機密檔不能用時，以結束碼 3 拒絕。
+      - **`OwnershipVerifier` 的實作**（`runs.ownership`，#312）：目前有 `well_known_path`（只限本地的 http 目標）與 `db_comment`（只限本地的 PostgreSQL，見下一項）；其他兩種方法還不能檢查。`well_known_path` 讀取 `/.well-known/vibecheck-<engagement id>.txt`，去掉頭尾空白後必須與 token 完全相同；狀態碼不是 200、任何轉址、超過 4 KiB、10 秒內沒有完整回應，都是失敗。每個目標用一個自己的 per-job 代理（§11.7），白名單只有這一個請求；這不是 job，所以租約放在用完即刪的暫存帳本。token 至少 32 個字元，由 `token_ref` 到 `VIBECHECK_Z3_SECRET_STORE` 查得；結果、紀錄與錯誤訊息都不含 token 與目標回應的內容。缺少該變數或 `VIBECHECK_SCOPE_PROXY_PYTHON`，或機密檔不能用時，以結束碼 3 拒絕。
+      - **`db_comment`**（#314）：以 ROE `db_access` 的唯讀 oracle 憑證讀取資料庫註解，去掉頭尾空白後必須與 token 完全相同。經 `snapshot.local_postgres` 執行 `psql`，直接連到本機，不經 Scope Proxy。端點沒有程式回應、註解不符是驗證失敗；憑證登入不了、沒有 `psql`、不是本地端點，或 `db_access` 指的是別的目標，都是無法檢查。
       - **無法檢查不等於驗證失敗**（#312）：失敗會讓該目標的 job 永久略過（`ownership_failed`），所以原因不在目標時（方法尚未實作、不是本地 http 目標、路徑被 ROE 排除、token 找不到或太弱、代理無法啟動或自行結束、run 已停止），驗證器丟 `CannotCheck`，整批以結束碼 3 拒絕，不留結果、事件與 `--out`。不碰目標就能知道的原因，會在詢問任何目標之前全部列出；可以用 `--target` 只選能檢查的目標。目標沒有回應、逾時或答錯仍是驗證失敗。代理的紀錄只採計自己那個請求的行，因為本機的任何程式都連得到代理的連接埠。
       - 碰目標之前先檢查，任一項不符就以結束碼 3 拒絕：run 為 `RUNNING` 或 `WAITING_GATE`；ROE 是最後一次 G0b 驗過的那一份，`run_resume` 之後要有新的 `VERIFIED` G0b；時間在 ROE 有效期間與時間窗內、不早於稽核紀錄最後一行；沒有別的錨點請求在送簽中；稽核紀錄最後的錨點是 Z3 為這個 run 最後簽的那一個（以 `signed_time` 查詢；被截短的紀錄仍驗得過，但少掉的行可能說明目標已被改動，PR #320）。演練在這些檢查之後才詢問驅動程式。還原演練另外要求 ROE 有 `db_access`，且該資料庫目標在最後一次 `VERIFIED` 的 G0b 之後，最近一次所有權驗證為 `ok`（新的 ROE 可以把同一個目標 ID 換到別的端點，所以先前的驗證不算數）。
       - `ownership_check` 事件與錨點一次寫入，再附加到 `ownership_results`；G0b 驗過 ROE 之後的第一批是 `B0`，其餘是 `B4`。單一目標驗證失敗、驗證器丟 `CannotCheck` 以外的例外或回傳不合格式的內容時，該目標記 `ok: false`，其他目標照做；CNAME 鏈指向 ROE 沒有宣告的共享平台時，不論驗證器結果都記 `ok: false`（§11.9）。
@@ -653,8 +654,8 @@ class AnchorCountersigner(Protocol):
         - `checked_at` 是檢查開始的時間。事件時間通常與它相同；期間稽核紀錄有別的行時，取最後一行的時間（`E-AUDIT-TS`）。檢查之後 run 已經 resume 的所有權結果不再記錄，要重新檢查。
       - 有目標未通過或演練失敗時，紀錄照寫，結束碼為 4。
     - **執行 B4 job**（`runs.execute_job`，#303；CLI `run execute-job --root --run --audit-log --z3-key --anchor-state --job-ledger --job-id --testcase --out`）：推進一個已登記的 job，寫入事件、testresult 與 run 紀錄。
-      - 碰目標的部分是兩個介面：`Executor`（讀 build ID、執行 job）與 `TargetState`（快照、還原、checksum、重置種子）。`Executor` 的實作見下一項；`TargetState` **還沒有真正的實作**，所以 S2 job（#317）與會寫入的 job（#314 第二部分）在碰目標之前以結束碼 3 拒絕，什麼都不寫；已經開始、還欠還原的 job 也拒絕，不會被略過。沒有設定 `VIBECHECK_SCOPE_PROXY_PYTHON` 時沒有執行器，同樣以結束碼 3 拒絕。沒有 `--at`：事件一律用各步驟的實際時間。
-      - **執行器**（`executor.http_executor`，#314）：執行 adapter 為 `http:request` 的 S0 與不寫入的 S1 job，只限本地的 http 目標；格式見 [04 §4.2](04-threat-to-testcase.md#42-adapter-與-oracle-語意)。
+      - 碰目標的部分是兩個介面：`Executor`（讀 build ID、執行 job）與 `TargetState`（快照、還原、checksum、建立與重置種子）。兩者的實作見下兩項。S2 job 需要快照（#317），在碰目標之前以結束碼 3 拒絕，什麼都不寫。這個環境無法復原目標時（缺少設定、腳本或憑證不能用），會寫入的 job 同樣拒絕；已經開始、還欠還原的 job 也拒絕，不會被略過，要用原來的環境完成。沒有設定 `VIBECHECK_SCOPE_PROXY_PYTHON` 時沒有執行器，同樣以結束碼 3 拒絕。沒有 `--at`：事件一律用各步驟的實際時間。
+      - **執行器**（`executor.http_executor`，#314）：執行 adapter 為 `http:request` 的 S0 與 S1 job，只限本地的 http 目標；格式見 [04 §4.2](04-threat-to-testcase.md#42-adapter-與-oracle-語意)。
         - 每個 job 一個 per-job 代理（§11.7），測試請求全部經過它；`request_count` 與 `request_log_sha256` 取自代理的紀錄，紀錄檔放在稽核紀錄旁的 `request-logs/`（權限 0700）。build ID、延遲基準與健康檢查走另一個代理，不計入測試案例的請求數；它們與測試請求一樣受租約與停止檔約束。
         - 先跑全部對照，任一個不是 `PASS` 就不送測試請求。每次試驗的 `fail_when` 與 `pass_when` 都成立或都不成立時沒有判定，結果不會是 `PASS`；已達 `fail_k_min` 的 `FAIL` 不受影響。
         - 代理拒絕請求的 403、目標沒有回應時代理自己的 502，都不當成目標的回應；是誰回的由請求紀錄判斷，而且只採計自己的請求。自己的請求被代理擋下，或代理自行結束 → job 沒有完成。
@@ -667,7 +668,16 @@ class AnchorCountersigner(Protocol):
         - **唯讀的證明**：S0 的等級由 G4 簽過，代表 B3 已證明白名單都是讀取；S1 只採信 ROE 所簽的 seed manifest（`read_only_endpoints`）。
         - 結果、訊息與紀錄只有請求代號、狀態碼與條件是否成立，不含回應內容。
         - 限制：`FAIL` 沒有重播（`replays: 0`），B5 還不把它當成確定證據；兩個 run 同時測同一個目標時，速率不合併計算。
-      - 順序：S2 為 `snapshot_created` → `sandbox_job_start` → 執行 → `sandbox_job_end` → `snapshot_restored`／`restore_failed`；S0／S1 沒有快照與還原。會寫入的 job 結束後重置種子；沒有證實是讀取的 GET 也算寫入，多重置一次無害。
+      - **種子的建立與重置**（`snapshot.local_postgres`，#314）：會寫入的 S1 job 使用，只限本地的 PostgreSQL 14 以上，`reset.method` 必須是 `seed_script`。需要 `psql`、`VIBECHECK_Z3_SECRET_STORE` 與 `VIBECHECK_Z3_SQL_DIR`（§5.3）。
+        - 憑證格式為 `postgresql://user:password@host:port/database`；主機與連接埠必須等於 ROE 的 `db_access.endpoint`。腳本以 `snapshot_credential_ref` 執行，核對以 `oracle_readonly_credential_ref` 執行（唯讀交易）；兩者必須連到同一個資料庫。
+        - 資料庫目標也必須在這一批通過所有權驗證；ROE 沒有 `db_access` 就拒絕。
+        - **建立**：job 開始之前執行腳本、記下指紋，再執行一次。兩次指紋不同、少了任何一個種子，或腳本出錯 → `SKIPPED`（`seed_setup_failed`），不寫 `sandbox_job_start`。
+        - **重置**：job 結束後（包括失敗與中止）執行腳本，指紋必須與建立時相同，否則 `seed_reset_failed`。`reseed_per_trial: true` 時每次試驗之前也重置並核對；此時先檢查租約與停止檔，失敗則 job 沒有完成。
+        - **指紋**：`oracle_tables` 與種子所在的表中，任一欄等於種子 ID 的每一列，加上 `verify_query_id` 的查詢結果，取 sha256。只保存 hash。應用程式在這些表新增含種子 ID 的列（例如呼叫紀錄）時，腳本也要清掉它們。
+        - 腳本以 `psql -c` 整份交給伺服器，前面固定加上一段 SQL，所以其中的 psql 指令（`\!`）不會執行；除非腳本自己提交，否則是同一個交易。憑證只經環境變數傳遞，不在命令列。錯誤只留 SQLSTATE。每個敘述最多 30 秒，整份最多 60 秒。
+        - 進度檔記下資料庫、種子與腳本的 hash（只有參照，沒有憑證），中斷後依此復原，不受之後改過的 ROE 或 manifest 影響。
+        - 限制：腳本的結果要固定（例如不能寫入目前時間）；最大 100 KB；內容在執行期間會出現在本機的行程列表，所以只能放合成資料。不含種子 ID 的列若有改變，只有 `verify_query_id` 查得到時才會發現。逾時而沒有回應的寫入若在重置之後才生效，不會被發現。不寫入的 job 不會建立種子。
+      - 順序：S2 為 `snapshot_created` → `sandbox_job_start` → 執行 → `sandbox_job_end` → `snapshot_restored`／`restore_failed`；S0／S1 沒有快照與還原。會寫入的 S1 在 `sandbox_job_start` 之前建立種子，結束後重置；沒有證實是讀取的 GET 也算寫入，多重置一次無害。
       - **拒絕**（結束碼 3，不碰目標、不寫入）：run 不是 `RUNNING`；`kill_switch` 為 true，或 run 已中止（稽核紀錄有 `kill_switch` 事件、紀錄中的狀態不是 `RUNNING`，或稽核紀錄旁有 `run abort` 寫的 `kill_switch.json`；送出 job 前再查一次，此時中止就不執行並還原目標）；測試案例是 `MANUAL` 或沒有 `artifact_sha256`；job 已不在 `PENDING`／`AWAITING_G5`；另一個 job 還沒收尾；ROE 不是最後一次 G0b 驗過的那份，或以現在的金鑰登錄重驗不過，或不在有效期與時間窗內；測試案例不是 G4 現在核准的內容；所有權沒驗過、全部失敗或已超過本批；S2 沒有 `APPROVED` 的 G5、G5 之後測試案例換過、已離開 G5 決定時的時間窗、沒有還原演練或演練超過 `restore_drill_interval_days`。
       - **狀態目錄不可信**（PR #308 資安審查）：能寫入 run 紀錄與稽核紀錄、但沒有金鑰的人，不能讓 job 執行。
         - 整份稽核紀錄先以 `audit.trust.verified_log` 驗證；驗不過 → 結束碼 8，不碰目標、不寫入。
@@ -677,12 +687,12 @@ class AnchorCountersigner(Protocol):
         - `sandbox_job_start` 連同 Z3 錨點一起寫入，Z3 簽了才呼叫執行器。紀錄在開始之前就被截短時，與上述兩個步驟相同，不碰目標就拒絕（結束碼 3）；檢查之後才被截短時，Z3 拒絕（`counter_regression`），job 不執行。送簽前重新驗證紀錄，之後才插入的行會讓送簽失敗。Z3 沒有回應時 job 也不執行，標 `INTERRUPTED`。
         - 限制：`run abort` 沒帶副簽器時，中止那一行沒有錨點；同時刪掉那一行與 `kill_switch.json`，Z3 無從得知。G4 簽核時就把會改變狀態的 GET 誤標成讀取、seed manifest 也沒有宣告它時，執行前無法發現：W0 inventory 的證明只有 `run plan-job --inventory` 看得到。`ownership-check`、`restore-drill` 與 `plan-job` 仍直接讀紀錄。
       - **本批**：S0／S1 共用一次所有權驗證，至多 `b4_batch.max_jobs` 個 job、`b4_batch.max_minutes` 分鐘；S2 自成一批，驗證之後不能有別的 job，S2 之後的 job 也要重新驗證，而且資料庫目標也要通過。
-      - **略過**（`SKIPPED`、`job_skipped` 事件、`gaps`；結束碼 4）：該 job 的目標失去所有權（`ownership_failed`）；最近一次演練失敗或快照失敗（`no_snapshot`）；版本不符或讀不到（`build_mismatch`）；種子重置曾失敗（`seed_reset_failed`）。
+      - **略過**（`SKIPPED`、`job_skipped` 事件、`gaps`；結束碼 4）：該 job 的目標失去所有權（`ownership_failed`）；最近一次演練失敗或快照失敗（`no_snapshot`）；版本不符或讀不到（`build_mismatch`）；種子重置曾失敗（`seed_reset_failed`）；種子無法建立（`seed_setup_failed`）。
       - **testresult 由執行期組成**，不採信執行器的推導值：任一對照不是 `PASS` 就是 `INVALID`；`precondition_reached`、`positive_control` 由對照算出；次數、oracle 或請求數不符合測試案例的回覆，視同沒有執行完。沒有白箱來源的威脅，`cluster_ids` 是由 run 與威脅算出的保留編號（`K-` 加 12 位數字），B5 以它建立 `black_box` 叢集；在那之前驗證器對該結果報 `E-CLUSTER-ORIGIN` 與 `E-TRACE`。
       - **先復原目標，再寫紀錄**：還原失敗重試 2 次；仍失敗時 job 為 `RESTORE_FAILED`，`restore_failed`、run 轉 `FAILED` 與 `run_end` 錨點一次寫入，指令列出 ROE 的聯絡人（結束碼 4；不會自動通知）。還原失敗又寫不進紀錄時（結束碼 9），錯誤訊息同樣說明目標沒有還原並列出聯絡人。還原不受時間窗限制，超出時照實記錄（`E-RUN-WINDOW`）。
       - **中斷後重做**：進度以 Z3 金鑰簽署，存在 `<out>.progress`（網域 `vibecheck/job_progress/v1`）；執行期間以 `SignedJobLedger` 持有並續租。以同一個指令重做時只補完剩下的步驟，已開始的 job 不會再執行；沒有結果的 job 標 `INTERRUPTED`，目標照樣還原。要重跑時登記新的 job（S2 需要新的 G5）。租約還沒到期時以結束碼 7 拒絕。每次還原嘗試、存進度與寫錨點之前都檢查租約：失去租約的程序不再還原，也不再寫入。
       - **還原範圍的排他權**（`executor.restore_scope`，#316；03 §5.8）：整庫還原會連別人的寫入一起還原，所以先取得該資料庫的排他租約，跨 job、跨 run 互斥。
-        - 要領取的有：S2 job、還原演練，以及所有會寫入 ROE `db_access` 資料庫的 S1 job（它的寫入會被別的 run 還原掉）。S0 與不寫入的 S1 不用。被別的步驟持有時以結束碼 7 拒絕，不寫入，也不碰目標。
+        - 要領取的有：S2 job、還原演練，以及所有會寫入的 S1 job（它的寫入會被別的 run 還原掉）。S0 與不寫入的 S1 不用。被別的步驟持有時以結束碼 7 拒絕，不寫入，也不碰目標。
         - 整庫快照與還原（S2、`reset.method: snapshot_restore` 的重置、演練）另外要求沒有其他寫入者：領取後、快照前、每次還原前各查一次，查不到也算有。快照前發現 → 結束碼 3，釋放租約；演練也一樣，不記成失敗的演練。快照前失去租約 → 結束碼 7。還原前發現 → 不還原，也不記成還原失敗，結束碼 9 並列出 ROE 聯絡人；停掉寫入者、租約到期後，用同一個指令完成還原。
         - 兩份租約（job 與資料庫）一起續租；失去任一份就不再還原、重置或寫入。
         - 釋放：已還原並核對 checksum，而且進度檔也記下之後。以腳本重置種子的 S1 結束後一律釋放。還原失敗、演練沒有還原或中途當機時保持鎖住，**租約到期也不放行**；只有同一個 job 的同一個指令能接手完成。演練當機要人工解除。checksum 看不到演練的修改時，無法得知資料是否已還原，也保持鎖住。
@@ -938,6 +948,7 @@ class ToolAdapter(ABC):
 | `VIBECHECK_Z3_CLIENT_CERT`、`VIBECHECK_Z3_CLIENT_KEY` | Z1 | 連 Z3 的 mTLS 憑證 |
 | `VIBECHECK_Z3_SERVER_CERT`、`VIBECHECK_Z3_SERVER_KEY`、`VIBECHECK_Z3_SERVICE_KEY` | Z3 | mTLS 憑證，以及 `z3_executor` 簽署所有權結果用的私鑰（路徑） |
 | `VIBECHECK_Z3_SECRET_STORE` | Z3 | 所有權 token、測試帳號與 DB 憑證的 secret store。目前是本機 JSON 檔的路徑（`keys.secret_store`，#312）：ROE 中的參照（`vault://…`）對應到值；嚴格 JSON，必須是一般檔案，在 POSIX 上只能由執行者本人擁有與讀取（`chmod 600`），否則拒絕。Windows 沒有這種權限位元，要靠資料夾權限保護。檔案沒有加密。這些憑證**永遠不離開 Z3** |
+| `VIBECHECK_Z3_SQL_DIR` | Z3 | seed manifest 以 hash 引用的 SQL 檔（重置腳本與 `verify_query_id` 的查詢）所在的資料夾；檔名是 sha256 的 64 個十六進位字元加 `.sql`，每次使用都重新核對，權限要求與 secret store 相同（#314） |
 | `VIBECHECK_SCOPE_PROXY_PYTHON` | Z3（只有 `scope_proxy`） | 裝有 `requirements-mitmproxy.txt` 的獨立虛擬環境的 Python；沒有設定就拒絕開 job，不退回其他代理（§11.7） |
 | `VIBECHECK_Z3_CA_KEY_REF` | Z3（只有 `scope_proxy`） | Scope Proxy 本地 CA 私鑰在 Z3 secret store 中的參照（§11.7）；私鑰不離開 Z3 |
 | `VIBECHECK_Z3_SESSION_KEK_REF` | Z3（只有 Session Provider） | 加密 storageState 的金鑰參照（§11.8） |
@@ -1771,7 +1782,7 @@ class ToolResult(BaseModel):
 |---|---|---|---|---|
 | 1 計畫 | B3 | Test Designer＋程式碼 | 測試案例以 `{seed:<key>}` 指既有物件，以 `{created:<step_id>}` 指同一 job 前面步驟建立的物件；`data_needed.seed_data` 列出需要的種子 | 不符合寫入範圍規則 → S3（`E-TC-MUTATION-SCOPE`） |
 | 2 核准 | G4 | 人 | seed manifest 的 hash 隨測試案例一起綁定 | — |
-| 3 建立 | 每個目標的第一批 B4 之前 | Executor（Z3）；由 harness 產生的 S1 job，不經 LLM | manifest 已給 ID 的種子是預先準備好的，只以 GET 確認存在；沒給 ID 的種子，以擁有它的測試角色經 `create_only_endpoints` 建立，名稱帶 `namespace` 前綴。key → 實際 ID 的對照表存在 Z3 | 任一種子建立失敗 → 依賴它的 job `SKIPPED`（`seed_setup_failed`），列入 B6 |
+| 3 建立 | 每個目標的第一批 B4 之前 | Executor（Z3）；由 harness 產生的 S1 job，不經 LLM | manifest 已給 ID 的種子由重置腳本建立並在資料庫中核對（2026-12-25 使用者決定；原為只以 GET 確認存在）；沒給 ID 的種子，以擁有它的測試角色經 `create_only_endpoints` 建立，名稱帶 `namespace` 前綴。key → 實際 ID 的對照表存在 Z3 | 任一種子建立失敗 → 依賴它的 job `SKIPPED`（`seed_setup_failed`），列入 B6 |
 | 4 解析 | 每個請求送出前 | Executor（Z3） | `{seed:key}` 換成對照表中的 ID，前提是請求的路徑樣板屬於該種子；`{created:step_id}` 換成該步驟回應中新物件的 ID | 路徑樣板不屬於該種子 → 不送出（S3，D11）；取不到新物件的 ID → 後續步驟不送出，結果 `ERROR` |
 | 5 重置 | 有狀態改變的 S1 job 之後；S2 還原之後；`reseed_per_trial: true` 時每次試驗之前 | Snapshot Service | 依 manifest 的 `reset` 方式重置 | `seed_reset_failed`（[03 §7.6](03-system-architecture.md#76-db-快照種子資料與-oracle-唯讀存取)）：之後使用同一份 manifest 的 job `SKIPPED` |
 | 6 清理 | B6 之前；`abort_handler` 還原之後 | Executor 或 Snapshot Service | `delete_namespace`：以 DELETE 刪除 namespace 內的物件，只經 `{seed:}`／`{created:}`，同樣受寫入範圍規則限制；`restore_snapshot`：還原 run 開始前的快照（`snapshot_method` 不能是 `none`）；`manual`：報告列出殘留物件的 namespace 與 key，由擁有者處理 | 缺口 `teardown_failed`，報告列出殘留物件；run 為 `COMPLETED_WITH_GAPS` |
@@ -1779,6 +1790,8 @@ class ToolResult(BaseModel):
 - **ID 對照只在 Z3**：Z1 與任何 LLM 只看到 key，看不到實際 ID [H]。
 - **種子 job 的請求不計入測試的上限**：建立、確認、重置、清理的請求屬於 harness 的種子 job，不計入測試案例的 `max_requests`。它們有自己的上限（每個種子最多 3 個請求），同樣經 Scope Proxy、受停止條件限制 [H]。
 - **冪等**：建立步驟以 (run_id, target_id, manifest 的 hash) 為鍵；重跑時先以 namespace 與 key 找既有物件，不重複建立。
+
+- **目前的實作**（#314，§2.3）：會寫入的 S1 job 自己在開始前建立種子，並核對全部種子都在資料庫中；沒給 ID 的種子、`{created:}`（#315）、清理與種子對照表還沒有實作。
 
 **介面**（executor；擴充）：
 

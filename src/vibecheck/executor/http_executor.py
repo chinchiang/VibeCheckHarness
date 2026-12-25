@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The executor of B4 for `http:request` jobs that do not write (docs/08 section 2.3, docs/03 sections 5.8 and 7.3; #314).
+"""The executor of B4 for `http:request` jobs (docs/08 section 2.3, docs/03 sections 5.8 and 7.3; #314).
 
 Every request goes through the Scope Proxy of the job, which decides what gets out. What is decided here is when a request
 is sent (the rate, the stop conditions) and what an answer means (http_program). What was sent, and which 403 is the
@@ -245,6 +245,8 @@ class _Run:
                 if not held:
                     break
             while set(controls.values()) == {"PASS"} and len(verdicts) < n:
+                if self.step.reseed is not None:            # what the controls and the trial before it changed
+                    self.step.reseed()
                 answer = self._exchange(f"trial {len(verdicts) + 1}", self.program.test)
                 fails, passes = self._holds(self.program.fail_when, answer), self._holds(self.program.pass_when, answer)
                 verdicts.append(None if fails is None or fails == passes else fails)

@@ -291,22 +291,22 @@
   {
    "name": "#314: a job that writes starts",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    if skip is None and not restores and (s2 or writes):",
-   "new": "    if skip is None and not restores and s2:",
+   "old": "    needs_scope = skip is None and (s2 or writes)",
+   "new": "    needs_scope = skip is None and s2",
    "k": "may_write"
   },
   {
    "name": "#314: an S2 job starts without a snapshot",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "    if skip is None and not restores and (s2 or writes):",
-   "new": "    if skip is None and not restores and writes and not s2:",
+   "old": "    needs_scope = skip is None and (s2 or writes)",
+   "new": "    needs_scope = skip is None and writes and not s2",
    "k": "s2_job_needs"
   },
   {
    "name": "#314: an unfinished job without a driver is restored",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "        if state is None and _owed(self.done) and self.given_up(scopes) is None:",
-   "new": "        if False:",
+   "old": "            why = \"\" if state is None else None",
+   "new": "            why = None",
    "k": "must_still_restore"
   },
   {

@@ -309,7 +309,7 @@ def test_a_restore_that_is_not_in_the_progress_does_not_free_the_database(tmp_pa
     run, target, real = s2_ready(tmp_path), Target(), ex.write_text_atomic
 
     def full(path, text):
-        if f'"{step}"' in text:
+        if step in json.loads(text):
             raise OSError("disk full")
         real(path, text)
 

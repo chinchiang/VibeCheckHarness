@@ -67,7 +67,7 @@ class Target:
     observation, `fail` maps a step to what it raises (or to how many times it fails). `db`: the database it is; `others`:
     who else writes to it."""
 
-    db, others = "db-1", ()
+    db, others, refuses, database = "db-1", (), None, None
 
     def __init__(self, *, build=COMMIT[:12], fail=None, in_run=None, **answer):
         self.row, self.saved, self.calls, self.build, self.answer = "seed", {}, [], build, answer
@@ -108,9 +108,20 @@ class Target:
         self._step("checksum")
         return f"sum-{self.row}"
 
-    def reset_seeds(self):
-        self._step("reset")
+    def use(self, database):
+        self.database = database
+
+    def refusal(self, job):
+        return self.refuses
+
+    def setup_seeds(self):
+        self._step("setup")
         self.row = "seed"
+        return f"sum-{self.row}"
+
+    def reset_seeds(self, fingerprint):
+        self._step("reset")
+        self.row, self.fingerprint = "seed", fingerprint
 
     def run(self, job, testcase, targets, step, permit):
         self.row, self.deadline, self.targets, self.permit = "changed", step.deadline, [x["id"] for x in targets], permit
@@ -240,7 +251,8 @@ def test_an_s0_job_has_no_snapshot(tmp_path, monkeypatch):
 def test_an_s1_job_that_writes_has_its_seeds_reset(s1_run):
     target = Target()
     job = done(execute(s1_run, target, S1_JOB, testcase=S1_CASE))
-    assert (job["status"], target.row, target.calls) == ("EXECUTED", "seed", ["build", "run", "reset"])
+    assert (job["status"], target.row, target.calls) == ("EXECUTED", "seed", ["build", "setup", "run", "reset"])
+    assert target.fingerprint == "sum-seed"
     source = json.loads((s1_run.root / S1_CASE).read_text(encoding="utf-8"))["source_cluster_id"]
     assert result(s1_run, S1_JOB)["cluster_ids"] == [source]
     assert [p for p in problems(s1_run) if p[0].startswith(("E-RUN-JOB", "E-RESULT", "E-JOB", "E-RUN-WINDOW", "E-DERIVED"))] == []

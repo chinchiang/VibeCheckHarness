@@ -1,0 +1,395 @@
+# SPDX-License-Identifier: Apache-2.0
+"""#314: a script puts the seeds of a local PostgreSQL back, and #312: the comment of the database shows whose it is. On a
+real PostgreSQL (tests/pgtest.py).
+
+Before: nothing could reset the seeds, so every job that writes was refused, and `db_comment` could not be checked."""
+
+import copy
+import re
+import socket
+import subprocess
+import sys
+import threading
+
+import pytest
+import yaml
+from pgtest import COUNT, REFS, ROOT, SEEDS, TOKEN, TOKEN_REF, digest, postgres  # noqa: F401 -- a fixture (db)
+
+from vibecheck.runs.execute_job import database_of
+from vibecheck.runs.ownership import TargetVerifier
+from vibecheck.runs.target_checks import CannotCheck, OwnershipStep
+from vibecheck.snapshot import local_postgres as pg
+
+MANIFEST = yaml.safe_load((ROOT / "docs/examples/seed-manifest.yaml").read_text(encoding="utf-8"))
+ROE = yaml.safe_load((ROOT / "docs/examples/roe.yaml").read_text(encoding="utf-8"))
+S1, S2 = {"safety_class": "S1"}, {"safety_class": "S2"}
+TARGET = {"id": "tgt-staging-db", "kind": "database", "ownership_proof": {"method": "db_comment", "token_ref": TOKEN_REF}}
+
+
+def manifest_of(db, script=None, count=None, params=("seed:tenant_a_invoice", "seed:tenant_b_invoice")):
+    doc = copy.deepcopy(MANIFEST)
+    doc["reset"]["script_sha256"] = db.script if script is None else db.put(script)
+    doc["oracle_queries"]["Q-seed-count"].update(sql_sha256=db.count if count is None else db.put(count), params=list(params))
+    return doc
+
+
+def roe_of(db, **changes):
+    roe = copy.deepcopy(ROE)
+    roe["db_access"].update({"endpoint": db.endpoint, **changes})
+    return roe
+
+
+def state_of(db, *, roe=None, manifest=None, **options):
+    state = pg.LocalPostgresState(db.secrets, db.sql_dir)
+    state.use(database_of(roe or roe_of(db), manifest or manifest_of(db, **options)))
+    return state
+
+
+def why_not(state, job=S1):
+    """Why the state refuses the job, or "" when it does not. What it raised is no refusal."""
+    try:
+        return state.refusal(job) or ""
+    except Exception as error:  # noqa: BLE001
+        return type(error).__name__
+
+
+def raised(call, *args, **options):
+    """What was raised, whatever it is, as (its type, its text)."""
+    try:
+        call(*args, **options)
+    except Exception as error:  # noqa: BLE001
+        return type(error), str(error)
+    return None, ""
+
+
+# ================================================================ the seeds
+
+def test_the_seeds_are_made_and_put_back(db):
+    state = state_of(db)
+    assert state.refusal(S1) is None
+    before = state.setup_seeds()
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", before) and db.rows() == ["inv-a-0001|tenant-a|120", "inv-b-0001|tenant-b|9900"]
+    db.run("UPDATE invoices SET amount_usd = 1; DELETE FROM orders")
+    state.reset_seeds(before)
+    assert db.rows() == ["inv-a-0001|tenant-a|120", "inv-b-0001|tenant-b|9900"] and state.setup_seeds() == before
+
+
+@pytest.mark.parametrize("change", [
+    "INSERT INTO agent_tool_calls (order_id) VALUES ('ord-u2-0001')",       # a table of the ROE's, not one of the seeds'
+    "INSERT INTO documents VALUES ('vc-1', 'inv-b-0001')",                  # a table of the seeds, not one of the ROE's
+    "ALTER TABLE invoices ADD COLUMN paid boolean DEFAULT true",
+])
+def test_what_the_script_does_not_put_back_is_found(db, change):
+    state = state_of(db)
+    before = state.setup_seeds()
+    db.run(change)
+    with pytest.raises(ValueError, match="not those from before the job"):
+        state.reset_seeds(before)
+
+
+def test_the_verify_query_is_part_of_what_is_compared(db):
+    state = state_of(db, count="SELECT count(*) FROM invoices -- all of them", params=())
+    before = state.setup_seeds()
+    db.run("INSERT INTO invoices VALUES ('inv-x', 'tenant-a', 5)")          # no id of a seed in it
+    with pytest.raises(ValueError, match="not those from before the job"):
+        state.reset_seeds(before)
+
+
+def test_another_row_is_not_the_runs(db):
+    state = state_of(db)
+    before = state.setup_seeds()
+    db.run("INSERT INTO invoices VALUES ('inv-x', 'tenant-a', 5)")
+    state.reset_seeds(before)
+    assert "inv-x|tenant-a|5" in db.rows()
+
+
+def test_a_reset_nobody_compared_is_no_success(db):
+    state = state_of(db)
+    state.setup_seeds()
+    with pytest.raises(ValueError):
+        state.reset_seeds(None)
+
+
+@pytest.mark.parametrize("script, why", [
+    (SEEDS + "UPDATE documents SET body = clock_timestamp()::text;", "other rows the second time"),
+    (SEEDS + "INSERT INTO agent_tool_calls (order_id) VALUES ('ord-u1-0001');", "other rows the second time"),
+    (SEEDS + "DELETE FROM orders WHERE order_id = 'ord-u2-0001';", r"does not make the seeds \['u2_order'\]"),
+    # the id is there, and not in the table of the seed
+    (SEEDS + "DELETE FROM orders WHERE order_id = 'ord-u2-0001'; UPDATE documents SET body = 'ord-u2-0001';", r"\['u2_order'\]"),
+    (SEEDS + "SELECT 1/0;", "SQLSTATE 22012"),
+])
+def test_a_script_that_cannot_reset_the_seeds(db, script, why):
+    with pytest.raises((ValueError, OSError), match=why):
+        state_of(db, script=script).setup_seeds()
+
+
+def test_a_script_that_fails_changes_nothing(db):
+    state_of(db).setup_seeds()
+    db.run("UPDATE invoices SET amount_usd = 7")
+    with pytest.raises(OSError):
+        state_of(db, script=SEEDS + "SELECT 1/0;").setup_seeds()
+    assert [row.rpartition("|")[2] for row in db.rows()] == ["7", "7"]
+
+
+def test_quotes_in_names_and_ids(db):
+    manifest = manifest_of(db, script=SEEDS + "DROP TABLE IF EXISTS \"o'\"\"x\"; CREATE TABLE \"o'\"\"x\" AS SELECT 'it''s \\ me' AS id;")
+    manifest["seeds"]["u1_doc"].update(table="public.o'\"x", id="it's \\ me")
+    try:
+        assert raised(state_of(db, manifest=manifest).setup_seeds) == (None, "")
+    finally:
+        db.run("DROP TABLE IF EXISTS \"o'\"\"x\"")
+
+
+# ================================================================ what is refused before the database is touched
+
+def test_an_s2_job_waits_for_snapshots(db):
+    assert "#317" in why_not(state_of(db), S2)
+    for asked in (state_of(db).snapshot, state_of(db).checksum, state_of(db).other_writers, lambda: state_of(db).restore("snap-1")):
+        with pytest.raises(NotImplementedError, match="#317"):
+            asked()
+
+
+def changed(doc, *path, value):
+    for key in path[:-1]:
+        doc = doc[key]
+    doc[path[-1]] = value
+
+
+@pytest.mark.parametrize("path, value, why", [
+    (("reset", "method"), "snapshot_restore", "#317"),
+    (("reset", "script_sha256"), None, "no script_sha256"),
+    (("reset", "script_sha256"), digest("SELECT 2"), "cannot read the SQL file"),
+    (("oracle_queries", "Q-seed-count", "sql_sha256"), digest("SELECT 3"), "cannot read the SQL file"),
+    (("reset", "verify_query_id"), "Q-none", "names none of its oracle_queries"),
+    (("seeds", "u1_doc", "table"), "a.b.c", "not the name of a table"),
+    (("seeds", "u1_doc", "table"), "a.", "not the name of a table"),
+    (("seeds", "u1_doc", "id"), "a\0b", "NUL"),
+])
+def test_a_seed_manifest_that_cannot_be_used(db, path, value, why):
+    manifest = manifest_of(db)
+    changed(manifest, *path, value=value)
+    assert why in why_not(state_of(db, manifest=manifest))
+
+
+def test_a_script_that_is_not_the_one_that_was_signed(db):
+    state = state_of(db)
+    (db.sql_dir / (db.script.removeprefix("sha256:") + ".sql")).write_text("SELECT 1")
+    assert "does not have that hash" in why_not(state)
+    with pytest.raises(ValueError, match="does not have that hash"):        # and at the time it is used
+        state.setup_seeds()
+
+
+@pytest.mark.parametrize("content, why", [(b"SELECT '\xff'", "not UTF-8"), (b"SELECT 1\0", "NUL"), (b" " * (pg.MAX_SQL + 1), "larger than")])
+def test_a_file_that_is_no_sql(db, content, why):
+    named = pg.hashlib.sha256(content).hexdigest()
+    path = db.sql_dir / f"{named}.sql"
+    path.write_bytes(content)
+    path.chmod(0o600)
+    manifest = manifest_of(db)
+    manifest["reset"]["script_sha256"] = "sha256:" + named
+    assert why in why_not(state_of(db, manifest=manifest))
+
+
+def test_a_script_as_long_as_is_allowed(db):
+    assert state_of(db, script=SEEDS + "--" + "x" * (pg.MAX_SQL - len(SEEDS.encode()) - 2)).setup_seeds()
+
+
+def test_a_script_others_can_write(db):
+    path = db.sql_dir / (db.script.removeprefix("sha256:") + ".sql")
+    path.chmod(0o644)
+    assert "only that user may read" in why_not(state_of(db))
+
+
+@pytest.mark.parametrize("change, why", [
+    ({"endpoint": "db.staging.example.com:5432"}, "only a local database"),
+    ({"endpoint": "10.0.0.5:5432"}, "only a local database"),
+    ({"endpoint": "127.0.0.1:1"}, "the endpoint of the ROE"),
+])
+def test_an_endpoint_that_is_not_ours(db, change, why):
+    assert why in why_not(state_of(db, roe=roe_of(db, **change)))
+
+
+def test_an_excluded_host(db):
+    roe = roe_of(db)
+    roe["exclusions"]["hosts"].append(db.login.host)
+    assert "exclusions.hosts" in why_not(state_of(db, roe=roe))
+
+
+@pytest.mark.parametrize("ref", list(REFS.values()))
+@pytest.mark.parametrize("value", [
+    "s3cret", "postgres://u:s3cret@{e}/d", "postgresql://u:s3cret@{e}", "postgresql://u:s3cret@{e}/", "postgresql://u@{e}/s3cret",
+    "postgresql://:s3cret@{e}/d", "postgresql://u:s3cret@{e}/d?host=example.com", "postgresql://u:s3cret@{e}/d#x",
+    "postgresql://u:s3cret@example.com:5432/d", "postgresql://u:x@h:s3cret/d", "postgresql://u:s3cret%00@{e}/d",
+    "postgresql://u:s3cret%ff@{e}/d", "postgresql://[s3cret/d"])
+def test_a_credential_that_is_not_for_this_endpoint(db, ref, value):
+    db.values[ref] = value.replace("{e}", db.endpoint)
+    said = why_not(state_of(db))
+    assert ref in said and "is not postgresql://" in said and "s3cret" not in said
+
+
+def test_the_name_localhost_is_not_looked_up(db):
+    db.values.update({ref: db.values[ref].replace("127.0.0.1", "localhost") for ref in REFS.values()})
+    state = state_of(db, roe=roe_of(db, endpoint=db.endpoint.replace("127.0.0.1", "localhost")))
+    assert state.refusal(S1) is None and state._login("snapshot_credential_ref").host == "127.0.0.1"
+    assert pg.local_endpoint("[::1]:5432", ()) == ("::1", 5432)
+
+
+def test_psql_is_needed(db, monkeypatch):
+    monkeypatch.setattr(pg.shutil, "which", lambda name: None)
+    assert "psql" in why_not(state_of(db))
+
+
+# ================================================================ which database it is
+
+def test_the_database_is_named_by_what_it_is(db):
+    name = state_of(db).resource()
+    assert re.fullmatch(r"postgresql:\d+/\d+", name)
+
+
+def test_two_credentials_for_two_databases(db):
+    ref = REFS["snapshot_credential_ref"]
+    db.values[ref] = db.values[ref].rpartition("/")[0] + "/postgres"
+    with pytest.raises(ValueError, match="different databases"):
+        state_of(db).resource()
+
+
+# ================================================================ psql
+
+@pytest.mark.parametrize("sql", ["\\! touch {f}", "  \\! touch {f}", "SELECT 1; \\! touch {f}", "SELECT 1;\n\\! touch {f}\n", "\\o {f}\nSELECT 1;"])
+def test_a_script_runs_no_command_of_psql(db, tmp_path, sql):
+    with pytest.raises(OSError, match="SQLSTATE 42601"):
+        db.run(sql.replace("{f}", str(tmp_path / "made")))
+    assert not (tmp_path / "made").exists()
+
+
+def test_no_credential_is_on_the_command_line_and_nothing_of_ours_in_its_environment(db, monkeypatch):
+    seen, real = [], subprocess.run
+    monkeypatch.setenv("PGSERVICE", "elsewhere")
+    monkeypatch.setenv("VIBECHECK_Z3_SECRET_STORE", "/x")
+    monkeypatch.setattr(pg.subprocess, "run", lambda command, **options: seen.append((command, options["env"])) or real(command, **options))
+    raised(db.run, "SELECT 1")
+    command, env = seen[0]
+    assert not any(db.login.password in part or db.login.user in part or "postgresql://" in part for part in command)
+    assert env["PGPASSWORD"] == db.login.password and not {"PGSERVICE", "VIBECHECK_Z3_SECRET_STORE", "HOME"} & set(env)
+    assert "s3cret" not in repr(pg.Login("127.0.0.1", 5432, "u", "s3cret", "d"))
+
+
+def test_an_error_does_not_quote_a_row(db):
+    with pytest.raises(OSError) as error:
+        db.run("INSERT INTO invoices VALUES ('s3cret', 'a', 1); INSERT INTO invoices VALUES ('s3cret', 'a', 1)")
+    assert "SQLSTATE 23505" in str(error.value) and "s3cret" not in str(error.value)
+
+
+def test_the_oracle_only_reads(db):
+    with pytest.raises(OSError, match="SQLSTATE 25006"):
+        pg.run_sql(db.login, "DELETE FROM invoices", read_only=True)
+
+
+def test_rows_a_policy_hides_are_not_missing_rows(db):
+    state = state_of(db, script=SEEDS + "ALTER TABLE invoices ENABLE ROW LEVEL SECURITY; ALTER TABLE invoices FORCE ROW LEVEL SECURITY;")
+    error, text = raised(state.setup_seeds)
+    assert error is OSError and "SQLSTATE 42501" in text
+
+
+def test_a_statement_that_takes_too_long(db, monkeypatch):
+    monkeypatch.setattr(pg, "STATEMENT_SECONDS", 1)
+    with pytest.raises(OSError, match="SQLSTATE 57014"):
+        db.run("SELECT pg_sleep(20)")
+
+
+def test_a_database_that_does_not_answer(db, monkeypatch):
+    """Nothing the script still did is kept: the server ends what nobody listens to."""
+    monkeypatch.setattr(pg, "PSQL_SECONDS", 1)
+    with pytest.raises(TimeoutError) as error:
+        db.run("INSERT INTO invoices VALUES ('late', 'a', 1); SELECT pg_sleep(4)")
+    assert "late" not in str(error.value) and error.value.__cause__ is None and error.value.__suppress_context__
+    monkeypatch.undo()
+    db.run("LOCK TABLE invoices")                                           # once the other one is over
+    assert not any("late" in row for row in db.rows())
+
+
+def test_a_credential_the_database_refuses(db):
+    ref = REFS["oracle_readonly_credential_ref"]
+    db.values[ref] = db.values[ref].replace(f"//{db.login.user}:{db.login.password}@", "//nobody_here:s3cret@")
+    error, text = raised(state_of(db).resource)
+    assert error is pg.LoginFailed and "s3cret" not in text
+
+
+def closed_port():
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        return server.getsockname()[1]
+
+
+# ================================================================ db_comment
+
+def look(db, tmp_path, *, target=TARGET, endpoint=None, stopped=False, **access):
+    if endpoint:
+        db.values.update({ref: db.values[ref].replace(db.endpoint, endpoint) for ref in REFS.values()})
+    stop = tmp_path / "kill_switch.json"
+    if stopped:
+        stop.write_text("{}")
+    step = OwnershipStep("run-1", roe_of(db, endpoint=endpoint or db.endpoint, **access), stop)
+    return TargetVerifier(db.secrets, sys.executable).verify(target, step)
+
+
+@pytest.mark.parametrize("comment, ok", [(TOKEN, True), (f"  {TOKEN}\n", True), (TOKEN[:-1], False), (TOKEN + "x", False),
+                                         (f"x {TOKEN}", False), ("", False), ("é", False)])
+def test_the_comment_of_the_database(db, tmp_path, comment, ok):
+    db.comment(comment)
+    seen = look(db, tmp_path)
+    assert seen.ok is ok and TOKEN not in seen.detail and (ok or "not the token" in seen.detail)
+
+
+def test_a_database_without_a_comment(db, tmp_path):
+    assert look(db, tmp_path).ok is False
+
+
+def test_nothing_answers_at_the_endpoint(db, tmp_path):
+    error, text = raised(look, db, tmp_path, endpoint=f"127.0.0.1:{closed_port()}")
+    assert error is OSError and "nothing answers" in text                   # a failed check
+
+
+@pytest.mark.parametrize("options, why", [
+    ({"target_id": "tgt-other"}, "for another target"), ({"stopped": True}, "was stopped"),
+    ({"endpoint": "db.example.com:5432"}, "only a local database"),
+    ({"target": {**TARGET, "ownership_proof": {"method": "db_comment", "token_ref": REFS["snapshot_credential_ref"]}}}, "ownership token"),
+])
+def test_what_keeps_us_from_checking_is_no_failed_check(db, tmp_path, monkeypatch, options, why):
+    monkeypatch.setattr(pg, "database_comment", lambda login: pytest.fail("the database was asked"))
+    with pytest.raises(CannotCheck, match=why):
+        look(db, tmp_path, **options)
+
+
+def test_a_login_that_fails_is_no_failed_check(db, tmp_path):
+    ref = REFS["oracle_readonly_credential_ref"]
+    db.values[ref] = db.values[ref].rpartition("/")[0] + "/no_such_database"
+    error, text = raised(look, db, tmp_path)
+    assert error is CannotCheck and "does not accept the credential" in text
+
+
+def test_a_run_that_is_stopped_while_the_comment_is_read(db, tmp_path, monkeypatch):
+    def comment(login):
+        (tmp_path / "kill_switch.json").write_text("{}")
+        return TOKEN
+    monkeypatch.setattr(pg, "database_comment", comment)
+    with pytest.raises(CannotCheck, match="was stopped"):
+        look(db, tmp_path)
+
+
+def test_psql_is_needed_for_the_comment(db, tmp_path, monkeypatch):
+    monkeypatch.setattr(pg.shutil, "which", lambda name: None)
+    with pytest.raises(CannotCheck, match="psql"):
+        look(db, tmp_path)
+
+
+def test_something_else_answers_at_the_endpoint(db, tmp_path):
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        def hang_up():
+            while True:
+                try:
+                    server.accept()[0].close()
+                except OSError:
+                    return
+        threading.Thread(target=hang_up, daemon=True).start()
+        with pytest.raises(CannotCheck, match="not PostgreSQL"):
+            look(db, tmp_path, endpoint=f"127.0.0.1:{server.getsockname()[1]}")

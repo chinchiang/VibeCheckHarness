@@ -22,6 +22,8 @@ jobs:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: utf-8
       SHARD: ${{ matrix.shard }}
+      # a throwaway role in a database that lives as long as this job; not a secret
+      VCH_TEST_POSTGRES_DSN: postgresql://vch_test:vch_test@127.0.0.1:5432/vch_test
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -39,6 +41,12 @@ jobs:
       # some lists run tools from requirements-dev.txt (typing_ratchet needs mypy); without them the test is skipped and
       # the mutation is reported as VERIFY
       - run: python -m pip install --require-hashes -r requirements-dev.txt
+      - name: Start the PostgreSQL server of the runner image (issue #314)
+        run: |
+          sudo systemctl start postgresql.service
+          pg_isready --timeout=30
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE vch_test LOGIN PASSWORD 'vch_test'"
+          sudo -u postgres createdb --owner=vch_test --encoding=UTF8 --template=template0 vch_test
       - name: Run every mutation list (shard ${{ matrix.shard }} of 4)
         shell: bash
         run: |

@@ -833,7 +833,7 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
         from .runs.manifest import run_to_write, write_run
         from .runs.target_checks import telling_what_is_left
 
-        executor, state = jobs_run.configured_executor(), jobs_run.configured_target_state()
+        executor = jobs_run.configured_executor()
         if executor is None:
             print("vibecheck: run execute-job needs the Scope Proxy: VIBECHECK_SCOPE_PROXY_PYTHON names the Python that has "
                   "requirements-mitmproxy.txt; nothing was written", file=sys.stderr)
@@ -850,6 +850,7 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
 
             with _telling_contacts(args.root, record):
                 with telling_what_is_left(left):
+                    state = jobs_run.configured_target_state()
                     scopes = SignedRestoreScopes(args.job_ledger, lease_seconds=jobs_run.LEASE_SECONDS, z3_key=z3_key)
                     ledger = SignedJobLedger(args.job_ledger, lease_seconds=jobs_run.LEASE_SECONDS, z3_key=z3_key)
                 job = jobs_run.execute_job(

@@ -158,8 +158,8 @@
   {
    "name": "#316: an S1 job holds nothing",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "(writes and bool((roe.get(\"db_access\") or {}).get(\"target_id\"))))",
-   "new": "False)",
+   "old": "    needs_scope = skip is None and (s2 or writes)",
+   "new": "    needs_scope = skip is None and s2",
    "k": "s1_job_that_writes or another_run_waits"
   },
   {
@@ -767,8 +767,8 @@
   {
    "name": "#316: a ledger that cannot be opened hides the target",
    "file": "src/vibecheck/__main__.py",
-   "old": "                with telling_what_is_left(left):\n                    scopes",
-   "new": "                if True:\n                    scopes",
+   "old": "                with telling_what_is_left(left):\n                    state",
+   "new": "                if True:\n                    state",
    "k": "cannot_be_opened"
   },
   {

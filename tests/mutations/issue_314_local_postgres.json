@@ -1,0 +1,285 @@
+{
+ "tests": "tests/test_issue_314_local_postgres.py",
+ "mutations": [
+  {
+   "name": "#314: a remote database is written to",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "    if host not in _LOCAL:",
+   "new": "    if False:",
+   "k": "endpoint_that_is_not"
+  },
+  {
+   "name": "#314: an excluded host is written to",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "    if safety.host_excluded(host, excluded_hosts):",
+   "new": "    if False:",
+   "k": "excluded_host"
+  },
+  {
+   "name": "#314: localhost is looked up",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "\"localhost\": \"127.0.0.1\"",
+   "new": "\"localhost\": \"localhost\"",
+   "k": "not_looked_up"
+  },
+  {
+   "name": "#314: a refusal quotes the credential",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "port/database\") from None    # it may quote it",
+   "new": "port/database {text}\") from None",
+   "k": "not_for_this_endpoint"
+  },
+  {
+   "name": "#314: a credential for another server",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "said != (\"postgresql\", safety.endpoint_host(endpoint), port, \"\", \"\")",
+   "new": "said[0] != \"postgresql\"",
+   "k": "not_for_this_endpoint or not_ours"
+  },
+  {
+   "name": "#314: a credential without a part",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "not (user and password and database)",
+   "new": "False",
+   "k": "not_for_this_endpoint"
+  },
+  {
+   "name": "#314: a NUL in a credential",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": " \\\n            or \"\\0\" in user + password + database:",
+   "new": ":",
+   "k": "not_for_this_endpoint"
+  },
+  {
+   "name": "#314: the password is shown",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "password: str = field(repr=False)",
+   "new": "password: str = field()",
+   "k": "command_line"
+  },
+  {
+   "name": "#314: psql runs the script's commands",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "f\"SELECT 1 WHERE false;\\n{sql}\"",
+   "new": "sql",
+   "k": "command_of_psql"
+  },
+  {
+   "name": "#314: all of our environment is handed on",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "for name in (\"PATH\", \"SYSTEMROOT\") if name in os.environ}",
+   "new": "for name in os.environ}",
+   "k": "command_line"
+  },
+  {
+   "name": "#314: the oracle may write",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "\"default_transaction_read_only\": \"on\", ",
+   "new": "",
+   "k": "oracle_only_reads"
+  },
+  {
+   "name": "#314: rows a policy hides are not noticed",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": ", \"row_security\": \"off\"",
+   "new": "",
+   "k": "policy_hides"
+  },
+  {
+   "name": "#314: a statement may take for ever",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "\"statement_timeout\": f\"{STATEMENT_SECONDS}s\", ",
+   "new": "",
+   "k": "takes_too_long"
+  },
+  {
+   "name": "#314: an abandoned script goes on",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "               \"client_connection_check_interval\": \"1s\", ",
+   "new": "               ",
+   "k": "does_not_answer"
+  },
+  {
+   "name": "#314: a timeout quotes the script",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "seconds\") from None      # it would quote the SQL",
+   "new": "seconds\")",
+   "k": "does_not_answer"
+  },
+  {
+   "name": "#314: a failed login is nobody there",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "        raise LoginFailed(",
+   "new": "        raise OSError(",
+   "k": "login_that_fails or credential_the_database"
+  },
+  {
+   "name": "#314: nobody there is a failed login",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "        except OSError as error:\n            raise OSError(",
+   "new": "        except OSError as error:\n            raise LoginFailed(",
+   "k": "nothing_answers"
+  },
+  {
+   "name": "#314: an error of the SQL is no error",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "    if done.returncode != 0:",
+   "new": "    if False:",
+   "k": "cannot_reset or quote_a_row"
+  },
+  {
+   "name": "#314: an id with a quote",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "value.replace(\"'\", \"''\")",
+   "new": "value",
+   "k": "quotes_in"
+  },
+  {
+   "name": "#314: a table with a quote",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "part.replace('\"', '\"\"')",
+   "new": "part",
+   "k": "quotes_in"
+  },
+  {
+   "name": "#314: a table with three parts",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "len(parts) > 2 or ",
+   "new": "",
+   "k": "cannot_be_used"
+  },
+  {
+   "name": "#314: an S2 job gets no snapshot",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "        if job[\"safety_class\"] == \"S2\":\n",
+   "new": "        if False:\n",
+   "k": "s2_job"
+  },
+  {
+   "name": "#314: a restore instead of a script",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": ".get(\"method\") != \"seed_script\"",
+   "new": ".get(\"method\") is None",
+   "k": "cannot_be_used"
+  },
+  {
+   "name": "#314: the script is not the signed one",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "        if hashlib.sha256(data).hexdigest() != named[1]:",
+   "new": "        if False:",
+   "k": "that_was_signed"
+  },
+  {
+   "name": "#314: only the refusal asks for the script",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "            self._sql(self._it[\"reset\"][\"script_sha256\"])\n            self._rows_sql()\n",
+   "new": "            self._rows_sql()\n",
+   "k": "cannot_be_used or that_was_signed"
+  },
+  {
+   "name": "#314: the queries are not looked at first",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "            self._rows_sql()\n        except",
+   "new": "        except",
+   "k": "cannot_be_used"
+  },
+  {
+   "name": "#314: the seeds' own tables are left out",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": ", *(seed[\"table\"] for seed in seeds.values())}",
+   "new": "}",
+   "k": "does_not_put_back"
+  },
+  {
+   "name": "#314: the oracle's tables are left out",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "{*self._it[\"db_access\"][\"oracle_tables\"], *(",
+   "new": "{*(",
+   "k": "does_not_put_back"
+  },
+  {
+   "name": "#314: the rows are only counted",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": ", encode(sha256(convert_to(coalesce(string_agg(r, chr(10) ORDER BY r COLLATE \\\"C\\\"), ''), \"\n                f\"'UTF8')), 'hex') FROM",
+   "new": "\"\n                f\" FROM",
+   "k": "does_not_put_back"
+  },
+  {
+   "name": "#314: the verify query is not asked",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "f\"EXECUTE vch_verify{given};\"",
+   "new": "\"SELECT 1;\"",
+   "k": "verify_query"
+  },
+  {
+   "name": "#314: two databases",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "        if len(seen) != 1:",
+   "new": "        if False:",
+   "k": "two_databases"
+  },
+  {
+   "name": "#314: a seed that is not there",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "        if missing:",
+   "new": "        if False:",
+   "k": "cannot_reset"
+  },
+  {
+   "name": "#314: the script runs once",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "first, second = self._put_back(), self._put_back()",
+   "new": "first = second = self._put_back()",
+   "k": "cannot_reset"
+  },
+  {
+   "name": "#314: two results are not compared",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "        if first != second:",
+   "new": "        if False:",
+   "k": "cannot_reset"
+  },
+  {
+   "name": "#314: the reset is not compared",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "        if self._put_back() != fingerprint:",
+   "new": "        self._put_back()\n        if False:",
+   "k": "does_not_put_back or nobody_compared"
+  },
+  {
+   "name": "#314: the comment only has to hold the token",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "not hmac.compare_digest(comment.strip().encode(), self._token(target).encode())",
+   "new": "self._token(target) not in comment",
+   "k": "comment_of_the_database"
+  },
+  {
+   "name": "#314: the comment is not compared",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "if not hmac.compare_digest(comment.strip().encode(), self._token(target).encode()):",
+   "new": "if False:",
+   "k": "comment_of_the_database or without_a_comment"
+  },
+  {
+   "name": "#314: the comment of another database",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "if access.get(\"target_id\") != target[\"id\"]:",
+   "new": "if False:",
+   "k": "keeps_us_from"
+  },
+  {
+   "name": "#314: a stop during the check is not seen",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "        stopped = _stopped(step)\n        if stopped is not None:\n            raise CannotCheck(stopped)\n        if isinstance(comment, OSError):",
+   "new": "        if isinstance(comment, OSError):",
+   "k": "while_the_comment"
+  },
+  {
+   "name": "#314: a stop before the check is not seen",
+   "file": "src/vibecheck/runs/ownership.py",
+   "old": "                return _stopped(step)\n",
+   "new": "                return None\n",
+   "k": "keeps_us_from"
+  }
+ ]
+}

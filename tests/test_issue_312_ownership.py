@@ -236,7 +236,7 @@ def test_a_connection_that_is_not_ours_does_not_count(tmp_path, site, monkeypatc
     assert (seen.ok, len(site.requests)) == (ok, 1) and "refused" not in seen.detail
 
 
-@pytest.mark.parametrize("method", ["dns_txt", "platform_project", "db_comment"])
+@pytest.mark.parametrize("method", ["dns_txt", "platform_project"])
 def test_a_method_that_is_not_there_yet_is_no_success(tmp_path, site, method):
     assert f"{method} cannot be checked yet" in cannot(tmp_path, site, ownership_proof={"method": method, "token_ref": REF})
     assert site.requests == []

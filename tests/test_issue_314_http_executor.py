@@ -596,7 +596,7 @@ def test_an_s1_job_that_may_write_is_refused(tmp_path, monkeypatch, site, capfd)
     done(own(run))
     approved(run, monkeypatch)
     before = state(run)
-    assert command(run, monkeypatch) == 3 and "#314" in (said := capfd.readouterr().err), said
+    assert command(run, monkeypatch) == 3 and "VIBECHECK_Z3_SQL_DIR" in (said := capfd.readouterr().err), said
     assert state(run) == before and site.requests == [] and not out_of(run, JOB_ID).exists()
 
 
