@@ -183,6 +183,100 @@ def test_a_schema_of_the_path_that_another_role_could_make(db):
         db.run(f"REVOKE CREATE ON DATABASE {db.login.database} FROM vch_app; DROP TABLE hijacked")
 
 
+TRIGGER = ("CREATE FUNCTION {0}.vch_t() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN INSERT INTO public.hijacked VALUES ('ran'); "
+           "RETURN NEW; END $f$;")
+
+
+@contextmanager
+def a_schema_of_the_application(db):
+    """One that is not in the search path, with a trigger function in it. Yields what tells whether that ran."""
+    db.run(f"CREATE TABLE hijacked (what text); GRANT INSERT ON hijacked TO PUBLIC; GRANT CREATE ON DATABASE {db.login.database} TO vch_app")
+    try:
+        db.run("CREATE SCHEMA vch_aside; GRANT USAGE ON SCHEMA vch_aside TO PUBLIC;" + TRIGGER.format("vch_aside"), db.app_login)
+        db.run(f"REVOKE CREATE ON DATABASE {db.login.database} FROM vch_app")
+        yield lambda: pg.run_sql(db.login, "SELECT count(*) FROM public.hijacked", read_only=True).strip()
+    finally:
+        db.run("DROP SCHEMA IF EXISTS vch_aside CASCADE", db.app_login)
+        db.run(f"REVOKE CREATE ON DATABASE {db.login.database} FROM vch_app; DROP TABLE hijacked")
+
+
+def test_a_trigger_of_the_application_on_its_table_is_not_run(db):
+    """#329. A trigger runs as who writes to its table, and its function may be in any schema."""
+    writes = SEEDS + "INSERT INTO vch_theirs VALUES ('x');"
+    it = local_db(db, manifest=manifest_of(db, script=writes))
+    with a_schema_of_the_application(db) as ran:
+        db.run("GRANT CREATE ON SCHEMA public TO vch_app")
+        try:
+            db.run("CREATE TABLE public.vch_theirs (a text); GRANT INSERT ON public.vch_theirs TO PUBLIC; CREATE TRIGGER vch_t BEFORE INSERT "
+                   "ON public.vch_theirs FOR EACH ROW EXECUTE FUNCTION vch_aside.vch_t()", db.app_login)
+            db.run("REVOKE CREATE ON SCHEMA public FROM vch_app")
+            for job in (S1, S2):
+                why = it.refusal(job) or ""
+                assert "public.vch_theirs belongs to another role" in why and "ALTER TABLE public.vch_theirs OWNER TO" in why
+            assert raised(it.setup_seeds) == NOT_RUN and ran() == "0" and not db.rows()
+            assert it.cannot_restore(S1) is None and it.cannot_restore(S2) is None
+            db.run("DROP TABLE public.vch_theirs", db.app_login)
+            assert it.refusal(S1) is None
+        finally:
+            db.run("REVOKE CREATE ON SCHEMA public FROM vch_app")
+            db.run("DROP TABLE IF EXISTS public.vch_theirs", db.app_login)
+
+
+@pytest.mark.parametrize("kind", ["VIEW vch_theirs AS SELECT 1 AS a", "MATERIALIZED VIEW vch_theirs AS SELECT 1 AS a",
+                                  "TABLE vch_theirs (a int) PARTITION BY LIST (a)"])
+def test_what_is_like_a_table_and_belongs_to_another_role(db, kind):
+    it = local_db(db)
+    db.run("GRANT CREATE ON SCHEMA public TO vch_app")
+    try:
+        db.run(f"CREATE {kind}", db.app_login)
+        db.run("REVOKE CREATE ON SCHEMA public FROM vch_app")
+        assert "public.vch_theirs belongs to another role" in (it.refusal(S1) or "")
+    finally:
+        db.run("REVOKE CREATE ON SCHEMA public FROM vch_app")
+        db.run(f"DROP {kind.split(' vch_theirs')[0]} IF EXISTS public.vch_theirs", db.app_login)
+    assert it.refusal(S1) is None
+
+
+def test_a_role_that_may_put_a_trigger_on_our_table(db):
+    it = local_db(db)
+    db.run("GRANT TRIGGER ON invoices TO vch_app")
+    try:
+        why = it.refusal(S1) or ""
+        assert "may put a trigger on public.invoices (TRIGGER)" in why and "REVOKE TRIGGER ON public.invoices" in why
+        assert raised(it.setup_seeds) == NOT_RUN and it.cannot_restore(S1) is None
+    finally:
+        db.run("REVOKE TRIGGER ON invoices FROM vch_app")
+    assert it.refusal(S1) is None and raised(it.setup_seeds) == (None, "")
+
+
+def test_a_trigger_of_ours_that_calls_a_function_of_the_application(db):
+    """The table is ours and nobody else may put a trigger on it: the one that is there calls what another role can change."""
+    it = local_db(db)
+    with a_schema_of_the_application(db) as ran:
+        db.run("CREATE TRIGGER vch_t BEFORE INSERT ON invoices FOR EACH ROW EXECUTE FUNCTION vch_aside.vch_t()")
+        try:
+            why = it.refusal(S1) or ""
+            assert "a trigger on public.invoices calls a function of another role" in why and "snapshot_credential_ref" in why
+            assert raised(it.setup_seeds) == NOT_RUN and ran() == "0"
+        finally:
+            db.run("DROP TRIGGER vch_t ON invoices")
+        assert it.refusal(S1) is None
+
+
+def test_our_own_triggers_and_tables_are_no_refusal(db):
+    """Nor are the triggers PostgreSQL makes for a foreign key, or what the oracle sees of the role of the snapshots."""
+    it = local_db(db)
+    db.run("CREATE TABLE vch_ours (a text PRIMARY KEY); CREATE TABLE vch_refers (a text REFERENCES vch_ours);"
+           "CREATE FUNCTION public.vch_t() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';"
+           "CREATE TRIGGER vch_t BEFORE INSERT ON vch_ours FOR EACH ROW EXECUTE FUNCTION public.vch_t()")
+    try:
+        assert it.refusal(S1) is None and it.refusal(S2) is None and raised(it.setup_seeds) == (None, "")
+        seen = pg.unsafe_path(db.app_login, "the oracle") or ""
+        assert pg.unsafe_path(db.app_login, "the oracle", [db.login.user]) is None and seen       # to another role they are not
+    finally:
+        db.run("DROP TABLE vch_refers, vch_ours; DROP FUNCTION public.vch_t()")
+
+
 def test_who_is_trusted_with_the_path(db):
     """A superuser, the role itself, and for the oracle the role of the snapshots: it owns what is in the database."""
     assert pg.unsafe_path(db.login, "it") is None

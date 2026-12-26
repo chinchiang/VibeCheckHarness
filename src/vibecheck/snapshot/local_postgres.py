@@ -222,8 +222,10 @@ def comment_is(login: Login, token: str) -> bool:
 def _unsafe(trusted: Sequence[str]) -> str:
     """The query for why a function that is not ours could be run by SQL that looks where the role does, or no row: c and a
     schema another role may make things in, o and one where it has made a function or operator already, m and a name of the
-    path that is no schema yet while another role may make schemas. Roles: those that are no superuser (it may anywhere, and
-    is trusted), not this one, and not in `trusted`. To be run with pg_catalog first."""
+    path that is no schema yet while another role may make schemas. A trigger runs as who writes to its table, wherever its
+    function is: t and a table (or view) of the database that belongs to another role, which may put one on it; g and one
+    another role was granted TRIGGER on; f and one with a trigger whose function is another role's. Roles: those that are no
+    superuser (it may anywhere, and is trusted), not this one, and not in `trusted`. To be run with pg_catalog first."""
     others = f"NOT r.rolsuper AND r.rolname <> ALL (pg_catalog.array_append(ARRAY[{', '.join(map(_text, trusted))}]::name[], current_user))"
     return ("SELECT why FROM (SELECT 1 AS n, pg_catalog.concat('c', s.nspname) AS why FROM pg_catalog.pg_namespace s, pg_catalog.pg_roles r "
             f"WHERE s.nspname = ANY (pg_catalog.current_schemas(true)) AND r.rolcanlogin AND {others} "
@@ -236,8 +238,20 @@ def _unsafe(trusted: Sequence[str]) -> str:
             "ELSE i[1] END AS name FROM pg_catalog.unnest(pg_catalog.string_to_array(pg_catalog.current_setting('search_path'), "
             "','::text)) u(part), LATERAL pg_catalog.parse_ident(u.part) i) e WHERE e.name <> 'pg_temp'::text AND NOT EXISTS (SELECT "
             "FROM pg_catalog.pg_namespace s WHERE s.nspname = e.name::name) AND EXISTS (SELECT FROM pg_catalog.pg_roles r WHERE "
-            f"r.rolcanlogin AND {others} AND pg_catalog.has_database_privilege(r.oid, pg_catalog.current_database(), 'CREATE'))"
-            ") w ORDER BY n LIMIT 1")
+            f"r.rolcanlogin AND {others} AND pg_catalog.has_database_privilege(r.oid, pg_catalog.current_database(), 'CREATE')) "
+            f"UNION ALL SELECT 4, pg_catalog.concat('t', s.nspname, '.', c.relname) FROM {_TABLES} JOIN pg_catalog.pg_roles r "
+            f"ON r.oid = c.relowner WHERE {others} "
+            f"UNION ALL SELECT 5, pg_catalog.concat('g', s.nspname, '.', c.relname) FROM {_TABLES}, pg_catalog.pg_roles r "
+            f"WHERE r.rolcanlogin AND {others} AND pg_catalog.has_table_privilege(r.oid, c.oid, 'TRIGGER') "
+            "UNION ALL SELECT 6, pg_catalog.concat('f', s.nspname, '.', c.relname) FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c "
+            "ON c.oid = t.tgrelid JOIN pg_catalog.pg_namespace s ON s.oid = c.relnamespace JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid "
+            f"JOIN pg_catalog.pg_roles r ON r.oid = p.proowner WHERE {others}"
+            ") w ORDER BY n, why LIMIT 1")
+
+
+# the tables, views and the like of the database that are not PostgreSQL's own
+_TABLES = ("pg_catalog.pg_class c JOIN pg_catalog.pg_namespace s ON s.oid = c.relnamespace AND c.relkind = ANY ('{r,p,v,m,f}'::\"char\"[]) "
+           "AND s.nspname <> 'information_schema'::name AND NOT pg_catalog.starts_with(s.nspname::text, 'pg_'::text)")
 
 
 _WHY = {"c": "another role may make functions in the schema {0}, where the SQL run with {1} looks: they would run as its role. "
@@ -245,7 +259,13 @@ _WHY = {"c": "another role may make functions in the schema {0}, where the SQL r
         "o": "a function or operator in the schema {0}, where the SQL run with {1} looks, belongs to another role: it could run as "
              "the role of {1}. Drop what the other roles made there, or give it to that role, and see that they may make no more",
         "m": "the search path of the role of {1} names {0}, which is no schema, and another role may make schemas in the database "
-             "(CREATE ON DATABASE): what it would put there would run as the role of {1}"}
+             "(CREATE ON DATABASE): what it would put there would run as the role of {1}",
+        "t": "{0} belongs to another role, which may put a trigger on it: that would run as the role of {1} when it writes there. "
+             "Give the tables of the database to the role of snapshot_credential_ref (ALTER TABLE {0} OWNER TO ...)",
+        "g": "another role may put a trigger on {0} (TRIGGER): that would run as the role of {1} when it writes there. Take that "
+             "from them (REVOKE TRIGGER ON {0} FROM ...)",
+        "f": "a trigger on {0} calls a function of another role: it runs as the role of {1} when it writes there. Drop the trigger, "
+             "or give its function to the role of snapshot_credential_ref"}
 
 
 def unsafe_path(login: Login, reference: str, trusted: Sequence[str] = ()) -> str | None:

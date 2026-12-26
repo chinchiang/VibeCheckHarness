@@ -536,8 +536,8 @@
   {
    "name": "#317 review: a schema that is missing is refused whoever may make it",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "AND EXISTS (SELECT FROM pg_catalog.pg_roles r WHERE \"\n            f\"r.rolcanlogin AND {others} AND pg_catalog.has_database_privilege(r.oid, pg_catalog.current_database(), 'CREATE'))\"",
-   "new": "\"\n            f\"\"",
+   "old": "AND EXISTS (SELECT FROM pg_catalog.pg_roles r WHERE \"\n            f\"r.rolcanlogin AND {others} AND pg_catalog.has_database_privilege(r.oid, pg_catalog.current_database(), 'CREATE')) \"",
+   "new": "\"\n            f\" \"",
    "k": "another_role_could_make or another_role_may"
   },
   {
@@ -595,6 +595,55 @@
    "old": "                if self._login(\"snapshot_credential_ref\").user in self._roles:",
    "new": "                if is_superuser(self._login(\"snapshot_credential_ref\")):\n                    return 'superuser'\n                if self._login(\"snapshot_credential_ref\").user in self._roles:",
    "k": "put_back_where"
+  },
+  {
+   "name": "#329: whose a table is is not looked at",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "ON r.oid = c.relowner WHERE {others} \"",
+   "new": "ON r.oid = c.relowner WHERE false AND {others} \"",
+   "k": "trigger_of_the_application or like_a_table"
+  },
+  {
+   "name": "#329: only plain tables are looked at",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "c.relkind = ANY ('{r,p,v,m,f}'",
+   "new": "c.relkind = ANY ('{r}'",
+   "k": "like_a_table"
+  },
+  {
+   "name": "#329: a table of ours counts as another role's",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "ON r.oid = c.relowner WHERE {others} \"",
+   "new": "ON r.oid = c.relowner \"",
+   "k": "our_own_triggers or put_back_where or whole_database"
+  },
+  {
+   "name": "#329: who may put a trigger on a table is not looked at",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "AND pg_catalog.has_table_privilege(r.oid, c.oid, 'TRIGGER') \"",
+   "new": "AND false \"",
+   "k": "may_put_a_trigger"
+  },
+  {
+   "name": "#329: whose the function of a trigger is is not looked at",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "ON r.oid = p.proowner WHERE {others}\"",
+   "new": "ON r.oid = p.proowner WHERE false AND {others}\"",
+   "k": "trigger_of_ours"
+  },
+  {
+   "name": "#329: a trigger of ours counts as another role's",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "ON r.oid = p.proowner WHERE {others}\"",
+   "new": "ON r.oid = p.proowner\"",
+   "k": "our_own_triggers"
+  },
+  {
+   "name": "#329: the tables of PostgreSQL count",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "AND NOT pg_catalog.starts_with(s.nspname::text, 'pg_'::text)\")",
+   "new": "\")",
+   "k": "our_own_triggers or trusted_with"
   }
  ]
 }
