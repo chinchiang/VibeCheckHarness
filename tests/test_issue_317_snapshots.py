@@ -170,7 +170,7 @@ def test_a_schema_of_the_path_that_another_role_could_make(db):
     it, name = local_db(db, manifest=manifest_of(db, script=CALLS)), db.login.user
     db.run(f"CREATE TABLE hijacked (what text); GRANT INSERT ON hijacked TO PUBLIC; GRANT CREATE ON DATABASE {db.login.database} TO vch_app")
     try:
-        why = it.refusal(S1)
+        why = it.refusal(S1) or ""
         assert f"names {name}, which is no schema" in why and "CREATE ON DATABASE" in why and raised(it.setup_seeds) == NOT_RUN
         db.run(f"REVOKE CREATE ON DATABASE {db.login.database} FROM vch_app")
         assert it.refusal(S1) is None and it.setup_seeds()
