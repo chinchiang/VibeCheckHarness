@@ -249,9 +249,9 @@ def _unsafe(trusted: Sequence[str]) -> str:
             ") w ORDER BY n, why LIMIT 1")
 
 
-# the tables, views and the like of the database that are not PostgreSQL's own
+# the tables, views and the like of the database. Not the temporary ones: only the session that made one can write to it
 _TABLES = ("pg_catalog.pg_class c JOIN pg_catalog.pg_namespace s ON s.oid = c.relnamespace AND c.relkind = ANY ('{r,p,v,m,f}'::\"char\"[]) "
-           "AND s.nspname <> 'information_schema'::name AND NOT pg_catalog.starts_with(s.nspname::text, 'pg_'::text)")
+           "AND c.relpersistence <> 't'::\"char\"")
 
 
 _WHY = {"c": "another role may make functions in the schema {0}, where the SQL run with {1} looks: they would run as its role. "

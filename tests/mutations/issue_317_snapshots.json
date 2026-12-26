@@ -639,10 +639,10 @@
    "k": "our_own_triggers"
   },
   {
-   "name": "#329: the tables of PostgreSQL count",
+   "name": "#329: a temporary table of another session counts",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "AND NOT pg_catalog.starts_with(s.nspname::text, 'pg_'::text)\")",
-   "new": "\")",
+   "old": "\n           \"AND c.relpersistence <> 't'::\\\"char\\\"\")",
+   "new": ")",
    "k": "our_own_triggers or trusted_with"
   }
  ]

@@ -271,6 +271,8 @@ def test_our_own_triggers_and_tables_are_no_refusal(db):
            "CREATE TRIGGER vch_t BEFORE INSERT ON vch_ours FOR EACH ROW EXECUTE FUNCTION public.vch_t()")
     try:
         assert it.refusal(S1) is None and it.refusal(S2) is None and raised(it.setup_seeds) == (None, "")
+        with db.session(db.app_login, "CREATE TEMP TABLE vch_theirs (a int);"):      # the application may have its own while a job runs
+            assert it.refusal(S1) is None and raised(it.setup_seeds) == (None, "")
         seen = pg.unsafe_path(db.app_login, "the oracle") or ""
         assert pg.unsafe_path(db.app_login, "the oracle", [db.login.user]) is None and seen       # to another role they are not
     finally:
