@@ -372,7 +372,7 @@ def test_a_database_that_does_not_answer(db, monkeypatch, by):
     """Nothing the script still did is kept. A server that cannot tell that nobody listens (Windows) is told to end it."""
     real = pg._run
     if by == "us":
-        monkeypatch.setattr(pg, "_command", lambda sql, made=pg._command: [part.replace("client_connection_check", "no_such") for part in made(sql)])
+        monkeypatch.setattr(pg, "_command", lambda sql, made=pg._command, **how: [part.replace("client_connection_check", "no_such") for part in made(sql, **how)])
     else:
         monkeypatch.setattr(pg, "_run", lambda login, sql, *args, **options: "" if "pg_terminate" in sql else real(login, sql, *args, **options))
     monkeypatch.setattr(pg, "PSQL_SECONDS", 1)

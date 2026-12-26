@@ -60,7 +60,8 @@ class Database:
         return replace(self.login, user=APP_ROLE, password=APP_ROLE)
 
     def run(self, sql, login=None):
-        return pg.run_sql(login or self.login, sql, read_only=False)
+        """As the script of the seeds is run: with the search path of the role, where tables are made."""
+        return pg.run_sql(login or self.login, sql, read_only=False, signed=True)
 
     @contextmanager
     def session(self, login=None, sql="", name="the app"):

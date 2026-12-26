@@ -109,14 +109,14 @@
   {
    "name": "#317: the declared roles are not expected",
    "file": "src/vibecheck/snapshot/logical_dump.py",
-   "old": "             f\"AND NOT usename::text IN (SELECT jsonb_array_elements_text({_list(expected)}));\"",
-   "new": "             f\"AND {_list(expected)} IS NOT NULL;\"",
+   "old": "AND usename IS NOT NULL AND NOT usename::text IN \"\n             f\"(SELECT pg_catalog.jsonb_array_elements_text({_list(expected)}));\"",
+   "new": "AND usename IS NOT NULL \"\n             f\"AND {_list(expected)} IS NOT NULL;\"",
    "k": "declared_roles"
   },
   {
    "name": "#317: a prepared transaction is nobody",
    "file": "src/vibecheck/snapshot/logical_dump.py",
-   "old": "             \"SELECT 'p' || to_json(owner) FROM pg_prepared_xacts WHERE database = current_database();\")",
+   "old": "             \"SELECT pg_catalog.concat('p', pg_catalog.to_json(owner)) FROM pg_catalog.pg_prepared_xacts \"\n             \"WHERE database = pg_catalog.current_database();\")",
    "new": "             \"\")",
    "k": "moment_to_end"
   },
@@ -284,8 +284,8 @@
   {
    "name": "#317: the schema of an extension is dropped",
    "file": "src/vibecheck/snapshot/logical_dump.py",
-   "old": "SELECT '2615 ' || extnamespace",
-   "new": "SELECT '0 ' || extnamespace",
+   "old": "pg_catalog.concat('2615 ', extnamespace",
+   "new": "pg_catalog.concat('0 ', extnamespace",
    "k": "extension_stays"
   },
   {
@@ -364,6 +364,174 @@
    "old": "                it.load()\n                if (it.done",
    "new": "                if (it.saved",
    "k": "cannot_write_its"
+  },
+  {
+   "name": "#317 security: the SQL of the harness keeps the path of its role",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "{'' if signed else _FIRST}",
+   "new": "{''}",
+   "k": "application_is_not_run"
+  },
+  {
+   "name": "#317 security: the script of the seeds looks in pg_catalog first",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "read_only=False, signed=True)\n        answer",
+   "new": "read_only=False)\n        answer",
+   "k": "script_of_the_seeds_may_make"
+  },
+  {
+   "name": "#317 security: the rows are made text by a function of the application",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "(SELECT pg_catalog.to_jsonb(t)::text AS r",
+   "new": "(SELECT to_jsonb(t)::text AS r",
+   "k": "application_is_not_run"
+  },
+  {
+   "name": "#317 security: the rows are searched by a function of the application",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "jsonb_each_text(pg_catalog.to_jsonb(t)) f",
+   "new": "jsonb_each_text(to_jsonb(t)) f",
+   "k": "application_is_not_run"
+  },
+  {
+   "name": "#317 security: a seed is found by a function of the application",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "t WHERE pg_catalog.to_jsonb(t) ->> k.name",
+   "new": "t WHERE to_jsonb(t) ->> k.name",
+   "k": "application_is_not_run"
+  },
+  {
+   "name": "#317 security: the ids of the seeds are read by a function of the application",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "FROM pg_catalog.jsonb_array_elements_text({_list(ids)})",
+   "new": "FROM jsonb_array_elements_text({_list(ids)})",
+   "k": "application_is_not_run"
+  },
+  {
+   "name": "#317 security: the hash is of what a function of the application made of the rows",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "'UTF8'::name",
+   "new": "'UTF8'",
+   "k": "application_is_not_run"
+  },
+  {
+   "name": "#317 security: the key of a table is found with an operator of the application",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "::pg_catalog.regclass::pg_catalog.oid",
+   "new": "::pg_catalog.regclass",
+   "k": "application_is_not_run"
+  },
+  {
+   "name": "#317 security: the comment of the database is read by a function of the application",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "coalesce(pg_catalog.shobj_description(",
+   "new": "coalesce(shobj_description(",
+   "k": "application_is_not_run"
+  },
+  {
+   "name": "#317 security: which database it is is told by a function of the application",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "SELECT pg_catalog.concat('postgresql:'",
+   "new": "SELECT concat('postgresql:'",
+   "k": "application_is_not_run"
+  },
+  {
+   "name": "#317 security: who may make functions is asked with an operator of the application",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "n.nspname OPERATOR(pg_catalog.=) ANY",
+   "new": "n.nspname = ANY",
+   "k": "application_is_not_run"
+  },
+  {
+   "name": "#317 security: the role itself counts as another",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": " AND r.rolname OPERATOR(pg_catalog.<>) current_user \"",
+   "new": " \"",
+   "k": "another_role_may"
+  },
+  {
+   "name": "#317 security: a superuser counts as another",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "\"AND NOT r.rolsuper AND",
+   "new": "\"AND",
+   "k": "another_role_may"
+  },
+  {
+   "name": "#317 security: a schema others write to is no refusal",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "                if schema:\n",
+   "new": "                if False:\n",
+   "k": "another_role_may"
+  },
+  {
+   "name": "#317 security: only the role of the snapshots is asked",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "for reference in (\"snapshot_credential_ref\", \"oracle_readonly_credential_ref\"):\n                schema",
+   "new": "for reference in (\"snapshot_credential_ref\",):\n                schema",
+   "k": "another_role_may"
+  },
+  {
+   "name": "#317 security: a database that does not answer is no refusal",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "        except (ValueError, OSError) as error:\n            return str(error)\n        return None",
+   "new": "        except ValueError as error:\n            return str(error)\n        return None",
+   "k": "does_not_answer_is_a_refusal"
+  },
+  {
+   "name": "#317 security: a role that is not known to be none is no superuser",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": ".strip() != \"f\"",
+   "new": ".strip() == \"t\"",
+   "k": "superuser_takes"
+  },
+  {
+   "name": "#317 security: a superuser takes snapshots",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "                if is_superuser(login):",
+   "new": "                if False:",
+   "k": "superuser_takes"
+  },
+  {
+   "name": "#317 security: the extensions are listed by a function of the application",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "SELECT pg_catalog.concat('2615 ', extnamespace",
+   "new": "SELECT concat('2615 ', extnamespace",
+   "k": "application_is_not_run"
+  },
+  {
+   "name": "#317 security: the tables of extensions are listed by a function of the application",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "pg_catalog.unnest(extconfig)",
+   "new": "unnest(extconfig)",
+   "k": "application_is_not_run"
+  },
+  {
+   "name": "#317 security: a session is told by a function of the application",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "pg_catalog.to_json(usename)) FROM",
+   "new": "to_json(usename)) FROM",
+   "k": "application_is_not_run"
+  },
+  {
+   "name": "#317 security: the sessions are joined by a function of the application",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "\"SELECT pg_catalog.concat(CASE WHEN",
+   "new": "\"SELECT concat(CASE WHEN",
+   "k": "application_is_not_run"
+  },
+  {
+   "name": "#317 security: the roles of the application are read by a function of the application",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "(SELECT pg_catalog.jsonb_array_elements_text({_list(expected)}));",
+   "new": "(SELECT jsonb_array_elements_text({_list(expected)}));",
+   "k": "application_is_not_run"
+  },
+  {
+   "name": "#317 security: a seed is deleted by a function of the application",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "t WHERE pg_catalog.to_jsonb(t) ->> (",
+   "new": "t WHERE to_jsonb(t) ->> (",
+   "k": "application_is_not_run"
   }
  ]
 }
