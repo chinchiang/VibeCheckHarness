@@ -385,6 +385,13 @@
    "old": "        if proof.get(\"method\") != \"db_comment\":",
    "new": "        if False:",
    "k": "to_be_ours"
+  },
+  {
+   "name": "#317 security: a session that was told to end is taken to be gone",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "EXIT WHEN NOT EXISTS (SELECT FROM {ours}); ",
+   "new": "EXIT; ",
+   "k": "was_ended_is_gone"
   }
  ]
 }

@@ -52,6 +52,7 @@ MAX_SQL = 100_000
 MAX_ARGUMENT, MAX_WINDOWS_COMMAND = 131_071, 32_766          # bytes of one argument (Linux), characters of all of them
 MIN_PSQL = 15                        # the one before it shows the last result of a string only
 STATEMENT_SECONDS, PSQL_SECONDS, CONNECT_SECONDS, END_SECONDS = 30, 60.0, 5, 10.0
+END_WAITS = 50                                      # tenths of a second that a session is given to be gone
 _SHA256 = re.compile(r"sha256:([0-9a-f]{64})")
 _SQLSTATE = re.compile(r"^(?:ERROR|FATAL|PANIC): +([0-9A-Z]{5})$", re.MULTILINE)
 _LOCAL = {"localhost": "127.0.0.1", "127.0.0.1": "127.0.0.1", "::1": "::1"}       # not looked up: a name could lead elsewhere
@@ -158,10 +159,13 @@ def run_sql(login: Login, sql: str, *, read_only: bool, signed: bool = False) ->
 
 
 def end_session(login: Login, name: str) -> None:
-    """End what the server still does for a session of ours that nobody waits for."""
+    """End what the server still does for a session of ours that nobody waits for. The server ends it some time after it
+    was told to: this waits until it is gone (not for ever), for what comes next takes the database to be free of it."""
+    ours = f"pg_catalog.pg_stat_activity WHERE application_name = {_text(name)} AND pid <> pg_catalog.pg_backend_pid()"
     with suppress(OSError, ValueError):
-        _run(login, f"SELECT pg_catalog.pg_terminate_backend(pid) FROM pg_catalog.pg_stat_activity WHERE application_name = {_text(name)}", APPLICATION,
-             read_only=True, seconds=END_SECONDS)
+        _run(login, f"DO $end$ BEGIN PERFORM pg_catalog.pg_terminate_backend(pid) FROM {ours}; FOR i IN 1..{END_WAITS} LOOP "
+                    f"PERFORM pg_catalog.pg_stat_clear_snapshot(); EXIT WHEN NOT EXISTS (SELECT FROM {ours}); "
+                    "PERFORM pg_catalog.pg_sleep(0.1::float8); END LOOP; END $end$;", APPLICATION, read_only=True, seconds=END_SECONDS)
 
 
 def session_environment(login: Login, name: str, options: Mapping[str, str] | None = None) -> dict[str, str]:
