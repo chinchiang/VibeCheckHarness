@@ -165,7 +165,7 @@
   {
    "name": "#317: the seeds are not asked for",
    "file": "src/vibecheck/snapshot/logical_dump.py",
-   "old": "        return super().refusal(job)",
+   "old": "        return super().cannot_restore(job)",
    "new": "        return None",
    "k": "reset_by_a_restore or could_not_be_put_back"
   },
@@ -368,15 +368,15 @@
   {
    "name": "#317 security: the SQL of the harness keeps the path of its role",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "{'' if signed else _FIRST}",
-   "new": "{''}",
+   "old": "{_guard() if signed else 'BEGIN ' + _FIRST}",
+   "new": "{_guard() if signed else 'BEGIN '}",
    "k": "application_is_not_run"
   },
   {
    "name": "#317 security: the script of the seeds looks in pg_catalog first",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "read_only=False, signed=True)\n        answer",
-   "new": "read_only=False)\n        answer",
+   "old": "read_only=False, signed=True)\n        except OSError as error:",
+   "new": "read_only=False)\n        except OSError as error:",
    "k": "script_of_the_seeds_may_make"
   },
   {
@@ -436,45 +436,24 @@
    "k": "application_is_not_run"
   },
   {
-   "name": "#317 security: who may make functions is asked with an operator of the application",
-   "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "n.nspname OPERATOR(pg_catalog.=) ANY",
-   "new": "n.nspname = ANY",
-   "k": "application_is_not_run"
-  },
-  {
    "name": "#317 security: the role itself counts as another",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": " AND r.rolname OPERATOR(pg_catalog.<>) current_user \"",
-   "new": " \"",
-   "k": "another_role_may"
+   "old": "(pg_catalog.array_append(ARRAY[{', '.join(map(_text, trusted))}]::name[], current_user))",
+   "new": "(ARRAY[{', '.join(map(_text, trusted))}]::name[])",
+   "k": "trusted_with or another_role_may"
   },
   {
    "name": "#317 security: a superuser counts as another",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "\"AND NOT r.rolsuper AND",
-   "new": "\"AND",
-   "k": "another_role_may"
-  },
-  {
-   "name": "#317 security: a schema others write to is no refusal",
-   "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "                if schema:\n",
-   "new": "                if False:\n",
-   "k": "another_role_may"
-  },
-  {
-   "name": "#317 security: only the role of the snapshots is asked",
-   "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "for reference in (\"snapshot_credential_ref\", \"oracle_readonly_credential_ref\"):\n                schema",
-   "new": "for reference in (\"snapshot_credential_ref\",):\n                schema",
-   "k": "another_role_may"
+   "old": "others = f\"NOT r.rolsuper AND r.rolname",
+   "new": "others = f\"r.rolname",
+   "k": "trusted_with or another_role_may or superuser"
   },
   {
    "name": "#317 security: a database that does not answer is no refusal",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "        except (ValueError, OSError) as error:\n            return str(error)\n        return None",
-   "new": "        except ValueError as error:\n            return str(error)\n        return None",
+   "old": "            except (ValueError, OSError) as error:\n                return str(error)\n        return why\n\n    def cannot_restore(self, job: Mapping[str, Any]) -> str | None:\n        if self._it",
+   "new": "            except ValueError as error:\n                return str(error)\n        return why\n\n    def cannot_restore(self, job: Mapping[str, Any]) -> str | None:\n        if self._it",
    "k": "does_not_answer_is_a_refusal"
   },
   {
@@ -487,7 +466,7 @@
   {
    "name": "#317 security: a superuser takes snapshots",
    "file": "src/vibecheck/snapshot/logical_dump.py",
-   "old": "                if is_superuser(login):",
+   "old": "                if is_superuser(self._login(\"snapshot_credential_ref\")):",
    "new": "                if False:",
    "k": "superuser_takes"
   },
@@ -532,6 +511,90 @@
    "old": "t WHERE pg_catalog.to_jsonb(t) ->> (",
    "new": "t WHERE to_jsonb(t) ->> (",
    "k": "application_is_not_run"
+  },
+  {
+   "name": "#317 review: what another role made already is not looked at",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "x.s = s.oid JOIN",
+   "new": "x.s = s.oid AND false JOIN",
+   "k": "before_it_lost"
+  },
+  {
+   "name": "#317 review: only functions are looked at, no operators",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": " UNION ALL SELECT oprnamespace, oprowner FROM pg_catalog.pg_operator",
+   "new": "",
+   "k": "before_it_lost"
+  },
+  {
+   "name": "#317 review: a name of the path that is no schema is not looked at",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "WHERE e.name <> 'pg_temp'::text AND",
+   "new": "WHERE false AND",
+   "k": "another_role_could_make"
+  },
+  {
+   "name": "#317 review: a schema that is missing is refused whoever may make it",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "AND EXISTS (SELECT FROM pg_catalog.pg_roles r WHERE \"\n            f\"r.rolcanlogin AND {others} AND pg_catalog.has_database_privilege(r.oid, pg_catalog.current_database(), 'CREATE'))\"",
+   "new": "\"\n            f\"\"",
+   "k": "another_role_could_make or another_role_may"
+  },
+  {
+   "name": "#317 review: the schema of the name of the role is not looked for",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "WHEN i[1] = '$user'::text THEN current_user::text",
+   "new": "WHEN false THEN current_user::text",
+   "k": "another_role_could_make"
+  },
+  {
+   "name": "#317 review: the script is run whatever another role made",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "IF vch_why IS NOT NULL THEN",
+   "new": "IF false THEN",
+   "k": "before_it_lost or another_role_could_make or application_is_not_run"
+  },
+  {
+   "name": "#317 review: a script that was not run is an error of the database",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "            if UNSAFE_STATE in str(error):",
+   "new": "            if False:",
+   "k": "before_it_lost"
+  },
+  {
+   "name": "#317 review: the role of the snapshots is another to the oracle",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "\"oracle_readonly_credential_ref\", [ours.user])",
+   "new": "\"oracle_readonly_credential_ref\")",
+   "k": "another_role_may"
+  },
+  {
+   "name": "#317 review: only the role of the snapshots is asked",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "why = unsafe_path(ours, \"snapshot_credential_ref\") or unsafe_path(",
+   "new": "why = unsafe_path(ours, \"snapshot_credential_ref\") or (lambda *a: None)(",
+   "k": "another_role_may"
+  },
+  {
+   "name": "#317 review: another role with the right to make functions is no refusal",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "                why = unsafe_path(ours, \"snapshot_credential_ref\") or",
+   "new": "                why = None and unsafe_path(ours, \"snapshot_credential_ref\") or",
+   "k": "another_role_may_make"
+  },
+  {
+   "name": "#317 review: cannot_restore asks about the path too",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "            _command(self._rows_sql())\n        except ValueError as error:",
+   "new": "            _command(self._rows_sql())\n            return self.refusal.__func__ and unsafe_path(self._login('snapshot_credential_ref'), 'snapshot_credential_ref')\n        except ValueError as error:",
+   "k": "put_back_where"
+  },
+  {
+   "name": "#317 review: a superuser cannot put a target back",
+   "file": "src/vibecheck/snapshot/logical_dump.py",
+   "old": "                if self._login(\"snapshot_credential_ref\").user in self._roles:",
+   "new": "                if is_superuser(self._login(\"snapshot_credential_ref\")):\n                    return 'superuser'\n                if self._login(\"snapshot_credential_ref\").user in self._roles:",
+   "k": "put_back_where"
   }
  ]
 }

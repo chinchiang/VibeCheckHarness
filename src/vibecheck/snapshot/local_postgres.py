@@ -14,7 +14,8 @@ The application under test may be able to make functions and operators in a sche
 better than the built-in one would be run as the role of the credential (CVE-2018-1058). So the SQL written here is run with
 pg_catalog first in the search path and gives each function and operator the exact types of a built-in one, which is then
 the one that is found; where it cannot (to_jsonb of a row, concat), the schema is named. The script of the seeds is signed as it is and keeps the path of its role, as it may make tables: a job that writes is
-refused while another role that logs in may make things in a schema of that path (open_schema).
+refused while another role may make things in a schema of that path, or has (unsafe_path); the script is not run when that is
+so at the moment it would be.
 
 A seed is there when a row of its table has its id as the primary key. What the seeds are is told by a hash of every row that has the id of a seed in one of its columns, in the
 tables of the seeds and of db_access.oracle_tables, and of what the verify query answers. A change of another row is not
@@ -36,7 +37,7 @@ import shutil
 import socket
 import subprocess
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -126,6 +127,14 @@ def psql() -> str:
 
 _FIRST = ("PERFORM pg_catalog.set_config('search_path', pg_catalog.regexp_replace('pg_catalog, ' OPERATOR(pg_catalog.||) "
           "pg_catalog.current_setting('search_path'), ', $', ''), false); ")
+UNSAFE_STATE = "VC001"               # the SQLSTATE of a script that was not run, as a function of another role could be
+
+
+def _guard() -> str:
+    """Asked on the connection of the script, right before it: what refusal() saw may have changed since."""
+    return (f"DECLARE vch_old text := pg_catalog.current_setting('search_path'); vch_why text; BEGIN {_FIRST}SELECT ({_unsafe(())}) "
+            "INTO vch_why; PERFORM pg_catalog.set_config('search_path', vch_old, false); IF vch_why IS NOT NULL THEN RAISE EXCEPTION "
+            f"USING ERRCODE = '{UNSAFE_STATE}'; END IF; ")
 
 
 def _command(sql: str, *, signed: bool = False) -> list[str]:
@@ -133,7 +142,7 @@ def _command(sql: str, *, signed: bool = False) -> list[str]:
     seed manifest, which keeps the search path of its role; all other SQL looks in pg_catalog first."""
     # A string that begins with a backslash would be a command of psql: this one never does. What it begins with has a server
     # end what nobody listens to any more; one that cannot (on Windows, or before version 14) goes on without
-    text = (f"DO $vch$ BEGIN {'' if signed else _FIRST}"
+    text = (f"DO $vch$ {_guard() if signed else 'BEGIN ' + _FIRST}"
             "BEGIN PERFORM pg_catalog.set_config('client_connection_check_interval', '1s', false); EXCEPTION WHEN OTHERS THEN NULL; END; "
             f"END $vch$;\n{sql}")
     command = [psql(), "-X", "-w", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=sqlstate", "-c", text]
@@ -210,14 +219,39 @@ def comment_is(login: Login, token: str) -> bool:
     return hmac.compare_digest(database_comment(login).strip().encode(), token.encode())
 
 
-def open_schema(login: Login) -> str:
-    """A schema the script of this role looks in where another role that logs in may make functions, or "". A superuser may
-    anywhere, and is trusted. It is asked with the path of the role, so each operator is named with its schema."""
-    return run_sql(login, "SELECT n.nspname FROM pg_catalog.pg_namespace n, pg_catalog.pg_roles r "
-                          "WHERE n.nspname OPERATOR(pg_catalog.=) ANY (pg_catalog.current_schemas(true)) AND r.rolcanlogin "
-                          "AND NOT r.rolsuper AND r.rolname OPERATOR(pg_catalog.<>) current_user "
-                          "AND pg_catalog.has_schema_privilege(r.oid, n.oid, 'CREATE') ORDER BY 1 LIMIT 1;",
-                   read_only=True, signed=True).strip()
+def _unsafe(trusted: Sequence[str]) -> str:
+    """The query for why a function that is not ours could be run by SQL that looks where the role does, or no row: c and a
+    schema another role may make things in, o and one where it has made a function or operator already, m and a name of the
+    path that is no schema yet while another role may make schemas. Roles: those that are no superuser (it may anywhere, and
+    is trusted), not this one, and not in `trusted`. To be run with pg_catalog first."""
+    others = f"NOT r.rolsuper AND r.rolname <> ALL (pg_catalog.array_append(ARRAY[{', '.join(map(_text, trusted))}]::name[], current_user))"
+    return ("SELECT why FROM (SELECT 1 AS n, pg_catalog.concat('c', s.nspname) AS why FROM pg_catalog.pg_namespace s, pg_catalog.pg_roles r "
+            f"WHERE s.nspname = ANY (pg_catalog.current_schemas(true)) AND r.rolcanlogin AND {others} "
+            "AND pg_catalog.has_schema_privilege(r.oid, s.oid, 'CREATE') "
+            "UNION ALL SELECT 2, pg_catalog.concat('o', s.nspname) FROM pg_catalog.pg_namespace s JOIN (SELECT pronamespace AS s, "
+            "proowner AS o FROM pg_catalog.pg_proc UNION ALL SELECT oprnamespace, oprowner FROM pg_catalog.pg_operator) x "
+            "ON x.s = s.oid JOIN pg_catalog.pg_roles r ON r.oid = x.o WHERE s.nspname = ANY (pg_catalog.current_schemas(false)) "
+            f"AND s.nspname <> 'pg_catalog'::name AND {others} "
+            "UNION ALL SELECT 3, pg_catalog.concat('m', e.name) FROM (SELECT CASE WHEN i[1] = '$user'::text THEN current_user::text "
+            "ELSE i[1] END AS name FROM pg_catalog.unnest(pg_catalog.string_to_array(pg_catalog.current_setting('search_path'), "
+            "','::text)) u(part), LATERAL pg_catalog.parse_ident(u.part) i) e WHERE e.name <> 'pg_temp'::text AND NOT EXISTS (SELECT "
+            "FROM pg_catalog.pg_namespace s WHERE s.nspname = e.name::name) AND EXISTS (SELECT FROM pg_catalog.pg_roles r WHERE "
+            f"r.rolcanlogin AND {others} AND pg_catalog.has_database_privilege(r.oid, pg_catalog.current_database(), 'CREATE'))"
+            ") w ORDER BY n LIMIT 1")
+
+
+_WHY = {"c": "another role may make functions in the schema {0}, where the SQL run with {1} looks: they would run as its role. "
+             "Take that from them (REVOKE CREATE ON SCHEMA {0})",
+        "o": "a function or operator in the schema {0}, where the SQL run with {1} looks, belongs to another role: it could run as "
+             "the role of {1}. Drop what the other roles made there, or give it to that role, and see that they may make no more",
+        "m": "the search path of the role of {1} names {0}, which is no schema, and another role may make schemas in the database "
+             "(CREATE ON DATABASE): what it would put there would run as the role of {1}"}
+
+
+def unsafe_path(login: Login, reference: str, trusted: Sequence[str] = ()) -> str | None:
+    """Why the script and the queries that are signed as they are could run a function of another role as this one, or None."""
+    found = run_sql(login, _unsafe(trusted) + ";", read_only=True).strip()
+    return _WHY[found[0]].format(found[1:], reference) if found else None
 
 
 def is_superuser(login: Login) -> bool:
@@ -279,6 +313,18 @@ class LocalPostgresState:
         self._it = database
 
     def refusal(self, job: Mapping[str, Any]) -> str | None:
+        """cannot_restore, and why a job cannot start here: what it runs could be a function of another role."""
+        why = self.cannot_restore(job)
+        if why is None:
+            try:
+                ours = self._login("snapshot_credential_ref")
+                why = unsafe_path(ours, "snapshot_credential_ref") or unsafe_path(
+                    self._login("oracle_readonly_credential_ref"), "oracle_readonly_credential_ref", [ours.user])
+            except (ValueError, OSError) as error:
+                return str(error)
+        return why
+
+    def cannot_restore(self, job: Mapping[str, Any]) -> str | None:
         if self._it["reset"].get("method") != "seed_script":
             return "reset.method of the seed manifest is not seed_script: seeds are put back by their script here"
         try:
@@ -287,12 +333,7 @@ class LocalPostgresState:
             self._login("oracle_readonly_credential_ref")
             _command(self._sql(self._it["reset"]["script_sha256"]), signed=True)
             _command(self._rows_sql())
-            for reference in ("snapshot_credential_ref", "oracle_readonly_credential_ref"):
-                schema = open_schema(self._login(reference))
-                if schema:
-                    return (f"another role may make functions in the schema {schema}, where the SQL run with {reference} looks: they "
-                            f"would run as its role. Take that from them (REVOKE CREATE ON SCHEMA {schema})")
-        except (ValueError, OSError) as error:
+        except ValueError as error:
             return str(error)
         return None
 
@@ -358,7 +399,13 @@ class LocalPostgresState:
 
     def _put_back(self) -> str:
         """Run the script; the hash of what the seeds are then."""
-        run_sql(self._login("snapshot_credential_ref"), self._sql(self._it["reset"]["script_sha256"]), read_only=False, signed=True)
+        try:
+            run_sql(self._login("snapshot_credential_ref"), self._sql(self._it["reset"]["script_sha256"]), read_only=False, signed=True)
+        except OSError as error:
+            if UNSAFE_STATE in str(error):
+                raise ValueError("the reset script was not run: a function of another role could have run as the role of "
+                                 "snapshot_credential_ref (the job would be refused now, and says why)") from None
+            raise
         answer = run_sql(self._login("oracle_readonly_credential_ref"), self._rows_sql(), read_only=True)
         seeds, said = [key for keys in self._by_table().values() for key in keys], answer.splitlines()
         if len(said) < len(seeds) + len(self._tables()):

@@ -60,8 +60,13 @@ class Database:
         return replace(self.login, user=APP_ROLE, password=APP_ROLE)
 
     def run(self, sql, login=None):
-        """As the script of the seeds is run: with the search path of the role, where tables are made."""
-        return pg.run_sql(login or self.login, sql, read_only=False, signed=True)
+        """As the script of the seeds is run: with the search path of the role, where tables are made. What the tests set up is
+        not refused for what another role could have made."""
+        guard, pg._guard = pg._guard, lambda: "BEGIN "
+        try:
+            return pg.run_sql(login or self.login, sql, read_only=False, signed=True)
+        finally:
+            pg._guard = guard
 
     @contextmanager
     def session(self, login=None, sql="", name="the app"):

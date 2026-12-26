@@ -39,7 +39,7 @@ from typing import Any, BinaryIO
 
 from ..keys.secret_store import SecretStore, open_private
 from .service import CannotSnapshot
-from .local_postgres import APPLICATION, LocalPostgresState, Login, _key, _list, _table, _text, end_session, is_superuser, psql, run_sql, session_environment
+from .local_postgres import APPLICATION, LocalPostgresState, Login, _key, _list, _table, _text, end_session, is_superuser, run_sql, session_environment
 
 SNAPSHOT_DIR_ENV = "VIBECHECK_Z3_SNAPSHOT_DIR"
 TOOL_SECONDS = 600.0
@@ -236,6 +236,17 @@ class LocalDatabase(LocalPostgresState):
         return list(self._it["db_access"].get("application_roles") or ())
 
     def refusal(self, job: Mapping[str, Any]) -> str | None:
+        why = super().refusal(job)
+        if why is None and job["safety_class"] == "S2":
+            try:
+                if is_superuser(self._login("snapshot_credential_ref")):
+                    return ("the role of snapshot_credential_ref is a superuser: what the application leaves in the database could "
+                            "run as it, on the computer of the database too. Use a role that owns the objects of the database")
+            except (ValueError, OSError) as error:
+                return str(error)
+        return why
+
+    def cannot_restore(self, job: Mapping[str, Any]) -> str | None:
         if job["safety_class"] == "S2":
             method = self._it["db_access"].get("snapshot_method")
             if method != "logical_dump":
@@ -244,16 +255,11 @@ class LocalDatabase(LocalPostgresState):
                 tool("pg_dump")
                 tool("pg_restore")
                 self._folder  # noqa: B018 -- it says why it cannot be used
-                login = self._login("snapshot_credential_ref")
-                if login.user in self._roles:
+                if self._login("snapshot_credential_ref").user in self._roles:
                     return "db_access.application_roles names the role of snapshot_credential_ref: whose session one is could not be told"
-                psql()
-                if is_superuser(login):
-                    return ("the role of snapshot_credential_ref is a superuser: what the application leaves in the database could "
-                            "run as it, on the computer of the database too. Use a role that owns the objects of the database")
-            except (ValueError, OSError) as error:
+            except ValueError as error:
                 return str(error)
-        return super().refusal(job)
+        return super().cannot_restore(job)
 
     def other_writers(self) -> list[str]:
         return writers(self._login("snapshot_credential_ref"), self._roles)
