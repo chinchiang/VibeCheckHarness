@@ -15,6 +15,9 @@ the order they were dumped in.
 Who else is connected is asked of the server. The roles of the application under test (ROE db_access.application_roles) are
 expected; any other session, and a transaction that is prepared, is somebody whose writes a restore would undo.
 
+What the application may have left in the database is not run as us: see snapshot.local_postgres. A superuser as the role of
+the snapshots is refused, as anything that got past that would reach the computer of the database.
+
 No credential is on a command line, and of an error only what quotes no row is told."""
 
 from __future__ import annotations
@@ -36,7 +39,7 @@ from typing import Any, BinaryIO
 
 from ..keys.secret_store import SecretStore, open_private
 from .service import CannotSnapshot
-from .local_postgres import APPLICATION, LocalPostgresState, Login, _key, _list, _table, _text, end_session, run_sql, session_environment
+from .local_postgres import APPLICATION, LocalPostgresState, Login, _key, _list, _table, _text, end_session, is_superuser, run_sql, session_environment
 
 SNAPSHOT_DIR_ENV = "VIBECHECK_Z3_SNAPSHOT_DIR"
 TOOL_SECONDS = 600.0
@@ -158,7 +161,8 @@ def _hash(file: BinaryIO) -> str:
 def _refuse_defaults(login: Login) -> None:
     """A dump tells permissions as they differ from those PostgreSQL gives. Tables that are made again would get the defaults
     of the database on top: the application could read what it could not read before."""
-    if run_sql(login, "SELECT 1 FROM pg_default_acl WHERE defaclrole = (SELECT oid FROM pg_roles WHERE rolname = current_user) LIMIT 1;",
+    if run_sql(login, "SELECT 1 FROM pg_catalog.pg_default_acl WHERE defaclrole = (SELECT oid FROM pg_catalog.pg_roles "
+                      "WHERE rolname = current_user) LIMIT 1;",
                read_only=True).strip():
         raise CannotSnapshot("the role of snapshot_credential_ref has default privileges (ALTER DEFAULT PRIVILEGES): a restore would "
                              "give them to every table it makes again")
@@ -166,8 +170,9 @@ def _refuse_defaults(login: Login) -> None:
 
 def _left_out(login: Login) -> set[bytes]:
     """How the entries begin, after their number, that would touch what belongs to an extension."""
-    rows = run_sql(login, "SELECT '2615 ' || extnamespace || ' SCHEMA ' FROM pg_extension UNION "
-                          "SELECT '0 ' || unnest(extconfig) || ' TABLE DATA ' FROM pg_extension;", read_only=True)
+    rows = run_sql(login, "SELECT pg_catalog.concat('2615 ', extnamespace, ' SCHEMA ') FROM pg_catalog.pg_extension UNION "
+                          "SELECT pg_catalog.concat('0 ', pg_catalog.unnest(extconfig), ' TABLE DATA ') FROM pg_catalog.pg_extension;",
+                   read_only=True)
     return {row.encode() for row in rows.splitlines()}
 
 
@@ -198,10 +203,12 @@ def load(login: Login, folder: Path, ref: str) -> None:
 
 def writers(login: Login, expected: Sequence[str]) -> list[str]:
     """Who else is connected to the database, but the roles in `expected`; and who left a transaction prepared."""
-    asked = (f"SELECT CASE WHEN application_name LIKE '{APPLICATION}-%' THEN 'o' ELSE 's' END || to_json(usename) "
-             "FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND usename IS NOT NULL "
-             f"AND NOT usename::text IN (SELECT jsonb_array_elements_text({_list(expected)}));"
-             "SELECT 'p' || to_json(owner) FROM pg_prepared_xacts WHERE database = current_database();")
+    asked = (f"SELECT pg_catalog.concat(CASE WHEN application_name LIKE '{APPLICATION}-%' THEN 'o' ELSE 's' END, "
+             "pg_catalog.to_json(usename)) FROM pg_catalog.pg_stat_activity WHERE datname = pg_catalog.current_database() "
+             "AND pid <> pg_catalog.pg_backend_pid() AND usename IS NOT NULL AND NOT usename::text IN "
+             f"(SELECT pg_catalog.jsonb_array_elements_text({_list(expected)}));"
+             "SELECT pg_catalog.concat('p', pg_catalog.to_json(owner)) FROM pg_catalog.pg_prepared_xacts "
+             "WHERE database = pg_catalog.current_database();")
     for turn in range(OURS_TURNS):
         seen = sorted(set(run_sql(login, asked, read_only=True).splitlines()))
         if any(line[0] != "o" for line in seen) or not seen:
@@ -229,6 +236,17 @@ class LocalDatabase(LocalPostgresState):
         return list(self._it["db_access"].get("application_roles") or ())
 
     def refusal(self, job: Mapping[str, Any]) -> str | None:
+        why = super().refusal(job)
+        if why is None and job["safety_class"] == "S2":
+            try:
+                if is_superuser(self._login("snapshot_credential_ref")):
+                    return ("the role of snapshot_credential_ref is a superuser: what the application leaves in the database could "
+                            "run as it, on the computer of the database too. Use a role that owns the objects of the database")
+            except (ValueError, OSError) as error:
+                return str(error)
+        return why
+
+    def cannot_restore(self, job: Mapping[str, Any]) -> str | None:
         if job["safety_class"] == "S2":
             method = self._it["db_access"].get("snapshot_method")
             if method != "logical_dump":
@@ -241,7 +259,7 @@ class LocalDatabase(LocalPostgresState):
                     return "db_access.application_roles names the role of snapshot_credential_ref: whose session one is could not be told"
             except ValueError as error:
                 return str(error)
-        return super().refusal(job)
+        return super().cannot_restore(job)
 
     def other_writers(self) -> list[str]:
         return writers(self._login("snapshot_credential_ref"), self._roles)
@@ -267,7 +285,7 @@ class LocalDatabase(LocalPostgresState):
         for seed in self._it["seeds"].values():
             table = _table(seed["table"])
             with suppress(OSError):                 # another row may need it: the next one will do
-                if run_sql(login, f"DELETE FROM {table} t WHERE to_jsonb(t) ->> ({_key(seed['table'])})::text = {_text(seed['id'])} "
+                if run_sql(login, f"DELETE FROM {table} t WHERE pg_catalog.to_jsonb(t) ->> ({_key(seed['table'])})::text = {_text(seed['id'])} "
                            "RETURNING 'deleted';", read_only=False).strip():
                     return
         table = _table(next(iter(self._it["seeds"].values()))["table"])

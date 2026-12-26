@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 
 import pytest
 import yaml
@@ -367,12 +368,33 @@ def test_a_statement_that_takes_too_long(db, monkeypatch):
         db.run("SELECT pg_sleep(20)")
 
 
+def test_a_session_that_was_ended_is_gone(db, monkeypatch):
+    """The server ends it some time after it was told to; what comes next takes the database to be free of it."""
+    left, busy, real = [], "BEGIN; CREATE TEMP TABLE much AS SELECT generate_series(1, 300000) g; SELECT pg_sleep(30)", pg._run
+    listed = "; SELECT pg_stat_clear_snapshot(); SELECT count(*) FROM pg_stat_activity WHERE application_name = 'vibecheck-z3-ended';"
+    # asked on the connection that ended it, right after: any other one would come too late to see it
+    monkeypatch.setattr(pg, "_run", lambda login, sql, *args, **how: left.append(real(login, sql + listed, *args, **how).split()[-1])
+                        if "pg_terminate" in sql else real(login, sql, *args, **how))
+    for _ in range(12):
+        session = subprocess.Popen([pg.psql(), "-X", "-q", "-c", busy], env=pg.session_environment(db.login, "vibecheck-z3-ended"),
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(100):
+                if db.run("SELECT count(*) FROM pg_stat_activity WHERE application_name = 'vibecheck-z3-ended' AND query LIKE '%pg_sleep(30)'").strip() == "1":
+                    break
+                time.sleep(0.05)
+            pg.end_session(db.login, "vibecheck-z3-ended")
+        finally:
+            session.wait(timeout=30)
+    assert left == ["0"] * 12
+
+
 @pytest.mark.parametrize("by", ["the server", "us"])
 def test_a_database_that_does_not_answer(db, monkeypatch, by):
     """Nothing the script still did is kept. A server that cannot tell that nobody listens (Windows) is told to end it."""
     real = pg._run
     if by == "us":
-        monkeypatch.setattr(pg, "_command", lambda sql, made=pg._command: [part.replace("client_connection_check", "no_such") for part in made(sql)])
+        monkeypatch.setattr(pg, "_command", lambda sql, made=pg._command, **how: [part.replace("client_connection_check", "no_such") for part in made(sql, **how)])
     else:
         monkeypatch.setattr(pg, "_run", lambda login, sql, *args, **options: "" if "pg_terminate" in sql else real(login, sql, *args, **options))
     monkeypatch.setattr(pg, "PSQL_SECONDS", 1)

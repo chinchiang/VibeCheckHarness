@@ -95,7 +95,7 @@
   {
    "name": "#314: another installation says the reset failed",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": "                why = state.refusal(self.job)",
+   "old": "                why = state.cannot_restore(self.job)",
    "new": "                why = None",
    "k": "cannot_put_it_back"
   },
@@ -140,6 +140,13 @@
    "old": "    refuse_unsigned(manifest, roe) ",
    "new": "    pass ",
    "k": "roe_signs"
+  },
+  {
+   "name": "#317 review: what keeps a job from starting keeps one from being put back",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "                why = state.cannot_restore(self.job)",
+   "new": "                why = state.refusal(self.job)",
+   "k": "does_not_keep_one"
   }
  ]
 }

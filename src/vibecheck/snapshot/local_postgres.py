@@ -10,6 +10,13 @@ The script of the seed manifest and its verify query are files named after their
 VIBECHECK_Z3_SQL_DIR names. The infrastructure owner signed the hashes with the ROE; a file is compared with its hash each
 time it is used.
 
+The application under test may be able to make functions and operators in a schema the SQL looks in: one that fits the arguments
+better than the built-in one would be run as the role of the credential (CVE-2018-1058). So the SQL written here is run with
+pg_catalog first in the search path and gives each function and operator the exact types of a built-in one, which is then
+the one that is found; where it cannot (to_jsonb of a row, concat), the schema is named. The script of the seeds is signed as it is and keeps the path of its role, as it may make tables: a job that writes is
+refused while another role may make things in a schema of that path, or has (unsafe_path); the script is not run when that is
+so at the moment it would be.
+
 A seed is there when a row of its table has its id as the primary key. What the seeds are is told by a hash of every row that has the id of a seed in one of its columns, in the
 tables of the seeds and of db_access.oracle_tables, and of what the verify query answers. A change of another row is not
 seen. A script has to leave the same rows each time: one that writes the time of day into them is refused.
@@ -30,7 +37,7 @@ import shutil
 import socket
 import subprocess
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,6 +53,7 @@ MAX_SQL = 100_000
 MAX_ARGUMENT, MAX_WINDOWS_COMMAND = 131_071, 32_766          # bytes of one argument (Linux), characters of all of them
 MIN_PSQL = 15                        # the one before it shows the last result of a string only
 STATEMENT_SECONDS, PSQL_SECONDS, CONNECT_SECONDS, END_SECONDS = 30, 60.0, 5, 10.0
+END_WAITS = 50                                      # tenths of a second that a session is given to be gone
 _SHA256 = re.compile(r"sha256:([0-9a-f]{64})")
 _SQLSTATE = re.compile(r"^(?:ERROR|FATAL|PANIC): +([0-9A-Z]{5})$", re.MULTILINE)
 _LOCAL = {"localhost": "127.0.0.1", "127.0.0.1": "127.0.0.1", "::1": "::1"}       # not looked up: a name could lead elsewhere
@@ -117,11 +125,25 @@ def psql() -> str:
     return found
 
 
-def _command(sql: str) -> list[str]:
-    """The command that runs `sql`, or ValueError when this computer takes none that long."""
+_FIRST = ("PERFORM pg_catalog.set_config('search_path', pg_catalog.regexp_replace('pg_catalog, ' OPERATOR(pg_catalog.||) "
+          "pg_catalog.current_setting('search_path'), ', $', ''), false); ")
+UNSAFE_STATE = "VC001"               # the SQLSTATE of a script that was not run, as a function of another role could be
+
+
+def _guard() -> str:
+    """Asked on the connection of the script, right before it: what refusal() saw may have changed since."""
+    return (f"DECLARE vch_old text := pg_catalog.current_setting('search_path'); vch_why text; BEGIN {_FIRST}SELECT ({_unsafe(())}) "
+            "INTO vch_why; PERFORM pg_catalog.set_config('search_path', vch_old, false); IF vch_why IS NOT NULL THEN RAISE EXCEPTION "
+            f"USING ERRCODE = '{UNSAFE_STATE}'; END IF; ")
+
+
+def _command(sql: str, *, signed: bool = False) -> list[str]:
+    """The command that runs `sql`, or ValueError when this computer takes none that long. `signed`: it is the script of the
+    seed manifest, which keeps the search path of its role; all other SQL looks in pg_catalog first."""
     # A string that begins with a backslash would be a command of psql: this one never does. What it begins with has a server
     # end what nobody listens to any more; one that cannot (on Windows, or before version 14) goes on without
-    text = ("DO $vch$ BEGIN PERFORM set_config('client_connection_check_interval', '1s', false); EXCEPTION WHEN OTHERS THEN NULL; "
+    text = (f"DO $vch$ {_guard() if signed else 'BEGIN ' + _FIRST}"
+            "BEGIN PERFORM pg_catalog.set_config('client_connection_check_interval', '1s', false); EXCEPTION WHEN OTHERS THEN NULL; END; "
             f"END $vch$;\n{sql}")
     command = [psql(), "-X", "-w", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=sqlstate", "-c", text]
     if _too_long(command, windows=sys.platform == "win32"):
@@ -134,22 +156,25 @@ def _too_long(command: list[str], *, windows: bool) -> bool:
         max(len(part.encode()) for part in command) > MAX_ARGUMENT
 
 
-def run_sql(login: Login, sql: str, *, read_only: bool) -> str:
-    """What `sql` answers, a line for each row. OSError when nothing answers there, or a statement fails (its SQLSTATE);
+def run_sql(login: Login, sql: str, *, read_only: bool, signed: bool = False) -> str:
+    """What `sql` answers, a line for each row; `signed` as for _command. OSError when nothing answers there, or a statement fails (its SQLSTATE);
     LoginFailed; TimeoutError, and what still runs is ended then; ValueError when it cannot be asked (_command)."""
     name = f"{APPLICATION}-{secrets.token_hex(8)}"
     try:
-        return _run(login, sql, name, read_only=read_only, seconds=PSQL_SECONDS)
+        return _run(login, sql, name, read_only=read_only, seconds=PSQL_SECONDS, signed=signed)
     except TimeoutError:
         end_session(login, name)
         raise
 
 
 def end_session(login: Login, name: str) -> None:
-    """End what the server still does for a session of ours that nobody waits for."""
+    """End what the server still does for a session of ours that nobody waits for. The server ends it some time after it
+    was told to: this waits until it is gone (not for ever), for what comes next takes the database to be free of it."""
+    ours = f"pg_catalog.pg_stat_activity WHERE application_name = {_text(name)} AND pid <> pg_catalog.pg_backend_pid()"
     with suppress(OSError, ValueError):
-        _run(login, f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = {_text(name)}", APPLICATION,
-             read_only=True, seconds=END_SECONDS)
+        _run(login, f"DO $end$ BEGIN PERFORM pg_catalog.pg_terminate_backend(pid) FROM {ours}; FOR i IN 1..{END_WAITS} LOOP "
+                    f"PERFORM pg_catalog.pg_stat_clear_snapshot(); EXIT WHEN NOT EXISTS (SELECT FROM {ours}); "
+                    "PERFORM pg_catalog.pg_sleep(0.1::float8); END LOOP; END $end$;", APPLICATION, read_only=True, seconds=END_SECONDS)
 
 
 def session_environment(login: Login, name: str, options: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -160,13 +185,13 @@ def session_environment(login: Login, name: str, options: Mapping[str, str] | No
         "PGCONNECT_TIMEOUT": str(CONNECT_SECONDS), "PGCLIENTENCODING": "UTF8", "PGAPPNAME": name, "LC_ALL": "C"}
 
 
-def _run(login: Login, sql: str, name: str, *, read_only: bool, seconds: float) -> str:
+def _run(login: Login, sql: str, name: str, *, read_only: bool, seconds: float, signed: bool = False) -> str:
     options = {"standard_conforming_strings": "on", "statement_timeout": f"{STATEMENT_SECONDS}s", "lock_timeout": f"{STATEMENT_SECONDS}s",
                "TimeZone": "UTC",
                # rows a policy hides are an error, not rows that are not there
                **({"default_transaction_read_only": "on", "row_security": "off"} if read_only else {})}
     env = session_environment(login, name, options)
-    command = _command(sql)
+    command = _command(sql, signed=signed)
     try:
         done = subprocess.run(command, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=seconds, check=False)
     except subprocess.TimeoutExpired:
@@ -184,13 +209,53 @@ def _run(login: Login, sql: str, name: str, *, read_only: bool, seconds: float) 
 
 
 def database_comment(login: Login) -> str:
-    return run_sql(login, "SELECT coalesce(shobj_description(oid, 'pg_database'), '') FROM pg_database WHERE datname = current_database()",
+    return run_sql(login, "SELECT coalesce(pg_catalog.shobj_description(oid, 'pg_database'), '') FROM pg_catalog.pg_database "
+                   "WHERE datname = pg_catalog.current_database()",
                    read_only=True)
 
 
 def comment_is(login: Login, token: str) -> bool:
     """The comment of the database is this ownership token."""
     return hmac.compare_digest(database_comment(login).strip().encode(), token.encode())
+
+
+def _unsafe(trusted: Sequence[str]) -> str:
+    """The query for why a function that is not ours could be run by SQL that looks where the role does, or no row: c and a
+    schema another role may make things in, o and one where it has made a function or operator already, m and a name of the
+    path that is no schema yet while another role may make schemas. Roles: those that are no superuser (it may anywhere, and
+    is trusted), not this one, and not in `trusted`. To be run with pg_catalog first."""
+    others = f"NOT r.rolsuper AND r.rolname <> ALL (pg_catalog.array_append(ARRAY[{', '.join(map(_text, trusted))}]::name[], current_user))"
+    return ("SELECT why FROM (SELECT 1 AS n, pg_catalog.concat('c', s.nspname) AS why FROM pg_catalog.pg_namespace s, pg_catalog.pg_roles r "
+            f"WHERE s.nspname = ANY (pg_catalog.current_schemas(true)) AND r.rolcanlogin AND {others} "
+            "AND pg_catalog.has_schema_privilege(r.oid, s.oid, 'CREATE') "
+            "UNION ALL SELECT 2, pg_catalog.concat('o', s.nspname) FROM pg_catalog.pg_namespace s JOIN (SELECT pronamespace AS s, "
+            "proowner AS o FROM pg_catalog.pg_proc UNION ALL SELECT oprnamespace, oprowner FROM pg_catalog.pg_operator) x "
+            "ON x.s = s.oid JOIN pg_catalog.pg_roles r ON r.oid = x.o WHERE s.nspname = ANY (pg_catalog.current_schemas(false)) "
+            f"AND s.nspname <> 'pg_catalog'::name AND {others} "
+            "UNION ALL SELECT 3, pg_catalog.concat('m', e.name) FROM (SELECT CASE WHEN i[1] = '$user'::text THEN current_user::text "
+            "ELSE i[1] END AS name FROM pg_catalog.unnest(pg_catalog.string_to_array(pg_catalog.current_setting('search_path'), "
+            "','::text)) u(part), LATERAL pg_catalog.parse_ident(u.part) i) e WHERE e.name <> 'pg_temp'::text AND NOT EXISTS (SELECT "
+            "FROM pg_catalog.pg_namespace s WHERE s.nspname = e.name::name) AND EXISTS (SELECT FROM pg_catalog.pg_roles r WHERE "
+            f"r.rolcanlogin AND {others} AND pg_catalog.has_database_privilege(r.oid, pg_catalog.current_database(), 'CREATE'))"
+            ") w ORDER BY n LIMIT 1")
+
+
+_WHY = {"c": "another role may make functions in the schema {0}, where the SQL run with {1} looks: they would run as its role. "
+             "Take that from them (REVOKE CREATE ON SCHEMA {0})",
+        "o": "a function or operator in the schema {0}, where the SQL run with {1} looks, belongs to another role: it could run as "
+             "the role of {1}. Drop what the other roles made there, or give it to that role, and see that they may make no more",
+        "m": "the search path of the role of {1} names {0}, which is no schema, and another role may make schemas in the database "
+             "(CREATE ON DATABASE): what it would put there would run as the role of {1}"}
+
+
+def unsafe_path(login: Login, reference: str, trusted: Sequence[str] = ()) -> str | None:
+    """Why the script and the queries that are signed as they are could run a function of another role as this one, or None."""
+    found = run_sql(login, _unsafe(trusted) + ";", read_only=True).strip()
+    return _WHY[found[0]].format(found[1:], reference) if found else None
+
+
+def is_superuser(login: Login) -> bool:
+    return run_sql(login, "SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user;", read_only=True).strip() != "f"
 
 
 def _text(value: str) -> str:
@@ -217,22 +282,24 @@ def _list(values: Iterable[str]) -> str:
 
 def _key(table: str) -> str:
     """The query for the name of the column that is the table's primary key, when it is one column."""
-    return ("SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0] "
-            f"WHERE i.indrelid = {_text(_table(table))}::regclass AND i.indisprimary AND i.indnkeyatts = 1")
+    return ("SELECT a.attname FROM pg_catalog.pg_index i JOIN pg_catalog.pg_attribute a ON a.attrelid = i.indrelid "
+            f"AND a.attnum = i.indkey[0] WHERE i.indrelid = {_text(_table(table))}::pg_catalog.regclass::pg_catalog.oid "
+            "AND i.indisprimary AND i.indnkeyatts = 1")
 
 
 def _there(table: str, ids: Iterable[str]) -> str:
     """A line for each id: t or f, whether a row has it as its primary key; k: the table has none of one column."""
-    return (f"SELECT CASE WHEN k.name IS NULL THEN 'k' WHEN EXISTS (SELECT 1 FROM {_table(table)} t WHERE to_jsonb(t) ->> k.name = s.id) "
-            f"THEN 't' ELSE 'f' END FROM jsonb_array_elements_text({_list(ids)}) WITH ORDINALITY s(id, n) "
+    return (f"SELECT CASE WHEN k.name IS NULL THEN 'k' WHEN EXISTS (SELECT 1 FROM {_table(table)} t WHERE pg_catalog.to_jsonb(t) ->> k.name = s.id) "
+            f"THEN 't' ELSE 'f' END FROM pg_catalog.jsonb_array_elements_text({_list(ids)}) WITH ORDINALITY s(id, n) "
             f"CROSS JOIN (SELECT ({_key(table)})::text) k(name) ORDER BY s.n;")
 
 
 def _rows(table: str) -> str:
     """How many rows of the table have one of vch.ids in a column, and their hash."""
     return (f"SELECT {_text(table)}, count(*), encode(sha256(convert_to(coalesce(string_agg(r, chr(10) ORDER BY r COLLATE \"C\"), ''), "
-            f"'UTF8')), 'hex') FROM (SELECT to_jsonb(t)::text AS r FROM {_table(table)} t WHERE EXISTS (SELECT 1 FROM "
-            "jsonb_each_text(to_jsonb(t)) f WHERE f.value IN (SELECT jsonb_array_elements_text(current_setting('vch.ids')::jsonb)))) s;")
+            f"'UTF8'::name)), 'hex') FROM (SELECT pg_catalog.to_jsonb(t)::text AS r FROM {_table(table)} t WHERE EXISTS (SELECT 1 FROM "
+            "jsonb_each_text(pg_catalog.to_jsonb(t)) f WHERE f.value IN (SELECT jsonb_array_elements_text("
+            "current_setting('vch.ids')::jsonb)))) s;")
 
 
 class LocalPostgresState:
@@ -246,13 +313,25 @@ class LocalPostgresState:
         self._it = database
 
     def refusal(self, job: Mapping[str, Any]) -> str | None:
+        """cannot_restore, and why a job cannot start here: what it runs could be a function of another role."""
+        why = self.cannot_restore(job)
+        if why is None:
+            try:
+                ours = self._login("snapshot_credential_ref")
+                why = unsafe_path(ours, "snapshot_credential_ref") or unsafe_path(
+                    self._login("oracle_readonly_credential_ref"), "oracle_readonly_credential_ref", [ours.user])
+            except (ValueError, OSError) as error:
+                return str(error)
+        return why
+
+    def cannot_restore(self, job: Mapping[str, Any]) -> str | None:
         if self._it["reset"].get("method") != "seed_script":
             return "reset.method of the seed manifest is not seed_script: seeds are put back by their script here"
         try:
             psql()
             self._login("snapshot_credential_ref")
             self._login("oracle_readonly_credential_ref")
-            _command(self._sql(self._it["reset"]["script_sha256"]))
+            _command(self._sql(self._it["reset"]["script_sha256"]), signed=True)
             _command(self._rows_sql())
         except ValueError as error:
             return str(error)
@@ -303,8 +382,8 @@ class LocalPostgresState:
     def resource(self) -> str:
         """The cluster and the database, by the numbers they have whatever their address. ValueError when the two credentials
         of the ROE do not lead to the same one: what is checked would not be what was reset."""
-        name = "SELECT 'postgresql:' || system_identifier || '/' || (SELECT oid FROM pg_database WHERE datname = current_database()) " \
-               "FROM pg_control_system()"
+        name = "SELECT pg_catalog.concat('postgresql:', system_identifier, '/', (SELECT oid FROM pg_catalog.pg_database " \
+               "WHERE datname = pg_catalog.current_database())) FROM pg_catalog.pg_control_system()"
         seen = {run_sql(self._login(ref), name, read_only=True).strip() for ref in ("snapshot_credential_ref", "oracle_readonly_credential_ref")}
         if len(seen) != 1:
             raise ValueError("the credentials of db_access lead to different databases")
@@ -320,7 +399,13 @@ class LocalPostgresState:
 
     def _put_back(self) -> str:
         """Run the script; the hash of what the seeds are then."""
-        run_sql(self._login("snapshot_credential_ref"), self._sql(self._it["reset"]["script_sha256"]), read_only=False)
+        try:
+            run_sql(self._login("snapshot_credential_ref"), self._sql(self._it["reset"]["script_sha256"]), read_only=False, signed=True)
+        except OSError as error:
+            if UNSAFE_STATE in str(error):
+                raise ValueError("the reset script was not run: a function of another role could have run as the role of "
+                                 "snapshot_credential_ref (the job would be refused now, and says why)") from None
+            raise
         answer = run_sql(self._login("oracle_readonly_credential_ref"), self._rows_sql(), read_only=True)
         seeds, said = [key for keys in self._by_table().values() for key in keys], answer.splitlines()
         if len(said) < len(seeds) + len(self._tables()):

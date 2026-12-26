@@ -224,6 +224,14 @@ def test_an_installation_that_cannot_put_it_back_leaves_it_to_another(s1_run, st
     assert events(s1_run, "seed_reset_failed") == []
 
 
+def test_what_keeps_a_job_from_starting_does_not_keep_one_from_being_put_back(s1_run):  # noqa: F811
+    killed_in_run(s1_run)
+    target = Target()
+    target.no_start = "another role may make functions"
+    done(execute(s1_run, target, S1_JOB, testcase=S1_CASE, clock=Clock(LATER)))
+    assert target.calls == ["reset"]
+
+
 def test_a_verify_query_about_a_seed_that_is_not_there():
     seeds = {"reset": {"verify_query_id": "Q-1"}, "seeds": {}, "oracle_queries": {"Q-1": {"sql_sha256": "x", "params": ["seed:gone"]}}}
     try:

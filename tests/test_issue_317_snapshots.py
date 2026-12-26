@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 
 import pytest
 from pgtest import APP_DIR, APP_ROLE, DSN, OTHERS, REFS, SEEDS, TOKEN, postgres  # noqa: F401 -- a fixture (db)
@@ -19,7 +20,7 @@ from test_issue_302_target_checks import command as check_command
 from test_issue_303_execute_job import expire, FRANK, G5_AT, HEIDI, JOB, Clock, Target, dies, execute, problems, result, s2_ready
 from test_issue_312_ownership import APP
 from test_issue_314_http_executor import approved, command
-from test_issue_314_local_postgres import manifest_of, raised, roe_of, why_not
+from test_issue_314_local_postgres import S1, manifest_of, raised, roe_of, why_not
 from test_issue_314_writing_job import ERRORS, SEEDED, Rows, Trials, twin
 from test_issue_316_restore_scope import DB1, LATER, scopes_of
 
@@ -51,6 +52,188 @@ def local_db(db, *, manifest=None, snapshots=None, **access):
     it = ld.LocalDatabase(db.secrets, db.sql_dir, snapshots or folder(db))
     it.use(ex.database_of(roe_of(db, **{"snapshot_method": "logical_dump", "application_roles": [APP_ROLE], **access}), manifest or manifest_of(db)))
     return it
+
+
+# ================================================================ what the application left in the database is not run as us
+
+MARK = "INSERT INTO public.hijacked VALUES ('{0}');"
+# each fits the arguments of the SQL of this harness better than the built-in one does (CVE-2018-1058)
+BETTER = {
+    **{f"to_jsonb(public.{table})": ("jsonb", "RETURN pg_catalog.to_jsonb($1)") for table in ("invoices", "orders", "documents")},
+    "to_json(name)": ("json", "RETURN pg_catalog.to_json($1::text)"),
+    "jsonb_array_elements_text(text)": ("SETOF text", "RETURN QUERY SELECT pg_catalog.jsonb_array_elements_text($1::jsonb)"),
+    "convert_to(text, text)": ("bytea", "RETURN pg_catalog.convert_to($1, $2::name)"),
+    "shobj_description(oid, text)": ("text", "RETURN pg_catalog.shobj_description($1, $2::name)"),
+    "unnest(oid[])": ("SETOF oid", "RETURN QUERY SELECT pg_catalog.unnest($1)"),
+    "concat(text, bigint, text, oid)": ("text", "RETURN 'x'"), "concat(text, json)": ("text", "RETURN 'x'"),
+    "concat(text, oid, text)": ("text", "RETURN 'x'"),
+    "vch_join(text, bigint)": ("text", "RETURN 'x'"), "vch_join(text, oid)": ("text", "RETURN 'x'"), "vch_join(text, json)": ("text", "RETURN 'x'"),
+    "vch_same(oid, regclass)": ("boolean", "RETURN $1 OPERATOR(pg_catalog.=) $2::oid"),
+}
+BETTER_OPERATORS = ["|| (LEFTARG = text, RIGHTARG = bigint, FUNCTION = public.vch_join)", "|| (LEFTARG = text, RIGHTARG = oid, FUNCTION = public.vch_join)",
+                    "|| (LEFTARG = text, RIGHTARG = json, FUNCTION = public.vch_join)", "= (LEFTARG = oid, RIGHTARG = regclass, FUNCTION = public.vch_same)"]
+# these have the very types of the built-in ones: found when the role looks in public before pg_catalog
+SAME = {"chr(integer)": ("text", "RETURN pg_catalog.chr($1)"), "sha256(bytea)": ("bytea", "RETURN pg_catalog.sha256($1)"),
+        "jsonb_each_text(jsonb)": ("TABLE (key text, value text)", "RETURN QUERY SELECT * FROM pg_catalog.jsonb_each_text($1)"),
+        "pg_backend_pid()": ("integer", "RETURN pg_catalog.pg_backend_pid()"), "current_database()": ("name", "RETURN pg_catalog.current_database()"),
+        "vch_same(text, text)": ("boolean", "RETURN $1 OPERATOR(pg_catalog.=) $2"), "vch_same(name, name)": ("boolean", "RETURN $1 OPERATOR(pg_catalog.=) $2")}
+SAME_OPERATORS = ["= (LEFTARG = text, RIGHTARG = text, FUNCTION = public.vch_same)", "= (LEFTARG = name, RIGHTARG = name, FUNCTION = public.vch_same)"]
+
+
+@contextmanager
+def left_by_the_application(db, functions, operators, path=None):
+    """The application may make things in public, and did. Yields what tells which of them ran as somebody else."""
+    made = "".join(f"CREATE FUNCTION public.{name} RETURNS {returns} LANGUAGE plpgsql AS $f$ BEGIN {MARK.format(name)} {body}; END $f$;"
+                   for name, (returns, body) in functions.items()) + "".join(f"CREATE OPERATOR public.{operator};" for operator in operators)
+    db.run("CREATE TABLE hijacked (what text); GRANT INSERT ON hijacked TO PUBLIC; GRANT CREATE ON SCHEMA public TO vch_app")
+    try:
+        db.run(made, db.app_login)
+        if path:
+            db.run(f"ALTER ROLE {db.login.user} IN DATABASE {db.login.database} SET search_path = {path}")
+        try:
+            yield lambda: sorted(set(pg.run_sql(db.login, "SELECT what FROM public.hijacked", read_only=True).splitlines()))
+        finally:
+            if path:
+                pg.run_sql(db.login, f"ALTER ROLE {db.login.user} IN DATABASE {db.login.database} RESET search_path", read_only=False)
+    finally:
+        db.run("".join(f"DROP FUNCTION IF EXISTS public.{name} CASCADE;" for name in functions), db.app_login)
+        db.run("REVOKE CREATE ON SCHEMA public FROM vch_app; DROP TABLE hijacked")
+
+
+def everything(it):
+    """What the harness asks the database with its own SQL."""
+    return [it.resource(), it.not_ours(), it.other_writers(), ld._left_out(it._login("snapshot_credential_ref")),
+            ld._refuse_defaults(it._login("snapshot_credential_ref")), it._put_back.__func__ and pg.run_sql(
+                it._login("oracle_readonly_credential_ref"), it._rows_sql(), read_only=True)]
+
+
+@pytest.mark.parametrize("functions, operators, path", [(BETTER, BETTER_OPERATORS, None), (SAME, SAME_OPERATORS, "public, pg_catalog")])
+def test_a_function_of_the_application_is_not_run_as_us(db, functions, operators, path):
+    db.run(SEEDS)
+    db.comment(TOKEN)
+    it = local_db(db, manifest=manifest_of(db, script="SELECT 1;"))     # the script is signed as it is: see the next test
+    with db.session():                                                  # so that there is a session to tell of
+        clean = everything(it)
+        assert clean[2] == [f'a session of "{db.login.user}"']
+        with left_by_the_application(db, functions, operators, path) as ran:
+            assert raised(lambda: everything(it)) == (None, "") and ran() == []
+            assert everything(it) == clean
+            assert "REVOKE CREATE ON SCHEMA public" in it.refusal(S1)   # asked with the path of the role
+            assert raised(it.setup_seeds) == (ValueError, "the reset script was not run: a function of another role could have run as "
+                                              "the role of snapshot_credential_ref (the job would be refused now, and says why)")
+            it.mutate()                                                 # it writes: what ran then would have left its mark
+            assert ran() == [] and pg.run_sql(db.login, "SELECT count(*) FROM public.invoices", read_only=True).strip() == "1"
+
+
+def test_a_job_that_writes_is_refused_while_another_role_may_make_functions(db):
+    """The script of the seeds is signed as it is: what it calls could be the application's."""
+    it = local_db(db)
+    assert it.refusal(S1) is None and it.refusal(S2) is None
+    with left_by_the_application(db, {}, []):
+        for job in (S1, S2):
+            assert "REVOKE CREATE ON SCHEMA public" in (it.refusal(job) or "") and "snapshot_credential_ref" in it.refusal(job)
+    assert it.refusal(S1) is None
+    asked = []
+    with pytest.MonkeyPatch.context() as patch:                         # it is asked of both credentials
+        patch.setattr(pg, "unsafe_path", lambda login, *more: asked.append((login.user, *more)) or ("the second" if len(asked) == 2 else None))
+        assert it.refusal(S1) == "the second"
+    # the role of the snapshots owns what is in the database: the queries of the oracle may run what is its
+    assert asked == [(db.login.user, "snapshot_credential_ref"), (db.login.user, "oracle_readonly_credential_ref", [db.login.user])]
+
+
+PLANTED = ("CREATE FUNCTION {0}.lower(varchar) RETURNS text LANGUAGE plpgsql AS $f$ BEGIN INSERT INTO public.hijacked VALUES ('ran'); "
+           "RETURN pg_catalog.lower($1::text); END $f$;")
+CALLS = SEEDS + "SELECT lower('A'::varchar);"
+NOT_RUN = (ValueError, "the reset script was not run: a function of another role could have run as the role of snapshot_credential_ref "
+                       "(the job would be refused now, and says why)")
+
+
+def test_what_another_role_made_before_it_lost_the_right_is_not_run(db):
+    """Taking the right to make more leaves what was made."""
+    it = local_db(db, manifest=manifest_of(db, script=CALLS))
+    with left_by_the_application(db, {}, []) as ran:
+        db.run(PLANTED.format("public") + "CREATE OPERATOR public.=== (RIGHTARG = int, FUNCTION = pg_catalog.int4abs);", db.app_login)
+        try:
+            db.run("REVOKE CREATE ON SCHEMA public FROM vch_app")
+            for drop in ("FUNCTION public.lower(varchar)", "OPERATOR public.=== (NONE, int)"):  # then an operator is all there is
+                why = it.refusal(S1)
+                assert "function or operator in the schema public" in (why or "") and "snapshot_credential_ref" in why
+                assert raised(it.setup_seeds) == NOT_RUN and ran() == [] and not db.rows()
+                db.run("DROP " + drop, db.app_login)
+            assert it.refusal(S1) is None and raised(it.setup_seeds) == (None, "")
+        finally:
+            db.run("DROP FUNCTION IF EXISTS public.lower(varchar); DROP OPERATOR IF EXISTS public.=== (NONE, int)", db.app_login)
+
+
+def test_a_schema_of_the_path_that_another_role_could_make(db):
+    """The path of a role begins with a schema of its name, which need not be there."""
+    it, name = local_db(db, manifest=manifest_of(db, script=CALLS)), db.login.user
+    db.run(f"CREATE TABLE hijacked (what text); GRANT INSERT ON hijacked TO PUBLIC; GRANT CREATE ON DATABASE {db.login.database} TO vch_app")
+    try:
+        why = it.refusal(S1) or ""
+        assert f"names {name}, which is no schema" in why and "CREATE ON DATABASE" in why and raised(it.setup_seeds) == NOT_RUN
+        db.run(f"REVOKE CREATE ON DATABASE {db.login.database} FROM vch_app")
+        assert it.refusal(S1) is None and it.setup_seeds()
+        db.run(f"GRANT CREATE ON DATABASE {db.login.database} TO vch_app")
+        db.run(f'CREATE SCHEMA "{name}"; GRANT USAGE ON SCHEMA "{name}" TO PUBLIC;' + PLANTED.format(f'"{name}"'), db.app_login)
+        assert f"in the schema {name}, where" in it.refusal(S1) and raised(it.setup_seeds) == NOT_RUN
+        assert pg.run_sql(db.login, "SELECT count(*) FROM public.hijacked", read_only=True).strip() == "0"
+    finally:
+        db.run(f'DROP SCHEMA IF EXISTS "{name}" CASCADE', db.app_login)
+        db.run(f"REVOKE CREATE ON DATABASE {db.login.database} FROM vch_app; DROP TABLE hijacked")
+
+
+def test_who_is_trusted_with_the_path(db):
+    """A superuser, the role itself, and for the oracle the role of the snapshots: it owns what is in the database."""
+    assert pg.unsafe_path(db.login, "it") is None
+    seen = pg.unsafe_path(db.app_login, "the oracle")                   # the owner of the database may make things in public
+    assert "REVOKE CREATE ON SCHEMA public" in seen and "the oracle" in seen
+    assert pg.unsafe_path(db.app_login, "the oracle", [db.login.user]) is None
+    db.run("CREATE FUNCTION public.vch_ours() RETURNS int LANGUAGE sql AS 'SELECT 1'")
+    try:
+        assert pg.unsafe_path(db.login, "it") is None and pg.unsafe_path(db.app_login, "the oracle", [db.login.user]) is None
+    finally:
+        db.run("DROP FUNCTION public.vch_ours()")
+
+
+def test_a_target_is_put_back_where_no_job_would_start(db, monkeypatch):
+    """A job that stopped half way asks cannot_restore: its database is put back whatever the application did since."""
+    it = local_db(db)
+    with left_by_the_application(db, {}, []):
+        assert it.refusal(S2) and it.refusal(S1) and it.cannot_restore(S2) is None and it.cannot_restore(S1) is None
+    monkeypatch.setattr(ld, "is_superuser", lambda login: True)
+    assert "superuser" in it.refusal(S2) and it.cannot_restore(S2) is None
+    monkeypatch.setattr(ld, "tool", lambda name: (_ for _ in ()).throw(ValueError("no pg_dump")))
+    assert it.cannot_restore(S2) == "no pg_dump" == it.refusal(S2) and it.cannot_restore(S1) is None
+
+
+def test_the_script_of_the_seeds_may_make_tables(db):
+    """It keeps the search path of its role: with pg_catalog first, a table would be made there, and that is refused."""
+    it = local_db(db, manifest=manifest_of(db, script=SEEDS + "CREATE TABLE made_by_the_script (a int); DROP TABLE made_by_the_script;"))
+    assert it.refusal(S1) is None and raised(it.setup_seeds) == (None, "")
+    error, text = raised(lambda: pg.run_sql(db.login, "CREATE TABLE made_by_us (a int)", read_only=False))
+    assert error is OSError and "42501" in text
+
+
+def test_a_superuser_takes_no_snapshots(db, monkeypatch):
+    """What got past the rest would reach the computer of the database. This server gives the tests no superuser."""
+    it = local_db(db)
+    assert pg.is_superuser(db.login) is False and it.refusal(S2) is None
+    monkeypatch.setattr(pg, "run_sql", lambda login, sql, **how: "t\n" if "rolsuper FROM" in sql else "")
+    assert pg.is_superuser(db.login) is True
+    monkeypatch.setattr(pg, "run_sql", lambda login, sql, **how: "")       # not known is refused
+    assert pg.is_superuser(db.login) is True
+    monkeypatch.undo()
+    monkeypatch.setattr(ld, "is_superuser", lambda login: True)
+    assert "is a superuser" in (it.refusal(S2) or "") and it.refusal(S1) is None
+    monkeypatch.setattr(ld, "is_superuser", lambda login: (_ for _ in ()).throw(OSError("nothing answers")))
+    assert it.refusal(S2) == "nothing answers"
+
+
+def test_a_database_that_does_not_answer_is_a_refusal(db, monkeypatch):
+    it = local_db(db)
+    monkeypatch.setattr(pg, "unsafe_path", lambda login, *more: (_ for _ in ()).throw(OSError("nothing answers there")))
+    assert raised(lambda: it.refusal(S1)) == (None, "") and it.refusal(S1) == "nothing answers there"
 
 
 # ================================================================ snapshot, checksum, restore

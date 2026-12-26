@@ -165,7 +165,7 @@
   {
    "name": "#314: only the refusal asks for the script",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "            _command(self._sql(self._it[\"reset\"][\"script_sha256\"]))\n",
+   "old": "            _command(self._sql(self._it[\"reset\"][\"script_sha256\"]), signed=True)\n",
    "new": "",
    "k": "cannot_be_used or that_was_signed"
   },
@@ -193,7 +193,7 @@
   {
    "name": "#314: the rows are only counted",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "count(*), encode(sha256(convert_to(coalesce(string_agg(r, chr(10) ORDER BY r COLLATE \\\"C\\\"), ''), \"\n            f\"'UTF8')), 'hex') FROM",
+   "old": "count(*), encode(sha256(convert_to(coalesce(string_agg(r, chr(10) ORDER BY r COLLATE \\\"C\\\"), ''), \"\n            f\"'UTF8'::name)), 'hex') FROM",
    "new": "count(*)\"\n            f\" FROM",
    "k": "does_not_put_back"
   },
@@ -385,6 +385,13 @@
    "old": "        if proof.get(\"method\") != \"db_comment\":",
    "new": "        if False:",
    "k": "to_be_ours"
+  },
+  {
+   "name": "#317 security: a session that was told to end is taken to be gone",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "EXIT WHEN NOT EXISTS (SELECT FROM {ours}); ",
+   "new": "EXIT; ",
+   "k": "was_ended_is_gone"
   }
  ]
 }

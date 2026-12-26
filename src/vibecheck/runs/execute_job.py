@@ -151,7 +151,11 @@ class TargetState(ScopedDriver, Protocol):
         before anything else."""
 
     def refusal(self, job: Mapping[str, Any]) -> str | None:
-        """Why this one cannot put the target back after the job, or None. The target is not touched."""
+        """Why the job cannot start here, or None: cannot_restore, and what holds only for a start. The target is not touched."""
+
+    def cannot_restore(self, job: Mapping[str, Any]) -> str | None:
+        """Why this one cannot put the target back after the job, or None. The target is not touched. Asked alone of a job
+        that stopped half way: its target is put back whatever would keep a new job from starting."""
 
     def not_ours(self) -> str | None:
         """Why the database that would be changed is not shown to be the engagement's, or None: the credentials may lead to
@@ -770,7 +774,7 @@ class _Job:
             why = "" if state is None else None
             if state is not None and "database" in self.done:
                 state.use(self.done["database"])
-                why = state.refusal(self.job)
+                why = state.cannot_restore(self.job)
             if why is not None:
                 raise TargetNotRestored(f"job {self.job['job_id']} is not finished, and nothing here can put its target back"
                                         f"{f' ({why})' if why else ''}: use the installation it was started with")
