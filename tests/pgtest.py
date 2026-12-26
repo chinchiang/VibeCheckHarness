@@ -22,6 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 APP_DIR = ROOT / "examples" / "invoices-app"
 DSN = os.environ.get("VCH_TEST_POSTGRES_DSN")
 APP_ROLE = "vch_app"                 # the role of the application under test; its password is its name
+GROUP = "vch_group"                  # one that it may become (SET ROLE) and does not inherit from
 REFS = {"snapshot_credential_ref": "vault://engagements/eng-acme-invoices-2026q4/db/snapshot",
         "oracle_readonly_credential_ref": "vault://engagements/eng-acme-invoices-2026q4/db/oracle-ro"}
 TOKEN_REF = "vault://engagements/eng-acme-invoices-2026q4/ownership-token"
