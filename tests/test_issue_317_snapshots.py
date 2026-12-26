@@ -13,7 +13,7 @@ import time
 from contextlib import contextmanager
 
 import pytest
-from pgtest import APP_DIR, APP_ROLE, DSN, OTHERS, REFS, SEEDS, TOKEN, postgres  # noqa: F401 -- a fixture (db)
+from pgtest import APP_DIR, APP_ROLE, DSN, GROUP, OTHERS, REFS, SEEDS, TOKEN, postgres  # noqa: F401 -- a fixture (db)
 from test_gate_timing_check import MON, t
 from test_issue_302_target_checks import DB, DRILL_AT, Driver, done, drill, events, out_of, own, state
 from test_issue_302_target_checks import command as check_command
@@ -261,6 +261,24 @@ def test_a_trigger_of_ours_that_calls_a_function_of_the_application(db):
         finally:
             db.run("DROP TRIGGER vch_t ON invoices")
         assert it.refusal(S1) is None
+
+
+@pytest.mark.parametrize("grant, on, why", [
+    ("TRIGGER ON invoices", "", "may put a trigger on public.invoices (TRIGGER)"),
+    ("CREATE ON SCHEMA public", "", "another role may make functions in the schema public"),
+    ("CREATE ON DATABASE {0}", "ALTER ROLE {1} IN DATABASE {0} SET search_path = vch_none, public", "names vch_none, which is no schema")])
+def test_what_a_role_may_do_as_a_group_it_does_not_inherit_from(db, grant, on, why):
+    """PR #330 review. has_table_privilege and the like say no of such a member, which can SET ROLE to the group."""
+    member = db.run(f"SELECT pg_has_role('{APP_ROLE}', '{GROUP}', 'SET') AND NOT pg_has_role('{APP_ROLE}', "
+                    f"'{GROUP}', 'USAGE') FROM pg_roles WHERE rolname = '{GROUP}'").strip()
+    assert member == "t", f"the test database needs: CREATE ROLE {GROUP} NOLOGIN; GRANT {GROUP} TO {APP_ROLE} WITH INHERIT FALSE"
+    it, grant = local_db(db), grant.format(db.login.database)
+    db.run(f"GRANT {grant} TO {GROUP};" + on.format(db.login.database, db.login.user))
+    try:
+        assert why in (it.refusal(S1) or "") and raised(it.setup_seeds) == NOT_RUN and it.cannot_restore(S1) is None
+    finally:
+        db.run(f"REVOKE {grant} FROM {GROUP}; ALTER ROLE {db.login.user} IN DATABASE {db.login.database} RESET search_path")
+    assert it.refusal(S1) is None
 
 
 def test_our_own_triggers_and_tables_are_no_refusal(db):

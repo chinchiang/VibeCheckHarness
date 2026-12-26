@@ -124,6 +124,8 @@ jobs:
           pg_isready --timeout=30
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE vch_test LOGIN PASSWORD 'vch_test'"
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE vch_app LOGIN PASSWORD 'vch_app'"
+          # a group that vch_app may become and does not inherit from (issue #329)
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE vch_group NOLOGIN" -c "GRANT vch_group TO vch_app WITH INHERIT FALSE"
           sudo -u postgres createdb --owner=vch_test --encoding=UTF8 --template=template0 vch_test
       - name: Checkpointer compatibility on SQLite and on PostgreSQL
         run: python -m pytest -q -rs tests/test_lgapi_1121_compat.py tests/test_m1_graph.py tests/test_issue_214_run_record.py
@@ -226,6 +228,8 @@ jobs:
           pg_isready --timeout=30
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE vch_test LOGIN PASSWORD 'vch_test'"
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE vch_app LOGIN PASSWORD 'vch_app'"
+          # a group that vch_app may become and does not inherit from (issue #329)
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE vch_group NOLOGIN" -c "GRANT vch_group TO vch_app WITH INHERIT FALSE"
           sudo -u postgres createdb --owner=vch_test --encoding=UTF8 --template=template0 vch_test
       - name: Run the mutation lists this pull request touched (shard ${{ matrix.shard }} of 4)
         shell: bash

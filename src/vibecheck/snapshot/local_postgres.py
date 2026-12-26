@@ -225,11 +225,12 @@ def _unsafe(trusted: Sequence[str]) -> str:
     path that is no schema yet while another role may make schemas. A trigger runs as who writes to its table, wherever its
     function is: t and a table (or view) of the database that belongs to another role, which may put one on it; g and one
     another role was granted TRIGGER on; f and one with a trigger whose function is another role's. Roles: those that are no
-    superuser (it may anywhere, and is trusted), not this one, and not in `trusted`. To be run with pg_catalog first."""
+    superuser (it may anywhere, and is trusted), not this one, and not in `trusted`. What a role may do is what any role it is
+    a member of may: it can become that one (SET ROLE) where it does not inherit from it. To be run with pg_catalog first."""
     others = f"NOT r.rolsuper AND r.rolname <> ALL (pg_catalog.array_append(ARRAY[{', '.join(map(_text, trusted))}]::name[], current_user))"
     return ("SELECT why FROM (SELECT 1 AS n, pg_catalog.concat('c', s.nspname) AS why FROM pg_catalog.pg_namespace s, pg_catalog.pg_roles r "
             f"WHERE s.nspname = ANY (pg_catalog.current_schemas(true)) AND r.rolcanlogin AND {others} "
-            "AND pg_catalog.has_schema_privilege(r.oid, s.oid, 'CREATE') "
+            f"AND {_may(_SCHEMA)} "
             "UNION ALL SELECT 2, pg_catalog.concat('o', s.nspname) FROM pg_catalog.pg_namespace s JOIN (SELECT pronamespace AS s, "
             "proowner AS o FROM pg_catalog.pg_proc UNION ALL SELECT oprnamespace, oprowner FROM pg_catalog.pg_operator) x "
             "ON x.s = s.oid JOIN pg_catalog.pg_roles r ON r.oid = x.o WHERE s.nspname = ANY (pg_catalog.current_schemas(false)) "
@@ -238,15 +239,24 @@ def _unsafe(trusted: Sequence[str]) -> str:
             "ELSE i[1] END AS name FROM pg_catalog.unnest(pg_catalog.string_to_array(pg_catalog.current_setting('search_path'), "
             "','::text)) u(part), LATERAL pg_catalog.parse_ident(u.part) i) e WHERE e.name <> 'pg_temp'::text AND NOT EXISTS (SELECT "
             "FROM pg_catalog.pg_namespace s WHERE s.nspname = e.name::name) AND EXISTS (SELECT FROM pg_catalog.pg_roles r WHERE "
-            f"r.rolcanlogin AND {others} AND pg_catalog.has_database_privilege(r.oid, pg_catalog.current_database(), 'CREATE')) "
+            f"r.rolcanlogin AND {others} AND {_may(_DATABASE)}) "
             f"UNION ALL SELECT 4, pg_catalog.concat('t', s.nspname, '.', c.relname) FROM {_TABLES} JOIN pg_catalog.pg_roles r "
             f"ON r.oid = c.relowner WHERE {others} "
             f"UNION ALL SELECT 5, pg_catalog.concat('g', s.nspname, '.', c.relname) FROM {_TABLES}, pg_catalog.pg_roles r "
-            f"WHERE r.rolcanlogin AND {others} AND pg_catalog.has_table_privilege(r.oid, c.oid, 'TRIGGER') "
+            f"WHERE r.rolcanlogin AND {others} AND {_may(_TABLE)} "
             "UNION ALL SELECT 6, pg_catalog.concat('f', s.nspname, '.', c.relname) FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c "
             "ON c.oid = t.tgrelid JOIN pg_catalog.pg_namespace s ON s.oid = c.relnamespace JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid "
             f"JOIN pg_catalog.pg_roles r ON r.oid = p.proowner WHERE {others}"
             ") w ORDER BY n, why LIMIT 1")
+
+
+_SCHEMA, _DATABASE, _TABLE = ("pg_catalog.has_schema_privilege(g.oid, s.oid, 'CREATE')", "pg_catalog.has_database_privilege(g.oid, "
+                            "pg_catalog.current_database(), 'CREATE')", "pg_catalog.has_table_privilege(g.oid, c.oid, 'TRIGGER')")
+
+
+def _may(what: str) -> str:
+    """The role r may `what`, which is asked of a role g: as itself, or as a role it is a member of."""
+    return f"EXISTS (SELECT FROM pg_catalog.pg_roles g WHERE pg_catalog.pg_has_role(r.oid, g.oid, 'MEMBER') AND {what})"
 
 
 # the tables, views and the like of the database. Not the temporary ones: only the session that made one can write to it
