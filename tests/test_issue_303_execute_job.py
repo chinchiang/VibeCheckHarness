@@ -349,7 +349,7 @@ def out_exists(run):
     (None, {"job_id": "a:b"}, "letters, digits"),
     (None, {"allow_test_keys": False}, "TEST ONLY key"),
     (out_exists, {}, "cannot be written there"),
-    (None, {"clock": Clock(t(MON, "22:11:00"))}, "is over"),
+    (None, {"clock": Clock(t(MON, "22:11:00"))}, "the batch checked at 2026-10-12T21:10:00+08:00 is over"),
 ])
 def test_a_refused_job_touches_nothing(tmp_path, change, options, says):
     run, target = s2_ready(tmp_path), Target()
@@ -401,10 +401,11 @@ def test_a_batch_has_a_size_and_an_s2_job_one_of_its_own(tmp_path, monkeypatch):
     done(drill(run, at=t(MON, "21:25:00")))
     assert not isinstance(decide(run, "G5", HEIDI, FRANK, at=G5_AT), ValueError)
     done(execute(run, Target(), S0_JOB, testcase=S0_CASE))
-    assert "a batch of its own" in str(execute(run, Target(), clock=Clock(t(MON, "21:45:00"))))
+    assert "a batch of its own: check the targets again" in str(execute(run, Target(), clock=Clock(t(MON, "21:45:00"))))
     done(execute(run, Target(), "job-s0-002", testcase=S0_CASE, clock=Clock(t(MON, "21:46:00"))))
     third = {"testcase": S0_CASE, "clock": Clock(t(MON, "21:50:00"))}
-    assert "is over (2 jobs" in str(execute(run, Target(), "job-s0-003", **third))
+    over = str(execute(run, Target(), "job-s0-003", **third))
+    assert "the batch checked at" in over and "is over (2 jobs" in over        # the one of the ownership, not of the sessions
     done(own(run, batch="own-2", at=t(MON, "21:55:00")))
     done(execute(run, Target(), clock=Clock(t(MON, "21:56:00"))))
     assert problems(run) == []
@@ -483,7 +484,7 @@ def test_a_job_after_an_s2_job_needs_its_own_ownership_check(tmp_path, monkeypat
     assert not isinstance(decide(run, "G5", HEIDI, FRANK, at=G5_AT), ValueError)
     done(execute(run, Target()))
     target = Target()
-    assert "a batch of its own" in str(execute(run, target, S0_JOB, testcase=S0_CASE, clock=Clock(t(MON, "21:45:00"))))
+    assert "a batch of its own: check the targets again" in str(execute(run, target, S0_JOB, testcase=S0_CASE, clock=Clock(t(MON, "21:45:00"))))
     assert target.calls == []
 
 
@@ -651,7 +652,7 @@ def test_an_s2_job_is_known_from_the_log(tmp_path, monkeypatch):
     done(execute(run, Target()))
     run.record["jobs"][JOB]["safety_class"] = "S0"
     target = Target()
-    assert "a batch of its own" in str(execute(run, target, S0_JOB, testcase=S0_CASE, clock=Clock(t(MON, "21:45:00"))))
+    assert "a batch of its own: check the targets again" in str(execute(run, target, S0_JOB, testcase=S0_CASE, clock=Clock(t(MON, "21:45:00"))))
     assert target.calls == []
 
 
