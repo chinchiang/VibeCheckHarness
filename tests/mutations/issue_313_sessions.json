@@ -1,0 +1,509 @@
+{
+ "tests": "tests/test_issue_313_sessions.py",
+ "mutations": [
+  {
+   "name": "#313: any login will do",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "    return f\"only api_token of a local account without MFA or CAPTCHA can sign in ({', '.join(other)})\" if other else None",
+   "new": "    return None",
+   "k": "signs_in_another_way"
+  },
+  {
+   "name": "#313: the method is not looked at",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "_SUPPORTED = {\"method\": \"api_token\", \"idp\"",
+   "new": "_SUPPORTED = {\"idp\"",
+   "k": "signs_in_another_way"
+  },
+  {
+   "name": "#313: the IdP is not looked at",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "\"idp\": \"local\", ",
+   "new": "",
+   "k": "signs_in_another_way"
+  },
+  {
+   "name": "#313: MFA is not looked at",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "\"mfa\": \"none\", ",
+   "new": "",
+   "k": "signs_in_another_way"
+  },
+  {
+   "name": "#313: CAPTCHA is not looked at",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": ", \"captcha_bypass\": \"not_needed\"}",
+   "new": "}",
+   "k": "signs_in_another_way"
+  },
+  {
+   "name": "#313: a role that cannot sign in is asked all the same",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "        if unavailable(role) is not None:\n            return SessionObservation(False, LOGIN_UNAVAILABLE)\n",
+   "new": "",
+   "k": "signs_in_another_way"
+  },
+  {
+   "name": "#313: any token is sent",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "        if not _TOKEN.fullmatch(token):",
+   "new": "        if False:",
+   "k": "keeps_a_whoami"
+  },
+  {
+   "name": "#313: the expected value is not needed beforehand",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "            self._expected(role)\n            local_address",
+   "new": "            local_address",
+   "k": "keeps_a_whoami"
+  },
+  {
+   "name": "#313: a whoami anywhere",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "            local_address(role[\"login\"][\"target_id\"], step.roe)\n",
+   "new": "",
+   "k": "keeps_a_whoami"
+  },
+  {
+   "name": "#313: any whoami path is sent",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "        if not _SENDABLE.fullmatch(path):",
+   "new": "        if False:",
+   "k": "keeps_a_whoami"
+  },
+  {
+   "name": "#313: a whoami path with a query",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "_SENDABLE = re.compile(r\"/[!-\\\"$->@-~]*\")",
+   "new": "_SENDABLE = re.compile(r\"/[!-\\\"$-~]*\")",
+   "k": "keeps_a_whoami"
+  },
+  {
+   "name": "#313: an excluded path is asked",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "        if any(safety.path_may_match(path, pattern) for pattern in (step.roe.get(\"exclusions\") or {}).get(\"paths\") or ()):\n            return f\"the ROE has {path} in exclusions.paths\"\n",
+   "new": "",
+   "k": "keeps_a_whoami"
+  },
+  {
+   "name": "#313: a role without a whoami",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "        if not isinstance(who, dict):\n            return \"the ROE has no whoami for it\"\n",
+   "new": "",
+   "k": "keeps_a_whoami"
+  },
+  {
+   "name": "#313: the problem is not asked before the whoami",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "        problem = self.problem(role, step)\n        if problem is not None:\n            raise CannotCheck(problem)\n        if unavailable",
+   "new": "        if unavailable",
+   "k": "keeps_a_whoami"
+  },
+  {
+   "name": "#313: no second try",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "        if reason is not None:                                  # an api_token",
+   "new": "        if False:                                  # an api_token",
+   "k": "second_time"
+  },
+  {
+   "name": "#313: always a second try",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "        if reason is not None:                                  # an api_token",
+   "new": "        if True:                                  # an api_token",
+   "k": "answers_what_the_role_is"
+  },
+  {
+   "name": "#313: the first answer counts",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "            reason = self._ask(role, step)\n        return SessionObservation(reason is None, reason)",
+   "new": "            self._ask(role, step)\n        return SessionObservation(reason is None, reason)",
+   "k": "second_time"
+  },
+  {
+   "name": "#313: a 401 is a mismatch",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "        if status in (401, 403):\n            return UNAUTHORIZED\n",
+   "new": "",
+   "k": "is_asked_once_more"
+  },
+  {
+   "name": "#313: a 403 is a mismatch",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "        if status in (401, 403):",
+   "new": "        if status == 401:",
+   "k": "is_asked_once_more"
+  },
+  {
+   "name": "#313: a target that is down fails the role",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "        if status >= 500 or status == 429:\n            raise CannotCheck(f\"the whoami of {role['role']} answers {status}\")\n",
+   "new": "",
+   "k": "target_that_is_down"
+  },
+  {
+   "name": "#313: a 429 fails the role",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "        if status >= 500 or status == 429:",
+   "new": "        if status >= 500:",
+   "k": "target_that_is_down"
+  },
+  {
+   "name": "#313: any status will do",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "        if status != 200 or len(body) > MAX_WHOAMI:",
+   "new": "        if len(body) > MAX_WHOAMI:",
+   "k": "is_asked_once_more"
+  },
+  {
+   "name": "#313: a body of any size",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "        if status != 200 or len(body) > MAX_WHOAMI:",
+   "new": "        if status != 200:",
+   "k": "is_asked_once_more"
+  },
+  {
+   "name": "#313: any value will do",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "        return None if same else MISMATCH",
+   "new": "        return None",
+   "k": "is_asked_once_more"
+  },
+  {
+   "name": "#313: a value that is found is enough",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "        same = found and not isinstance(value, bool) and isinstance(value, str | int) and str(value) == self._expected(role)",
+   "new": "        same = found",
+   "k": "is_asked_once_more"
+  },
+  {
+   "name": "#313: a number is no id",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "isinstance(value, str | int) and",
+   "new": "isinstance(value, str) and",
+   "k": "number_is_the_id"
+  },
+  {
+   "name": "#313: the token is not sent",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "            status, body, refused = self._reader.read(target, who[\"path\"], step, self.headers(role), MAX_WHOAMI)",
+   "new": "            status, body, refused = self._reader.read(target, who[\"path\"], step, (), MAX_WHOAMI)",
+   "k": "answers_what_the_role_is"
+  },
+  {
+   "name": "#313: the token without Bearer",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "f\"Bearer {self._token(role)}\"",
+   "new": "self._token(role)",
+   "k": "answers_what_the_role_is"
+  },
+  {
+   "name": "#313: a token for a target that is not ours",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "        if unowned:\n            raise ValueError(f\"{unowned}: the last ownership check since G0b",
+   "new": "        if False:\n            raise ValueError(f\"{unowned}: the last ownership check since G0b",
+   "k": "refused_records_nothing or never_shown_to_be_ours"
+  },
+  {
+   "name": "#313: an unknown role",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    if unknown or not chosen:",
+   "new": "    if not chosen:",
+   "k": "refused_records_nothing"
+  },
+  {
+   "name": "#313: the problems are not asked",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "        if problems:\n            raise CannotCheck(f\"no role was checked",
+   "new": "        if False:\n            raise CannotCheck(f\"no role was checked",
+   "k": "refused_records_nothing"
+  },
+  {
+   "name": "#313: a role without a whoami is asked by default",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "[name for name, role in known.items() if isinstance(role.get(\"whoami\"), dict)]",
+   "new": "list(known)",
+   "k": "every_role_with_a_whoami"
+  },
+  {
+   "name": "#313: a role is asked twice",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    chosen = list(dict.fromkeys(roles)) or [name",
+   "new": "    chosen = list(roles) or [name",
+   "k": "every_role_with_a_whoami"
+  },
+  {
+   "name": "#313: any reason is recorded",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "            and seen.reason in ((None,) if seen.ok else SESSION_REASONS)):",
+   "new": "            ):",
+   "k": "refused_records_nothing"
+  },
+  {
+   "name": "#313: an ok with a reason",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "seen.reason in ((None,) if seen.ok else SESSION_REASONS)",
+   "new": "seen.reason in (None, *SESSION_REASONS)",
+   "k": "refused_records_nothing"
+  },
+  {
+   "name": "#313: an error of the checker is told",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "        raise CannotCheck(f\"{role['role']}: {type(error).__name__}; nothing is recorded\") from error",
+   "new": "        raise CannotCheck(f\"{role['role']}: {error}; nothing is recorded\") from error",
+   "k": "refused_records_nothing"
+  },
+  {
+   "name": "#313: the results of other roles are used",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    if [r[\"role\"] for r in results] != chosen:",
+   "new": "    if False:",
+   "k": "finished_without_asking_again"
+  },
+  {
+   "name": "#313: the event has no reasons",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    rows = [{k: r[k] for k in (\"role\", \"ok\", \"reason\")} for r in results]",
+   "new": "    rows = [{k: r[k] for k in (\"role\", \"ok\")} for r in results]",
+   "k": "signed_logged"
+  },
+  {
+   "name": "#313: the batch is ok when one role is",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "{\"batch_id\": batch_id, \"results\": rows, \"ok\": all(r[\"ok\"] for r in results)}",
+   "new": "{\"batch_id\": batch_id, \"results\": rows, \"ok\": any(r[\"ok\"] for r in results)}",
+   "k": "signed_logged"
+  },
+  {
+   "name": "#313: the results are not named in the event",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "                         payload_refs=tuple(result_ref(r) for r in results))",
+   "new": "                         payload_refs=())",
+   "k": "signed_logged"
+  },
+  {
+   "name": "#313: a session result is an ownership result",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "SESSION_DOMAIN = \"vibecheck/session_result/v1\"",
+   "new": "SESSION_DOMAIN = OWNERSHIP_DOMAIN",
+   "k": "no_session_result"
+  },
+  {
+   "name": "#313: a role outside data_needed",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        if r.role not in needed:\n            out.append(f\"request {r.id}: its role {r.role} is not in data_needed.roles\")\n        elif r.role not in known:",
+   "new": "        if r.role not in known:",
+   "k": "not_the_testcases_or_the_roes"
+  },
+  {
+   "name": "#313: a role the ROE does not have",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        elif r.role not in known:\n            out.append(f\"request {r.id}: {r.role} is no test role of the ROE\")\n        elif known",
+   "new": "        elif r.role not in known:\n            pass\n        elif known",
+   "k": "not_the_testcases_or_the_roes"
+  },
+  {
+   "name": "#313: a role nobody is sent as",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "if set(needed) - used else []",
+   "new": "if False else []",
+   "k": "not_the_testcases_or_the_roes or test_refused"
+  },
+  {
+   "name": "#313: a token for another target",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        elif known[r.role][\"login\"][\"target_id\"] != r.target_id:",
+   "new": "        elif False:",
+   "k": "signs_in_at_only"
+  },
+  {
+   "name": "#313: the role of a request is lost",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "json.dumps(body, ensure_ascii=False).encode(), r.role)",
+   "new": "json.dumps(body, ensure_ascii=False).encode())",
+   "k": "two_roles or signs_each_request"
+  },
+  {
+   "name": "#313: the roles are not looked at",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        out += _structure(spec, testcase) + _roles(spec, testcase, roe)",
+   "new": "        out += _structure(spec, testcase)",
+   "k": "not_the_testcases_or_the_roes"
+  },
+  {
+   "name": "#313: the job is not sent as its roles",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "                                      headers=self.ex.headers(request, self.step),",
+   "new": "                                      headers=request.headers,",
+   "k": "signs_each_request"
+  },
+  {
+   "name": "#313: the baseline is not read as the role",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "_read(self.reads, target, request.path, self.ex.headers(request, self.step))",
+   "new": "_read(self.reads, target, request.path, request.headers)",
+   "k": "baseline_is_read_as_the_role"
+  },
+  {
+   "name": "#313: a role that signs in elsewhere is sent here",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if self._sessions is None or role is None or role[\"login\"][\"target_id\"] != request.target_id:",
+   "new": "        if self._sessions is None or role is None:",
+   "k": "signs_in_elsewhere"
+  },
+  {
+   "name": "#313: no store, no word of it",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "                    \"VIBECHECK_Z3_SECRET_STORE (docs/08 section 5.3)\"] if roles else []",
+   "new": "                    \"VIBECHECK_Z3_SECRET_STORE (docs/08 section 5.3)\"] if False else []",
+   "k": "signs_each_request"
+  },
+  {
+   "name": "#313: a missing token is found when it is sent",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if not said:\n            said += self._role_problems(testcase, step)\n",
+   "new": "",
+   "k": "signs_each_request"
+  },
+  {
+   "name": "#313: the sessions are not asked for",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if skip is None and tc[\"data_needed\"][\"roles\"]:",
+   "new": "    if False:",
+   "k": "before_its_whoami or not_run_as_somebody_else"
+  },
+  {
+   "name": "#313: a role without a check",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if missing:\n        raise ValueError(f\"{missing}: no session check since the last G0b",
+   "new": "    if False:\n        raise ValueError(f\"{missing}: no session check since the last G0b",
+   "k": "sessions_a_job_needs"
+  },
+  {
+   "name": "#313: a line of another zone counts",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        if e.get(\"event_type\") == \"session_login\" and e.get(\"zone\") == \"Z3\":",
+   "new": "        if e.get(\"event_type\") == \"session_login\":",
+   "k": "sessions_a_job_needs"
+  },
+  {
+   "name": "#313: a check of before G0b counts",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    since = _since_g0b(events)\n    for i, e in enumerate(since):\n        if e.get(\"event_type\") == \"session_login\"",
+   "new": "    since = events\n    for i, e in enumerate(since):\n        if e.get(\"event_type\") == \"session_login\"",
+   "k": "sessions_a_job_needs"
+  },
+  {
+   "name": "#313: the newer check dates the batch",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    first, event, _ = min((last[r] for r in roles), key=lambda seen: seen[0])",
+   "new": "    first, event, _ = max((last[r] for r in roles), key=lambda seen: seen[0])",
+   "k": "sessions_a_job_needs"
+  },
+  {
+   "name": "#313: an S2 job shares a batch of sessions",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if ran and (s2 or snapshots & set(ran)):\n        raise ValueError(\"a job ran since the session check",
+   "new": "    if False:\n        raise ValueError(\"a job ran since the session check",
+   "k": "sessions_a_job_needs"
+  },
+  {
+   "name": "#313: a job after an S2 job shares its sessions",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if ran and (s2 or snapshots & set(ran)):\n        raise ValueError(\"a job ran since the session check",
+   "new": "    if ran and s2:\n        raise ValueError(\"a job ran since the session check",
+   "k": "sessions_a_job_needs"
+  },
+  {
+   "name": "#313: a batch of sessions of any number of jobs",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if len(ran) >= batch[\"max_jobs\"] or _seconds(event[\"ts\"], at) > 60 * batch[\"max_minutes\"]:\n        raise ValueError(f\"the batch whose sessions",
+   "new": "    if _seconds(event[\"ts\"], at) > 60 * batch[\"max_minutes\"]:\n        raise ValueError(f\"the batch whose sessions",
+   "k": "sessions_a_job_needs"
+  },
+  {
+   "name": "#313: a batch of sessions of any age",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if len(ran) >= batch[\"max_jobs\"] or _seconds(event[\"ts\"], at) > 60 * batch[\"max_minutes\"]:\n        raise ValueError(f\"the batch whose sessions",
+   "new": "    if len(ran) >= batch[\"max_jobs\"]:\n        raise ValueError(f\"the batch whose sessions",
+   "k": "sessions_a_job_needs"
+  },
+  {
+   "name": "#313: a session that is not the role's runs the job",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    lost = {r: last[r][2].get(\"reason\") for r in roles if last[r][2].get(\"ok\") is not True}",
+   "new": "    lost = {r: last[r][2].get(\"reason\") for r in roles if False}",
+   "k": "sessions_a_job_needs or not_run_as_somebody_else"
+  },
+  {
+   "name": "#313: a role that cannot sign in is a lost session",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    cannot = sorted(r for r, reason in lost.items() if reason == \"login_unavailable\")",
+   "new": "    cannot = []",
+   "k": "sessions_a_job_needs or cannot_sign_in_skips"
+  },
+  {
+   "name": "#313: the roles of other jobs count",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    lost = {r: last[r][2].get(\"reason\") for r in roles if last[r][2].get(\"ok\") is not True}",
+   "new": "    lost = {r: v[2].get(\"reason\") for r, v in last.items() if v[2].get(\"ok\") is not True}",
+   "k": "sessions_a_job_needs"
+  },
+  {
+   "name": "#313: a check from before a resume is recorded after it",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "    if earlier is None and any(e.get(\"event_type\") == \"run_resume\" for e in events[results[0][\"log_seq\"]:]):\n        raise ValueError(f\"run {rid} was resumed after batch {batch_id} was checked: it does not show the sessions since",
+   "new": "    if False and any(e.get(\"event_type\") == \"run_resume\" for e in events[results[0][\"log_seq\"]:]):\n        raise ValueError(f\"run {rid} was resumed after batch {batch_id} was checked: it does not show the sessions since",
+   "k": "before_a_resume"
+  },
+  {
+   "name": "#313: the Python of the proxy is not needed",
+   "file": "src/vibecheck/runs/target_checks.py",
+   "old": "ApiTokenSessions(SecretStore(Path(store)), python) if store and python else None",
+   "new": "ApiTokenSessions(SecretStore(Path(store)), python) if store else None",
+   "k": "refuses_without_its_settings"
+  },
+  {
+   "name": "#313: true is the id True",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "not isinstance(value, bool) and isinstance(value, str | int)",
+   "new": "isinstance(value, str | int)",
+   "k": "true_is_no_id"
+  },
+  {
+   "name": "#313: the roles are asked one right after the other",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "        self._wait(step)\n        try:",
+   "new": "        try:",
+   "k": "keep_the_rate or kept_too"
+  },
+  {
+   "name": "#313: a whoami does not count against the rate",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "self._free = self._clock() + 1 / step.roe[\"rate_limits\"][\"per_host_rps\"]",
+   "new": "self._free = self._clock()",
+   "k": "keep_the_rate or kept_too"
+  },
+  {
+   "name": "#313: the second try comes after 5 seconds at most",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "self._free = self._clock() + 1 / step.roe[\"rate_limits\"][\"per_host_rps\"]",
+   "new": "self._free = self._clock() + min(1 / step.roe[\"rate_limits\"][\"per_host_rps\"], 5.0)",
+   "k": "keep_the_rate"
+  },
+  {
+   "name": "#313: a wait does not look at the stop file",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "            if stopped is not None:\n                raise CannotCheck(stopped)\n            self._sleep",
+   "new": "            self._sleep",
+   "k": "stopped_during_the_wait"
+  },
+  {
+   "name": "#313: a wait sleeps to its end",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "self._sleep(min(left, _NAP))",
+   "new": "self._sleep(left)",
+   "k": "stopped_during_the_wait"
+  }
+ ]
+}

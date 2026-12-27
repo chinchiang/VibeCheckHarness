@@ -223,13 +223,13 @@ def test_a_connection_that_is_not_ours_does_not_count(tmp_path, site, monkeypatc
     """Any program of this host can reach the port of the proxy."""
     real = ownership._get
 
-    def disturbed(end, url):
+    def disturbed(end, url, *more):
         port = int(end.url.rpartition(":")[2])
         socket.create_connection(("127.0.0.1", port)).close()
         with socket.create_connection(("127.0.0.1", port)) as other:
             other.sendall(b"GET http://localhost/ HTTP/1.1\r\nHost: localhost\r\n\r\n")
             assert b"403" in other.recv(100)
-        return real(end, url)
+        return real(end, url, *more)
     monkeypatch.setattr(ownership, "_get", disturbed)
     site.answer = answer
     seen = look(tmp_path, site)

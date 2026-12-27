@@ -203,7 +203,8 @@ LINDDUN 七類為 Linking、Identifying、Non-repudiation、Detecting、Data Dis
 - `test`：`request`、`fail_when`、`pass_when`。每組條件要全部成立才算成立。
 - 條件只有四種：`status_in`、`body_contains`、`body_lacks`、`json_equals`（`pointer` 是 JSON Pointer，`value` 是要相等的值）；沒有正規表示式。每組條件至少要有一個 `status_in`；429 與 5xx 必須先列在 `expected_error_statuses`。
 - `{seed:key}` 可以用在路徑，或作為標頭、query、body 與條件的整個值。
-- 下列情況在 B3 與執行前都拒絕：請求不在 `request_allowlist`，或 Scope Proxy 會拒絕它；標頭帶有憑證；標頭是代理不會轉送的（例如 `X-HTTP-Method-Override`，目標收不到，結果就不是在測它）；路徑含空白或控制字元（種子填入之後也檢查）；需要角色登入（#313）；多輪對話；GraphQL 與 `{created:}`（#315）；對照加試驗次數超過 `max_requests`。參考驗證器檢查 `kind`、`artifact_sha256` 與請求是否在白名單（`E-TC-TOOL`）。
+- 下列情況在 B3 與執行前都拒絕：請求不在 `request_allowlist`，或 Scope Proxy 會拒絕它；標頭帶有憑證；標頭是代理不會轉送的（例如 `X-HTTP-Method-Override`，目標收不到，結果就不是在測它）；路徑含空白或控制字元（種子填入之後也檢查）；請求的 `role` 不在 `data_needed.roles`、不是 ROE 的測試角色，或該角色登入的目標不是這個請求的目標（#313）；`data_needed.roles` 裡有沒被任何請求使用的角色；多輪對話；GraphQL 與 `{created:}`（#315）；對照加試驗次數超過 `max_requests`。參考驗證器檢查 `kind`、`artifact_sha256` 與請求是否在白名單（`E-TC-TOOL`）。
+- **以測試角色送出**（#313）：請求以選填的 `role` 指名 ROE 的測試角色（必須列在 `data_needed.roles`）；測試案例不含憑證，執行器送出時才加上該角色的標頭（[08 §11.8](08-implementation-spec.md#118-session-provider)）。範例：[`testcase.cross-tenant-read-roles.json`](../examples/invoices-app/testcase.cross-tenant-read-roles.json)。
 - 範例：[`testcase.cross-tenant-read.json`](../examples/invoices-app/testcase.cross-tenant-read.json)；會寫入的是 [`testcase.cross-tenant-write.json`](../examples/invoices-app/testcase.cross-tenant-write.json)；同一個測試的 S2 版本是 [`testcase.cross-tenant-write-s2.json`](../examples/invoices-app/testcase.cross-tenant-write-s2.json)。
 
 **ZAP 參數**（`zap:*` 的 `tool_binding.params`，用 ZAP 自己的參數名稱）[H]：

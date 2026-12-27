@@ -27,8 +27,11 @@ is snapshotted or restored while anyone else writes to it.
 
 A stop condition that stops the run is in the log (stop_condition), and no later job of the run is run.
 
+A job whose requests are sent as test roles runs when the whoami of each was its own for this batch (`run session-check`,
+#313): else it is skipped (session_unavailable, login_unavailable) and its target is not touched.
+
 Not here: STOPPED and its resume (#307: the kill switch, a stop condition, or every target failing its ownership check,
-refuses the job), whoami (#313), and the black-box cluster of a threat with no white-box source: B5
+refuses the job), and the black-box cluster of a threat with no white-box source: B5
 makes it under the id the result names already (reserved_cluster_id).
 """
 
@@ -182,12 +185,17 @@ class TargetNotRestored(Exception):
 
 
 def configured_executor() -> Executor | None:
-    """The executor `run execute-job` uses, or None when PYTHON_ENV does not name the Python of the Scope Proxy."""
+    """The executor `run execute-job` uses, or None when PYTHON_ENV does not name the Python of the Scope Proxy. With the
+    secret store it signs requests in as test roles (#313); ValueError when the store cannot be used."""
     from ..executor.http_executor import HttpExecutor          # it imports this module
+    from ..keys.secret_store import STORE_ENV, SecretStore
     from ..scope_proxy.job_proxy import PYTHON_ENV
+    from .sessions import ApiTokenSessions
 
-    python = os.environ.get(PYTHON_ENV)
-    return HttpExecutor(python) if python else None
+    python, store = os.environ.get(PYTHON_ENV), os.environ.get(STORE_ENV)
+    if not python:
+        return None
+    return HttpExecutor(python, sessions=ApiTokenSessions(SecretStore(Path(store)), python) if store else None)
 
 
 def configured_target_state() -> LocalDatabase | None:
@@ -477,6 +485,34 @@ def _ownership(events: list[dict[str, Any]], needed: list[str], *, s2: bool, bat
     return f"{failed} failed the ownership check" if failed else None
 
 
+def _sessions(events: list[dict[str, Any]], roles: list[str], *, s2: bool, batch: dict[str, Any], at: str) -> tuple[str, str] | None:
+    """Why the job is skipped (skip_reason, why: the last whoami of a role of it was not the role's), or None. ValueError
+    when the roles were not checked for this batch, which is the one of _ownership."""
+    last: dict[str, tuple[int, dict[str, Any], dict[str, Any]]] = {}
+    since = _since_g0b(events)
+    for i, e in enumerate(since):
+        if e.get("event_type") == "session_login" and e.get("zone") == "Z3":
+            for r in e["payload"]["results"]:
+                last[r["role"]] = (i, e, r)
+    missing = [r for r in roles if r not in last]
+    if missing:
+        raise ValueError(f"{missing}: no session check since the last G0b: run session-check first (docs/03 section 7.4)")
+    first, event, _ = min((last[r] for r in roles), key=lambda seen: seen[0])
+    snapshots = {e["payload"].get("job_id") for e in events if e.get("event_type") == "snapshot_created"}      # the S2 jobs
+    ran = [e["payload"].get("job_id") for e in since[first:] if e.get("event_type") == "sandbox_job_start" and e.get("zone") == "Z3"]
+    if ran and (s2 or snapshots & set(ran)):
+        raise ValueError("a job ran since the session check, and an S2 job is a batch of its own: check the roles again")
+    if len(ran) >= batch["max_jobs"] or _seconds(event["ts"], at) > 60 * batch["max_minutes"]:
+        raise ValueError(f"the batch whose sessions were checked at {event['ts']} is over ({len(ran)} jobs; at most "
+                         f"{batch['max_jobs']} jobs and {batch['max_minutes']} minutes): check the roles again")
+    lost = {r: last[r][2].get("reason") for r in roles if last[r][2].get("ok") is not True}
+    if not lost:
+        return None
+    cannot = sorted(r for r, reason in lost.items() if reason == "login_unavailable")
+    return ("login_unavailable", f"nothing can sign in as {cannot}") if cannot else \
+        ("session_unavailable", f"the whoami of {sorted(lost)} was not theirs ({', '.join(sorted(map(str, lost.values())))})")
+
+
 def _verified(events: list[dict[str, Any]], targets: Iterable[str], **batch: Any) -> frozenset[str]:
     """Those of the targets whose ownership was shown for this batch."""
     def shown(target_id: str) -> bool:
@@ -568,6 +604,8 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
         skip = ("ownership_failed", unowned)
     elif tc.get("seed_manifest_ref") and any(e.get("event_type") == "seed_reset_failed" for e in events):
         skip = ("seed_reset_failed", "the seeds could not be reset after an earlier job")
+    if skip is None and tc["data_needed"]["roles"]:
+        skip = _sessions(events, list(tc["data_needed"]["roles"]), s2=s2, batch=toolkit["b4_batch"], at=at)
     targets = {t["id"]: t for t in roe["targets"]}
     reset_restores = writes and ((seeds or {}).get("reset") or {}).get("method") == "snapshot_restore"
     # any job that writes to the database, or a restore of another run would undo its writes, and keep half of them

@@ -445,7 +445,7 @@
   {
    "name": "#314: the baseline is without the headers",
    "file": "src/vibecheck/executor/http_executor.py",
-   "old": "request.path, request.headers).seconds",
+   "old": "request.path, self.ex.headers(request, self.step)).seconds",
    "new": "request.path).seconds",
    "k": "slow_target"
   },

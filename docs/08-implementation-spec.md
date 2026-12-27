@@ -718,7 +718,7 @@ class AnchorCountersigner(Protocol):
         - 帳本列只能新增，每列以 Z3 金鑰簽署（網域 `vibecheck/restore_scope/v1`），領取前驗證整張表；缺列、被改動或由別的金鑰簽署 → 結束碼 8；帳本打不開、被鎖住或不是 SQLite 檔，或別的檔案讀寫失敗 → 結束碼 9。
         - 限制：只對使用同一份帳本的 run 有效（單一主機）；從表尾截掉的列與整個檔案被刪除無法發現；`other_writers` 檢查之後才連上的寫入者看不到，要靠網路或權限隔離。更換 Z3 金鑰之後舊列驗不過，要換一份新帳本，換之前先確認沒有未釋放的租約。
       - **每個 run 一把鎖**（`runs.manifest.run_to_write`）：`run plan-job`、`execute-job`、`ownership-check`、`restore-drill`、`claim`、`unsuspend`、`expire` 與 `gate verify`／`approve` 從讀取 run 紀錄到寫回為止都持有 `<run>.lock`；拿不到時立刻以結束碼 7 拒絕，不排隊。`run abort` 不取這把鎖，不會被執行中的 job 擋住。這是檔案鎖，只在同一台主機上有效；docs/03 §5.8 的 PostgreSQL advisory lock 用在圖的執行。
-      - **限制**：`INTERRUPTED` 的 S2 即使已還原，run 進入終止狀態後驗證器仍報 `E-RUN-S2`（它要求 `RESTORED` 或 `RESTORE_FAILED`，兩者都要有測試結果）。B5 填入解讀後要一併更新 `result_ref` 與 `testresults`。whoami 見 #313；`STOPPED` 見 #307。
+      - **限制**：`INTERRUPTED` 的 S2 即使已還原，run 進入終止狀態後驗證器仍報 `E-RUN-S2`（它要求 `RESTORED` 或 `RESTORE_FAILED`，兩者都要有測試結果）。B5 填入解讀後要一併更新 `result_ref` 與 `testresults`。whoami 見 §11.8；`STOPPED` 見 #307。
 - **尚未做**：`STOPPED` 的 resume（需要 ROE 的 `test_lead`；逐步指令目前不會產生 `STOPPED`）；圖的 W 與 B 階段節點（`B0_ownership_verify` 起）；`E-SEED-SIDE-EFFECT`（#236）；GateRecord 的允許工具清單欄位。
 
 
@@ -2022,6 +2022,15 @@ class SeedService(Protocol):
 - **使用**：只在 job 期間解密到工具容器的 tmpfs，job 結束就刪除。
 - **不進** repo、Z1 的 CAS、Blackboard、稽核事件或任何 LLM 輸入；`SessionHandle` 只有 handle ID。
 - 工具包自己的 repo 與產生的測試專案，`.gitignore` 都要包含 `playwright/.auth/`、`*.storageState.json`、`storageState*.json`、`.env`、`.env.*`、`*.pem`、`*.key`（與本 repo 的 [.gitignore](../.gitignore) 相同）。
+
+**已實作的範圍**（#313，`runs/sessions.py`）：
+- **只有 `api_token`**，且 `idp: local`、`mfa: none`、`captcha_bypass: not_needed`。其他登入方式不送任何請求，結果記為 `login_unavailable`。
+- **權杖**放在 Z3 祕密庫（`VIBECHECK_Z3_SECRET_STORE`，§5.3），鍵是該角色的 `credential_ref`；一律以 `Authorization: Bearer <權杖>` 送出，而且只送往該角色 `login.target_id` 的目標。whoami 的預期值也放在祕密庫，鍵是 `<credential_ref>#<expect_value_from_role>`（例如 `…/roles/tenantA_user#user_id`）。
+- **不保存 session**：權杖用到才讀，Z3 不寫任何 session 檔，所以結束時沒有東西要撤銷；權杖在目標讓它失效之前仍有效。
+- **每批 whoami**：`vibecheck run session-check --batch-id <id> --out <檔> [--role <角色>]…`（預設檢查每個有 `whoami` 的角色）。做法與 `run ownership-check` 相同：結果以 Z3 金鑰簽章存檔，寫入 `session_login` 事件（每個角色的 `role`、`ok`、`reason`；不含權杖與回應內容）並錨定。角色登入的目標必須在最近一次所有權檢查通過，否則不送出權杖。
+- **判定**：回應 200 且 `expect_json_pointer` 的值（字串或整數）等於預期值才算通過。401、403 是 `unauthorized`（權杖過期也是）；其他不符是 `mismatch`。不符時同一個請求再送一次。同一次指令的 whoami 請求（不分角色，含重送）彼此間隔至少 `1/rate_limits.per_host_rps` 秒；等待期間 run 被停止就不再送出。目標回 5xx、429 或沒有回應時不記錄任何結果（不是角色的問題），可以用同一個批次名稱重做。
+- **執行 job**：測試案例的請求以 `role` 指名角色（[04 §4.2](04-threat-to-testcase.md)）。`run execute-job` 要求 `data_needed.roles` 的每個角色在本批（與所有權檢查相同的批次界線，S2 自成一批）有通過的 whoami：沒檢查過就拒絕；最近一次不通過就略過（`session_unavailable`；`login_unavailable` 優先），不碰目標。延遲基準的讀取也以該角色送出。
+- **尚未實作**：`form`、`oauth_password`、`browser_recipe`、TOTP、CAPTCHA 略過權杖、外部 IdP、storageState、登入次數上限與帳號鎖定偵測、登出路徑、其他標頭或前綴。權杖必須是 1～4096 個可見 ASCII 字元。
 
 **介面擴充**（`SessionProvider`；03 §15 的三個方法之外）：
 

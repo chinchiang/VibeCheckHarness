@@ -4,7 +4,10 @@
 
 It is data in tool_binding.params, so the G4 that approves the testcase approves every request and every condition; no
 code of a testcase is ever run. B3 reads it (nodes.validate_b3_artifact), and the executor again before it touches the
-target. Each request is also put to the rules of the Scope Proxy itself, so what the proxy would refuse is found here."""
+target. Each request is also put to the rules of the Scope Proxy itself, so what the proxy would refuse is found here.
+
+A request names the test role it is sent as (`role`, one of data_needed.roles), never a credential: the executor adds the
+headers of that role when it sends the request (runs.sessions, #313)."""
 
 from __future__ import annotations
 
@@ -64,6 +67,7 @@ class RequestSpec(_Model):
     method: Literal["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
     path: Annotated[str, Field(pattern=r"^/[^?#]*$")]
     headers: dict[str, str] = {}
+    role: str | None = None                  # the ROE test role it is sent as
     query: dict[str, str] = {}
     body: Any = None                         # sent as JSON; null: no body
 
@@ -88,7 +92,8 @@ class ProgramSpec(_Model):
 
 @dataclass(frozen=True)
 class Request:
-    """A request as it is sent: every {seed:key} is the id of the seed. `path` has its query."""
+    """A request as it is sent, but for the headers of its `role`: every {seed:key} is the id of the seed. `path` has its
+    query."""
 
     id: str
     target_id: str
@@ -96,6 +101,7 @@ class Request:
     path: str
     headers: tuple[tuple[str, str], ...]
     body: bytes | None
+    role: str | None = None
 
 
 @dataclass(frozen=True)
@@ -151,7 +157,7 @@ class _Seeds:
             raise ValueError(f"request {r.id}: the headers {bad} cannot be set to such a value")
         return Request(r.id, r.target_id, r.method, path + ("?" + urlencode(query) if query else ""),
                        tuple(headers.items()) + (() if body is None else (("Content-Type", "application/json"),)),
-                       None if body is None else json.dumps(body, ensure_ascii=False).encode())
+                       None if body is None else json.dumps(body, ensure_ascii=False).encode(), r.role)
 
 
 def _spec(testcase: Mapping[str, Any]) -> ProgramSpec:
@@ -176,7 +182,7 @@ def problems(testcase: Mapping[str, Any], roe: Mapping[str, Any], manifest: dict
     out = _not_supported(testcase)
     try:
         spec = _spec(testcase)
-        out += _structure(spec, testcase)
+        out += _structure(spec, testcase) + _roles(spec, testcase, roe)
         if out:
             return out
         program = load(testcase, manifest)
@@ -196,7 +202,6 @@ def _not_supported(tc: Mapping[str, Any]) -> list[str]:
         (binding["kind"] != "GENERATED_SCRIPT", f"{ADAPTER} is a GENERATED_SCRIPT, not {binding['kind']}"),
         (tc["artifact_sha256"] != content_hash(binding["params"]), "artifact_sha256 is not the hash of tool_binding.params"),
         (oracle["types"] != [ORACLE] or oracle["oracle_query_id"] is not None, f"the oracle must be {ORACLE} alone"),
-        (bool(tc["data_needed"]["roles"]), "data_needed.roles: nothing can sign in as a test role yet (#313)"),
         (bool(tc["multi_turn"]), "multi_turn needs the relay"),
         (any(e.get("graphql_operation") or e.get("server_action") or safety.created_refs(e["path"])
              or any(ref.startswith("{created:") for ref in e.get("object_refs") or []) for e in tc["request_allowlist"]),
@@ -247,6 +252,24 @@ def _structure(spec: ProgramSpec, tc: Mapping[str, Any]) -> list[str]:
     needed, limit = len(spec.controls) + tc["trials"]["n"], tc["rate_limit"]["max_requests"]
     if needed > limit:
         out.append(f"the job sends {needed} requests ({len(spec.controls)} controls, {tc['trials']['n']} trials), max_requests is {limit}")
+    return out
+
+
+def _roles(spec: ProgramSpec, tc: Mapping[str, Any], roe: Mapping[str, Any]) -> list[str]:
+    """What is wrong with the roles the requests are sent as. That a role cannot sign in is no problem of the testcase: its
+    jobs are skipped (login_unavailable)."""
+    needed, known = list(tc["data_needed"]["roles"]), {r.get("role"): r for r in roe.get("test_roles") or []}
+    used = {r.role for r in spec.requests if r.role is not None}
+    out = [f"data_needed.roles {sorted(set(needed) - used)}: no request is sent as them"] if set(needed) - used else []
+    for r in spec.requests:
+        if r.role is None:
+            continue
+        if r.role not in needed:
+            out.append(f"request {r.id}: its role {r.role} is not in data_needed.roles")
+        elif r.role not in known:
+            out.append(f"request {r.id}: {r.role} is no test role of the ROE")
+        elif known[r.role]["login"]["target_id"] != r.target_id:        # its token is for that target, and no other gets it
+            out.append(f"request {r.id}: {r.role} signs in at {known[r.role]['login']['target_id']}, not at {r.target_id}")
     return out
 
 

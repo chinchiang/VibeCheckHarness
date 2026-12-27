@@ -53,8 +53,8 @@
   {
    "name": "#312: the Python of the proxy is not needed",
    "file": "src/vibecheck/runs/target_checks.py",
-   "old": " if store and python else None",
-   "new": " if store else None",
+   "old": "TargetVerifier(SecretStore(Path(store)), python) if store and python else None",
+   "new": "TargetVerifier(SecretStore(Path(store)), python) if store else None",
    "k": "without_its_settings"
   },
   {
@@ -137,8 +137,8 @@
   {
    "name": "#312: the targets are asked before all are looked at",
    "file": "src/vibecheck/runs/target_checks.py",
-   "old": "        if problems:\n",
-   "new": "        if False:\n",
+   "old": "        if problems:\n            raise CannotCheck(f\"no target was checked",
+   "new": "        if False:\n            raise CannotCheck(f\"no target was checked",
    "k": "refuse_the_step"
   },
   {
