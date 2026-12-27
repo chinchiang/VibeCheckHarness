@@ -578,8 +578,8 @@
   {
    "name": "#317 review: cannot_restore asks about the path too",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "            _command(self._rows_sql(), trusted=[])\n        except ValueError as error:",
-   "new": "            _command(self._rows_sql(), trusted=[])\n            return self.refusal.__func__ and unsafe_path(self._login('snapshot_credential_ref'), 'snapshot_credential_ref')\n        except ValueError as error:",
+   "old": "            _command(self._rows_sql(), trusted=self._trusted())\n        except ValueError as error:",
+   "new": "            _command(self._rows_sql(), trusted=self._trusted())\n            return self.refusal.__func__ and unsafe_path(self._login('snapshot_credential_ref'), 'snapshot_credential_ref')\n        except ValueError as error:",
    "k": "put_back_where"
   },
   {
@@ -655,56 +655,21 @@
   {
    "name": "#331: whose a function a table uses is is not looked at",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "WHERE {others} AND d.classid = ANY (",
-   "new": "WHERE false AND d.classid = ANY (",
-   "k": "table_of_ours_uses"
+   "old": "WHERE {others} AND NOT EXISTS (SELECT FROM \"",
+   "new": "WHERE false AND NOT EXISTS (SELECT FROM \"",
+   "k": "table_of_ours_uses or through_something"
   },
   {
    "name": "#331: a function of ours that a table uses counts",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "WHERE {others} AND d.classid = ANY (",
-   "new": "WHERE d.classid = ANY (",
+   "old": "WHERE {others} AND NOT EXISTS (SELECT FROM \"",
+   "new": "WHERE NOT EXISTS (SELECT FROM \"",
    "k": "our_own_triggers"
-  },
-  {
-   "name": "#331: what a attrdef uses is not looked at",
-   "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "\"attrdef\", ",
-   "new": "",
-   "k": "table_of_ours_uses"
-  },
-  {
-   "name": "#331: what a constraint uses is not looked at",
-   "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "\"constraint\", ",
-   "new": "",
-   "k": "table_of_ours_uses"
-  },
-  {
-   "name": "#331: what a class uses is not looked at",
-   "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "\"class\", ",
-   "new": "",
-   "k": "table_of_ours_uses"
-  },
-  {
-   "name": "#331: what a rewrite uses is not looked at",
-   "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "\"rewrite\", ",
-   "new": "",
-   "k": "table_of_ours_uses"
-  },
-  {
-   "name": "#331: what a policy uses is not looked at",
-   "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "\"policy\", ",
-   "new": "",
-   "k": "table_of_ours_uses"
   },
   {
    "name": "#332: the oracle reads without asking again",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "read_only=True,\n                             trusted=[self._login(\"snapshot_credential_ref\").user])",
+   "old": "read_only=True,\n                             trusted=self._trusted())",
    "new": "read_only=True)",
    "k": "changed_since"
   },
@@ -721,6 +686,41 @@
    "old": "_guard(trusted, own_path=False)",
    "new": "_guard(trusted)",
    "k": "checked_first_looks"
+  },
+  {
+   "name": "#333 review: what the application makes of its own functions counts",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "WHERE x.kind = d.classid AND x.oid = d.objid AND {others})\"",
+   "new": "WHERE false)\"",
+   "k": "makes_of_its_own"
+  },
+  {
+   "name": "#333 review: an operator of the application on its function counts",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "UNION ALL SELECT \"\n            \"'pg_catalog.pg_operator'::regclass::oid, oid, oprowner FROM pg_catalog.pg_operator) x",
+   "new": "\"\n            \") x",
+   "k": "makes_of_its_own"
+  },
+  {
+   "name": "#333 review: an aggregate of the application on its function counts",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "(SELECT 'pg_catalog.pg_proc'::regclass::oid, oid, proowner FROM pg_catalog.pg_proc UNION ALL SELECT \"\n            \"'pg_catalog.pg_operator'",
+   "new": "(SELECT \"\n            \"'pg_catalog.pg_operator'",
+   "k": "makes_of_its_own"
+  },
+  {
+   "name": "#333 review: what is ours and uses the function is not looked at when it is a function or an operator",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "WHERE x.kind = d.classid AND x.oid = d.objid AND {others})\"",
+   "new": "WHERE x.kind = d.classid AND x.oid = d.objid)\"",
+   "k": "through_something"
+  },
+  {
+   "name": "#333 review: the check is measured without the trusted roles",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "_command(self._rows_sql(), trusted=self._trusted())",
+   "new": "_command(self._rows_sql(), trusted=[])",
+   "k": "measured_as_it_is_run"
   }
  ]
 }

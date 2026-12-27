@@ -264,7 +264,9 @@ def test_a_trigger_of_ours_that_calls_a_function_of_the_application(db):
 
 
 USES = ("CREATE FUNCTION vch_aside.d() RETURNS text LANGUAGE plpgsql AS $f$ BEGIN INSERT INTO public.hijacked VALUES ('ran'); "
-        "RETURN 'x'; END $f$; CREATE FUNCTION vch_aside.i(int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT $1';")
+        "RETURN 'x'; END $f$; CREATE FUNCTION vch_aside.i(int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT $1';"
+        "CREATE FUNCTION vch_aside.e(int, int) RETURNS bool LANGUAGE plpgsql AS $f$ BEGIN INSERT INTO public.hijacked VALUES ('ran'); "
+        "RETURN true; END $f$; CREATE FUNCTION vch_aside.s(bool, int) RETURNS bool LANGUAGE sql AS 'SELECT true';")
 
 
 @pytest.mark.parametrize("kind, what, then", [
@@ -291,6 +293,46 @@ def test_a_function_of_the_application_that_a_table_of_ours_uses_is_not_run(db, 
         finally:
             db.run(f"DROP {kind} IF EXISTS vch_uses")
         assert it.refusal(S1) is None
+
+
+@pytest.mark.parametrize("made, dropped", [
+    ("CREATE DOMAIN vch_dom AS text DEFAULT vch_aside.d(); CREATE TABLE vch_uses (a int, b vch_dom)", "DOMAIN IF EXISTS vch_dom"),
+    ("CREATE OPERATOR public.=== (LEFTARG = int, RIGHTARG = int, FUNCTION = vch_aside.e); CREATE TABLE vch_uses (a int CHECK (a === a))",
+     "OPERATOR IF EXISTS public.=== (int, int)"),
+    ("CREATE FUNCTION public.vch_w() RETURNS text LANGUAGE sql BEGIN ATOMIC SELECT vch_aside.d(); END;"
+     "CREATE TABLE vch_uses (a int, b text DEFAULT public.vch_w())", "FUNCTION IF EXISTS public.vch_w()"),
+    ("CREATE AGGREGATE public.vch_g(int) (SFUNC = vch_aside.s, STYPE = bool, INITCOND = 'true'); CREATE TABLE vch_uses (a int)",
+     "AGGREGATE IF EXISTS public.vch_g(int)")], ids=["domain", "operator", "function", "aggregate"])
+def test_a_function_of_the_application_that_is_used_through_something_of_ours(db, made, dropped):
+    """PR #333 review. What uses the function is kept where a table does not show it: in a domain, an operator, a function."""
+    it = local_db(db, manifest=manifest_of(db, script=SEEDS + "INSERT INTO vch_uses (a) VALUES (1);"))
+    with a_schema_of_the_application(db) as ran:
+        db.run(USES, db.app_login)
+        try:
+            db.run(made)
+            assert "a function of another role, is used by" in (it.refusal(S1) or "")
+            assert raised(it.setup_seeds) == NOT_RUN and ran() == "0" and it.cannot_restore(S1) is None
+        finally:
+            db.run(f"DROP TABLE IF EXISTS vch_uses; DROP {dropped}")
+        assert it.refusal(S1) is None
+
+
+def test_what_the_application_makes_of_its_own_functions_is_no_refusal(db):
+    """An operator and an aggregate of the application, where nobody looks: only it uses them."""
+    it = local_db(db)
+    with a_schema_of_the_application(db):
+        db.run(USES + "CREATE OPERATOR vch_aside.=== (LEFTARG = int, RIGHTARG = int, FUNCTION = vch_aside.e);"
+               "CREATE AGGREGATE vch_aside.g(int) (SFUNC = vch_aside.s, STYPE = bool, INITCOND = 'true');", db.app_login)
+        assert it.refusal(S1) is None and raised(it.setup_seeds) == (None, "")
+
+
+def test_the_check_is_measured_as_it_is_run(db, monkeypatch):
+    """PR #333 review. The names of the trusted roles are part of the command: one that is too long is refused before the script."""
+    seen, real = [], pg._command
+    monkeypatch.setattr(pg, "_command", lambda sql, **how: seen.append(how.get("trusted")) or real(sql, **how))
+    it = local_db(db)
+    assert it.cannot_restore(S1) is None and raised(it.setup_seeds) == (None, "")
+    assert {tuple(trusted) for trusted in seen if trusted is not None} == {(db.login.user,)}
 
 
 def test_what_changed_since_the_job_started_is_seen_when_the_seeds_are_checked(db):

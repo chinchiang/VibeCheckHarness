@@ -228,7 +228,8 @@ def _unsafe(trusted: Sequence[str]) -> str:
     path that is no schema yet while another role may make schemas. A trigger runs as who writes to its table, wherever its
     function is: t and a table (or view) of the database that belongs to another role, which may put one on it; g and one
     another role was granted TRIGGER on; f and one with a trigger whose function is another role's; d and a function of another
-    role that a default, a constraint, an index, a view, a policy or a trigger of the database uses, in whatever schema. Roles: those that are no
+    role that something of the database uses (a default, a constraint, an index, a view, a domain, an operator, ...), in whatever
+    schema, but for the functions and operators of such a role itself. Roles: those that are no
     superuser (it may anywhere, and is trusted), not this one, and not in `trusted`. What a role may do is what any role it is
     a member of may: it can become that one (SET ROLE) where it does not inherit from it. To be run with pg_catalog first."""
     others = f"NOT r.rolsuper AND r.rolname <> ALL (pg_catalog.array_append(ARRAY[{', '.join(map(_text, trusted))}]::name[], current_user))"
@@ -253,13 +254,11 @@ def _unsafe(trusted: Sequence[str]) -> str:
             f"JOIN pg_catalog.pg_roles r ON r.oid = p.proowner WHERE {others} "
             "UNION ALL SELECT 7, pg_catalog.concat('d', s.nspname, '.', p.proname) FROM pg_catalog.pg_depend d JOIN pg_catalog.pg_proc p "
             "ON p.oid = d.refobjid AND d.refclassid = 'pg_catalog.pg_proc'::regclass::oid JOIN pg_catalog.pg_namespace s "
-            f"ON s.oid = p.pronamespace JOIN pg_catalog.pg_roles r ON r.oid = p.proowner WHERE {others} AND d.classid = ANY ("
-            f"'{{{', '.join('pg_catalog.pg_' + of for of in _USE)}}}'::regclass[]::oid[])"
+            f"ON s.oid = p.pronamespace JOIN pg_catalog.pg_roles r ON r.oid = p.proowner WHERE {others} AND NOT EXISTS (SELECT FROM "
+            "(SELECT 'pg_catalog.pg_proc'::regclass::oid, oid, proowner FROM pg_catalog.pg_proc UNION ALL SELECT "
+            "'pg_catalog.pg_operator'::regclass::oid, oid, oprowner FROM pg_catalog.pg_operator) x(kind, oid, owner) "
+            f"JOIN pg_catalog.pg_roles r ON r.oid = x.owner WHERE x.kind = d.classid AND x.oid = d.objid AND {others})"
             ") w ORDER BY n, why LIMIT 1")
-
-
-# where what a table needs is kept: defaults and generated columns, constraints, indexes, views (their rules), policies, triggers
-_USE = ("attrdef", "constraint", "class", "rewrite", "policy", "trigger")
 
 
 _SCHEMA, _DATABASE, _TABLE = ("pg_catalog.has_schema_privilege(g.oid, s.oid, 'CREATE')", "pg_catalog.has_database_privilege(g.oid, "
@@ -288,8 +287,8 @@ _WHY = {"c": "another role may make functions in the schema {0}, where the SQL r
              "from them (REVOKE TRIGGER ON {0} FROM ...)",
         "f": "a trigger on {0} calls a function of another role: it runs as the role of {1} when it writes there. Drop the trigger, "
              "or give its function to the role of snapshot_credential_ref",
-        "d": "{0}, a function of another role, is used by a default, a constraint, an index, a view, a policy or a trigger of the "
-             "database: it would run as the role of {1}. Give it to the role of snapshot_credential_ref, or drop what uses it"}
+        "d": "{0}, a function of another role, is used by something of the database that is not that role's (a default, a constraint, "
+             "an index, a view, a domain, an operator, ...): it would run as the role of {1}. Give it to the role of snapshot_credential_ref, or drop what uses it"}
 
 
 def unsafe_path(login: Login, reference: str, trusted: Sequence[str] = ()) -> str | None:
@@ -377,7 +376,7 @@ class LocalPostgresState:
             self._login("snapshot_credential_ref")
             self._login("oracle_readonly_credential_ref")
             _command(self._sql(self._it["reset"]["script_sha256"]), signed=True)
-            _command(self._rows_sql(), trusted=[])
+            _command(self._rows_sql(), trusted=self._trusted())
         except ValueError as error:
             return str(error)
         return None
@@ -385,6 +384,10 @@ class LocalPostgresState:
     def _login(self, reference: str) -> Login:
         access = self._it["db_access"]
         return login_of(self._secrets, access[reference], access["endpoint"], self._it["excluded_hosts"])
+
+    def _trusted(self) -> list[str]:
+        """Whose functions the oracle may run, beside its own: those of the role of the snapshots."""
+        return [self._login("snapshot_credential_ref").user]
 
     def _sql(self, digest: str | None) -> str:
         """The file with this hash, or ValueError."""
@@ -457,7 +460,7 @@ class LocalPostgresState:
             raise
         try:
             answer = run_sql(self._login("oracle_readonly_credential_ref"), self._rows_sql(), read_only=True,
-                             trusted=[self._login("snapshot_credential_ref").user])
+                             trusted=self._trusted())
         except OSError as error:
             if UNSAFE_STATE in str(error):
                 raise ValueError("the seeds were not checked: a function of another role could have run as the role of "
