@@ -368,8 +368,8 @@
   {
    "name": "#317 security: the SQL of the harness keeps the path of its role",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "{_guard() if signed else 'BEGIN ' + _FIRST}",
-   "new": "{_guard() if signed else 'BEGIN '}",
+   "old": "{_guard() if signed else 'BEGIN ' + _FIRST if trusted",
+   "new": "{_guard() if signed else 'BEGIN ' if trusted",
    "k": "application_is_not_run"
   },
   {
@@ -398,13 +398,6 @@
    "file": "src/vibecheck/snapshot/local_postgres.py",
    "old": "t WHERE pg_catalog.to_jsonb(t) ->> k.name",
    "new": "t WHERE to_jsonb(t) ->> k.name",
-   "k": "application_is_not_run"
-  },
-  {
-   "name": "#317 security: the ids of the seeds are read by a function of the application",
-   "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "FROM pg_catalog.jsonb_array_elements_text({_list(ids)})",
-   "new": "FROM jsonb_array_elements_text({_list(ids)})",
    "k": "application_is_not_run"
   },
   {
@@ -557,8 +550,8 @@
   {
    "name": "#317 review: a script that was not run is an error of the database",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "            if UNSAFE_STATE in str(error):",
-   "new": "            if False:",
+   "old": "            if UNSAFE_STATE in str(error):\n                raise ValueError(\"the reset script was not run",
+   "new": "            if False:\n                raise ValueError(\"the reset script was not run",
    "k": "before_it_lost"
   },
   {
@@ -585,8 +578,8 @@
   {
    "name": "#317 review: cannot_restore asks about the path too",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "            _command(self._rows_sql())\n        except ValueError as error:",
-   "new": "            _command(self._rows_sql())\n            return self.refusal.__func__ and unsafe_path(self._login('snapshot_credential_ref'), 'snapshot_credential_ref')\n        except ValueError as error:",
+   "old": "            _command(self._rows_sql(), trusted=self._trusted())\n        except ValueError as error:",
+   "new": "            _command(self._rows_sql(), trusted=self._trusted())\n            return self.refusal.__func__ and unsafe_path(self._login('snapshot_credential_ref'), 'snapshot_credential_ref')\n        except ValueError as error:",
    "k": "put_back_where"
   },
   {
@@ -627,15 +620,15 @@
   {
    "name": "#329: whose the function of a trigger is is not looked at",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "ON r.oid = p.proowner WHERE {others}\"",
-   "new": "ON r.oid = p.proowner WHERE false AND {others}\"",
+   "old": "f\"JOIN pg_catalog.pg_roles r ON r.oid = p.proowner WHERE {others} \"",
+   "new": "f\"JOIN pg_catalog.pg_roles r ON r.oid = p.proowner WHERE false AND {others} \"",
    "k": "trigger_of_ours"
   },
   {
    "name": "#329: a trigger of ours counts as another role's",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "ON r.oid = p.proowner WHERE {others}\"",
-   "new": "ON r.oid = p.proowner\"",
+   "old": "f\"JOIN pg_catalog.pg_roles r ON r.oid = p.proowner WHERE {others} \"",
+   "new": "f\"JOIN pg_catalog.pg_roles r ON r.oid = p.proowner \"",
    "k": "our_own_triggers"
   },
   {
@@ -658,6 +651,76 @@
    "old": "pg_catalog.pg_has_role(r.oid, g.oid, 'MEMBER') AND {what}",
    "new": "pg_catalog.pg_has_role(r.oid, g.oid, 'USAGE') AND {what}",
    "k": "group_it_does_not"
+  },
+  {
+   "name": "#331: whose a function a table uses is is not looked at",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "WHERE {others} AND NOT EXISTS (SELECT FROM \"",
+   "new": "WHERE false AND NOT EXISTS (SELECT FROM \"",
+   "k": "table_of_ours_uses or through_something"
+  },
+  {
+   "name": "#331: a function of ours that a table uses counts",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "WHERE {others} AND NOT EXISTS (SELECT FROM \"",
+   "new": "WHERE NOT EXISTS (SELECT FROM \"",
+   "k": "our_own_triggers"
+  },
+  {
+   "name": "#332: the oracle reads without asking again",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "read_only=True,\n                             trusted=self._trusted())",
+   "new": "read_only=True)",
+   "k": "changed_since"
+  },
+  {
+   "name": "#332: a script that was not checked is said to be checked",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "if UNSAFE_STATE in str(error):\n                raise ValueError(\"the seeds were not checked",
+   "new": "if False:\n                raise ValueError(\"the seeds were not checked",
+   "k": "changed_since"
+  },
+  {
+   "name": "#332: the check of the oracle leaves its own search path",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "_guard(trusted, own_path=False)",
+   "new": "_guard(trusted)",
+   "k": "checked_first_looks"
+  },
+  {
+   "name": "#333 review: what the application makes of its own functions counts",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "WHERE x.kind = d.classid AND x.oid = d.objid AND {others})\"",
+   "new": "WHERE false)\"",
+   "k": "makes_of_its_own"
+  },
+  {
+   "name": "#333 review: an operator of the application on its function counts",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "UNION ALL SELECT \"\n            \"'pg_catalog.pg_operator'::regclass::oid, oid, oprowner FROM pg_catalog.pg_operator) x",
+   "new": "\"\n            \") x",
+   "k": "makes_of_its_own"
+  },
+  {
+   "name": "#333 review: an aggregate of the application on its function counts",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "(SELECT 'pg_catalog.pg_proc'::regclass::oid, oid, proowner FROM pg_catalog.pg_proc UNION ALL SELECT \"\n            \"'pg_catalog.pg_operator'",
+   "new": "(SELECT \"\n            \"'pg_catalog.pg_operator'",
+   "k": "makes_of_its_own"
+  },
+  {
+   "name": "#333 review: what is ours and uses the function is not looked at when it is a function or an operator",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "WHERE x.kind = d.classid AND x.oid = d.objid AND {others})\"",
+   "new": "WHERE x.kind = d.classid AND x.oid = d.objid)\"",
+   "k": "through_something"
+  },
+  {
+   "name": "#333 review: the check is measured without the trusted roles",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "_command(self._rows_sql(), trusted=self._trusted())",
+   "new": "_command(self._rows_sql(), trusted=[])",
+   "k": "measured_as_it_is_run"
   }
  ]
 }

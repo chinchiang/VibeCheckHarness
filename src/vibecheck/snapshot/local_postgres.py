@@ -130,19 +130,21 @@ _FIRST = ("PERFORM pg_catalog.set_config('search_path', pg_catalog.regexp_replac
 UNSAFE_STATE = "VC001"               # the SQLSTATE of a script that was not run, as a function of another role could be
 
 
-def _guard() -> str:
-    """Asked on the connection of the script, right before it: what refusal() saw may have changed since."""
-    return (f"DECLARE vch_old text := pg_catalog.current_setting('search_path'); vch_why text; BEGIN {_FIRST}SELECT ({_unsafe(())}) "
-            "INTO vch_why; PERFORM pg_catalog.set_config('search_path', vch_old, false); IF vch_why IS NOT NULL THEN RAISE EXCEPTION "
-            f"USING ERRCODE = '{UNSAFE_STATE}'; END IF; ")
+def _guard(trusted: Sequence[str] = (), own_path: bool = True) -> str:
+    """Asked on the connection of the script or the queries, right before them: what refusal() saw may have changed since.
+    `own_path`: what follows looks where its role does, not in pg_catalog first."""
+    back = "PERFORM pg_catalog.set_config('search_path', vch_old, false); " if own_path else ""
+    return (f"DECLARE vch_old text := pg_catalog.current_setting('search_path'); vch_why text; BEGIN {_FIRST}SELECT ({_unsafe(trusted)}) "
+            f"INTO vch_why; {back}IF vch_why IS NOT NULL THEN RAISE EXCEPTION USING ERRCODE = '{UNSAFE_STATE}'; END IF; ")
 
 
-def _command(sql: str, *, signed: bool = False) -> list[str]:
+def _command(sql: str, *, signed: bool = False, trusted: Sequence[str] | None = None) -> list[str]:
     """The command that runs `sql`, or ValueError when this computer takes none that long. `signed`: it is the script of the
-    seed manifest, which keeps the search path of its role; all other SQL looks in pg_catalog first."""
+    seed manifest, which keeps the search path of its role; all other SQL looks in pg_catalog first. `trusted`: it reads what
+    the application could have changed, and is not run when a function of a role that is not one of these could run."""
     # A string that begins with a backslash would be a command of psql: this one never does. What it begins with has a server
     # end what nobody listens to any more; one that cannot (on Windows, or before version 14) goes on without
-    text = (f"DO $vch$ {_guard() if signed else 'BEGIN ' + _FIRST}"
+    text = (f"DO $vch$ {_guard() if signed else 'BEGIN ' + _FIRST if trusted is None else _guard(trusted, own_path=False)}"
             "BEGIN PERFORM pg_catalog.set_config('client_connection_check_interval', '1s', false); EXCEPTION WHEN OTHERS THEN NULL; END; "
             f"END $vch$;\n{sql}")
     command = [psql(), "-X", "-w", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=sqlstate", "-c", text]
@@ -156,12 +158,12 @@ def _too_long(command: list[str], *, windows: bool) -> bool:
         max(len(part.encode()) for part in command) > MAX_ARGUMENT
 
 
-def run_sql(login: Login, sql: str, *, read_only: bool, signed: bool = False) -> str:
-    """What `sql` answers, a line for each row; `signed` as for _command. OSError when nothing answers there, or a statement fails (its SQLSTATE);
+def run_sql(login: Login, sql: str, *, read_only: bool, signed: bool = False, trusted: Sequence[str] | None = None) -> str:
+    """What `sql` answers, a line for each row; `signed` and `trusted` as for _command. OSError when nothing answers there, or a statement fails (its SQLSTATE);
     LoginFailed; TimeoutError, and what still runs is ended then; ValueError when it cannot be asked (_command)."""
     name = f"{APPLICATION}-{secrets.token_hex(8)}"
     try:
-        return _run(login, sql, name, read_only=read_only, seconds=PSQL_SECONDS, signed=signed)
+        return _run(login, sql, name, read_only=read_only, seconds=PSQL_SECONDS, signed=signed, trusted=trusted)
     except TimeoutError:
         end_session(login, name)
         raise
@@ -185,13 +187,14 @@ def session_environment(login: Login, name: str, options: Mapping[str, str] | No
         "PGCONNECT_TIMEOUT": str(CONNECT_SECONDS), "PGCLIENTENCODING": "UTF8", "PGAPPNAME": name, "LC_ALL": "C"}
 
 
-def _run(login: Login, sql: str, name: str, *, read_only: bool, seconds: float, signed: bool = False) -> str:
+def _run(login: Login, sql: str, name: str, *, read_only: bool, seconds: float, signed: bool = False,
+         trusted: Sequence[str] | None = None) -> str:
     options = {"standard_conforming_strings": "on", "statement_timeout": f"{STATEMENT_SECONDS}s", "lock_timeout": f"{STATEMENT_SECONDS}s",
                "TimeZone": "UTC",
                # rows a policy hides are an error, not rows that are not there
                **({"default_transaction_read_only": "on", "row_security": "off"} if read_only else {})}
     env = session_environment(login, name, options)
-    command = _command(sql, signed=signed)
+    command = _command(sql, signed=signed, trusted=trusted)
     try:
         done = subprocess.run(command, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=seconds, check=False)
     except subprocess.TimeoutExpired:
@@ -224,7 +227,9 @@ def _unsafe(trusted: Sequence[str]) -> str:
     schema another role may make things in, o and one where it has made a function or operator already, m and a name of the
     path that is no schema yet while another role may make schemas. A trigger runs as who writes to its table, wherever its
     function is: t and a table (or view) of the database that belongs to another role, which may put one on it; g and one
-    another role was granted TRIGGER on; f and one with a trigger whose function is another role's. Roles: those that are no
+    another role was granted TRIGGER on; f and one with a trigger whose function is another role's; d and a function of another
+    role that something of the database uses (a default, a constraint, an index, a view, a domain, an operator, ...), in whatever
+    schema, but for the functions and operators of such a role itself. Roles: those that are no
     superuser (it may anywhere, and is trusted), not this one, and not in `trusted`. What a role may do is what any role it is
     a member of may: it can become that one (SET ROLE) where it does not inherit from it. To be run with pg_catalog first."""
     others = f"NOT r.rolsuper AND r.rolname <> ALL (pg_catalog.array_append(ARRAY[{', '.join(map(_text, trusted))}]::name[], current_user))"
@@ -246,7 +251,13 @@ def _unsafe(trusted: Sequence[str]) -> str:
             f"WHERE r.rolcanlogin AND {others} AND {_may(_TABLE)} "
             "UNION ALL SELECT 6, pg_catalog.concat('f', s.nspname, '.', c.relname) FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c "
             "ON c.oid = t.tgrelid JOIN pg_catalog.pg_namespace s ON s.oid = c.relnamespace JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid "
-            f"JOIN pg_catalog.pg_roles r ON r.oid = p.proowner WHERE {others}"
+            f"JOIN pg_catalog.pg_roles r ON r.oid = p.proowner WHERE {others} "
+            "UNION ALL SELECT 7, pg_catalog.concat('d', s.nspname, '.', p.proname) FROM pg_catalog.pg_depend d JOIN pg_catalog.pg_proc p "
+            "ON p.oid = d.refobjid AND d.refclassid = 'pg_catalog.pg_proc'::regclass::oid JOIN pg_catalog.pg_namespace s "
+            f"ON s.oid = p.pronamespace JOIN pg_catalog.pg_roles r ON r.oid = p.proowner WHERE {others} AND NOT EXISTS (SELECT FROM "
+            "(SELECT 'pg_catalog.pg_proc'::regclass::oid, oid, proowner FROM pg_catalog.pg_proc UNION ALL SELECT "
+            "'pg_catalog.pg_operator'::regclass::oid, oid, oprowner FROM pg_catalog.pg_operator) x(kind, oid, owner) "
+            f"JOIN pg_catalog.pg_roles r ON r.oid = x.owner WHERE x.kind = d.classid AND x.oid = d.objid AND {others})"
             ") w ORDER BY n, why LIMIT 1")
 
 
@@ -275,7 +286,9 @@ _WHY = {"c": "another role may make functions in the schema {0}, where the SQL r
         "g": "another role may put a trigger on {0} (TRIGGER): that would run as the role of {1} when it writes there. Take that "
              "from them (REVOKE TRIGGER ON {0} FROM ...)",
         "f": "a trigger on {0} calls a function of another role: it runs as the role of {1} when it writes there. Drop the trigger, "
-             "or give its function to the role of snapshot_credential_ref"}
+             "or give its function to the role of snapshot_credential_ref",
+        "d": "{0}, a function of another role, is used by something of the database that is not that role's (a default, a constraint, "
+             "an index, a view, a domain, an operator, ...): it would run as the role of {1}. Give it to the role of snapshot_credential_ref, or drop what uses it"}
 
 
 def unsafe_path(login: Login, reference: str, trusted: Sequence[str] = ()) -> str | None:
@@ -317,19 +330,20 @@ def _key(table: str) -> str:
             "AND i.indisprimary AND i.indnkeyatts = 1")
 
 
-def _there(table: str, ids: Iterable[str]) -> str:
-    """A line for each id: t or f, whether a row has it as its primary key; k: the table has none of one column."""
+def _there(table: str, nth: int) -> str:
+    """A line for each id of the nth list of vch.seeds: t or f, whether a row has it as its primary key; k: the table has none
+    of one column. The ids are sent once, as a setting: a command may not be long."""
     return (f"SELECT CASE WHEN k.name IS NULL THEN 'k' WHEN EXISTS (SELECT 1 FROM {_table(table)} t WHERE pg_catalog.to_jsonb(t) ->> k.name = s.id) "
-            f"THEN 't' ELSE 'f' END FROM pg_catalog.jsonb_array_elements_text({_list(ids)}) WITH ORDINALITY s(id, n) "
+            f"THEN 't' ELSE 'f' END FROM jsonb_array_elements_text(pg_catalog.current_setting('vch.seeds')::jsonb -> {nth}) WITH ORDINALITY s(id, n) "
             f"CROSS JOIN (SELECT ({_key(table)})::text) k(name) ORDER BY s.n;")
 
 
 def _rows(table: str) -> str:
-    """How many rows of the table have one of vch.ids in a column, and their hash."""
+    """How many rows of the table have one of the ids of vch.seeds in a column, and their hash."""
     return (f"SELECT {_text(table)}, count(*), encode(sha256(convert_to(coalesce(string_agg(r, chr(10) ORDER BY r COLLATE \"C\"), ''), "
             f"'UTF8'::name)), 'hex') FROM (SELECT pg_catalog.to_jsonb(t)::text AS r FROM {_table(table)} t WHERE EXISTS (SELECT 1 FROM "
-            "jsonb_each_text(pg_catalog.to_jsonb(t)) f WHERE f.value IN (SELECT jsonb_array_elements_text("
-            "current_setting('vch.ids')::jsonb)))) s;")
+            "jsonb_each_text(pg_catalog.to_jsonb(t)) f WHERE f.value IN (SELECT i.id FROM jsonb_array_elements("
+            "current_setting('vch.seeds')::jsonb) l(ids), jsonb_array_elements_text(l.ids) i(id)))) s;")
 
 
 class LocalPostgresState:
@@ -362,7 +376,7 @@ class LocalPostgresState:
             self._login("snapshot_credential_ref")
             self._login("oracle_readonly_credential_ref")
             _command(self._sql(self._it["reset"]["script_sha256"]), signed=True)
-            _command(self._rows_sql())
+            _command(self._rows_sql(), trusted=self._trusted())
         except ValueError as error:
             return str(error)
         return None
@@ -370,6 +384,10 @@ class LocalPostgresState:
     def _login(self, reference: str) -> Login:
         access = self._it["db_access"]
         return login_of(self._secrets, access[reference], access["endpoint"], self._it["excluded_hosts"])
+
+    def _trusted(self) -> list[str]:
+        """Whose functions the oracle may run, beside its own: those of the role of the snapshots."""
+        return [self._login("snapshot_credential_ref").user]
 
     def _sql(self, digest: str | None) -> str:
         """The file with this hash, or ValueError."""
@@ -403,10 +421,14 @@ class LocalPostgresState:
         seeds, query = self._it["seeds"], self._it["verify_query"]
         if query is None:
             raise ValueError("reset.verify_query_id of the seed manifest names none of its oracle_queries")
-        there = [_there(table, [seeds[key]["id"] for key in keys]) for table, keys in self._by_table().items()]
+        by_table = self._by_table()
+        there = [_there(table, nth) for nth, table in enumerate(by_table)]
+        lists = [[seeds[key]["id"] for key in keys] for keys in by_table.values()]
+        _list(sum(lists, []))                                           # a NUL in one of them is refused
+        ids = _text(json.dumps(lists, ensure_ascii=False))
         given = f"({', '.join(map(_text, query['params']))})" if query["params"] else ""
         verify = self._sql(query["sql_sha256"]).strip().rstrip(";")
-        return "\n".join([*there, f"SET vch.ids = {_list(sorted({seed['id'] for seed in seeds.values()}))};", *map(_rows, self._tables()),
+        return "\n".join([f"SET vch.seeds = {ids};", *there, *map(_rows, self._tables()),
                           f"PREPARE vch_verify AS {verify}\n;", f"EXECUTE vch_verify{given};"])
 
     def resource(self) -> str:
@@ -436,7 +458,14 @@ class LocalPostgresState:
                 raise ValueError("the reset script was not run: a function of another role could have run as the role of "
                                  "snapshot_credential_ref (the job would be refused now, and says why)") from None
             raise
-        answer = run_sql(self._login("oracle_readonly_credential_ref"), self._rows_sql(), read_only=True)
+        try:
+            answer = run_sql(self._login("oracle_readonly_credential_ref"), self._rows_sql(), read_only=True,
+                             trusted=self._trusted())
+        except OSError as error:
+            if UNSAFE_STATE in str(error):
+                raise ValueError("the seeds were not checked: a function of another role could have run as the role of "
+                                 "oracle_readonly_credential_ref (the job would be refused now, and says why)") from None
+            raise
         seeds, said = [key for keys in self._by_table().values() for key in keys], answer.splitlines()
         if len(said) < len(seeds) + len(self._tables()):
             raise ValueError("psql did not show every result: what the seeds are is not known")

@@ -289,7 +289,7 @@ def test_a_check_too_long_for_a_command_is_refused_first(db):
     manifest["seeds"].update({f"s{i}": {"table": "orders", "id": f"{i:036d}"} for i in range(300)})
     roe = roe_of(db, oracle_tables=[f"public.table_{i}" for i in range(10)])
     state = state_of(db, roe=roe, manifest=manifest)
-    assert state.refusal(S1) is None and not pg._too_long(pg._command(state._rows_sql()), windows=True)
+    assert state.refusal(S1) is None and not pg._too_long(pg._command(state._rows_sql(), trusted=["a" * 63]), windows=True)
     manifest["seeds"].update({f"s{i}": {"table": "orders", "id": f"{i:036d}"} for i in range(3000)})
     assert "more than a command of this computer" in why_not(state_of(db, roe=roe, manifest=manifest))
 

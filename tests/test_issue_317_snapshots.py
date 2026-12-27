@@ -263,6 +263,99 @@ def test_a_trigger_of_ours_that_calls_a_function_of_the_application(db):
         assert it.refusal(S1) is None
 
 
+USES = ("CREATE FUNCTION vch_aside.d() RETURNS text LANGUAGE plpgsql AS $f$ BEGIN INSERT INTO public.hijacked VALUES ('ran'); "
+        "RETURN 'x'; END $f$; CREATE FUNCTION vch_aside.i(int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT $1';"
+        "CREATE FUNCTION vch_aside.e(int, int) RETURNS bool LANGUAGE plpgsql AS $f$ BEGIN INSERT INTO public.hijacked VALUES ('ran'); "
+        "RETURN true; END $f$; CREATE FUNCTION vch_aside.s(bool, int) RETURNS bool LANGUAGE sql AS 'SELECT true';")
+
+
+@pytest.mark.parametrize("kind, what, then", [
+    ("TABLE", "(a int, b text DEFAULT vch_aside.d())", ""),
+    ("TABLE", "(a int, b text GENERATED ALWAYS AS (vch_aside.i(a)::text) STORED)", ""),
+    ("TABLE", "(a int CHECK (vch_aside.d() IS NOT NULL))", ""),
+    ("TABLE", "(a int)", "CREATE INDEX vch_uses_i ON vch_uses ((vch_aside.i(a)))"),
+    ("TABLE", "(a int)", "CREATE INDEX vch_uses_i ON vch_uses (a) WHERE vch_aside.i(a) > 0"),
+    ("TABLE", "(a int)", "ALTER TABLE vch_uses ENABLE ROW LEVEL SECURITY; CREATE POLICY vch_p ON vch_uses USING (vch_aside.i(a) > 0)"),
+    ("VIEW", "AS SELECT vch_aside.d() AS b, 1 AS a", "")])
+def test_a_function_of_the_application_that_a_table_of_ours_uses_is_not_run(db, kind, what, then):
+    """#331. The table is ours, and so is what uses the function: who owns the function can change what it does."""
+    writes = SEEDS + ("SELECT count(*) FROM vch_uses;" if kind == "VIEW" else "INSERT INTO vch_uses (a) VALUES (1);")
+    it = local_db(db, manifest=manifest_of(db, script=writes))
+    with a_schema_of_the_application(db) as ran:
+        db.run(USES, db.app_login)
+        try:
+            db.run(f"CREATE {kind} vch_uses {what}; {then}")
+            for job in (S1, S2):
+                why = it.refusal(job) or ""
+                assert "vch_aside." in why and "a function of another role, is used by" in why
+            assert raised(it.setup_seeds) == NOT_RUN and ran() == "0" and not db.rows()
+            assert it.cannot_restore(S1) is None
+        finally:
+            db.run(f"DROP {kind} IF EXISTS vch_uses")
+        assert it.refusal(S1) is None
+
+
+@pytest.mark.parametrize("made, dropped", [
+    ("CREATE DOMAIN vch_dom AS text DEFAULT vch_aside.d(); CREATE TABLE vch_uses (a int, b vch_dom)", "DOMAIN IF EXISTS vch_dom"),
+    ("CREATE OPERATOR public.=== (LEFTARG = int, RIGHTARG = int, FUNCTION = vch_aside.e); CREATE TABLE vch_uses (a int CHECK (a === a))",
+     "OPERATOR IF EXISTS public.=== (int, int)"),
+    ("CREATE FUNCTION public.vch_w() RETURNS text LANGUAGE sql BEGIN ATOMIC SELECT vch_aside.d(); END;"
+     "CREATE TABLE vch_uses (a int, b text DEFAULT public.vch_w())", "FUNCTION IF EXISTS public.vch_w()"),
+    ("CREATE AGGREGATE public.vch_g(int) (SFUNC = vch_aside.s, STYPE = bool, INITCOND = 'true'); CREATE TABLE vch_uses (a int)",
+     "AGGREGATE IF EXISTS public.vch_g(int)")], ids=["domain", "operator", "function", "aggregate"])
+def test_a_function_of_the_application_that_is_used_through_something_of_ours(db, made, dropped):
+    """PR #333 review. What uses the function is kept where a table does not show it: in a domain, an operator, a function."""
+    it = local_db(db, manifest=manifest_of(db, script=SEEDS + "INSERT INTO vch_uses (a) VALUES (1);"))
+    with a_schema_of_the_application(db) as ran:
+        db.run(USES, db.app_login)
+        try:
+            db.run(made)
+            assert "a function of another role, is used by" in (it.refusal(S1) or "")
+            assert raised(it.setup_seeds) == NOT_RUN and ran() == "0" and it.cannot_restore(S1) is None
+        finally:
+            db.run(f"DROP TABLE IF EXISTS vch_uses; DROP {dropped}")
+        assert it.refusal(S1) is None
+
+
+def test_what_the_application_makes_of_its_own_functions_is_no_refusal(db):
+    """An operator and an aggregate of the application, where nobody looks: only it uses them."""
+    it = local_db(db)
+    with a_schema_of_the_application(db):
+        db.run(USES + "CREATE OPERATOR vch_aside.=== (LEFTARG = int, RIGHTARG = int, FUNCTION = vch_aside.e);"
+               "CREATE AGGREGATE vch_aside.g(int) (SFUNC = vch_aside.s, STYPE = bool, INITCOND = 'true');", db.app_login)
+        assert it.refusal(S1) is None and raised(it.setup_seeds) == (None, "")
+
+
+def test_the_check_is_measured_as_it_is_run(db, monkeypatch):
+    """PR #333 review. The names of the trusted roles are part of the command: one that is too long is refused before the script."""
+    seen, real = [], pg._command
+    monkeypatch.setattr(pg, "_command", lambda sql, **how: seen.append(how.get("trusted")) or real(sql, **how))
+    it = local_db(db)
+    assert it.cannot_restore(S1) is None and raised(it.setup_seeds) == (None, "")
+    assert {tuple(trusted) for trusted in seen if trusted is not None} == {(db.login.user,)}
+
+
+def test_what_changed_since_the_job_started_is_seen_when_the_seeds_are_checked(db):
+    """#332. The script was run, and what it left lets the application put a trigger on a table: the oracle does not read."""
+    script = SEEDS + f"GRANT TRIGGER ON invoices TO {GROUP};"
+    it = local_db(db, manifest=manifest_of(db, script=script))
+    try:
+        assert it.refusal(S1) is None
+        assert raised(it.setup_seeds) == (ValueError, "the seeds were not checked: a function of another role could have run as the "
+                                          "role of oracle_readonly_credential_ref (the job would be refused now, and says why)")
+        assert "may put a trigger on public.invoices" in (it.refusal(S1) or "") and it.cannot_restore(S1) is None
+    finally:
+        db.run(f"REVOKE TRIGGER ON invoices FROM {GROUP}")
+    plain = local_db(db)
+    assert raised(plain.setup_seeds) == (None, "")
+
+
+def test_what_is_checked_first_looks_in_pg_catalog_first(db):
+    """The queries of the oracle are ours: unlike the script, they do not look where the role does."""
+    assert pg.run_sql(db.login, "SHOW search_path;", read_only=True, trusted=[]).startswith("pg_catalog, ")
+    assert not pg.run_sql(db.login, "SHOW search_path;", read_only=True, signed=True).startswith("pg_catalog")
+
+
 @pytest.mark.parametrize("grant, on, why", [
     ("TRIGGER ON invoices", "", "may put a trigger on public.invoices (TRIGGER)"),
     ("CREATE ON SCHEMA public", "", "another role may make functions in the schema public"),
@@ -284,7 +377,8 @@ def test_what_a_role_may_do_as_a_group_it_does_not_inherit_from(db, grant, on, w
 def test_our_own_triggers_and_tables_are_no_refusal(db):
     """Nor are the triggers PostgreSQL makes for a foreign key, or what the oracle sees of the role of the snapshots."""
     it = local_db(db)
-    db.run("CREATE TABLE vch_ours (a text PRIMARY KEY); CREATE TABLE vch_refers (a text REFERENCES vch_ours);"
+    db.run("CREATE FUNCTION public.vch_d() RETURNS text LANGUAGE sql AS 'SELECT ''x''::text';"
+           "CREATE TABLE vch_ours (a text PRIMARY KEY, b text DEFAULT public.vch_d()); CREATE TABLE vch_refers (a text REFERENCES vch_ours);"
            "CREATE FUNCTION public.vch_t() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';"
            "CREATE TRIGGER vch_t BEFORE INSERT ON vch_ours FOR EACH ROW EXECUTE FUNCTION public.vch_t()")
     try:
@@ -294,7 +388,7 @@ def test_our_own_triggers_and_tables_are_no_refusal(db):
         seen = pg.unsafe_path(db.app_login, "the oracle") or ""
         assert pg.unsafe_path(db.app_login, "the oracle", [db.login.user]) is None and seen       # to another role they are not
     finally:
-        db.run("DROP TABLE vch_refers, vch_ours; DROP FUNCTION public.vch_t()")
+        db.run("DROP TABLE vch_refers, vch_ours; DROP FUNCTION public.vch_t(), public.vch_d()")
 
 
 def test_who_is_trusted_with_the_path(db):
