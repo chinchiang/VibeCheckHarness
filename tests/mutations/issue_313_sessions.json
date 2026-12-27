@@ -504,6 +504,13 @@
    "old": "self._sleep(min(left, _NAP))",
    "new": "self._sleep(left)",
    "k": "stopped_during_the_wait"
+  },
+  {
+   "name": "#335: the validator refuses a batch that is finished after a later ownership check failed",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "R.check(any(ok is True for ok in ours), \"E-RUN-SESSION\", where,",
+   "new": "R.check(bool(ours) and ours[-1] is True, \"E-RUN-SESSION\", where,",
+   "k": "finished_after_a_later_ownership_check"
   }
  ]
 }

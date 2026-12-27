@@ -109,8 +109,8 @@
   {
    "name": "#335: a whoami is asked of a target that failed its ownership check",
    "file": "tools/vchlib/checks_audit.py",
-   "old": "            R.check(bool(ours) and ours[-1] is True, \"E-RUN-SESSION\", where,",
-   "new": "            R.check(bool(ours), \"E-RUN-SESSION\", where,",
+   "old": "R.check(any(ok is True for ok in ours), \"E-RUN-SESSION\", where,",
+   "new": "R.check(bool(ours), \"E-RUN-SESSION\", where,",
    "k": "failed_its_ownership"
   },
   {
@@ -203,6 +203,13 @@
    "old": "{\"if\":{\"properties\":{\"event_type\":{\"const\":\"session_login\"}},\"required\":[\"event_type\"]},\"then\":{\"properties\":{\"payload\":{\"required\":[\"batch_id\",\"results\",\"ok\"]",
    "new": "{\"if\":{\"properties\":{\"event_type\":{\"const\":\"session_login\"}},\"required\":[\"event_type\"]},\"then\":{\"properties\":{\"payload\":{\"required\":[\"results\",\"ok\"]",
    "k": "schema_of_a_session_login"
+  },
+  {
+   "name": "#335: the last ownership check before the line decides",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "R.check(any(ok is True for ok in ours), \"E-RUN-SESSION\", where,",
+   "new": "R.check(bool(ours) and ours[-1] is True, \"E-RUN-SESSION\", where,",
+   "k": "logged_after_a_later_ownership_check"
   }
  ]
 }

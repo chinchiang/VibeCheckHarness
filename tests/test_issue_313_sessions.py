@@ -419,6 +419,27 @@ def test_a_batch_that_stopped_after_its_results_is_finished_without_asking_again
     assert isinstance(other, ValueError) and "holds batch ses-1 of ['tenantA_user'], not of ['tenantB_user']" in str(other)
 
 
+def test_the_validator_accepts_a_batch_that_is_finished_after_a_later_ownership_check_failed(tmp_path):
+    """#335: the whoami was asked while the target was ours; it is logged after the check that says it no longer is."""
+    run, whoami = owned(tmp_path), Whoami()
+
+    class Down:
+        def __getattr__(self, name):
+            return getattr(z3(run.root), name)
+
+        def countersign(self, *args, **options):
+            raise checks.AuditUnavailable("Z3 is down")
+    with pytest.raises(Exception, match="Z3 is down"):
+        checks.check_sessions(run.root, run.writer, run.record, checker=whoami, batch_id="ses-1", at=SESSION_AT, out=out_of(run, "ses-1"),
+                              roles=[A], z3_key=checks.crypto.load_private_pem(Z3_KEY), countersigner=Down(), allow_test_keys=True)
+    no = OwnershipObservation(False, "no")
+    done(own(run, Verifier(tgt_staging_api=no, tgt_staging_app=no, tgt_canary=no, tgt_staging_db=no), batch="own-2", at=t(MON, "21:30:00")))
+    rows = done(check(run, whoami, roles=[A], at=t(MON, "21:35:00")))
+    logged = [e["event_type"] for e in run.writer.events() if e["event_type"] in ("ownership_check", "session_login")]
+    assert rows[0]["ok"] is True and whoami.asked == [A] and logged == ["ownership_check", "ownership_check", "session_login"]
+    assert [p for p in problems(run) if p[0] == "E-RUN-SESSION"] == []
+
+
 def test_a_check_made_before_a_resume_is_not_recorded_after_it(tmp_path):
     """The run was suspended meanwhile: what the roles are since is not known."""
     run = verified(tmp_path)

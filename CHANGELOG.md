@@ -13,6 +13,7 @@
 - **新增**：錯誤碼 `E-RUN-SESSION`（job 之前每個角色最近一次結果通過、續跑後重查、事件是 Z3 Executor 的已錨定紀錄、角色屬於當時生效的 ROE、登入目標先通過所有權檢查、因 session 而略過的 job 有對應的不通過結果）；`E-RUN-WINDOW` 納入 `session_login`。
 - **schema**：`audit-event.schema.json` 補上 `session_login` 的 payload（`batch_id`、每個角色的 `role`／`ok`／`reason`，不接受其他欄位）。
 - **範例**：主範例與 `regression` 變體的稽核紀錄各補一個 `session_login` 事件並重新簽章；其他變體隨主範例重建。
+- **審查後修正**（PR #336）：「登入目標先通過所有權檢查」原本看事件之前最近一次檢查，執行期補記的 `session_login`（結果已簽章、Z3 當時無法副簽）若排在較晚一次失敗的檢查之後會被誤判；改為之前有任何一次通過即可。
 - **不檢查**：批次大小（`b4_batch`）；Z3 上的已簽章結果檔（不在套件裡）。
 
 ## 執行期：測試角色的 session 與每批 whoami（2026-12-27，#313）

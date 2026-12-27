@@ -168,7 +168,19 @@ def test_a_whoami_is_not_asked_of_a_target_that_failed_its_ownership_check(b, ke
             r["ok"] = False
     own["payload"]["ok"] = False
     found = said(b, keys)
-    assert len(found) == 1 and found[0].startswith("tgt-staging-app") and "its last ownership_check before failed" in found[0]
+    assert len(found) == 1 and found[0].startswith("tgt-staging-app") and "every ownership_check of it before failed" in found[0]
+
+
+def test_a_whoami_that_is_logged_after_a_later_ownership_check_failed_was_asked_while_the_target_was_ours(b, keys):
+    """The runtime finishes a step whose signed results it has (Z3 was down when it was logged): before the fix of this
+    test's mutation the validator took the last ownership check before the line, and refused that record."""
+    log, i = login(b)
+    own = log.data[first_index(log, event_type="ownership_check")]
+    insert(log, i, event_type="ownership_check", node="B0", zone="Z3", actor=Z3, ts=log.data[i - 1]["ts"],
+           payload={"batch_id": "own-later", "ok": False,
+                    "results": [dict(r, ok=False) for r in own["payload"]["results"] if r["target_id"] == "tgt-staging-app"]})
+    rederive(b, keys)
+    assert [m for m in msgs(b, "E-RUN-SESSION") if "ownership_check" in m] == []
 
 
 # ================================================================ the window (E-RUN-WINDOW)

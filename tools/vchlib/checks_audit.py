@@ -300,8 +300,8 @@ def session_events(R: Report, c: Ctx, w: str, rid, run: dict, evs: list):
     whose jobs ran as roles nobody had checked was accepted.
 
     E-RUN-SESSION: a session_login is the Z3 executor's, anchored, of test roles of the ROE in force, each once, and its
-    `ok` says whether every role was; the target a role signs in at passed its last ownership_check before (a token goes
-    to a target of the engagement only). Every B4 job starts after a session_login of each role of its testcase, the
+    `ok` says whether every role was; the target a role signs in at passed an ownership_check before (a token goes to a
+    target of the engagement only). Every B4 job starts after a session_login of each role of its testcase, the
     last one ok, and after a resume a new one. A job SKIPPED as session_unavailable or login_unavailable has a role whose
     last whoami was not its own, for that reason."""
     last = anchored_seqs(evs)
@@ -333,9 +333,11 @@ def session_events(R: Report, c: Ctx, w: str, rid, run: dict, evs: list):
                 f"session_login says ok {(e.get('payload') or {}).get('ok')!r}, and its results say {[r.get('ok') for r in found]}")
         for tid in sorted({str((known[n].get("login") or {}).get("target_id")) for n in names if n in known}):
             ours = [r.get("ok") for k, x in owned if k < i for r in rows(x) if r.get("target_id") == tid]
-            R.check(bool(ours) and ours[-1] is True, "E-RUN-SESSION", where,
+            # any ok check, not the last: a whoami that was asked while the target was ours may be logged after a later
+            # check failed (its results were signed, Z3 was down, and the step was finished afterwards)
+            R.check(any(ok is True for ok in ours), "E-RUN-SESSION", where,
                     f"{tid}: roles of this session_login sign in there, and "
-                    + ("its last ownership_check before failed" if ours else "no ownership_check of it precedes")
+                    + ("every ownership_check of it before failed" if ours else "no ownership_check of it precedes")
                     + " (a token is sent to a target of the engagement only, docs/08 §11.8)")
     for i, e in of("sandbox_job_start"):
         if not (e.get("node") in B_NODES or e.get("zone") == "Z3"):
