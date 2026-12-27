@@ -469,6 +469,41 @@
    "old": "not isinstance(value, bool) and isinstance(value, str | int)",
    "new": "isinstance(value, str | int)",
    "k": "true_is_no_id"
+  },
+  {
+   "name": "#313: the roles are asked one right after the other",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "        self._wait(step)\n        try:",
+   "new": "        try:",
+   "k": "keep_the_rate or kept_too"
+  },
+  {
+   "name": "#313: a whoami does not count against the rate",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "self._free = self._clock() + 1 / step.roe[\"rate_limits\"][\"per_host_rps\"]",
+   "new": "self._free = self._clock()",
+   "k": "keep_the_rate or kept_too"
+  },
+  {
+   "name": "#313: the second try comes after 5 seconds at most",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "self._free = self._clock() + 1 / step.roe[\"rate_limits\"][\"per_host_rps\"]",
+   "new": "self._free = self._clock() + min(1 / step.roe[\"rate_limits\"][\"per_host_rps\"], 5.0)",
+   "k": "keep_the_rate"
+  },
+  {
+   "name": "#313: a wait does not look at the stop file",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "            if stopped is not None:\n                raise CannotCheck(stopped)\n            self._sleep",
+   "new": "            self._sleep",
+   "k": "stopped_during_the_wait"
+  },
+  {
+   "name": "#313: a wait sleeps to its end",
+   "file": "src/vibecheck/runs/sessions.py",
+   "old": "self._sleep(min(left, _NAP))",
+   "new": "self._sleep(left)",
+   "k": "stopped_during_the_wait"
   }
  ]
 }

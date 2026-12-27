@@ -13,6 +13,7 @@
 - **新增**：`runs/sessions.py`（`api_token`）；指令 `vibecheck run session-check`；`http:request` 測試案例的請求可以用 `role` 指名測試角色（docs/04 §4.2、docs/08 §11.8）。`examples/invoices-app` 支援 API 權杖與 `GET /api/me`，並新增以兩個角色送出的範例測試案例。
 - **行為改變**：`data_needed.roles` 不再被拒絕，但其中每個角色都要被某個請求使用。使用角色的 job 在本批沒有通過的 whoami 時不執行：沒檢查過就拒絕，不通過就略過（`session_unavailable`、`login_unavailable`）。
 - **不外洩**：權杖只在送出請求時加入標頭；測試案例、請求紀錄、進度檔、testresult、稽核事件與錯誤訊息都不含權杖，也不含 whoami 的回應內容。權杖只送往該角色登入的目標，而且該目標要先通過所有權檢查。
+- **審查後修正**（PR #334）：whoami 請求原本不遵守 ROE 的 `rate_limits.per_host_rps`（角色之間不等待，重送最多只等 5 秒）；現在每個請求都依這個速率間隔。
 - **介面改變**：`HttpExecutor` 新增 `sessions`；`target_checks` 新增 `SessionChecker`、`SessionObservation`、`check_sessions`。
 - **尚未支援**：`form` 等其他登入方式、MFA、CAPTCHA、外部 IdP、storageState、其他標頭；遠端目標（與所有權檢查相同，只支援本機）。
 

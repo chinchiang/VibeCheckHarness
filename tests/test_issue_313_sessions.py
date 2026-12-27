@@ -153,6 +153,59 @@ def checker(tmp_path, values=None, **changes):
     return ApiTokenSessions(SecretStore(store(tmp_path, values, **changes)), PYTHON, sleep=lambda seconds: None)
 
 
+class Time:
+    """A clock that goes on when something sleeps."""
+
+    def __init__(self):
+        self.now, self.slept, self.on_sleep = 100.0, [], None
+
+    def clock(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.slept.append(seconds)
+        self.now += seconds
+        if self.on_sleep is not None:
+            self.on_sleep()
+
+
+def paced(tmp_path, monkeypatch, rps, answers):
+    """A checker whose requests are answered with `answers` in turn, the step it checks, and when each request went out."""
+    time, sent = Time(), []
+    made = ApiTokenSessions(SecretStore(store(tmp_path)), PYTHON, sleep=time.sleep, clock=time.clock)
+    step = step_of(tmp_path, {"id": APP, "kind": "http", "base_url": "http://localhost:1"})
+    step.roe.update(test_roles=roe_of(None)["test_roles"], rate_limits={"per_host_rps": rps})
+
+    def read(target, path, step, headers, limit):
+        sent.append(time.now)
+        return answers[len(sent) - 1]
+    monkeypatch.setattr(made._reader, "read", read)
+    return made, step, sent, time
+
+
+IS_A, IS_B, NOT_FOUND = (200, b'{"user_id": "u-a"}', None), (200, b'{"user_id": "u-b"}', None), (404, b"", None)
+
+
+def test_the_whoami_requests_keep_the_rate_of_the_roe(tmp_path, monkeypatch):
+    """Before the fix the roles were asked one right after the other, and the second try came after 5 seconds at most."""
+    made, step, sent, _ = paced(tmp_path, monkeypatch, 0.1, [NOT_FOUND, IS_A, IS_B, IS_A])
+    assert [made.whoami(role_of(name), step).ok for name in (A, B, A)] == [True, True, True]
+    assert sent == [100.0, 110.0, 120.0, 130.0]                 # the second try, the next role, and the same role again
+
+
+def test_a_rate_above_one_a_second_is_kept_too(tmp_path, monkeypatch):
+    made, step, sent, _ = paced(tmp_path, monkeypatch, 4, [IS_A, IS_B])
+    assert [made.whoami(role_of(name), step).ok for name in (A, B)] == [True, True] and sent == [100.0, 100.25]
+
+
+def test_a_run_that_is_stopped_during_the_wait_is_not_asked(tmp_path, monkeypatch):
+    made, step, sent, time = paced(tmp_path, monkeypatch, 0.1, [IS_A, IS_B])
+    assert made.whoami(role_of(A), step).ok is True
+    time.on_sleep = lambda: step.stop_file.write_text("{}")
+    error = raised(made.whoami, role_of(B), step)
+    assert isinstance(error, CannotCheck) and "was stopped" in str(error) and (len(sent), time.slept) == (1, [1.0])
+
+
 def step_at(tmp_path, site, change=None):
     step = step_of(tmp_path, target_of(site))
     step.roe.update(test_roles=roe_of(change)["test_roles"], rate_limits={"per_host_rps": 1000})

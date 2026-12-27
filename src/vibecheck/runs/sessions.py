@@ -8,7 +8,8 @@ it holds for as long as the target lets it. What the whoami of the role must ans
 in the store too, under `<credential_ref>#<name>`.
 
 A whoami is one GET through a Scope Proxy of its own, as the ownership check of a target is (runs.ownership). An answer
-that is not the role's is asked for once more. Neither a token nor what a target answered is told: a result names the role
+that is not the role's is asked for once more. The requests of one checker keep the rate of the ROE (rate_limits.per_host_rps),
+whichever role they are for. Neither a token nor what a target answered is told: a result names the role
 and one of the reasons below."""
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from .ownership import TargetVerifier, _stopped
 from .target_checks import CannotCheck, OwnershipStep, SessionObservation
 
 MAX_WHOAMI = 64 * 1024
+_NAP = 1.0                                                   # how long a wait goes on without a look at the stop file
 MISMATCH, UNAUTHORIZED, LOGIN_UNAVAILABLE = "mismatch", "unauthorized", "login_unavailable"
 _TOKEN = re.compile(r"[!-~]{1,4096}")
 _SENDABLE = re.compile(r"/[!-\"$->@-~]*")                    # no space, no # and no query
@@ -47,8 +49,19 @@ def unavailable(role: Mapping[str, Any]) -> str | None:
 class ApiTokenSessions:
     """SessionChecker, and what gives the executor the headers of a role. `python`: the one that has mitmproxy."""
 
-    def __init__(self, secrets: SecretStore, python: str, *, sleep: Callable[[float], None] = time.sleep) -> None:
-        self._secrets, self._reader, self._sleep = secrets, TargetVerifier(secrets, python), sleep
+    def __init__(self, secrets: SecretStore, python: str, *, sleep: Callable[[float], None] = time.sleep,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        self._secrets, self._reader, self._sleep, self._clock = secrets, TargetVerifier(secrets, python), sleep, clock
+        self._free = clock()                  # when the ROE's rate allows the next whoami
+
+    def _wait(self, step: OwnershipStep) -> None:
+        """Until the ROE's rate allows a request. CannotCheck when the run is stopped meanwhile."""
+        while (left := self._free - self._clock()) > 0:
+            stopped = _stopped(step)
+            if stopped is not None:
+                raise CannotCheck(stopped)
+            self._sleep(min(left, _NAP))
+        self._free = self._clock() + 1 / step.roe["rate_limits"]["per_host_rps"]
 
     def _token(self, role: Mapping[str, Any]) -> str:
         token = self._secrets.get(role["credential_ref"])
@@ -99,7 +112,6 @@ class ApiTokenSessions:
             return SessionObservation(False, LOGIN_UNAVAILABLE)
         reason = self._ask(role, step)
         if reason is not None:                                  # an api_token is not signed in again: the same is asked once more
-            self._sleep(min(1 / step.roe["rate_limits"]["per_host_rps"], 5.0))
             reason = self._ask(role, step)
         return SessionObservation(reason is None, reason)
 
@@ -107,6 +119,7 @@ class ApiTokenSessions:
         """None when the whoami answers what the role is; else why not. CannotCheck when there is no answer to judge."""
         who, target_id = role["whoami"], role["login"]["target_id"]
         target = next(t for t in step.roe["targets"] if t["id"] == target_id)
+        self._wait(step)
         try:
             status, body, refused = self._reader.read(target, who["path"], step, self.headers(role), MAX_WHOAMI)
         except OSError as error:
