@@ -74,7 +74,7 @@
     {
       "name": "A4: the ownership check is not target activity",
       "file": "tools/vchlib/checks_runs.py",
-      "old": "TARGET_EVENTS = (\"ownership_check\", \"snapshot_created\", \"snapshot_restored\", \"restore_failed\", \"restore_drill\")",
+      "old": "TARGET_EVENTS = (\"ownership_check\", \"session_login\", \"snapshot_created\", \"snapshot_restored\", \"restore_failed\", \"restore_drill\")",
       "new": "TARGET_EVENTS = (\"snapshot_created\", \"snapshot_restored\", \"restore_failed\")",
       "k": "ownership_check_runs_inside_the_window or restore_drill_runs_inside"
     },

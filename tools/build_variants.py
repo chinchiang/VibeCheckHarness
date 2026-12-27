@@ -363,6 +363,11 @@ def v_regression(b: Bundle, keys) -> None:
              "payload": {"reason": "gate_decision", "anchor_counter": 0, "z3_countersignature": None}},
             {"event_type": "run_status_changed", "node": "G4", "ts": "2026-10-08T10:00:00+08:00", "key": "run_status_changed:running",
              "payload": {"from": "WAITING_GATE", "to": "RUNNING"}},
+            # #335: the whoami of the roles the job is sent as, in the window, before the job (E-RUN-SESSION)
+            {"event_type": "session_login", "node": "B4", "ts": "2026-10-08T20:25:00+08:00", "key": "session_login:ses-2026-10-08-1",
+             "actor": {"kind": "system", "id": "z3-executor"}, "zone": "Z3",
+             "payload": {"batch_id": "ses-2026-10-08-1", "ok": True,
+                         "results": [{"role": role, "ok": True, "reason": None} for role in ("tenantA_user", "tenantB_user")]}},
             {"event_type": "sandbox_job_start", "node": "B4", "ts": "2026-10-08T20:30:00+08:00", "key": "sandbox_job_start:job-idor-002",
              "actor": {"kind": "system", "id": "z3-executor"}, "zone": "Z3", "payload": {"job_id": "job-idor-002"}},
             {"event_type": "sandbox_job_end", "node": "B4", "ts": "2026-10-08T20:40:00+08:00", "key": "sandbox_job_end:job-idor-002",

@@ -320,7 +320,7 @@
   "followup_drafts": [
     "FD-001"
   ],
-  "report_manifest_ref": "sha256:cad5d689070456b89608d7b50483a7ab6472e616e2def55b83ee21125096fa7f",
+  "report_manifest_ref": "sha256:3e567d96bd495e30e3dc5c87f3f230bde23ddccf3493b2a3a092e6e1eed61138",
   "gate_records": [
     {
       "gate": "G0a",
@@ -479,16 +479,16 @@
       "line_sha256": "sha256:2373e12b4e6f8d838c7dcad286bfa700bf51b2b013767eb234bd5b5c4cb3f3ea"
     },
     {
-      "seq": 57,
-      "line_sha256": "sha256:993d4ee49323de9c2606f1e33d9f691ba859d8b9065b69e773361281386c4bb7"
+      "seq": 58,
+      "line_sha256": "sha256:bf9cd97b43d24c354fe1c6beba5f9c31cd87bea40b785e60918911140c75134c"
     },
     {
-      "seq": 62,
-      "line_sha256": "sha256:c89ef72b27c188f9a29ee16453837eff1f0ec95b6084c88789c513acabf0ca55"
+      "seq": 63,
+      "line_sha256": "sha256:6776965c9d3a6e7d058fc18b6bad5ab815877c097f775ea5985153f8510db25f"
     },
     {
-      "seq": 71,
-      "line_sha256": "sha256:3740d6e379afb37615518b416dc1ac25d0f644fcb59761d83d8873670874559f"
+      "seq": 72,
+      "line_sha256": "sha256:22d1b76f817bcdc1ed8dfb4cc0d3745c66cac953de18601b5be9edd923e5f866"
     }
   ],
   "errors": [],

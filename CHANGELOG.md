@@ -6,6 +6,15 @@
 
 
 
+## 驗證器：使用角色的 job 之前要有通過的 session_login（2026-12-27，#335）
+
+- **問題**：#313 之後執行期要求使用角色的 job 在本批有通過的 whoami，但參考驗證器沒有任何規則讀 `session_login`，所以沒檢查過角色就執行的 run 套件仍被接受。
+- **決定**（使用者，2026-12-27）：檢查範圍比照所有權規則（不查批次大小）；補事件 schema，run 紀錄不加欄位。
+- **新增**：錯誤碼 `E-RUN-SESSION`（job 之前每個角色最近一次結果通過、續跑後重查、事件是 Z3 Executor 的已錨定紀錄、角色屬於當時生效的 ROE、登入目標先通過所有權檢查、因 session 而略過的 job 有對應的不通過結果）；`E-RUN-WINDOW` 納入 `session_login`。
+- **schema**：`audit-event.schema.json` 補上 `session_login` 的 payload（`batch_id`、每個角色的 `role`／`ok`／`reason`，不接受其他欄位）。
+- **範例**：主範例與 `regression` 變體的稽核紀錄各補一個 `session_login` 事件並重新簽章；其他變體隨主範例重建。
+- **不檢查**：批次大小（`b4_batch`）；Z3 上的已簽章結果檔（不在套件裡）。
+
 ## 執行期：測試角色的 session 與每批 whoami（2026-12-27，#313）
 
 - **問題**：需要角色登入的測試案例一律拒絕；沒有元件保管測試帳號的憑證，也沒有東西在測試前確認「這個 session 真的是這個角色」。

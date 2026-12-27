@@ -1022,7 +1022,7 @@ stateDiagram-v2
 - **範圍**：所有憑證都綁定 ROE 的 engagement ID 與到期日；ROE 到期或驗章失效時一併作廢（resume 時以新 ROE 重新建立）。
 - **介面**（[H]，完整簽名見 §15）：`materialize(role, form, job_id) → SessionHandle`、`refresh(handle)`、`revoke_run(run_id)`。`SessionHandle` 只含 Z3 本機路徑或不透明 ID，**不含憑證值**；Z1 只看到角色名稱與 handle ID。
 - 每次登入寫稽核事件 `session_login`（角色、結果、時間；不含憑證）。
-- **目前的實作**（#313）：只有 `api_token`；每批以 `vibecheck run session-check` 做 whoami，詳見 [08 §11.8](08-implementation-spec.md#118-session-provider)。
+- **目前的實作**（#313）：只有 `api_token`；每批以 `vibecheck run session-check` 做 whoami，詳見 [08 §11.8](08-implementation-spec.md#118-session-provider)。validator 以 `E-RUN-SESSION` 檢查使用角色的 job 之前有通過的 `session_login`（#335）。
 
 ### 7.5 LLM 功能測試的額外控制
 - **promptfoo**：紅隊攻擊預設由 promptfoo 雲端生成 [V][E:reference_systems-23]，而 promptfoo 已被 OpenAI 收購 [V][E:reference_systems-25]。沒有 API key 時，還會把應用的 `purpose`、送給目標的 prompt、目標的回應（評分用）、使用者 email 送到 `api.promptfoo.app` [V][S-08]。所以：
