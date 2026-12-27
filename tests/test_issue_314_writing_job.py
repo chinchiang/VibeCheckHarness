@@ -294,7 +294,8 @@ class Rows:
         self.db.run(f"UPDATE invoices SET amount_usd = {amount_usd} WHERE invoice_id = '{invoice_id}'", self.login)
 
 
-def twin(tmp_path, monkeypatch, db, mode="vulnerable", *, script=None, trials=1, started=True, testcase=WRITE, rows=None, access=None):
+def twin(tmp_path, monkeypatch, db, mode="vulnerable", *, script=None, trials=1, started=True, testcase=WRITE, rows=None, access=None,
+         manifest=None):
     """The example app on the test database, and a run whose G4 approved the write test, up to its job."""
     from app import InvoicesTwinServer
 
@@ -317,6 +318,8 @@ def twin(tmp_path, monkeypatch, db, mode="vulnerable", *, script=None, trials=1,
     def seeds(doc):
         doc["reset"]["script_sha256"] = db.script
         doc["oracle_queries"]["Q-seed-count"].update(sql_sha256=db.count, params=["seed:tenant_a_invoice", "seed:tenant_b_invoice"])
+        if manifest:
+            manifest(doc)
 
     def case(doc):
         doc.clear()

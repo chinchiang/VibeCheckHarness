@@ -326,8 +326,8 @@
   {
    "name": "#313: the roles are not looked at",
    "file": "src/vibecheck/executor/http_program.py",
-   "old": "        out += _structure(spec, testcase) + _roles(spec, testcase, roe)",
-   "new": "        out += _structure(spec, testcase)",
+   "old": "        out += _structure(spec, testcase) + _setup(spec, testcase, manifest) + _roles(spec, testcase, roe)",
+   "new": "        out += _structure(spec, testcase) + _setup(spec, testcase, manifest)",
    "k": "not_the_testcases_or_the_roes"
   },
   {

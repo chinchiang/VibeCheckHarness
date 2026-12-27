@@ -1,0 +1,313 @@
+{
+ "tests": "tests/test_issue_315_created_ids.py",
+ "mutations": [
+  {
+   "name": "#315: any characters make an id (runtime)",
+   "file": "src/vibecheck/safety.py",
+   "old": "    if not CREATED_ID_RE.fullmatch(text) or text in (\".\", \"..\"):",
+   "new": "    if not text or text in (\".\", \"..\"):",
+   "k": "means_something_in_a_path and runtime"
+  },
+  {
+   "name": "#315: a dot segment is an id (runtime)",
+   "file": "src/vibecheck/safety.py",
+   "old": "    if not CREATED_ID_RE.fullmatch(text) or text in (\".\", \"..\"):",
+   "new": "    if not CREATED_ID_RE.fullmatch(text):",
+   "k": "means_something_in_a_path and runtime"
+  },
+  {
+   "name": "#315: an id of any length (runtime)",
+   "file": "src/vibecheck/safety.py",
+   "old": "CREATED_ID_RE = re.compile(r\"[A-Za-z0-9._~:@-]{1,128}\", re.ASCII)",
+   "new": "CREATED_ID_RE = re.compile(r\"[A-Za-z0-9._~:@-]+\", re.ASCII)",
+   "k": "means_something_in_a_path and runtime"
+  },
+  {
+   "name": "#315: a true or a list is an id (runtime)",
+   "file": "src/vibecheck/safety.py",
+   "old": "    if isinstance(value, bool) or not isinstance(value, (str, int)):\n        return None, \"type\"\n    text = str(value)",
+   "new": "    text = str(value)",
+   "k": "another_kind and runtime"
+  },
+  {
+   "name": "#315: true is the integer 1 (runtime)",
+   "file": "src/vibecheck/safety.py",
+   "old": "    if isinstance(value, bool) or not isinstance(value, (str, int)):\n        return None, \"type\"\n    text = str(value)",
+   "new": "    if not isinstance(value, (str, int)):\n        return None, \"type\"\n    text = str(value)",
+   "k": "another_kind and runtime"
+  },
+  {
+   "name": "#315: the id of a seed is a new object (runtime)",
+   "file": "src/vibecheck/safety.py",
+   "old": "    if text in taken:\n        return None, \"taken\"\n",
+   "new": "",
+   "k": "id_that_is_taken and runtime"
+  },
+  {
+   "name": "#315: an endpoint that declares nothing (runtime)",
+   "file": "src/vibecheck/safety.py",
+   "old": "    if created_resource_problem(endpoint):\n        return None, \"declaration\"\n    value = document",
+   "new": "    if not isinstance(endpoint.get(\"created_resource\"), dict):\n        return None, \"declaration\"\n    value = document",
+   "k": "declares_nothing and runtime"
+  },
+  {
+   "name": "#315: any characters make an id (reference)",
+   "file": "tools/vchlib/safety.py",
+   "old": "    if not CREATED_ID_RE.fullmatch(text) or text in (\".\", \"..\"):",
+   "new": "    if not text or text in (\".\", \"..\"):",
+   "k": "means_something_in_a_path and reference"
+  },
+  {
+   "name": "#315: a dot segment is an id (reference)",
+   "file": "tools/vchlib/safety.py",
+   "old": "    if not CREATED_ID_RE.fullmatch(text) or text in (\".\", \"..\"):",
+   "new": "    if not CREATED_ID_RE.fullmatch(text):",
+   "k": "means_something_in_a_path and reference"
+  },
+  {
+   "name": "#315: an id of any length (reference)",
+   "file": "tools/vchlib/safety.py",
+   "old": "CREATED_ID_RE = re.compile(r\"[A-Za-z0-9._~:@-]{1,128}\", re.ASCII)",
+   "new": "CREATED_ID_RE = re.compile(r\"[A-Za-z0-9._~:@-]+\", re.ASCII)",
+   "k": "means_something_in_a_path and reference"
+  },
+  {
+   "name": "#315: a true or a list is an id (reference)",
+   "file": "tools/vchlib/safety.py",
+   "old": "    if isinstance(value, bool) or not isinstance(value, (str, int)):\n        return None, \"type\"\n    text = str(value)",
+   "new": "    text = str(value)",
+   "k": "another_kind and reference"
+  },
+  {
+   "name": "#315: true is the integer 1 (reference)",
+   "file": "tools/vchlib/safety.py",
+   "old": "    if isinstance(value, bool) or not isinstance(value, (str, int)):\n        return None, \"type\"\n    text = str(value)",
+   "new": "    if not isinstance(value, (str, int)):\n        return None, \"type\"\n    text = str(value)",
+   "k": "another_kind and reference"
+  },
+  {
+   "name": "#315: the id of a seed is a new object (reference)",
+   "file": "tools/vchlib/safety.py",
+   "old": "    if text in taken:\n        return None, \"taken\"\n",
+   "new": "",
+   "k": "id_that_is_taken and reference"
+  },
+  {
+   "name": "#315: an endpoint that declares nothing (reference)",
+   "file": "tools/vchlib/safety.py",
+   "old": "    if created_resource_problem(endpoint):\n        return None, \"declaration\"\n    value = document",
+   "new": "    if not isinstance(endpoint.get(\"created_resource\"), dict):\n        return None, \"declaration\"\n    value = document",
+   "k": "declares_nothing and reference"
+  },
+  {
+   "name": "#315: an answer of any status names an object",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "    if not 200 <= status <= 299:\n        return None, \"status\"\n",
+   "new": "",
+   "k": "names_an_object_when or names_no_object"
+  },
+  {
+   "name": "#315: an answer that is no JSON by its type",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "    if _values(headers, \"content-encoding\") or not (kind == \"application/json\" or kind.endswith(\"+json\")):",
+   "new": "    if _values(headers, \"content-encoding\"):",
+   "k": "names_an_object_when"
+  },
+  {
+   "name": "#315: a compressed answer is read as it is",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "    if _values(headers, \"content-encoding\") or not (kind == \"application/json\" or kind.endswith(\"+json\")):",
+   "new": "    if not (kind == \"application/json\" or kind.endswith(\"+json\")):",
+   "k": "names_an_object_when"
+  },
+  {
+   "name": "#315: an answer of any size is read",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "    if data is None or len(data) > CREATED_LIMIT:",
+   "new": "    if data is None:",
+   "k": "names_an_object_when"
+  },
+  {
+   "name": "#315: a key that is there twice",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        document = jsonstrict.loads(data.decode(\"utf-8\"))\n    except (ValueError, RecursionError):\n        return None, \"json\"\n    return safety.created_id",
+   "new": "        document = json.loads(data.decode(\"utf-8\"))\n    except (ValueError, RecursionError):\n        return None, \"json\"\n    return safety.created_id",
+   "k": "names_an_object_when or does_not_choose"
+  },
+  {
+   "name": "#315: a step is asked for as often as one likes",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        if creating is not None and creating.step in self._asked:\n            raise Refused(\"created_twice\")",
+   "new": "        if False:\n            raise Refused(\"created_twice\")",
+   "k": "asked_for_once or makes_a_step_once"
+  },
+  {
+   "name": "#315: a step nobody refers to is made once too",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        if not isinstance(step, str) or step not in created_steps(self.scope.allowlist) or endpoint is None:",
+   "new": "        if not isinstance(step, str) or endpoint is None:",
+   "k": "nothing_refers_to"
+  },
+  {
+   "name": "#315: a ref outside the path does not count",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "    refs = [ref for e in allowlist for ref in [*safety.segments(e[\"path\"]), *(e.get(\"object_refs\") or [])] if isinstance(ref, str)]",
+   "new": "    refs = [ref for e in allowlist for ref in safety.segments(e[\"path\"]) if isinstance(ref, str)]",
+   "k": "nothing_refers_to"
+  },
+  {
+   "name": "#315: the id of a seed is taken for a new object by the proxy",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        taken = {*self.scope.resolve.values(), *(found for _, found in self._created.values())}",
+   "new": "        taken = {*(found for _, found in self._created.values())}",
+   "k": "names_no_object or does_not_choose"
+  },
+  {
+   "name": "#315: an answer that names nothing binds something",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        if found is None:\n            return {\"event\": \"not_created\", \"step\": creating.step, \"target_id\": creating.target_id, \"why\": why}\n",
+   "new": "        if found is None:\n            found = \"chat-0001\"\n",
+   "k": "names_no_object"
+  },
+  {
+   "name": "#315: the object of a step is at every target",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "**{ref: found for ref, (at, found) in self._created.items() if at == target_id}}",
+   "new": "**{ref: found for ref, (at, found) in self._created.items()}}",
+   "k": "target_that_made_it"
+  },
+  {
+   "name": "#315: the id is in the request log",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "                \"id_sha256\": \"sha256:\" + hashlib.sha256(found.encode()).hexdigest(),",
+   "new": "                \"id_sha256\": found,",
+   "k": "stands_for_the_object or saw_made"
+  },
+  {
+   "name": "#315: the allow-list is compared with the seeds alone",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "            to.target_id, method, path, [e], self.resolve(to.target_id), self._graphql,",
+   "new": "            to.target_id, method, path, [e], self.scope.resolve, self._graphql,",
+   "k": "stands_for_the_object or saw_made"
+  },
+  {
+   "name": "#315: a body may not name the new object",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        resolve = self.resolve(asked.target.target_id)\n        allowed",
+   "new": "        resolve = self.scope.resolve\n        allowed",
+   "k": "names_the_new_object"
+  },
+  {
+   "name": "#315: the proxy does not read the answer to a create request",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "        if creating is not None:                # the answer the tool gets",
+   "new": "        if False:                # the answer the tool gets",
+   "k": "saw_made or goes_on_with"
+  },
+  {
+   "name": "#315: the proxy forgets which request makes the object",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "        flow.metadata[\"creating\"] = self.gate.check_body(asked, body)",
+   "new": "        self.gate.check_body(asked, body)",
+   "k": "saw_made"
+  },
+  {
+   "name": "#315: the job goes on without an object",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "            if found is None:\n                return None\n            created[setup.step] = found",
+   "new": "            created[setup.step] = found or \"chat-0001\"",
+   "k": "without_an_object or without_an_answer"
+  },
+  {
+   "name": "#315: the executor takes the id of a seed",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "answer.status, list(answer.headers), answer.body, setup.endpoint, seeds | set(created.values()))",
+   "new": "answer.status, list(answer.headers), answer.body, setup.endpoint, set(created.values()))",
+   "k": "without_an_object and a_seed"
+  },
+  {
+   "name": "#315: an observation tells the id",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "            self.said[-1] += \" -> created\" if found is not None",
+   "new": "            self.said[-1] += f\" -> created {found}\" if found is not None",
+   "k": "goes_on_with"
+  },
+  {
+   "name": "#315: a setup with a reset before each trial is run",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if not said and programs.Draft(testcase, manifest).setup and (manifest or {}).get(\"reseed_per_trial\"):",
+   "new": "        if False:",
+   "k": "reset_before_each_trial"
+  },
+  {
+   "name": "#315: the baseline is read with a placeholder",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "            with suppress(programs.Unbound):\n                asked.append(self.draft.request(request_id, {}))",
+   "new": "            asked.append(self.draft.request(request_id, {\"open_session\": \"{created:open_session}\"}))",
+   "k": "baseline_is_not_read"
+  },
+  {
+   "name": "#315: a setup request may be a control",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    if len(set(spec.setup)) != len(spec.setup) or set(spec.setup) & later:",
+   "new": "    if len(set(spec.setup)) != len(spec.setup):",
+   "k": "setup_is_a_control or setup_is_the_test"
+  },
+  {
+   "name": "#315: a setup request may be there twice",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    if len(set(spec.setup)) != len(spec.setup) or set(spec.setup) & later:",
+   "new": "    if set(spec.setup) & later:",
+   "k": "setup_twice"
+  },
+  {
+   "name": "#315: a setup request need not make anything",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        if found is None:\n            out.append(f\"setup {rid}: no create request",
+   "new": "        if found is None:\n            continue\n            out.append(f\"setup {rid}: no create request",
+   "k": "no_step_id or not_a_create_endpoint"
+  },
+  {
+   "name": "#315: a request may mean an object nobody makes",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "            out += [f\"request {r.id}: {{created:{step}}} is made by no setup request\" for step in _refs(r) if step not in made]",
+   "new": "            pass",
+   "k": "made_by_nobody or in_a_body"
+  },
+  {
+   "name": "#315: the allow-list may refer to a step nobody makes",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    out += [f\"the allow-list refers to {{created:{step}}}, which no setup request makes\" for step in sorted(referred - set(made))]\n",
+   "new": "",
+   "k": "another_step"
+  },
+  {
+   "name": "#315: a create request that is referred to may be a control",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    if again:\n        out.append(f\"the steps {again} make objects",
+   "new": "    if False:\n        out.append(f\"the steps {again} make objects",
+   "k": "belongs_in_setup"
+  },
+  {
+   "name": "#315: the setup is not counted against max_requests",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    needed, limit = len(spec.setup) + len(spec.controls) + tc[\"trials\"][\"n\"], tc[\"rate_limit\"][\"max_requests\"]",
+   "new": "    needed, limit = len(spec.controls) + tc[\"trials\"][\"n\"], tc[\"rate_limit\"][\"max_requests\"]",
+   "k": "too_many"
+  },
+  {
+   "name": "#315: GraphQL is run",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        (any(e.get(\"graphql_operation\") or e.get(\"server_action\") for e in tc[\"request_allowlist\"]),",
+   "new": "        (False,",
+   "k": "graphql"
+  },
+  {
+   "name": "#315: a request that was refused has used up the step",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        if self._sent >= self.scope.max_requests:\n            raise Refused(\"max_requests\")\n        self._sent += 1\n        if creating is not None:\n            self._asked.add(creating.step)\n        return creating",
+   "new": "        if creating is not None:\n            self._asked.add(creating.step)\n        if self._sent >= self.scope.max_requests:\n            raise Refused(\"max_requests\")\n        self._sent += 1\n        return creating",
+   "k": "refused_has_not_asked"
+  }
+ ]
+}

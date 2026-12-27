@@ -3,7 +3,7 @@
 
 Every job gets a process of its own that knows only this job, so the token of one job is worth nothing at the proxy of
 another; it asks for the job's lease and the stop file before every request (#311). MVP-1: local targets over plain http.
-The rate is the executor's (executor.http_executor, #314). Not here yet: {created:} and GraphQL (#315)."""
+The rate is the executor's (executor.http_executor, #314). Not here yet: GraphQL (#315)."""
 
 from __future__ import annotations
 

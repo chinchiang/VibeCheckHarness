@@ -115,7 +115,7 @@ class Gate:
         body = r.raw_content
         if body is None or r.trailers:
             raise Refused("unreadable")
-        self.gate.check_body(asked, body)
+        flow.metadata["creating"] = self.gate.check_body(asked, body)
         self.permit(flow, asked)
         dropped = sorted({k.lower() for k in r.headers if k.lower() in NOT_FORWARDED})
         for name in dropped:
@@ -150,6 +150,10 @@ class Gate:
             flow.response.headers.pop(name, None)
         flow.response.headers["Connection"] = "close"
         self.log.write({"event": "answered", "id": flow.id, "status": flow.response.status_code})
+        creating = flow.metadata.get("creating")
+        if creating is not None:                # the answer the tool gets: one that was refused above names no object
+            self.log.write({**self.gate.bind(creating, flow.response.status_code, _headers(flow.response), flow.response.raw_content),
+                            "id": flow.id})
 
     def error(self, flow: http.HTTPFlow) -> None:
         self.writes.pop(flow.client_conn.id, None)

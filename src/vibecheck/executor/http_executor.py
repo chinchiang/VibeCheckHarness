@@ -10,6 +10,10 @@ The build id, the latency baseline (the reads of the controls) and the health ch
 out those reads only: they do not count against the max_requests of the testcase. The stop conditions go on from what the
 job before this one saw (JobStep.stop_state).
 
+The create requests of a program (`setup`, #315) are sent once, before the controls. The id of the object each of them made
+is read from its answer by the rule the proxy reads it by (job_rules.created_from); without it nothing more is sent, and
+the job has no result (ERROR).
+
 A request that is sent as a test role gets the headers of that role here (runs.sessions, #313), and nowhere else: they are
 in no testcase, no log and no observation."""
 
@@ -31,6 +35,7 @@ from ..runs.sessions import ApiTokenSessions, role_of
 from ..runs.target_checks import CannotCheck
 from ..scope_proxy.client import Answer, AnswerRefused, JobClient, NotSent, read_entry
 from ..scope_proxy.job_proxy import JobProxies, ProxyNotStarted, local_address
+from ..scope_proxy.job_rules import created_from
 from . import http_program as programs
 from .dispatch import SendPermit
 from .ledger import StaleLease
@@ -75,7 +80,13 @@ class HttpExecutor:
         self._free = clock()                  # when the ROE's rate allows the next request
 
     def problem(self, job: dict[str, Any], testcase: dict[str, Any], targets: list[dict[str, Any]], step: JobStep) -> str | None:
-        said = programs.problems(testcase, step.roe, seed_manifest_doc(step.manifest), step.proven_reads)
+        manifest = seed_manifest_doc(step.manifest)
+        said = programs.problems(testcase, step.roe, manifest, step.proven_reads)
+        if not said and programs.Draft(testcase, manifest).setup and (manifest or {}).get("reseed_per_trial"):
+            # a restore of the snapshot, or a script that empties a table, takes the new object away: the test would then
+            # be answered 404 for an object that is not there, which reads like a refusal
+            said.append("its setup makes objects, and the seed manifest puts the seeds back before each trial (reseed_per_trial): "
+                        "what was made may be gone by then (#315)")
         reads = [(t["id"], path) for t in targets if (path := _build_path(t)) is not None]
         if not said:
             said += self._role_problems(testcase, step)
@@ -98,8 +109,7 @@ class HttpExecutor:
         return "; ".join(said) or None
 
     def _role_problems(self, testcase: dict[str, Any], step: JobStep) -> list[str]:
-        program = programs.load(testcase, seed_manifest_doc(step.manifest))
-        roles = sorted({r.role for r in (*(c.request for c in program.controls), program.test) if r.role is not None})
+        roles = sorted({r.role for r in programs.Draft(testcase, seed_manifest_doc(step.manifest)).spec.requests if r.role is not None})
         if self._sessions is None:
             return [f"its requests are sent as the test roles {roles}, whose tokens are in the secret store: set "
                     "VIBECHECK_Z3_SECRET_STORE (docs/08 section 5.3)"] if roles else []
@@ -190,7 +200,8 @@ class _Run:
     def __init__(self, executor: HttpExecutor, job: dict[str, Any], testcase: dict[str, Any], targets: list[dict[str, Any]],
                  step: JobStep, permit: SendPermit) -> None:
         self.ex, self.job_id, self.testcase, self.targets, self.step, self.permit = executor, job["job_id"], testcase, targets, step, permit
-        self.program = programs.load(testcase, seed_manifest_doc(step.manifest))
+        self.manifest = seed_manifest_doc(step.manifest)
+        self.draft = programs.Draft(testcase, self.manifest)
         self.config = StopConditionConfig.of(step.stop_defaults, step.roe.get("stop_conditions") or {})
         self.monitor = StopConditionMonitor(self.config)
         if step.stop_state is not None:
@@ -208,7 +219,7 @@ class _Run:
     def go(self) -> JobObservation:
         step, trials = self.step, self.testcase["trials"]["n"]
         # below that many requests no latency is judged, so none is measured either
-        measured = self.targets if len(self.program.controls) + trials >= self.config.min_window_requests else []
+        measured = self.targets if len(self.draft.spec.controls) + trials >= self.config.min_window_requests else []
         baseline = [(t, asked) for t in measured if (asked := self._controls_read(t))]
         reads = [(t["id"], r.path) for t, asked in baseline for r in asked]
         reads += [] if self.health is None else [(self.health[0]["id"], self.health[1])]
@@ -220,8 +231,12 @@ class _Run:
 
     def _controls_read(self, target: dict[str, Any]) -> list[programs.Request]:
         """The GETs of the controls: how fast the target answers what this job asks of it. The request of the test is not sent
-        before the controls have passed."""
-        return [r for r in dict.fromkeys(c.request for c in self.program.controls) if r.method == "GET" and r.target_id == target["id"]]
+        before the controls have passed, and one that means an object of the setup cannot be sent before that is made."""
+        asked = []
+        for request_id in dict.fromkeys(c.request for c in self.draft.spec.controls):
+            with suppress(programs.Unbound):
+                asked.append(self.draft.request(request_id, {}))
+        return [r for r in asked if r.method == "GET" and r.target_id == target["id"]]
 
     def _baseline(self, target: dict[str, Any], asked: list[programs.Request]) -> float:
         """0 when nothing was answered: only the absolute limit holds then, and the job finds out what is wrong."""
@@ -259,11 +274,15 @@ class _Run:
     def _requests(self) -> tuple[str, dict[str, str], int, int]:
         """(outcome, controls, failed trials, trials with a verdict). Nothing is tested after a control that did not pass, and
         nothing is sent after a stop condition. What the trials before a stop have shown stays."""
-        controls = {c.control_id: "NOT_RUN" for c in self.program.controls}
+        controls = {c.control_id: "NOT_RUN" for c in self.draft.spec.controls}
         verdicts: list[bool | None] = []
         n = self.testcase["trials"]["n"]
         with suppress(_Stopped):
-            for control in self.program.controls:
+            created = self._setup()
+            if created is None:
+                return "ERROR", controls, 0, 0
+            program = self.draft.program(created)
+            for control in program.controls:
                 held = self._holds(control.conditions, self._exchange(control.control_id, control.request))
                 controls[control.control_id] = "ERROR" if held is None else "PASS" if held else "FAIL"
                 self.said[-1] += f" -> {controls[control.control_id]}"
@@ -273,8 +292,8 @@ class _Run:
                 if self.step.reseed is not None:            # what the controls and the trial before it changed
                     self._refuse_late()
                     self.step.reseed()
-                answer = self._exchange(f"trial {len(verdicts) + 1}", self.program.test)
-                fails, passes = self._holds(self.program.fail_when, answer), self._holds(self.program.pass_when, answer)
+                answer = self._exchange(f"trial {len(verdicts) + 1}", program.test)
+                fails, passes = self._holds(program.fail_when, answer), self._holds(program.pass_when, answer)
                 verdicts.append(None if fails is None or fails == passes else fails)
                 self.said[-1] += {True: " -> FAIL", False: " -> PASS", None: " -> no verdict"}[verdicts[-1]]
         k, decided = verdicts.count(True), len(verdicts) - verdicts.count(None)
@@ -285,6 +304,21 @@ class _Run:
         if len(verdicts) < n:
             return "STOPPED", controls, k, decided
         return "PASS" if decided == n else "ERROR", controls, k, decided
+
+    def _setup(self) -> dict[str, str] | None:
+        """step -> the id of the object its create request made; None when one of them made none that can be named, and
+        nothing may follow it (docs/08 section 11.6, step 4). `said` never has the id: the target chose it."""
+        created: dict[str, str] = {}
+        seeds = set(programs.seed_ids(self.manifest).values())
+        for setup in self.draft.setup:
+            answer = self._exchange(f"setup {setup.step}", self.draft.request(setup.request, created))
+            found, why = (None, "answer") if answer is None else created_from(
+                answer.status, list(answer.headers), answer.body, setup.endpoint, seeds | set(created.values()))
+            self.said[-1] += " -> created" if found is not None else f" -> no object that can be named ({why}); nothing more is sent"
+            if found is None:
+                return None
+            created[setup.step] = found
+        return created
 
     @staticmethod
     def _holds(conditions: Sequence[programs.Condition], answer: Answer | None) -> bool | None:

@@ -34,6 +34,10 @@ the folder of `VIBECHECK_Z3_SQL_DIR` under their hash, and the hashes in the see
 the whole database is put back. It needs `db_access.snapshot_method: logical_dump` and the app's role in
 `db_access.application_roles` of the ROE, a `run restore-drill` and a G5 (`tests/test_issue_317_snapshots.py`).
 
+`testcase.cross-tenant-created.json` makes its own object first (`setup`, `docs/04 §4.2`): tenant-a opens a chat session with
+`POST /api/chat/sessions`, and tenant-b asks for its messages by `{created:open_session}`. The sessions are kept in memory, so
+the seed manifest must not put the seeds back before each trial (`reseed_per_trial: false`; `tests/test_issue_315_created_ids.py`).
+
 Ownership proof (`docs/08 §8.3`): with `INVOICES_WELL_KNOWN_DIR` set, the app serves the file `vibecheck-<engagement id>.txt` of
 that folder at `/.well-known/`. The file holds the ownership token of the engagement.
 ```bash

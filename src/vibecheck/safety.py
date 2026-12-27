@@ -607,6 +607,36 @@ def created_path_allowed(path: str, step: str, source: dict, endpoint: dict) -> 
                for t in endpoint["created_resource"]["path_templates"])
 
 
+CREATED_ID_RE = re.compile(r"[A-Za-z0-9._~:@-]{1,128}", re.ASCII)
+
+
+def created_id(document, endpoint: dict, taken=()) -> tuple[str | None, str | None]:
+    """BL-35 (#315): the id of the object a create request made, read from the JSON of its answer at the endpoint's
+    created_resource.id_pointer: (id, None), or (None, why). The target chooses the value, and it becomes a segment of
+    the paths that follow, so it is one string or integer of characters that mean nothing in a path (no `/`, `\`, `%`,
+    `?`, `#`, blank or control character, so no URL either; not `.` or `..`), at most 128 of them. `taken`: the ids of
+    the seeds and of the other steps of the job, which a new object cannot have."""
+    if created_resource_problem(endpoint):
+        return None, "declaration"
+    value = document
+    for token in endpoint["created_resource"]["id_pointer"].split("/")[1:]:
+        key = token.replace("~1", "/").replace("~0", "~")
+        if isinstance(value, dict) and key in value:
+            value = value[key]
+        elif isinstance(value, list) and re.fullmatch(r"0|[1-9][0-9]{0,8}", key) and int(key) < len(value):
+            value = value[int(key)]
+        else:
+            return None, "pointer"
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        return None, "type"
+    text = str(value)
+    if not CREATED_ID_RE.fullmatch(text) or text in (".", ".."):
+        return None, "format"
+    if text in taken:
+        return None, "taken"
+    return text, None
+
+
 def mutation_scope_problems(tc: dict, manifest, roe: dict | None = None, proven_reads=None) -> list[str]:
     """B6 (H-B3, L-11): why requests of the allow-list are outside the seed-bound mutation scope ([] = in scope).
     `roe` supplies the declared GraphQL paths (v0.4); without it no request is a GraphQL read."""

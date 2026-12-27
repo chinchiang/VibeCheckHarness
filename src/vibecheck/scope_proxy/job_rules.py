@@ -3,7 +3,10 @@
 
 No mitmproxy here: mitm_process hands over what it parsed and does what the answer says. Whatever cannot be read, or is
 not supported yet, is refused. The comparison with the allow-list and the object binding are vibecheck.safety's, the
-port of the reference."""
+port of the reference.
+
+{created:step} (#315, BL-35): the gate reads the id of a new object from the answer to the create request itself, and
+takes nobody's word for it. A step is asked for once in a job, so it names one object."""
 
 from __future__ import annotations
 
@@ -24,6 +27,7 @@ from .. import safety
 from ..executor.dispatch import SendPermit
 from ..executor.ledger import JobLease
 from ..keys import jsonstrict
+from ..keys.canonical import content_hash
 
 Headers = list[tuple[str, str]]
 
@@ -34,6 +38,7 @@ NOT_FORWARDED = safety.METHOD_OVERRIDE_HEADERS | {"proxy-authorization", "proxy-
 # PHP and others trim such a parameter name or rewrite it: "user id" and "user[id]" arrive as another name than the one judged.
 _UNSURE_NAME = re.compile(r"[\[\s\x00-\x1f\x7f]")
 _LOCATION = re.compile(r"(?:/|https?://(?!/))[!-\[\]-~]*", re.I)
+CREATED_LIMIT = 1 << 20                      # an answer that says which object was made is not longer
 
 
 class Refused(Exception):
@@ -91,6 +96,39 @@ class Asked:
     query: str
     headers: tuple[tuple[str, str], ...]
     entries: tuple[dict[str, Any], ...]      # the allow-list entries its target, method and path match
+
+
+@dataclass(frozen=True)
+class Creating:
+    """A create request that went out: `step` gets the id its answer names. `endpoint`: what the seed manifest declares."""
+
+    step: str
+    target_id: str
+    endpoint: dict[str, Any]
+
+
+def created_from(status: int, headers: Headers, data: bytes | None, endpoint: dict[str, Any], taken: set[str]) -> tuple[str | None, str | None]:
+    """(the id of the object the answer to a create request names, None), or (None, why): the rule of safety.created_id,
+    for an answer that says the object was made (2xx) in JSON that can be read one way only."""
+    if not 200 <= status <= 299:
+        return None, "status"
+    types = _values(headers, "content-type")
+    kind = types[0].split(";")[0].strip().lower() if len(types) == 1 else ""
+    if _values(headers, "content-encoding") or not (kind == "application/json" or kind.endswith("+json")):
+        return None, "content"
+    if data is None or len(data) > CREATED_LIMIT:
+        return None, "size"
+    try:
+        document = jsonstrict.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return None, "json"
+    return safety.created_id(document, endpoint, taken)
+
+
+def created_steps(allowlist: Any) -> set[str]:
+    """The steps some request of the allow-list refers to as {created:step}."""
+    refs = [ref for e in allowlist for ref in [*safety.segments(e["path"]), *(e.get("object_refs") or [])] if isinstance(ref, str)]
+    return {m.group(1) for ref in refs if (m := safety.CREATED_REF_RE.match(ref))}
 
 
 class RequestLog:
@@ -180,6 +218,12 @@ class JobGate:
         self._graphql = {target: set(paths) for target, paths in scope.graphql_paths.items()}
         self._proven = set(scope.proven_reads)
         self._sent = 0
+        self._asked: set[str] = set()                 # the steps whose create request went out, whatever came of it
+        self._created: dict[str, tuple[str, str]] = {}     # "{created:step}" -> (the target it was made at, its id)
+
+    def resolve(self, target_id: str) -> dict[str, str]:
+        """What a placeholder stands for in a request to this target: the object of a step is at the target that made it."""
+        return {**self.scope.resolve, **{ref: found for ref, (at, found) in self._created.items() if at == target_id}}
 
     def _authenticated(self, headers: Headers) -> bool:
         given = _values(headers, "proxy-authorization")
@@ -217,20 +261,46 @@ class JobGate:
         if any(safety.path_may_match(path, pattern) for pattern in self.scope.excluded_paths):
             raise Refused("excluded")
         entries = tuple(e for e in self.scope.allowlist if safety.allowlist_match(
-            to.target_id, method, path, [e], self.scope.resolve, self._graphql, self.scope.seed_manifest, self._proven) is not None)
+            to.target_id, method, path, [e], self.resolve(to.target_id), self._graphql, self.scope.seed_manifest, self._proven) is not None)
         if not entries:
             raise Refused("allowlist")
         return Asked(to, method, path, query, tuple(headers), entries)
 
-    def check_body(self, asked: Asked, data: bytes) -> None:
-        """Raises Refused, or counts the request as sent."""
+    def check_body(self, asked: Asked, data: bytes) -> Creating | None:
+        """Raises Refused, or counts the request as sent. Creating: its answer is to name the object of a step (`bind`)."""
         self._not_expired()                           # the body may have taken its time
         problems = [self._entry_problem(asked, entry, data) for entry in asked.entries]
         if None not in problems:
             raise Refused(problems[0] or "allowlist")
+        creating = next((c for entry, problem in zip(asked.entries, problems, strict=True)
+                         if problem is None and (c := self._creating(asked, entry)) is not None), None)
+        if creating is not None and creating.step in self._asked:
+            raise Refused("created_twice")            # a second object would be one the requests that follow do not mean
         if self._sent >= self.scope.max_requests:
             raise Refused("max_requests")
         self._sent += 1
+        if creating is not None:
+            self._asked.add(creating.step)
+        return creating
+
+    def _creating(self, asked: Asked, entry: dict[str, Any]) -> Creating | None:
+        """A step nothing refers to names no object, so its request may be sent again as before."""
+        step, endpoint = entry.get("step_id"), safety._create_endpoint(self.scope.seed_manifest, entry)
+        if not isinstance(step, str) or step not in created_steps(self.scope.allowlist) or endpoint is None:
+            return None
+        return Creating(step, asked.target.target_id, endpoint)
+
+    def bind(self, creating: Creating, status: int, headers: Headers, data: bytes | None) -> dict[str, Any]:
+        """The line of the request log about the answer to a create request. `created`: the step names that object from
+        now on. The log has the hash of the id, as of any path segment the allow-list does not spell out."""
+        taken = {*self.scope.resolve.values(), *(found for _, found in self._created.values())}
+        found, why = created_from(status, headers, data, creating.endpoint, taken)
+        if found is None:
+            return {"event": "not_created", "step": creating.step, "target_id": creating.target_id, "why": why}
+        self._created["{created:" + creating.step + "}"] = (creating.target_id, found)
+        return {"event": "created", "step": creating.step, "target_id": creating.target_id,
+                "id_sha256": "sha256:" + hashlib.sha256(found.encode()).hexdigest(),
+                "declaration_sha256": content_hash(creating.endpoint)}
 
     def may_write(self, asked: Asked) -> bool:
         return any(safety.is_mutation(entry, self._graphql, self.scope.seed_manifest, self._proven) for entry in asked.entries)
@@ -262,9 +332,10 @@ class JobGate:
         if not write and not refs:
             return
         segments = safety.segments(entry["path"])
-        allowed = {self.scope.resolve[r] for r in [*segments, *refs] if r in self.scope.resolve}
+        resolve = self.resolve(asked.target.target_id)
+        allowed = {resolve[r] for r in [*segments, *refs] if r in resolve}
         if action is not None:
-            if safety.server_action_problem(dict(asked.headers), body, action, self.scope.resolve):
+            if safety.server_action_problem(dict(asked.headers), body, action, resolve):
                 raise Refused("server_action")
             body = None
         needs_object = write and action is None and not any(safety.is_placeholder(s) for s in segments) \

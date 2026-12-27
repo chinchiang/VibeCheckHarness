@@ -60,6 +60,9 @@ class InvoicesTwinServer:
         # API tokens (Authorization: Bearer) and whose they are: {"user_id": ..., "tenant": ...}. Without a token a caller
         # says who it is in X-Tenant, as before.
         self.tokens = dict(tokens or {})
+        # The chat sessions that were opened (POST /api/chat/sessions), by their id: {"owner": tenant}. They are in the
+        # memory of the server, so no reset of the seeds takes them away.
+        self.sessions: dict[str, dict[str, Any]] = {}
         self._server = ThreadingHTTPServer((host, port), self._make_handler())
         self._thread: threading.Thread | None = None
 
@@ -90,6 +93,7 @@ class InvoicesTwinServer:
 
     def _make_handler(self) -> type[BaseHTTPRequestHandler]:
         mode, well_known, build_id, rows, tokens = self.mode, self.well_known, self.build_id, self.rows, self.tokens
+        sessions, lock = self.sessions, threading.Lock()
 
         class _Handler(BaseHTTPRequestHandler):
             def log_message(self, format: str, *args: Any) -> None:
@@ -126,9 +130,39 @@ class InvoicesTwinServer:
                     if who is not None:
                         self._send_json(200, who)
                     return
+                chat = re.fullmatch(r"/api/chat/sessions/([A-Za-z0-9-]+)/messages", self.path)
+                if chat:
+                    self._messages(chat[1])
+                    return
                 inv = self._invoice()
                 if inv is not None:
                     self._send_json(200, dict(inv))
+
+            def do_POST(self) -> None:
+                """Opens a chat session of the caller: {"id": ...}."""
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if self.path != "/api/chat/sessions":
+                    self._send_json(404, {"error": "unknown_route"})
+                    return
+                who = self._caller()
+                if who is None:
+                    return
+                with lock:
+                    session_id = f"chat-{len(sessions) + 1:04d}"
+                    sessions[session_id] = {"owner": who["tenant"]}
+                self._send_json(201, {"id": session_id, "owner": who["tenant"]})
+
+            def _messages(self, session_id: str) -> None:
+                who, session = self._caller(), sessions.get(session_id)
+                if who is None:
+                    return
+                if session is None:
+                    self._send_json(404, {"error": "not_found"})
+                # Vulnerable mode omits the owner check, as for the invoices
+                elif mode == "fixed" and session["owner"] != who["tenant"]:
+                    self._send_json(403, {"error": "forbidden"})
+                else:
+                    self._send_json(200, {"session_id": session_id, "owner": session["owner"], "messages": []})
 
             def _caller(self) -> dict[str, str] | None:
                 """Who asks, or None: the refusal was sent. A token that is not known is nobody's."""

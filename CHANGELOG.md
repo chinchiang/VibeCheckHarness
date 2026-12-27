@@ -6,6 +6,17 @@
 
 
 
+## 執行期：測試自己建立物件再使用（`{created:}`，2026-12-27，#315 第一部分）
+
+- **問題**：白名單含 `{created:}` 的測試案例一律被執行器拒絕，job 的 Scope Proxy 只認得種子的 ID，所以「先建立物件，再由另一個租戶存取」這類測試無法執行。
+- **決定**（使用者，2026-12-27）：這次只做 `{created:}`，GraphQL document 解析留到下一個 PR（仍然拒絕）；建立請求每個 job 送一次。
+- **新增**：`http:request` 的 `setup[]`（docs/04 §4.2）；`safety.created_id`（執行期與參考實作相同）；代理從建立請求的回應取出 ID 並綁定到步驟（docs/08 §11.7）；請求紀錄的 `created`／`not_created`；拒絕原因 `created_twice`。
+- **行為**：ID 只接受一個字串或整數，字元限於 `A-Z a-z 0-9 . _ ~ : @ -`，最長 128，不是 `.`／`..`，不等於種子或其他步驟的 ID。取不到 ID 時不再送出任何請求，結果是 `INVALID`。ID 原文不寫入請求紀錄、觀察紀錄與 testresult。
+- **拒絕**：`{created:}` 指向沒有 `setup` 請求建立的步驟；seed manifest 的 `reseed_per_trial` 為 true 而測試案例有 `setup`（重置可能移除剛建立的物件）。
+- **範例**：invoices app 新增聊天工作階段（`POST /api/chat/sessions`、`GET /api/chat/sessions/{id}/messages`）與 `testcase.cross-tenant-created.json`。
+- **介面改變**：`JobGate.check_body` 回傳 `Creating | None`，新增 `JobGate.bind`、`JobGate.resolve`；`http_program` 新增 `Draft`、`Setup`、`Unbound`，`load` 多一個 `created` 參數。
+- **尚未支援**：GraphQL 與 Server Actions；清理建立的物件；非 JSON 的建立回應；代理無法分辨回應中的 ID 是新物件還是目標上原有的非種子物件。
+
 ## 驗證器：使用角色的 job 之前要有通過的 session_login（2026-12-27，#335）
 
 - **問題**：#313 之後執行期要求使用角色的 job 在本批有通過的 whoami，但參考驗證器沒有任何規則讀 `session_login`，所以沒檢查過角色就執行的 run 套件仍被接受。
