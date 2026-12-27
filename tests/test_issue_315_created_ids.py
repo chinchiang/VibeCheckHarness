@@ -6,8 +6,10 @@ seeds alone. Now the proxy reads the id of the new object from the answer to the
 by the same rule to write the requests that follow. GraphQL is the second part."""
 
 import copy
+import dataclasses
 import json
 import pathlib
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -194,12 +196,28 @@ def test_a_request_that_was_refused_has_not_asked_for_the_step():
     assert isinstance(ask(it, "POST", "/api/chat/sessions", {}), Creating)
 
 
-def test_two_steps_do_not_get_the_same_object():
+def test_two_requests_of_one_endpoint_make_the_objects_of_two_steps():
+    """Before, both were read as the first step of the allow-list, and the second was refused: no job could have two objects
+    of one kind (one of each tenant, say)."""
     second = entry("POST", "/api/chat/sessions", step_id="again")
     it = gate(OPEN, READ, second, entry("GET", "/api/chat/sessions/{created:again}/messages"))
     first = ask(it, "POST", "/api/chat/sessions", {})
     assert first.step == "open_session" and it.bind(first, 201, [JSON], b'{"id": "chat-1"}')["event"] == "created"
-    assert ask(it, "POST", "/api/chat/sessions", {}) == "created_twice"       # the first entry that fits is the one that is meant
+    then = ask(it, "POST", "/api/chat/sessions", {})
+    assert isinstance(then, Creating) and then.step == "again"                # in the order of the allow-list
+    assert it.bind(then, 201, [JSON], b'{"id": "chat-1"}') == {"event": "not_created", "step": "again", "target_id": APP, "why": "taken"}
+    assert ask(it, "POST", "/api/chat/sessions", {}) == "created_twice"       # each of them once
+    assert ask(it, "GET", "/api/chat/sessions/chat-1/messages") is None and it.resolve(APP)["{created:open_session}"] == "chat-1"
+    assert "{created:again}" not in it.resolve(APP)
+
+
+def test_each_of_two_steps_means_its_own_object():
+    second = entry("POST", "/api/chat/sessions", step_id="again")
+    it = gate(OPEN, READ, second, entry("GET", "/api/chat/sessions/{created:again}/messages"))
+    for found in ("chat-1", "chat-2"):
+        it.bind(ask(it, "POST", "/api/chat/sessions", {}), 201, [JSON], json.dumps({"id": found}).encode())
+    assert it.resolve(APP) == {"{seed:theirs}": "chat-seed", "{created:open_session}": "chat-1", "{created:again}": "chat-2"}
+    assert ask(it, "GET", "/api/chat/sessions/chat-2/messages") is None and ask(it, "GET", "/api/chat/sessions/chat-3/messages") == "allowlist"
 
 
 def test_the_object_of_a_step_is_at_the_target_that_made_it():
@@ -500,7 +518,50 @@ def test_a_create_request_that_is_referred_to_belongs_in_setup():
     p["controls"].append({"control_id": "CTL-03", "request": "opens_again", "conditions": [{"status_in": [201]}]})
     case["controls"].append({**case["controls"][0], "control_id": "CTL-03"})
     case["artifact_sha256"] = content_hash(p)
-    assert "the steps ['open_session'] make objects that requests refer to" in "; ".join(programs.problems(case, ROE, MANIFEST, READS))
+    assert "the steps ['again', 'open_session'] make objects that requests refer to" in "; ".join(programs.problems(case, ROE, MANIFEST, READS))
+
+
+def two_sessions(tc, p):
+    """tenant-b opens a session of its own, and tenant-a asks for that one."""
+    tc["request_allowlist"] += [entry("POST", "/api/chat/sessions", step_id="second"), entry("GET", "/api/chat/sessions/{created:second}/messages")]
+    p["requests"].append({"id": "open_second", "target_id": APP, "method": "POST", "path": "/api/chat/sessions", "headers": {"X-Tenant": "tenant-b"}, "body": {}})
+    p["requests"][2].update(path="/api/chat/sessions/{created:second}/messages", headers={"X-Tenant": "tenant-a"})
+    p["setup"] = ["open_session", "open_second"]
+    tc["rate_limit"]["max_requests"] = 9
+
+
+def test_a_program_makes_two_objects_at_one_endpoint():
+    case = copy.deepcopy(CASE)
+    two_sessions(case, case["tool_binding"]["params"])
+    case["artifact_sha256"] = content_hash(case["tool_binding"]["params"])
+    assert programs.problems(case, ROE, MANIFEST, READS) == []
+    draft = programs.Draft(case, MANIFEST)
+    assert [(s.step, s.request) for s in draft.setup] == [("open_session", "open_session"), ("second", "open_second")]
+    assert draft.program({"open_session": "chat-1", "second": "chat-2"}).test.path == "/api/chat/sessions/chat-2/messages"
+    p = case["tool_binding"]["params"]
+    p["requests"].append({**p["requests"][-1], "id": "open_third"})
+    p["setup"].append("open_third")
+    case["artifact_sha256"] = content_hash(p)
+    said = "; ".join(programs.problems(case, ROE, MANIFEST, READS))
+    assert "setup open_third: the requests before it have made every step of the allow-list that it can be written from" in said
+
+
+def test_a_job_with_two_objects_of_one_endpoint(tmp_path, site):
+    made = []
+
+    def serve(handler):
+        if handler.command == "POST":
+            made.append(handler.headers.get("X-Tenant"))
+            says(json.dumps({"id": f"chat-000{len(made)}"}), 201, ("Content-Type", "application/json"))(handler)
+        else:
+            chat()(handler)
+    site.answer = serve
+    job = job_of(tmp_path, site, change=two_sessions)
+    job.tc["rate_limit"]["max_requests"] = 9
+    seen = ran(job)
+    assert (seen.outcome, seen.request_count, made) == ("FAIL", 5, ["tenant-a", "tenant-b"])
+    reads = [(p, h["x-tenant"]) for p, h in site.requests if "messages" in p]
+    assert reads == [("/api/chat/sessions/chat-0001/messages", "tenant-a")] * 2 + [("/api/chat/sessions/chat-0002/messages", "tenant-a")]
 
 
 def test_the_program_is_written_out_once_the_objects_are_made():
@@ -519,10 +580,47 @@ def test_the_program_is_written_out_once_the_objects_are_made():
 def test_what_a_reset_before_each_trial_takes_away_is_not_tested(tmp_path, site):
     """The seeds are put back by a script or by a restore of the database: the new object may be gone, and a 404 for it would
     read like a refusal."""
-    job = job_of(tmp_path, site, manifest={**MANIFEST, "reseed_per_trial": True})
-    assert "puts the seeds back before each trial (reseed_per_trial)" in job.problem_text() and site.requests == []
+    job = job_of(tmp_path, site, n=3, manifest={**MANIFEST, "reseed_per_trial": True})
+    assert "so such a job has one trial, not 3" in job.problem_text() and site.requests == []
     (tmp_path / "other").mkdir()
-    assert job_of(tmp_path / "other", site).problem() is None
+    assert job_of(tmp_path / "other", site, n=3).problem() is None
+
+
+def test_one_trial_after_a_setup_is_run_without_a_reset_before_it(tmp_path, site):
+    """Before, a seed manifest that puts the seeds back before each trial (one for the whole engagement) kept every testcase
+    with a setup from running."""
+    site.answer = chat(readers=("tenant-a",))
+    job, asked = job_of(tmp_path, site, manifest={**MANIFEST, "reseed_per_trial": True}), []
+    job.step = dataclasses.replace(job.step, reseed=lambda: asked.append(1))
+    seen = ran(job)
+    assert (seen.outcome, seen.request_count, asked) == ("PASS", 4, [])       # the object is still there for the trial
+
+
+def test_controls_that_may_write_need_the_reset_a_setup_cannot_have():
+    manifest = {**MANIFEST, "reseed_per_trial": True}
+    assert programs.reset_takes_the_setup_away(CASE, ROE, manifest, READS) is None
+    unproven = {**manifest, "read_only_endpoints": []}
+    said = programs.reset_takes_the_setup_away(CASE, ROE, unproven, set())
+    assert "the controls ['CTL-01', 'CTL-02'] are not proven reads: the trial would see what they changed" in str(said)
+    assert programs.reset_takes_the_setup_away(CASE, ROE, {**unproven, "reseed_per_trial": False}, set()) is None
+    assert programs.reset_takes_the_setup_away(CASE, ROE, unproven, {("GET", "/api/chat/sessions/{}/messages")}) is None
+
+
+def test_the_baseline_of_a_made_object_is_measured_once_it_is_there(tmp_path, site):
+    """Before, a target whose controls read the new object had no baseline: three times slower stopped nothing."""
+    def serve(handler):
+        if handler.headers.get("X-Tenant") == "tenant-b":           # the trials
+            time.sleep(0.35)
+        chat()(handler)
+    site.answer = serve
+    job = job_of(tmp_path, site, n=30)
+    seen = ran(job)
+    assert seen.stop is not None and seen.stop["condition"] == "p95_latency" and seen.outcome == "FAIL"
+    paths = [(p, h["x-tenant"]) for p, h in site.requests]
+    assert paths[0][0] == "POST /api/chat/sessions" and paths[1:6] == [("/api/chat/sessions/chat-0001/messages", "tenant-a")] * 5
+    assert seen.request_count == 20                                 # the reads of the baseline are not those of the testcase
+    logs = [f for f in job.dir.rglob("*") if f.is_file()]
+    assert logs and not any(b"chat-0001" in f.read_bytes() for f in logs)
 
 
 def test_a_program_without_a_setup_is_run_as_before(tmp_path, site):
@@ -561,7 +659,7 @@ def test_the_example_app_opens_a_chat_session():
 
 @pytest.mark.parametrize("mode, outcome", [("vulnerable", "FAIL"), ("fixed", "PASS")])
 def test_the_example_app_from_the_command_to_the_result(tmp_path, monkeypatch, capfd, db, mode, outcome):  # noqa: F811
-    run, app = twin(tmp_path, monkeypatch, db, mode, testcase=CASE, manifest=lambda doc: doc.update(reseed_per_trial=False))
+    run, app = twin(tmp_path, monkeypatch, db, mode, testcase=CASE)
     assert command(run, monkeypatch) == 0, capfd.readouterr().err
     app.stop()
     tr = result(run, JOB_ID)

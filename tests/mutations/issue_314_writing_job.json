@@ -109,7 +109,7 @@
   {
    "name": "#314: the executor does not ask for the seeds",
    "file": "src/vibecheck/executor/http_executor.py",
-   "old": "                if self.step.reseed is not None:",
+   "old": "                if self.step.reseed is not None and not self.draft.setup:",
    "new": "                if False:",
    "k": "each_trial"
   },

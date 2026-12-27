@@ -12,7 +12,7 @@ job before this one saw (JobStep.stop_state).
 
 The create requests of a program (`setup`, #315) are sent once, before the controls. The id of the object each of them made
 is read from its answer by the rule the proxy reads it by (job_rules.created_from); without it nothing more is sent, and
-the job has no result (ERROR).
+the job has no verdict.
 
 A request that is sent as a test role gets the headers of that role here (runs.sessions, #313), and nowhere else: they are
 in no testcase, no log and no observation."""
@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from typing import Any
@@ -82,11 +82,8 @@ class HttpExecutor:
     def problem(self, job: dict[str, Any], testcase: dict[str, Any], targets: list[dict[str, Any]], step: JobStep) -> str | None:
         manifest = seed_manifest_doc(step.manifest)
         said = programs.problems(testcase, step.roe, manifest, step.proven_reads)
-        if not said and programs.Draft(testcase, manifest).setup and (manifest or {}).get("reseed_per_trial"):
-            # a restore of the snapshot, or a script that empties a table, takes the new object away: the test would then
-            # be answered 404 for an object that is not there, which reads like a refusal
-            said.append("its setup makes objects, and the seed manifest puts the seeds back before each trial (reseed_per_trial): "
-                        "what was made may be gone by then (#315)")
+        if not said and (gone := programs.reset_takes_the_setup_away(testcase, step.roe, manifest, step.proven_reads)):
+            said.append(gone)
         reads = [(t["id"], path) for t in targets if (path := _build_path(t)) is not None]
         if not said:
             said += self._role_problems(testcase, step)
@@ -155,13 +152,17 @@ class HttpExecutor:
         self._free = self._clock() + slower / step.roe["rate_limits"]["per_host_rps"]
 
     @contextmanager
-    def _reads(self, reads: Sequence[tuple[str, str]], step: JobStep, permit: SendPermit) -> Iterator[JobClient]:
-        """A proxy that lets out these reads and nothing else. CannotCheck when it is not the target that keeps us from them."""
+    def _reads(self, reads: Sequence[tuple[str, str]], step: JobStep, permit: SendPermit,
+               ids: Mapping[str, str] | None = None) -> Iterator[JobClient]:
+        """A proxy that lets out these reads and nothing else. CannotCheck when it is not the target that keeps us from them.
+        `ids`: what the {seed:key} segments of the paths stand for; the request log has the hash of such a segment."""
         proxies, job = JobProxies(step.log_dir, python=self._python), permit.lease.job_id
         entries = [read_entry(tid, path) for tid, path in dict.fromkeys((tid, path.partition("?")[0]) for tid, path in reads)]
+        seeds = {"seeds": {key: {"id": found} for key, found in ids.items()}} if ids else None
         try:
             end = proxies.open_job(step.run_id, job, {"request_allowlist": entries, "rate_limit": {"max_requests": 10 ** 6}}, step.roe,
-                                   expires_at=step.deadline, permit=permit, proven_reads={("GET", entry["path"]) for entry in entries})
+                                   expires_at=step.deadline, permit=permit, seed_manifest=seeds,
+                                   proven_reads={("GET", safety.path_shape(entry["path"]) or "") for entry in entries})
         except StaleLease:
             raise
         except SandboxInfraError as error:
@@ -219,14 +220,14 @@ class _Run:
     def go(self) -> JobObservation:
         step, trials = self.step, self.testcase["trials"]["n"]
         # below that many requests no latency is judged, so none is measured either
-        measured = self.targets if len(self.draft.spec.controls) + trials >= self.config.min_window_requests else []
-        baseline = [(t, asked) for t in measured if (asked := self._controls_read(t))]
+        self.measured = self.targets if len(self.draft.spec.controls) + trials >= self.config.min_window_requests else []
+        baseline = [(t, asked) for t in self.measured if (asked := self._controls_read(t))]
         reads = [(t["id"], r.path) for t, asked in baseline for r in asked]
         reads += [] if self.health is None else [(self.health[0]["id"], self.health[1])]
         if not reads:
             return self._job()
         with self.ex._reads(reads, step, self.permit) as self.reads:
-            self.monitor.baselines_ms = {t["id"]: self._baseline(t, asked) for t, asked in baseline}
+            self.monitor.baselines_ms = {t["id"]: self._baseline(self.reads, t, asked) for t, asked in baseline}
             return self._job()
 
     def _controls_read(self, target: dict[str, Any]) -> list[programs.Request]:
@@ -238,16 +239,34 @@ class _Run:
                 asked.append(self.draft.request(request_id, {}))
         return [r for r in asked if r.method == "GET" and r.target_id == target["id"]]
 
-    def _baseline(self, target: dict[str, Any], asked: list[programs.Request]) -> float:
+    def _baseline(self, reads: JobClient, target: dict[str, Any], asked: list[programs.Request]) -> float:
         """0 when nothing was answered: only the absolute limit holds then, and the job finds out what is wrong."""
-        assert self.reads is not None
         seen = []
         for i in range(max(BASELINE_READS, len(asked))):
             request = asked[i % len(asked)]
             self.ex._wait(self.step, self.permit)
             with suppress(OSError):
-                seen.append(1000 * _read(self.reads, target, request.path, self.ex.headers(request, self.step)).seconds)
+                seen.append(1000 * _read(reads, target, request.path, self.ex.headers(request, self.step)).seconds)
         return p95(seen)
+
+    def _baseline_of_the_made(self, created: Mapping[str, str]) -> None:
+        """The baseline of a target whose controls read an object of the setup: those reads can be sent only now. They go
+        out as the others do, through a proxy of their own that knows the object by a name, so that no log has its id."""
+        names = {"{created:" + step + "}": f"made_{i}" for i, step in enumerate(created)}
+        ids = {**{ref[len("{seed:"):-1]: found for ref, found in programs.seed_ids(self.manifest).items()},
+               **{names["{created:" + step + "}"]: found for step, found in created.items()}}
+        late: list[tuple[dict[str, Any], list[str], list[programs.Request]]] = []
+        for target in self.measured:
+            spec = [r for rid in dict.fromkeys(c.request for c in self.draft.spec.controls)
+                    if (r := self.draft.spec_of(rid)).method == "GET" and r.target_id == target["id"]]
+            if any(names.keys() & set(r.path.split("/")) for r in spec):
+                templates = ["/".join("{seed:" + names[s] + "}" if s in names else s for s in r.path.split("/")) for r in spec]
+                late.append((target, templates, [self.draft.request(r.id, created) for r in spec]))
+        if not late or len(set(ids)) != len(programs.seed_ids(self.manifest)) + len(created):
+            return
+        with self.ex._reads([(t["id"], path) for t, templates, _ in late for path in templates], self.step, self.permit, ids) as reads:
+            for target, _, asked in late:
+                self.monitor.baselines_ms[target["id"]] = self._baseline(reads, target, asked)
 
     def _job(self) -> JobObservation:
         step, proxies = self.step, JobProxies(self.step.log_dir, python=self.ex._python)
@@ -282,6 +301,7 @@ class _Run:
             if created is None:
                 return "ERROR", controls, 0, 0
             program = self.draft.program(created)
+            self._baseline_of_the_made(created)
             for control in program.controls:
                 held = self._holds(control.conditions, self._exchange(control.control_id, control.request))
                 controls[control.control_id] = "ERROR" if held is None else "PASS" if held else "FAIL"
@@ -289,7 +309,9 @@ class _Run:
                 if not held:
                     break
             while set(controls.values()) == {"PASS"} and len(verdicts) < n:
-                if self.step.reseed is not None:            # what the controls and the trial before it changed
+                # what the controls and the trial before it changed. Not after a setup: it would take away what that made;
+                # such a job has one trial, and controls that change nothing (programs.reset_takes_the_setup_away)
+                if self.step.reseed is not None and not self.draft.setup:
                     self._refuse_late()
                     self.step.reseed()
                 answer = self._exchange(f"trial {len(verdicts) + 1}", program.test)

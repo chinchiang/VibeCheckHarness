@@ -272,9 +272,11 @@ class JobGate:
         problems = [self._entry_problem(asked, entry, data) for entry in asked.entries]
         if None not in problems:
             raise Refused(problems[0] or "allowlist")
-        creating = next((c for entry, problem in zip(asked.entries, problems, strict=True)
-                         if problem is None and (c := self._creating(asked, entry)) is not None), None)
-        if creating is not None and creating.step in self._asked:
+        steps = [c for entry, problem in zip(asked.entries, problems, strict=True)
+                 if problem is None and (c := self._creating(asked, entry)) is not None]
+        # two create requests of one endpoint make the objects of two steps, in the order of the allow-list
+        creating = next((c for c in steps if c.step not in self._asked), None)
+        if steps and creating is None:
             raise Refused("created_twice")            # a second object would be one the requests that follow do not mean
         if self._sent >= self.scope.max_requests:
             raise Refused("max_requests")

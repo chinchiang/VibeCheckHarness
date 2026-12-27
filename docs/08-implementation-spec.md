@@ -1938,7 +1938,7 @@ class SeedService(Protocol):
 - **測試建立的物件**（#315 第一部分，BL-35）：白名單中有 `step_id` 的建立請求（seed manifest 的 `create_only_endpoints[]`），如果有其他項目以 `{created:step_id}` 指向它，代理就從它的回應取出新物件的 ID，之後 `{created:step_id}` 只代表這個 ID。
   - ID 由代理自己從回應讀出，不採用客戶端說的值。規則是 `safety.created_id`（執行期與參考實作各一份，內容相同）：回應必須是 2xx、`Content-Type` 是 JSON、沒有 `Content-Encoding`、不超過 1 MiB、沒有重複的鍵；`id_pointer` 指到的值必須是一個字串或整數，只含 `A-Z a-z 0-9 . _ ~ : @ -`，1 到 128 個字元，不是 `.` 或 `..`，也不等於任何種子或其他步驟的 ID。
   - 不符合就不綁定：之後含 `{created:step_id}` 的請求一律拒絕（`allowlist` 或 `binding`）。回應照原樣交給客戶端。
-  - 這種步驟的建立請求每個 job 只放行一次，第二次拒絕（`created_twice`），不論第一次有沒有取得 ID，因為物件可能已經建立。沒有被任何項目指向的步驟不受這個限制。
+  - 這種步驟的建立請求每個 job 只放行一次，不論有沒有取得 ID，因為物件可能已經建立。同一個請求符合多個這種項目時（同一個建立端點、不同 `step_id`），依白名單順序輪到還沒送過的那一項；都送過了就拒絕（`created_twice`）。沒有被任何項目指向的步驟不受這個限制。
   - 物件只在建立它的目標上有效；另一個 job 的代理不知道它。
   - 請求紀錄多一行 `created`（`step`、`target_id`、`id_sha256`、`declaration_sha256`）或 `not_created`（`step`、`target_id`、`why`）；不記 ID 原文。
   - 限制：代理無法分辨回應中的 ID 是新物件還是目標上原有的、不是種子的物件；建立的物件不會被清理。

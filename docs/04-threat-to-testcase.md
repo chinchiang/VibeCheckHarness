@@ -205,7 +205,9 @@ LINDDUN 七類為 Linking、Identifying、Non-repudiation、Detecting、Data Dis
   - `setup` 的請求不能同時是對照或測試的請求；被 `{created:}` 指向的建立請求只能放在 `setup`。
   - 取不到可用的 ID（[08 §11.7](08-implementation-spec.md#117-scope-proxy-實作)）就不再送出任何請求，對照全部是 `NOT_RUN`，結果是 `INVALID`。
   - `setup` 的請求計入 `max_requests`。物件只建立一次，每次試驗用同一個。
-  - seed manifest 的 `reseed_per_trial` 為 true 時拒絕有 `setup` 的測試案例：每次試驗前的重置可能移除剛建立的物件，之後的 404 會被看成拒絕存取。
+  - 同一個建立端點可以建立多個物件：白名單為每個物件各列一項（路徑相同、`step_id` 不同），`setup` 中第 k 個這樣的請求建立其中第 k 項的物件；請求比項目多就拒絕。
+  - seed manifest 的 `reseed_per_trial` 為 true 時，有 `setup` 的 job 不在 `setup` 與試驗之間重置種子：重置（還原快照或清空資料表的腳本）可能移除剛建立的物件，之後的 404 會被看成拒絕存取。因此這種 job 只能有一次試驗（`trials.n` 為 1），而且對照的請求都必須是已證明的讀取；否則拒絕。job 開始前的種子建立與結束後的還原照常進行。
+  - 對照讀取新物件時，延遲基準在 `setup` 完成後才量。
 - 條件只有四種：`status_in`、`body_contains`、`body_lacks`、`json_equals`（`pointer` 是 JSON Pointer，`value` 是要相等的值）；沒有正規表示式。每組條件至少要有一個 `status_in`；429 與 5xx 必須先列在 `expected_error_statuses`。
 - `{seed:key}` 與 `{created:step_id}` 可以用在路徑，或作為標頭、query、body 與條件的整個值。
 - 下列情況在 B3 與執行前都拒絕：請求不在 `request_allowlist`，或 Scope Proxy 會拒絕它；標頭帶有憑證；標頭是代理不會轉送的（例如 `X-HTTP-Method-Override`，目標收不到，結果就不是在測它）；路徑含空白或控制字元（種子填入之後也檢查）；請求的 `role` 不在 `data_needed.roles`、不是 ROE 的測試角色，或該角色登入的目標不是這個請求的目標（#313）；`data_needed.roles` 裡有沒被任何請求使用的角色；多輪對話；GraphQL 與 Server Actions（#315 第二部分）；`{created:}` 指向沒有 `setup` 請求建立的步驟；`setup`、對照加試驗次數超過 `max_requests`。參考驗證器檢查 `kind`、`artifact_sha256` 與請求是否在白名單（`E-TC-TOOL`）。

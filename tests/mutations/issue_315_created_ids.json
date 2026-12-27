@@ -137,7 +137,7 @@
   {
    "name": "#315: a step is asked for as often as one likes",
    "file": "src/vibecheck/scope_proxy/job_rules.py",
-   "old": "        if creating is not None and creating.step in self._asked:\n            raise Refused(\"created_twice\")",
+   "old": "        if steps and creating is None:\n            raise Refused(\"created_twice\")",
    "new": "        if False:\n            raise Refused(\"created_twice\")",
    "k": "asked_for_once or makes_a_step_once"
   },
@@ -235,7 +235,7 @@
   {
    "name": "#315: a setup with a reset before each trial is run",
    "file": "src/vibecheck/executor/http_executor.py",
-   "old": "        if not said and programs.Draft(testcase, manifest).setup and (manifest or {}).get(\"reseed_per_trial\"):",
+   "old": "        if not said and (gone := programs.reset_takes_the_setup_away(testcase, step.roe, manifest, step.proven_reads)):",
    "new": "        if False:",
    "k": "reset_before_each_trial"
   },
@@ -263,8 +263,8 @@
   {
    "name": "#315: a setup request need not make anything",
    "file": "src/vibecheck/executor/http_program.py",
-   "old": "        if found is None:\n            out.append(f\"setup {rid}: no create request",
-   "new": "        if found is None:\n            continue\n            out.append(f\"setup {rid}: no create request",
+   "old": "        elif found is None:\n            out.append(f\"setup {rid}: no create request",
+   "new": "        elif found is None:\n            continue\n            out.append(f\"setup {rid}: no create request",
    "k": "no_step_id or not_a_create_endpoint"
   },
   {
@@ -308,6 +308,69 @@
    "old": "        if self._sent >= self.scope.max_requests:\n            raise Refused(\"max_requests\")\n        self._sent += 1\n        if creating is not None:\n            self._asked.add(creating.step)\n        return creating",
    "new": "        if creating is not None:\n            self._asked.add(creating.step)\n        if self._sent >= self.scope.max_requests:\n            raise Refused(\"max_requests\")\n        self._sent += 1\n        return creating",
    "k": "refused_has_not_asked"
+  },
+  {
+   "name": "#315: the proxy reads every create request as the first step",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        creating = next((c for c in steps if c.step not in self._asked), None)\n        if steps and creating is None:",
+   "new": "        creating = next(iter(steps), None)\n        if creating is not None and creating.step in self._asked:",
+   "k": "two_requests_of_one_endpoint or each_of_two_steps"
+  },
+  {
+   "name": "#315: the executor reads every create request as the first step",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    return next((found for found in _steps_of(r, testcase, manifest) if found[0] not in made), None)",
+   "new": "    return next(iter(_steps_of(r, testcase, manifest)), None)",
+   "k": "two_objects_at_one_endpoint or two_objects_of_one_endpoint"
+  },
+  {
+   "name": "#315: a third request of two steps is not said",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        if found is None and rid in by_id and _steps_of(by_id[rid], tc, manifest):\n            out.append(",
+   "new": "        if False:\n            out.append(",
+   "k": "two_objects_at_one_endpoint"
+  },
+  {
+   "name": "#315: the seeds are put back between the setup and the trial",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "                if self.step.reseed is not None and not self.draft.setup:",
+   "new": "                if self.step.reseed is not None:",
+   "k": "without_a_reset_before_it"
+  },
+  {
+   "name": "#315: a setup with several trials and a reset is run",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    if testcase[\"trials\"][\"n\"] != 1:\n        return (f\"its setup makes objects",
+   "new": "    if False:\n        return (f\"its setup makes objects",
+   "k": "reset_before_each_trial"
+  },
+  {
+   "name": "#315: controls that may write are run without the reset",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    if writes:\n        return (f\"its setup makes objects",
+   "new": "    if False:\n        return (f\"its setup makes objects",
+   "k": "controls_that_may_write"
+  },
+  {
+   "name": "#315: no reset is no reason to refuse",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    if not spec.setup or not (manifest or {}).get(\"reseed_per_trial\"):\n        return None",
+   "new": "    if not spec.setup:\n        return None",
+   "k": "controls_that_may_write or reset_before_each_trial"
+  },
+  {
+   "name": "#315: the baseline of a made object is not measured",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "            self._baseline_of_the_made(created)\n",
+   "new": "",
+   "k": "baseline_of_a_made_object"
+  },
+  {
+   "name": "#315: the baseline of a made object is read by its id",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "                templates = [\"/\".join(\"{seed:\" + names[s] + \"}\" if s in names else s for s in r.path.split(\"/\")) for r in spec]",
+   "new": "                templates = [self.draft.request(r.id, created).path for r in spec]",
+   "k": "baseline_of_a_made_object"
   }
  ]
 }

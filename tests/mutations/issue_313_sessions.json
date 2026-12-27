@@ -340,8 +340,8 @@
   {
    "name": "#313: the baseline is not read as the role",
    "file": "src/vibecheck/executor/http_executor.py",
-   "old": "_read(self.reads, target, request.path, self.ex.headers(request, self.step))",
-   "new": "_read(self.reads, target, request.path, request.headers)",
+   "old": "_read(reads, target, request.path, self.ex.headers(request, self.step))",
+   "new": "_read(reads, target, request.path, request.headers)",
    "k": "baseline_is_read_as_the_role"
   },
   {

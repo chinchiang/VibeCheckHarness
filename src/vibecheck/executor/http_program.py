@@ -193,13 +193,19 @@ class Setup:
     endpoint: dict[str, Any]
 
 
-def _step_of(r: RequestSpec, testcase: Mapping[str, Any], manifest: Mapping[str, Any] | None) -> tuple[str, dict[str, Any]] | None:
-    """(the step, its create endpoint) of the allow-list entry this request is written from."""
-    for e in testcase["request_allowlist"]:
-        endpoint = safety._create_endpoint(manifest, e)
-        if (e["target_id"], e["method"], e["path"]) == (r.target_id, r.method, r.path) and isinstance(e.get("step_id"), str) and endpoint:
-            return e["step_id"], endpoint
-    return None
+def _steps_of(r: RequestSpec, testcase: Mapping[str, Any], manifest: Mapping[str, Any] | None) -> list[tuple[str, dict[str, Any]]]:
+    """(the step, its create endpoint) of each allow-list entry this request can be written from, in their order."""
+    return [(e["step_id"], endpoint) for e in testcase["request_allowlist"]
+            if (e["target_id"], e["method"], e["path"]) == (r.target_id, r.method, r.path) and isinstance(e.get("step_id"), str)
+            and (endpoint := safety._create_endpoint(manifest, e))]
+
+
+def _step_of(r: RequestSpec, testcase: Mapping[str, Any], manifest: Mapping[str, Any] | None,
+             made: Sequence[str] = ()) -> tuple[str, dict[str, Any]] | None:
+    """The step this request makes: of the entries it can be written from, the first whose step is not in `made`. So two
+    requests of one create endpoint make the objects of two steps, in the order of the allow-list; the proxy of the job
+    reads them the same way (JobGate.check_body)."""
+    return next((found for found in _steps_of(r, testcase, manifest) if found[0] not in made), None)
 
 
 class Draft:
@@ -208,8 +214,15 @@ class Draft:
     def __init__(self, testcase: Mapping[str, Any], manifest: Mapping[str, Any] | None) -> None:
         self.spec, self._manifest = _spec(testcase), manifest
         self._requests = {r.id: r for r in self.spec.requests}
-        steps = [(rid, _step_of(self._requests[rid], testcase, manifest)) for rid in self.spec.setup if rid in self._requests]
-        self.setup = tuple(Setup(found[0], rid, found[1]) for rid, found in steps if found is not None)
+        setup: list[Setup] = []
+        for rid in self.spec.setup:
+            found = _step_of(self._requests[rid], testcase, manifest, [s.step for s in setup]) if rid in self._requests else None
+            if found is not None:
+                setup.append(Setup(found[0], rid, found[1]))
+        self.setup = tuple(setup)
+
+    def spec_of(self, request_id: str) -> RequestSpec:
+        return self._requests[request_id]
 
     def request(self, request_id: str, created: Mapping[str, str]) -> Request:
         """Unbound when it means an object that `created` does not have."""
@@ -319,11 +332,11 @@ def _setup(spec: ProgramSpec, tc: Mapping[str, Any], manifest: Mapping[str, Any]
         out.append(f"setup {spec.setup}: a create request is sent once, and is neither a control nor the test")
     made: list[str] = []
     for rid in spec.setup:
-        found = _step_of(by_id[rid], tc, manifest) if rid in by_id else None
-        if found is None:
+        found = _step_of(by_id[rid], tc, manifest, made) if rid in by_id else None
+        if found is None and rid in by_id and _steps_of(by_id[rid], tc, manifest):
+            out.append(f"setup {rid}: the requests before it have made every step of the allow-list that it can be written from")
+        elif found is None:
             out.append(f"setup {rid}: no create request of the allow-list with a step_id (a create_only_endpoints entry of the seed manifest)")
-        elif found[0] in made:
-            out.append(f"setup {rid}: step {found[0]} is made by a request before it")
         else:
             out += [f"setup {rid}: {{created:{step}}} is made after it, or not at all" for step in _refs(by_id[rid]) if step not in made]
             made.append(found[0])
@@ -332,11 +345,36 @@ def _setup(spec: ProgramSpec, tc: Mapping[str, Any], manifest: Mapping[str, Any]
             out += [f"request {r.id}: {{created:{step}}} is made by no setup request" for step in _refs(r) if step not in made]
     referred = created_steps(tc["request_allowlist"])
     out += [f"the allow-list refers to {{created:{step}}}, which no setup request makes" for step in sorted(referred - set(made))]
-    again = sorted(found[0] for r in spec.requests if r.id not in spec.setup and (found := _step_of(r, tc, manifest)) is not None
-                   and found[0] in referred)
+    again = sorted({step for r in spec.requests if r.id not in spec.setup for step, _ in _steps_of(r, tc, manifest) if step in referred})
     if again:
         out.append(f"the steps {again} make objects that requests refer to: the proxy lets each be made once, so their requests belong in setup")
     return out
+
+
+def reset_takes_the_setup_away(testcase: Mapping[str, Any], roe: Mapping[str, Any], manifest: dict[str, Any] | None,
+                               proven_reads: set[tuple[str, str]] | None) -> str | None:
+    """Why a program with a setup cannot be run where the seeds are put back before each trial (reseed_per_trial), or None.
+    A restore of the snapshot, or a script that empties a table, takes the new object away: the test would then be answered
+    404 for an object that is not there, which reads like a refusal. So the seeds are not put back between the setup and
+    the trial; that is right only when there is one trial, and the controls before it change nothing."""
+    spec = _spec(testcase)
+    if not spec.setup or not (manifest or {}).get("reseed_per_trial"):
+        return None
+    if testcase["trials"]["n"] != 1:
+        return (f"its setup makes objects, and the seed manifest puts the seeds back before each trial (reseed_per_trial): what "
+                f"was made may be gone by then, so such a job has one trial, not {testcase['trials']['n']} (#315)")
+    by_id, gql = {r.id: r for r in spec.requests}, safety.graphql_paths(dict(roe))
+    writes = sorted(c.control_id for c in spec.controls if _writes(by_id[c.request], testcase, gql, manifest, proven_reads))
+    if writes:
+        return (f"its setup makes objects, so the seeds are not put back before the trial (reseed_per_trial), and the controls "
+                f"{writes} are not proven reads: the trial would see what they changed (#315)")
+    return None
+
+
+def _writes(r: RequestSpec, tc: Mapping[str, Any], gql: dict[str, set[str]], manifest: dict[str, Any] | None,
+            proven_reads: set[tuple[str, str]] | None) -> bool:
+    entries = [e for e in tc["request_allowlist"] if (e["target_id"], e["method"], e["path"]) == (r.target_id, r.method, r.path)]
+    return not entries or any(safety.is_mutation(e, gql, manifest, proven_reads) for e in entries)
 
 
 def _refs(r: RequestSpec) -> list[str]:

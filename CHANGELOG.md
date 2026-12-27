@@ -12,7 +12,8 @@
 - **決定**（使用者，2026-12-27）：這次只做 `{created:}`，GraphQL document 解析留到下一個 PR（仍然拒絕）；建立請求每個 job 送一次。
 - **新增**：`http:request` 的 `setup[]`（docs/04 §4.2）；`safety.created_id`（執行期與參考實作相同）；代理從建立請求的回應取出 ID 並綁定到步驟（docs/08 §11.7）；請求紀錄的 `created`／`not_created`；拒絕原因 `created_twice`。
 - **行為**：ID 只接受一個字串或整數，字元限於 `A-Z a-z 0-9 . _ ~ : @ -`，最長 128，不是 `.`／`..`，不等於種子或其他步驟的 ID。取不到 ID 時不再送出任何請求，結果是 `INVALID`。ID 原文不寫入請求紀錄、觀察紀錄與 testresult。
-- **拒絕**：`{created:}` 指向沒有 `setup` 請求建立的步驟；seed manifest 的 `reseed_per_trial` 為 true 而測試案例有 `setup`（重置可能移除剛建立的物件）。
+- **拒絕**：`{created:}` 指向沒有 `setup` 請求建立的步驟；seed manifest 的 `reseed_per_trial` 為 true、測試案例有 `setup`，而試驗不只一次或對照不是已證明的讀取（重置可能移除剛建立的物件，所以這種 job 不在 `setup` 與試驗之間重置）。
+- **審查後修正**（PR #337）：(1) `reseed_per_trial` 為 true 的案子原本完全不能執行有 `setup` 的測試案例；現在單次試驗、對照唯讀的 job 可以執行。(2) 同一個建立端點原本在一個 job 只能建立一個物件，第二個請求被讀成同一個步驟；現在依白名單順序對應到各自的步驟，執行器與代理的讀法相同。(3) 對照都讀取新物件時原本不量延遲基準，「p95 超過基準 3 倍」的停止條件不生效；現在 `setup` 完成後才量，經過獨立的唯讀代理，請求紀錄同樣不含 ID 原文。
 - **範例**：invoices app 新增聊天工作階段（`POST /api/chat/sessions`、`GET /api/chat/sessions/{id}/messages`）與 `testcase.cross-tenant-created.json`。
 - **介面改變**：`JobGate.check_body` 回傳 `Creating | None`，新增 `JobGate.bind`、`JobGate.resolve`；`http_program` 新增 `Draft`、`Setup`、`Unbound`，`load` 多一個 `created` 參數。
 - **尚未支援**：GraphQL 與 Server Actions；清理建立的物件；非 JSON 的建立回應；代理無法分辨回應中的 ID 是新物件還是目標上原有的非種子物件。
