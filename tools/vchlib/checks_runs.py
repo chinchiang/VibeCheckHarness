@@ -69,7 +69,8 @@ def job_start_rules(R: Report, c: Ctx, rid, jid, job: dict, jw: str):
 # validity and its time windows: the ownership check, every Z3 sandbox job, snapshots, restores and restore drills. Until
 # r14 only a B4 result's executed_at was compared with the windows, so the shipped example verified ownership at 09:30
 # against windows of 20:00-23:00 and a job without a result ran outside them.
-TARGET_EVENTS = ("ownership_check", "snapshot_created", "snapshot_restored", "restore_failed", "restore_drill")
+# #335: session_login too (a whoami is a request to the target)
+TARGET_EVENTS = ("ownership_check", "session_login", "snapshot_created", "snapshot_restored", "restore_failed", "restore_drill")
 
 
 def target_activity_windows(R: Report, c: Ctx, w: str, rid, evs: list):

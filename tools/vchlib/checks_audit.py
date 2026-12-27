@@ -163,6 +163,7 @@ def g_audit(R: Report, c: Ctx):
             job_audit(R, c, w, rid, run, evs)  # type: ignore[arg-type]  # a value an earlier check or lookup ruled out as None; mypy cannot follow it
             run_structure(R, c, w, rid, run, evs)  # type: ignore[arg-type]  # a value an earlier check or lookup ruled out as None; mypy cannot follow it
             ownership_events(R, c, w, rid, run, evs)  # type: ignore[arg-type]  # a value an earlier check or lookup ruled out as None; mypy cannot follow it
+            session_events(R, c, w, rid, run, evs)  # type: ignore[arg-type]  # a value an earlier check or lookup ruled out as None; mypy cannot follow it
             target_activity_windows(R, c, w, rid, evs)
             report_events(R, c, rid, evs)
 
@@ -287,6 +288,87 @@ def ownership_events(R: Report, c: Ctx, w: str, rid, run: dict, evs: list):
         at, recv = ts(R, o.get("checked_at"), w), ts(R, ev.get("ts"), w)
         R.check(at is not None and recv is not None and at <= recv + MAX_CLOCK_SKEW, "E-RUN-OWNERSHIP", w,
                 f"{tid}: checked_at {o.get('checked_at')} is after the ownership_check event was received ({ev.get('ts')})")
+
+
+# #335: a job that is SKIPPED for its sessions names why, and the whoami that was not the role's says the same
+SESSION_SKIPS = {"session_unavailable": ("mismatch", "unauthorized"), "login_unavailable": ("login_unavailable",)}
+
+
+def session_events(R: Report, c: Ctx, w: str, rid, run: dict, evs: list):
+    """#335 (docs/03 §7.4, 08 §11.8): the whoami of the test roles, as the Z3 executor logged it (session_login), is held
+    to what the runtime asks before a job that is sent as roles (#313). Until #335 no rule read the event, so a bundle
+    whose jobs ran as roles nobody had checked was accepted.
+
+    E-RUN-SESSION: a session_login is the Z3 executor's, anchored, of test roles of the ROE in force, each once, and its
+    `ok` says whether every role was; the target a role signs in at passed an ownership_check before (a token goes to a
+    target of the engagement only). Every B4 job starts after a session_login of each role of its testcase, the
+    last one ok, and after a resume a new one. A job SKIPPED as session_unavailable or login_unavailable has a role whose
+    last whoami was not its own, for that reason."""
+    last = anchored_seqs(evs)
+
+    def rows(e) -> list:
+        found = (e.get("payload") or {}).get("results")
+        return [r for r in found if isinstance(r, dict)] if isinstance(found, list) else []
+
+    def of(kind) -> list:
+        return [(i, e) for i, e in enumerate(evs) if isinstance(e, dict) and e.get("event_type") == kind]
+
+    def seen(role, before) -> list:
+        """The results of the role in the Z3 executor's session_login events before line `before`, oldest first."""
+        return [r for k, x in logins if k < before and x.get("zone") == "Z3" for r in rows(x) if r.get("role") == role]
+
+    logins, owned, resumes, jobs = of("session_login"), of("ownership_check"), [i for i, _ in of("run_resume")], run.get("jobs") or {}
+    for i, e in logins:
+        where, found = f"{w} seq {e.get('seq')}", rows(e)
+        roe = c.roe_at(rid, ts(R, e.get("ts"), where))
+        known = {r.get("role"): r for r in roe.get("test_roles") or [] if isinstance(r, dict)}
+        names = [r.get("role") for r in found]
+        R.check(e.get("zone") == "Z3" and (e.get("actor") or {}) == {"kind": "system", "id": crypto.ANCHOR_SIGNER}, "E-RUN-SESSION", where,
+                f"session_login is the Z3 executor's record of a whoami (zone Z3, actor {crypto.ANCHOR_SIGNER}); this one is of "
+                f"{(e.get('actor') or {}).get('id')!r} in zone {e.get('zone')!r}")
+        R.check(i + 1 <= last, "E-RUN-SESSION", where, "session_login is in the unanchored tail: the executor anchors it before a job is sent as the roles")
+        R.check(bool(found) and len(set(names)) == len(names) and all(n in known for n in names), "E-RUN-SESSION", where,
+                f"session_login lists {names}: each is a test role of the ROE in force ({sorted(map(str, known))}), once")
+        R.check((e.get("payload") or {}).get("ok") is all(r.get("ok") is True for r in found), "E-RUN-SESSION", where,
+                f"session_login says ok {(e.get('payload') or {}).get('ok')!r}, and its results say {[r.get('ok') for r in found]}")
+        for tid in sorted({str((known[n].get("login") or {}).get("target_id")) for n in names if n in known}):
+            ours = [r.get("ok") for k, x in owned if k < i for r in rows(x) if r.get("target_id") == tid]
+            # any ok check, not the last: a whoami that was asked while the target was ours may be logged after a later
+            # check failed (its results were signed, Z3 was down, and the step was finished afterwards)
+            R.check(any(ok is True for ok in ours), "E-RUN-SESSION", where,
+                    f"{tid}: roles of this session_login sign in there, and "
+                    + ("every ownership_check of it before failed" if ours else "no ownership_check of it precedes")
+                    + " (a token is sent to a target of the engagement only, docs/08 §11.8)")
+    for i, e in of("sandbox_job_start"):
+        if not (e.get("node") in B_NODES or e.get("zone") == "Z3"):
+            continue
+        jid = (e.get("payload") or {}).get("job_id")
+        job = jobs.get(jid)
+        tc = c.ix.first("testcase", testcase_id=job.get("testcase_id")) if isinstance(job, dict) else None
+        for role in ((tc.data if tc else {}).get("data_needed") or {}).get("roles") or []:
+            asked = [r.get("ok") for r in seen(role, i)]
+            R.check(bool(asked) and asked[-1] is True, "E-RUN-SESSION", f"{w} seq {e.get('seq')}",
+                    f"{role}: job {jid} started at {e.get('ts')} and is sent as the role, and "
+                    + ("the last session_login of the role before it was not ok" if asked else "no session_login of the role precedes it")
+                    + " (run session-check asks the whoami of every batch, docs/03 §7.4)")
+            since = max((r for r in resumes if r < i), default=None)
+            if since is not None:
+                later = [r for k, x in logins if since < k < i and x.get("zone") == "Z3" for r in rows(x)
+                         if r.get("role") == role and r.get("ok") is True]
+                R.check(bool(later), "E-RUN-SESSION", f"{w} seq {e.get('seq')}",
+                        f"{role}: job {jid} runs after the resume at seq {evs[since].get('seq')} without a new ok session_login of "
+                        "the role (a whoami from before a resume does not show the session since)")
+    skips = {(e.get("payload") or {}).get("job_id"): i for i, e in of("job_skipped")}
+    for jid, job in jobs.items():
+        reasons = SESSION_SKIPS.get(str(job.get("skip_reason"))) if isinstance(job, dict) and job.get("status") == "SKIPPED" else None
+        if reasons is None:
+            continue
+        tc = c.ix.first("testcase", testcase_id=job.get("testcase_id"))
+        roles = ((tc.data if tc else {}).get("data_needed") or {}).get("roles") or []
+        lasts = {role: found[-1] for role in roles if (found := seen(role, skips.get(jid, len(evs))))}
+        R.check(any(r.get("ok") is not True and r.get("reason") in reasons for r in lasts.values()), "E-RUN-SESSION", w,
+                f"job {jid} was SKIPPED as {job.get('skip_reason')}, and no role of its testcase ({roles}) has a last session_login "
+                f"before it that failed as {' or '.join(reasons)} (it has {[(role, r.get('ok'), r.get('reason')) for role, r in lasts.items()]})")
 
 
 def run_log_state(R: Report, c: Ctx, w: str, rid, run: dict, evs: list):

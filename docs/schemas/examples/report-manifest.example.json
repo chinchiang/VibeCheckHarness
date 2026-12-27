@@ -142,7 +142,7 @@
     {
       "kind": "audit_log",
       "ref": "docs/schemas/examples/audit-event.run-2026-09-23-001.example.jsonl",
-      "sha256": "sha256:12502cebeb621c0ed831e2dea564f9c144fd9fb68e0197fad3123caec083f2df"
+      "sha256": "sha256:ef1c1c1101bf0297c6882994609aedcd0c74fc47ce6755eba78b345e509e321d"
     },
     {
       "kind": "followup_draft",

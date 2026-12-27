@@ -1,0 +1,215 @@
+{
+ "tests": "tests/test_issue_335_session_events.py",
+ "mutations": [
+  {
+   "name": "#335: no rule reads the session_login events",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "            session_events(R, c, w, rid, run, evs)  # type: ignore[arg-type]  # a value an earlier check or lookup ruled out as None; mypy cannot follow it\n",
+   "new": "",
+   "k": "needs_the_whoami"
+  },
+  {
+   "name": "#335: a job runs as roles nobody checked",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "asked = [r.get(\"ok\") for r in seen(role, i)]",
+   "new": "asked = [True]",
+   "k": "needs_the_whoami or last_whoami"
+  },
+  {
+   "name": "#335: any whoami of the role that was ok will do",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "asked = [r.get(\"ok\") for r in seen(role, i)]",
+   "new": "asked = sorted(r.get(\"ok\") is True for r in seen(role, i))",
+   "k": "later_whoami_that_fails"
+  },
+  {
+   "name": "#335: a whoami after the job counts",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "if k < before and x.get(\"zone\") == \"Z3\" for r in rows(x)",
+   "new": "if x.get(\"zone\") == \"Z3\" for r in rows(x)",
+   "k": "after_the_job"
+  },
+  {
+   "name": "#335: a whoami of another zone counts",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "if k < before and x.get(\"zone\") == \"Z3\" for r in rows(x)",
+   "new": "if k < before for r in rows(x)",
+   "k": "another_zone"
+  },
+  {
+   "name": "#335: a whoami from before the resume counts",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "if since < k < i and x.get(\"zone\") == \"Z3\" for r in rows(x)",
+   "new": "if k < i and x.get(\"zone\") == \"Z3\" for r in rows(x)",
+   "k": "before_a_resume"
+  },
+  {
+   "name": "#335: after a resume the whoami of any role will do",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "                         if r.get(\"role\") == role and r.get(\"ok\") is True]",
+   "new": "                         if r.get(\"ok\") is True]",
+   "k": "each_role_needs"
+  },
+  {
+   "name": "#335: a session_login of any zone is accepted",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "R.check(e.get(\"zone\") == \"Z3\" and (e.get(\"actor\") or {}) == {\"kind\": \"system\", \"id\": crypto.ANCHOR_SIGNER}, \"E-RUN-SESSION\", where,",
+   "new": "R.check((e.get(\"actor\") or {}) == {\"kind\": \"system\", \"id\": crypto.ANCHOR_SIGNER}, \"E-RUN-SESSION\", where,",
+   "k": "record_of_the_z3"
+  },
+  {
+   "name": "#335: a session_login of any actor is accepted",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "R.check(e.get(\"zone\") == \"Z3\" and (e.get(\"actor\") or {}) == {\"kind\": \"system\", \"id\": crypto.ANCHOR_SIGNER}, \"E-RUN-SESSION\", where,",
+   "new": "R.check(e.get(\"zone\") == \"Z3\", \"E-RUN-SESSION\", where,",
+   "k": "record_of_the_z3"
+  },
+  {
+   "name": "#335: a session_login need not be anchored",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "R.check(i + 1 <= last, \"E-RUN-SESSION\", where,",
+   "new": "R.check(True, \"E-RUN-SESSION\", where,",
+   "k": "is_anchored"
+  },
+  {
+   "name": "#335: a session_login may list nobody",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "R.check(bool(found) and len(set(names)) == len(names) and all(n in known for n in names), \"E-RUN-SESSION\", where,",
+   "new": "R.check(len(set(names)) == len(names) and all(n in known for n in names), \"E-RUN-SESSION\", where,",
+   "k": "names_test_roles"
+  },
+  {
+   "name": "#335: a session_login may list a role twice",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "R.check(bool(found) and len(set(names)) == len(names) and all(n in known for n in names), \"E-RUN-SESSION\", where,",
+   "new": "R.check(bool(found) and all(n in known for n in names), \"E-RUN-SESSION\", where,",
+   "k": "names_test_roles"
+  },
+  {
+   "name": "#335: a session_login may list a role the ROE does not have",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "R.check(bool(found) and len(set(names)) == len(names) and all(n in known for n in names), \"E-RUN-SESSION\", where,",
+   "new": "R.check(bool(found) and len(set(names)) == len(names), \"E-RUN-SESSION\", where,",
+   "k": "names_test_roles"
+  },
+  {
+   "name": "#335: the ok of a session_login is not compared with its results",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "R.check((e.get(\"payload\") or {}).get(\"ok\") is all(r.get(\"ok\") is True for r in found), \"E-RUN-SESSION\", where,",
+   "new": "R.check((e.get(\"payload\") or {}).get(\"ok\") in (True, False), \"E-RUN-SESSION\", where,",
+   "k": "ok_of_a_whoami"
+  },
+  {
+   "name": "#335: an ownership check after the whoami counts",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "ours = [r.get(\"ok\") for k, x in owned if k < i for r in rows(x) if r.get(\"target_id\") == tid]",
+   "new": "ours = [r.get(\"ok\") for k, x in owned for r in rows(x) if r.get(\"target_id\") == tid]",
+   "k": "follows_the_ownership"
+  },
+  {
+   "name": "#335: a whoami is asked of a target that failed its ownership check",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "R.check(any(ok is True for ok in ours), \"E-RUN-SESSION\", where,",
+   "new": "R.check(bool(ours), \"E-RUN-SESSION\", where,",
+   "k": "failed_its_ownership"
+  },
+  {
+   "name": "#335: a skip for sessions needs no whoami that failed",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "R.check(any(r.get(\"ok\") is not True and r.get(\"reason\") in reasons for r in lasts.values()), \"E-RUN-SESSION\", w,",
+   "new": "R.check(True, \"E-RUN-SESSION\", w,",
+   "k": "sessions_that_were_all or not_sent_as"
+  },
+  {
+   "name": "#335: a skip for sessions is explained by any failure",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "R.check(any(r.get(\"ok\") is not True and r.get(\"reason\") in reasons for r in lasts.values()), \"E-RUN-SESSION\", w,",
+   "new": "R.check(any(r.get(\"ok\") is not True for r in lasts.values()), \"E-RUN-SESSION\", w,",
+   "k": "failed_for_that_reason"
+  },
+  {
+   "name": "#335: an expired session does not explain session_unavailable",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "SESSION_SKIPS = {\"session_unavailable\": (\"mismatch\", \"unauthorized\"),",
+   "new": "SESSION_SKIPS = {\"session_unavailable\": (\"mismatch\",),",
+   "k": "failed_for_that_reason"
+  },
+  {
+   "name": "#335: a whoami after the skip explains it",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "if (found := seen(role, skips.get(jid, len(evs))))}",
+   "new": "if (found := seen(role, len(evs)))}",
+   "k": "after_the_skip"
+  },
+  {
+   "name": "#335: the first whoami of a role explains a skip",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "lasts = {role: found[-1] for role in roles",
+   "new": "lasts = {role: found[0] for role in roles",
+   "k": "before_a_later_one"
+  },
+  {
+   "name": "#335: a whoami of any role explains the skip of a job",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "        roles = ((tc.data if tc else {}).get(\"data_needed\") or {}).get(\"roles\") or []\n        lasts",
+   "new": "        roles = [r.get(\"role\") for _, x in logins for r in rows(x)]\n        lasts",
+   "k": "not_sent_as"
+  },
+  {
+   "name": "#335: a whoami is not held to the window",
+   "file": "tools/vchlib/checks_runs.py",
+   "old": "TARGET_EVENTS = (\"ownership_check\", \"session_login\", ",
+   "new": "TARGET_EVENTS = (\"ownership_check\", ",
+   "k": "inside_the_window"
+  },
+  {
+   "name": "#335: schema: a result needs no reason",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"required\":[\"role\",\"ok\",\"reason\"]",
+   "new": "\"required\":[\"role\",\"ok\"]",
+   "k": "schema_of_a_session_login"
+  },
+  {
+   "name": "#335: schema: a result may hold anything",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"items\":{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"role\",\"ok\",\"reason\"]",
+   "new": "\"items\":{\"type\":\"object\",\"required\":[\"role\",\"ok\",\"reason\"]",
+   "k": "schema_of_a_session_login"
+  },
+  {
+   "name": "#335: schema: a session_login may list nobody",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"results\":{\"type\":\"array\",\"minItems\":1,",
+   "new": "\"results\":{\"type\":\"array\",",
+   "k": "schema_of_a_session_login"
+  },
+  {
+   "name": "#335: schema: a role that is ok may have a reason",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"then\":{\"properties\":{\"reason\":{\"const\":null}}}",
+   "new": "\"then\":{}",
+   "k": "schema_of_a_session_login"
+  },
+  {
+   "name": "#335: schema: a role that is not ok needs no reason",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "\"else\":{\"properties\":{\"reason\":{\"enum\":[\"mismatch\",\"unauthorized\",\"login_unavailable\"]}}}",
+   "new": "\"else\":{}",
+   "k": "schema_of_a_session_login"
+  },
+  {
+   "name": "#335: schema: a session_login needs no batch id",
+   "file": "docs/schemas/audit-event.schema.json",
+   "old": "{\"if\":{\"properties\":{\"event_type\":{\"const\":\"session_login\"}},\"required\":[\"event_type\"]},\"then\":{\"properties\":{\"payload\":{\"required\":[\"batch_id\",\"results\",\"ok\"]",
+   "new": "{\"if\":{\"properties\":{\"event_type\":{\"const\":\"session_login\"}},\"required\":[\"event_type\"]},\"then\":{\"properties\":{\"payload\":{\"required\":[\"results\",\"ok\"]",
+   "k": "schema_of_a_session_login"
+  },
+  {
+   "name": "#335: the last ownership check before the line decides",
+   "file": "tools/vchlib/checks_audit.py",
+   "old": "R.check(any(ok is True for ok in ours), \"E-RUN-SESSION\", where,",
+   "new": "R.check(bool(ours) and ours[-1] is True, \"E-RUN-SESSION\", where,",
+   "k": "logged_after_a_later_ownership_check"
+  }
+ ]
+}

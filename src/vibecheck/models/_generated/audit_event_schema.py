@@ -236,7 +236,7 @@ class AuditeventJsonl(SchemaModel):
     payload: Annotated[
         Payload,
         Field(
-            description='小型結構化內容；secret_detected 只含位置與 hash，不含值。properties 只宣告各欄位的 JSON 型別（錯誤型別輸入掃描 2026-11-28：沒有型別的欄位寫成陣列或物件時，語意檢查拿它當鍵而丟例外，其他錯誤型別則沒有任何錯誤）；哪些事件必須有哪些欄位、允許哪些值，仍由下面的 allOf 與語意檢查決定；results 是工具呼叫的結果筆數或 ownership_check 的逐目標清單（清單內容的型別寫在 ownership_check 的條件裡）；note 與三個 *_sha256（testcase、artifact、result）沒有值時可以是 null；baseline_run_id 可以是 null，型別寫在 run_created 的條件裡'
+            description='小型結構化內容；secret_detected 只含位置與 hash，不含值。properties 只宣告各欄位的 JSON 型別（錯誤型別輸入掃描 2026-11-28：沒有型別的欄位寫成陣列或物件時，語意檢查拿它當鍵而丟例外，其他錯誤型別則沒有任何錯誤）；哪些事件必須有哪些欄位、允許哪些值，仍由下面的 allOf 與語意檢查決定；results 是工具呼叫的結果筆數、ownership_check 的逐目標清單或 session_login 的逐角色清單（清單內容的型別寫在各自的條件裡）；note 與三個 *_sha256（testcase、artifact、result）沒有值時可以是 null；baseline_run_id 可以是 null，型別寫在 run_created 的條件裡'
         ),
     ]
     payload_refs: Annotated[

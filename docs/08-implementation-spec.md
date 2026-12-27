@@ -2030,6 +2030,7 @@ class SeedService(Protocol):
 - **每批 whoami**：`vibecheck run session-check --batch-id <id> --out <檔> [--role <角色>]…`（預設檢查每個有 `whoami` 的角色）。做法與 `run ownership-check` 相同：結果以 Z3 金鑰簽章存檔，寫入 `session_login` 事件（每個角色的 `role`、`ok`、`reason`；不含權杖與回應內容）並錨定。角色登入的目標必須在最近一次所有權檢查通過，否則不送出權杖。
 - **判定**：回應 200 且 `expect_json_pointer` 的值（字串或整數）等於預期值才算通過。401、403 是 `unauthorized`（權杖過期也是）；其他不符是 `mismatch`。不符時同一個請求再送一次。同一次指令的 whoami 請求（不分角色，含重送）彼此間隔至少 `1/rate_limits.per_host_rps` 秒；等待期間 run 被停止就不再送出。目標回 5xx、429 或沒有回應時不記錄任何結果（不是角色的問題），可以用同一個批次名稱重做。
 - **執行 job**：測試案例的請求以 `role` 指名角色（[04 §4.2](04-threat-to-testcase.md)）。`run execute-job` 要求 `data_needed.roles` 的每個角色在本批（與所有權檢查相同的批次界線，S2 自成一批）有通過的 whoami：沒檢查過就拒絕；最近一次不通過就略過（`session_unavailable`；`login_unavailable` 優先），不碰目標。延遲基準的讀取也以該角色送出。
+- **驗證器**（#335，`E-RUN-SESSION`）：參考驗證器從稽核紀錄檢查同一件事——以角色送出的 B4 job 開始前，其測試案例每個角色最近一次 `session_login` 的結果是 ok，`run_resume` 之後要有新的結果；`session_login` 是 Z3 Executor 的已錨定紀錄，角色都是當時生效 ROE 的測試角色，登入的目標在它之前通過過所有權檢查，而且在 ROE 的時間窗內（`E-RUN-WINDOW`）；因 `session_unavailable`、`login_unavailable` 而略過的 job 要有對應的不通過結果。批次大小（`b4_batch`）驗證器不檢查，與所有權檢查相同。
 - **尚未實作**：`form`、`oauth_password`、`browser_recipe`、TOTP、CAPTCHA 略過權杖、外部 IdP、storageState、登入次數上限與帳號鎖定偵測、登出路徑、其他標頭或前綴。權杖必須是 1～4096 個可見 ASCII 字元。
 
 **介面擴充**（`SessionProvider`；03 §15 的三個方法之外）：

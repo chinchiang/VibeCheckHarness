@@ -303,7 +303,7 @@
   "followup_drafts": [
     "FD-001"
   ],
-  "report_manifest_ref": "sha256:86a08e80e49f98f6ab2e5e41f1ed5d95482eb99c502e0a9373f9d03abfbfa8e9",
+  "report_manifest_ref": "sha256:9a02ae3cde38c973f31c3dc1aa87ce067aff8169efa5d49a51dd4f56c3fcdb0b",
   "gate_records": [
     {
       "gate": "G0a",
@@ -457,12 +457,12 @@
       "line_sha256": "sha256:87d5e3c294f3147fa1a9a76d723e9d12a0bac29495361c173472a4c1d5cdac39"
     },
     {
-      "seq": 55,
-      "line_sha256": "sha256:bcf3fef0eddfb9fc892a7cc0ce38f4f5fc903a2b9a8b0c67a697dd128f045aa7"
+      "seq": 56,
+      "line_sha256": "sha256:1f96be7522176520d68649be39c6878bc0f92d48e1ec41d36936e570d8b89de0"
     },
     {
-      "seq": 63,
-      "line_sha256": "sha256:20d982d79f3d5cb71426e500d687b802b49464f9171f5b3bc763679995c4af24"
+      "seq": 64,
+      "line_sha256": "sha256:bc9adc7be2861d41ffec9ec7028939b6c1bfc2eb9266bad4faf6ae7416860174"
     }
   ],
   "errors": [],
