@@ -109,8 +109,8 @@
   {
    "name": "#303: a batch lasts for ever",
    "file": "src/vibecheck/runs/execute_job.py",
-   "old": " or _seconds(event[\"ts\"], at) > 60 * batch[\"max_minutes\"]:",
-   "new": ":",
+   "old": "    if started >= batch[\"max_jobs\"] or _seconds(event[\"ts\"], at) > 60 * batch[\"max_minutes\"]:",
+   "new": "    if started >= batch[\"max_jobs\"]:",
    "k": "refused_job"
   },
   {

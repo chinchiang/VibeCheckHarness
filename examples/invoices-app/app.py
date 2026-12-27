@@ -49,13 +49,17 @@ class InvoicesTwinServer:
     """Local runnable HTTP twin server supporting `vulnerable` (cross-tenant IDOR) and `fixed` (403 enforced) modes."""
 
     def __init__(self, *, mode: TwinMode = "vulnerable", host: str = "127.0.0.1", port: int = 0,
-                 well_known: Path | None = None, build_id: str | None = None, rows: InvoiceRows | None = None) -> None:
+                 well_known: Path | None = None, build_id: str | None = None, rows: InvoiceRows | None = None,
+                 tokens: dict[str, dict[str, str]] | None = None) -> None:
         if mode not in ("vulnerable", "fixed"):
             raise ValueError(f"unsupported mode: {mode!r}")
         self.mode: TwinMode = mode
         self.well_known = well_known        # the folder that holds vibecheck-<engagement id>.txt (docs/08 §8.3)
         self.build_id = build_id            # the commit it was built from, told in x-build-sha (ROE build_identity)
         self.rows: InvoiceRows = MemoryRows() if rows is None else rows
+        # API tokens (Authorization: Bearer) and whose they are: {"user_id": ..., "tenant": ...}. Without a token a caller
+        # says who it is in X-Tenant, as before.
+        self.tokens = dict(tokens or {})
         self._server = ThreadingHTTPServer((host, port), self._make_handler())
         self._thread: threading.Thread | None = None
 
@@ -85,7 +89,7 @@ class InvoicesTwinServer:
         self.stop()
 
     def _make_handler(self) -> type[BaseHTTPRequestHandler]:
-        mode, well_known, build_id, rows = self.mode, self.well_known, self.build_id, self.rows
+        mode, well_known, build_id, rows, tokens = self.mode, self.well_known, self.build_id, self.rows, self.tokens
 
         class _Handler(BaseHTTPRequestHandler):
             def log_message(self, format: str, *args: Any) -> None:
@@ -117,21 +121,39 @@ class InvoicesTwinServer:
                     self.end_headers()
                     self.wfile.write(body)
                     return
+                if self.path == "/api/me":
+                    who = self._caller()
+                    if who is not None:
+                        self._send_json(200, who)
+                    return
                 inv = self._invoice()
                 if inv is not None:
                     self._send_json(200, dict(inv))
+
+            def _caller(self) -> dict[str, str] | None:
+                """Who asks, or None: the refusal was sent. A token that is not known is nobody's."""
+                sent = self.headers.get("Authorization")
+                if sent is None:
+                    return {"user_id": "", "tenant": (self.headers.get("X-Tenant") or "").strip()}
+                who = tokens.get(sent.removeprefix("Bearer ")) if sent.startswith("Bearer ") else None
+                if who is None:
+                    self._send_json(401, {"error": "unauthorized"})
+                return who
 
             def _invoice(self) -> dict[str, Any] | None:
                 """The invoice the caller may use, or None: the refusal was sent."""
                 if not self.path.startswith("/api/invoices/"):
                     self._send_json(404, {"error": "unknown_route"})
                     return None
+                who = self._caller()
+                if who is None:
+                    return None
                 inv_id = self.path.removeprefix("/api/invoices/").split("?", 1)[0]
                 inv = rows.get(inv_id)
                 if inv is None:
                     self._send_json(404, {"error": "not_found"})
                     return None
-                caller = (self.headers.get("X-Tenant") or "").strip()
+                caller = who["tenant"]
                 # Vulnerable mode omits owner check -> cross-tenant IDOR (HTTP 200)
                 if mode == "fixed" and inv["owner"] != caller:
                     self._send_json(403, {"error": "forbidden", "invoice_id": inv_id})

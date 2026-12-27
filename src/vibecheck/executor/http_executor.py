@@ -8,7 +8,10 @@ answered.
 
 The build id, the latency baseline (the reads of the controls) and the health checks go through a second proxy, which lets
 out those reads only: they do not count against the max_requests of the testcase. The stop conditions go on from what the
-job before this one saw (JobStep.stop_state)."""
+job before this one saw (JobStep.stop_state).
+
+A request that is sent as a test role gets the headers of that role here (runs.sessions, #313), and nowhere else: they are
+in no testcase, no log and no observation."""
 
 from __future__ import annotations
 
@@ -24,6 +27,7 @@ from .. import safety
 from ..errors import SandboxInfraError
 from ..runs.artifacts import seed_manifest_doc
 from ..runs.execute_job import JobObservation, JobStep
+from ..runs.sessions import ApiTokenSessions, role_of
 from ..runs.target_checks import CannotCheck
 from ..scope_proxy.client import Answer, AnswerRefused, JobClient, NotSent, read_entry
 from ..scope_proxy.job_proxy import JobProxies, ProxyNotStarted, local_address
@@ -62,16 +66,19 @@ def _health(step: JobStep) -> tuple[dict[str, Any], str] | None:
 
 
 class HttpExecutor:
-    """Executor. `python`: the one that has mitmproxy."""
+    """Executor. `python`: the one that has mitmproxy. `sessions`: what signs a request in as a test role; None when the
+    secret store is not there."""
 
-    def __init__(self, python: str, *, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
+    def __init__(self, python: str, *, sessions: ApiTokenSessions | None = None, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
                  now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
-        self._python, self._clock, self._sleep, self._now = python, clock, sleep, now
+        self._python, self._clock, self._sleep, self._now, self._sessions = python, clock, sleep, now, sessions
         self._free = clock()                  # when the ROE's rate allows the next request
 
     def problem(self, job: dict[str, Any], testcase: dict[str, Any], targets: list[dict[str, Any]], step: JobStep) -> str | None:
         said = programs.problems(testcase, step.roe, seed_manifest_doc(step.manifest), step.proven_reads)
         reads = [(t["id"], path) for t in targets if (path := _build_path(t)) is not None]
+        if not said:
+            said += self._role_problems(testcase, step)
         try:
             for target in targets:
                 local_address(target["id"], step.roe)
@@ -89,6 +96,24 @@ class HttpExecutor:
         said += [f"{tid}: {path!r} is read for the build id or the health of the target, and cannot be sent: ASCII without a space or #"
                  for tid, path in reads if not _SENDABLE.fullmatch(path)]
         return "; ".join(said) or None
+
+    def _role_problems(self, testcase: dict[str, Any], step: JobStep) -> list[str]:
+        program = programs.load(testcase, seed_manifest_doc(step.manifest))
+        roles = sorted({r.role for r in (*(c.request for c in program.controls), program.test) if r.role is not None})
+        if self._sessions is None:
+            return [f"its requests are sent as the test roles {roles}, whose tokens are in the secret store: set "
+                    "VIBECHECK_Z3_SECRET_STORE (docs/08 section 5.3)"] if roles else []
+        return [f"{name}: {problem}" for name in roles
+                if (problem := self._sessions.token_problem(role_of(step.roe, name) or {})) is not None]
+
+    def headers(self, request: programs.Request, step: JobStep) -> tuple[tuple[str, str], ...]:
+        """Those of the request, and of the role it is sent as."""
+        if request.role is None:
+            return request.headers
+        role = role_of(step.roe, request.role)
+        if self._sessions is None or role is None or role["login"]["target_id"] != request.target_id:
+            raise ValueError(f"request {request.id} cannot be sent as {request.role}")
+        return request.headers + self._sessions.headers(role)
 
     def observe_build_id(self, target: dict[str, Any], step: JobStep, permit: SendPermit) -> str | None:
         path, how = _build_path(target), target["build_identity"]
@@ -206,7 +231,7 @@ class _Run:
             request = asked[i % len(asked)]
             self.ex._wait(self.step, self.permit)
             with suppress(OSError):
-                seen.append(1000 * _read(self.reads, target, request.path, request.headers).seconds)
+                seen.append(1000 * _read(self.reads, target, request.path, self.ex.headers(request, self.step)).seconds)
         return p95(seen)
 
     def _job(self) -> JobObservation:
@@ -278,7 +303,8 @@ class _Run:
             raise _Stopped
         answer, status, failed, started = None, None, False, self.ex._clock()
         try:
-            answer = self.client.send(request.method, self.base_url[request.target_id] + request.path, headers=request.headers,
+            answer = self.client.send(request.method, self.base_url[request.target_id] + request.path,
+                                      headers=self.ex.headers(request, self.step),
                                       body=request.body, seconds=ANSWER_SECONDS, limit=ANSWER_LIMIT)
             status = answer.status
             self.said.append(f"{name} ({request.id}): status {status}")

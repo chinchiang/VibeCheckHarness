@@ -100,9 +100,29 @@ def attempt(step, run, **options):
         pytest.fail(f"{step.__name__} raised {error!r}")
 
 
-def own(run, verifier=None, *, batch="own-1", at=OWN_AT, **options):
-    return attempt(checks.check_ownership, run, **{"verifier": verifier or Verifier(), "batch_id": batch, "at": at,
-                                                   "out": out_of(run, batch), **options})
+class Whoami:
+    """Finds the session of every role its own."""
+
+    def problem(self, role, step):
+        return None
+
+    def whoami(self, role, step):
+        return checks.SessionObservation(True)
+
+
+def own(run, verifier=None, *, batch="own-1", at=OWN_AT, sessions=True, **options):
+    """The ownership check of a batch and, when the targets the roles sign in at are ours, the whoami of every role (#313):
+    a job that is sent as a role needs both."""
+    rows = attempt(checks.check_ownership, run, **{"verifier": verifier or Verifier(), "batch_id": batch, "at": at,
+                                                  "out": out_of(run, batch), **options})
+    if sessions and not isinstance(rows, Exception):
+        roe = checks._roe_in_force(run.root, run.record, run.writer.events())
+        where = {role["login"]["target_id"] for role in roe["test_roles"]}
+        if all(checks._owned_now(run.writer.events(), target) for target in where):
+            kept = {k: v for k, v in options.items() if k in ("countersigner", "allow_test_keys")}
+            done(attempt(checks.check_sessions, run, checker=Whoami(), batch_id=f"who-{batch}", at=run.writer.events()[-1]["ts"],
+                         out=out_of(run, f"who-{batch}"), **kept))
+    return rows
 
 
 def scopes_of(run):

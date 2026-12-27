@@ -37,13 +37,6 @@
    "k": "cannot_be_run_is_refused"
   },
   {
-   "name": "#314: roles nobody can sign in as",
-   "file": "src/vibecheck/executor/http_program.py",
-   "old": "bool(tc[\"data_needed\"][\"roles\"]),",
-   "new": "False,",
-   "k": "cannot_be_run_is_refused"
-  },
-  {
    "name": "#314: several turns",
    "file": "src/vibecheck/executor/http_program.py",
    "old": "bool(tc[\"multi_turn\"]),",

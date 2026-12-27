@@ -204,7 +204,11 @@ def main(argv: list[str] | None = None) -> int:
                                "(ownership_check); needs VIBECHECK_Z3_SECRET_STORE and VIBECHECK_SCOPE_PROXY_PYTHON (docs/08 section 5.3)")
     drill = run.add_parser("restore-drill", help="run the restore drill of the ROE's database and record it "
                            "(restore_drill); needs VIBECHECK_Z3_SECRET_STORE, VIBECHECK_Z3_SQL_DIR and VIBECHECK_Z3_SNAPSHOT_DIR (docs/08 section 5.3)")
+    session_check = run.add_parser("session-check", help="ask the whoami of the ROE's test roles with their sessions and record "
+                                   "it (session_login): a job that is sent as a role runs when its whoami was the role's for the "
+                                   "batch; needs VIBECHECK_Z3_SECRET_STORE and VIBECHECK_SCOPE_PROXY_PYTHON (docs/08 section 11.8)")
     for check, id_flag, id_help in ((own_check, "--batch-id", "name of this batch of checks"),
+                                    (session_check, "--batch-id", "name of this batch of checks"),
                                     (drill, "--drill-id", "name of this drill")):
         check.add_argument("--root", type=Path, required=True, help="bundle repository root")
         check.add_argument("--run", dest="run_path", type=Path, required=True, help="path to the run record JSON")
@@ -229,6 +233,8 @@ def main(argv: list[str] | None = None) -> int:
     release.add_argument("--reason", required=True, help="what the state of the database is, and how that is known")
     release.add_argument("--signer", required=True, help="person_id:key_pem of an infrastructure_owner of the key registry")
     release.add_argument("--allow-test-keys", action="store_true")
+    session_check.add_argument("--role", dest="roles", action="append", default=[], help="a ROE test role, repeatable "
+                               "(default: every role that has a whoami)")
     own_check.add_argument("--target", dest="target_ids", action="append", default=[], help="a ROE target id, repeatable "
                            "(default: every target)")
 
@@ -833,7 +839,11 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
         from .runs.manifest import run_to_write, write_run
         from .runs.target_checks import telling_what_is_left
 
-        executor = jobs_run.configured_executor()
+        try:
+            executor = jobs_run.configured_executor()
+        except ValueError as exc:
+            print(f"vibecheck: {exc}; nothing was written", file=sys.stderr)
+            return 3
         if executor is None:
             print("vibecheck: run execute-job needs the Scope Proxy: VIBECHECK_SCOPE_PROXY_PYTHON names the Python that has "
                   "requirements-mitmproxy.txt; nothing was written", file=sys.stderr)
@@ -898,7 +908,7 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
             print(f"vibecheck: a stop condition ended the job ({stopped['condition']}: {stopped['detail']}): no other job of this run "
                   "runs, and it cannot go on yet (#307); abort it", file=sys.stderr)
         return 0 if job["status"] in ("EXECUTED", "RESTORED") and not reset_failed and stopped is None else 4
-    elif args.command == "run" and args.action in ("ownership-check", "restore-drill"):
+    elif args.command == "run" and args.action in ("ownership-check", "restore-drill", "session-check"):
         import json
         import sqlite3
 
@@ -916,13 +926,14 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
         try:
             verifier = target_checks.configured_verifier() if args.action == "ownership-check" else None
             driver = target_checks.configured_drill_driver() if args.action == "restore-drill" else None
+            sessions = target_checks.configured_sessions() if args.action == "session-check" else None
         except ValueError as exc:
             print(f"vibecheck: {exc}; nothing was written", file=sys.stderr)
             return 3
-        if (verifier if args.action == "ownership-check" else driver) is None:
+        if verifier is None and driver is None and sessions is None:
             print(f"vibecheck: run {args.action} has nothing that may touch the target: " + (
                 "set VIBECHECK_Z3_SECRET_STORE and VIBECHECK_SCOPE_PROXY_PYTHON (docs/08 section 5.3)"
-                if args.action == "ownership-check" else "set VIBECHECK_Z3_SECRET_STORE, VIBECHECK_Z3_SQL_DIR and VIBECHECK_Z3_SNAPSHOT_DIR (docs/08 section 5.3)")
+                if args.action != "restore-drill" else "set VIBECHECK_Z3_SECRET_STORE, VIBECHECK_Z3_SQL_DIR and VIBECHECK_Z3_SNAPSHOT_DIR (docs/08 section 5.3)")
                 + "; nothing was written", file=sys.stderr)
             return 3
         try:
@@ -936,6 +947,10 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
                 rows = target_checks.check_ownership(
                     args.root, writer, record, verifier=verifier, batch_id=args.step_id, out=args.out, at=at, z3_key=z3_key,
                     countersigner=z3, target_ids=args.target_ids, allow_test_keys=args.allow_test_keys)
+            elif sessions is not None:
+                rows = target_checks.check_sessions(
+                    args.root, writer, record, checker=sessions, batch_id=args.step_id, out=args.out, at=at, z3_key=z3_key,
+                    countersigner=z3, roles=args.roles, allow_test_keys=args.allow_test_keys)
             else:
                 assert driver is not None
                 with _telling_contacts(args.root, record):

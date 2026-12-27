@@ -186,7 +186,7 @@
   {
    "name": "#302: the command goes on without an implementation",
    "file": "src/vibecheck/__main__.py",
-   "old": "        if (verifier if args.action == \"ownership-check\" else driver) is None:\n",
+   "old": "        if verifier is None and driver is None and sessions is None:\n",
    "new": "        if False:\n",
    "k": "without_a_real_implementation"
   },
@@ -221,8 +221,8 @@
   {
    "name": "#302: a check from before a resume is recorded after it",
    "file": "src/vibecheck/runs/target_checks.py",
-   "old": "    if earlier is None and any(e.get(\"event_type\") == \"run_resume\"",
-   "new": "    if False and any(e.get(\"event_type\") == \"run_resume\"",
+   "old": "    if earlier is None and any(e.get(\"event_type\") == \"run_resume\" for e in events[results[0][\"log_seq\"]:]):\n        raise ValueError(f\"run {rid} was resumed after batch {batch_id} was checked: it does not show the ownership since ",
+   "new": "    if False and any(e.get(\"event_type\") == \"run_resume\" for e in events[results[0][\"log_seq\"]:]):\n        raise ValueError(f\"run {rid} was resumed after batch {batch_id} was checked: it does not show the ownership since ",
    "k": "before_a_resume_is_not_recorded"
   },
   {

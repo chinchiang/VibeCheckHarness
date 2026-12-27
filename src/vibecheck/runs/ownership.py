@@ -13,7 +13,7 @@ from __future__ import annotations
 import hmac
 import json
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -106,15 +106,16 @@ class TargetVerifier:
             return OwnershipObservation(True, detail=f"{path} holds the token")
         return OwnershipObservation(False, detail=f"{path}: {problem}")
 
-    def _read(self, target: dict[str, Any], path: str, step: OwnershipStep) -> tuple[int, bytes, str | None]:
+    def _read(self, target: dict[str, Any], path: str, step: OwnershipStep, headers: Sequence[tuple[str, str]] = (),
+              limit: int = MAX_TOKEN_FILE) -> tuple[int, bytes, str | None]:
         """What the target answered, and the rule by which the proxy refused that answer. CannotCheck when the request did not
-        get out, or the run was stopped meanwhile."""
+        get out, or the run was stopped meanwhile. `headers`: those of a test role (runs.sessions), which are told to nobody."""
         with tempfile.TemporaryDirectory(prefix="vch-ownership-") as tmp:
             proxies = JobProxies(Path(tmp) / "log", python=self._python)
             end = _open(proxies, Path(tmp) / "ledger.sqlite", target, path, step)
             answer: tuple[int, bytes] | OSError
             try:
-                answer = _get(end, target["base_url"].rstrip("/") + path)
+                answer = _get(end, target["base_url"].rstrip("/") + path, headers, limit)
             except OSError as error:
                 answer = error
             finally:
@@ -128,6 +129,8 @@ class TargetVerifier:
             if isinstance(answer, OSError):
                 raise answer
             return *answer, refused
+
+    read = _read
 
 
 def _stopped(step: OwnershipStep) -> str | None:
@@ -147,8 +150,8 @@ def _open(proxies: JobProxies, ledger: Path, target: dict[str, Any], path: str, 
         raise CannotCheck(str(error)) from error
 
 
-def _get(end: Endpoint, url: str) -> tuple[int, bytes]:
-    answer = client.fetch(end, "GET", url, seconds=ANSWER_SECONDS, limit=MAX_TOKEN_FILE)
+def _get(end: Endpoint, url: str, headers: Sequence[tuple[str, str]] = (), limit: int = MAX_TOKEN_FILE) -> tuple[int, bytes]:
+    answer = client.fetch(end, "GET", url, seconds=ANSWER_SECONDS, limit=limit, headers=headers)
     return answer.status, answer.body
 
 

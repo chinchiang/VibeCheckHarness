@@ -6,6 +6,16 @@
 
 
 
+## 執行期：測試角色的 session 與每批 whoami（2026-12-27，#313）
+
+- **問題**：需要角色登入的測試案例一律拒絕；沒有元件保管測試帳號的憑證，也沒有東西在測試前確認「這個 session 真的是這個角色」。
+- **決定**（使用者，2026-12-27）：權杖一律以 `Authorization: Bearer` 送出，不改 ROE 格式；每批的 whoami 是獨立指令。
+- **新增**：`runs/sessions.py`（`api_token`）；指令 `vibecheck run session-check`；`http:request` 測試案例的請求可以用 `role` 指名測試角色（docs/04 §4.2、docs/08 §11.8）。`examples/invoices-app` 支援 API 權杖與 `GET /api/me`，並新增以兩個角色送出的範例測試案例。
+- **行為改變**：`data_needed.roles` 不再被拒絕，但其中每個角色都要被某個請求使用。使用角色的 job 在本批沒有通過的 whoami 時不執行：沒檢查過就拒絕，不通過就略過（`session_unavailable`、`login_unavailable`）。
+- **不外洩**：權杖只在送出請求時加入標頭；測試案例、請求紀錄、進度檔、testresult、稽核事件與錯誤訊息都不含權杖，也不含 whoami 的回應內容。權杖只送往該角色登入的目標，而且該目標要先通過所有權檢查。
+- **介面改變**：`HttpExecutor` 新增 `sessions`；`target_checks` 新增 `SessionChecker`、`SessionObservation`、`check_sessions`。
+- **尚未支援**：`form` 等其他登入方式、MFA、CAPTCHA、外部 IdP、storageState、其他標頭；遠端目標（與所有權檢查相同，只支援本機）。
+
 ## 執行期：S2 的快照、還原與還原演練（2026-12-25，#317）
 
 - **問題**：沒有東西能對資料庫做快照，所以 S2 job 與 `run restore-drill` 一律拒絕。會寫入的 S2 在還原後重置種子時，也沒有可以比對的指紋。

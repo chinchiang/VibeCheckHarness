@@ -20,6 +20,11 @@ Build id: with `INVOICES_BUILD_ID` set, every answer has it in `x-build-sha` (RO
 `testcase.cross-tenant-read.json` is an `http:request` testcase (`docs/04 §4.2`) for `vibecheck run execute-job`: FAIL on the
 vulnerable app, PASS on the fixed one. The tenant is the `X-Tenant` header, a simplification of this example and not a sign-in.
 
+`testcase.cross-tenant-read-roles.json` is the same read, sent as two test roles of the ROE (`docs/08 §11.8`): the app is started
+with `tokens={token: {"user_id": ..., "tenant": ...}}`, answers `GET /api/me`, and takes the tenant from `Authorization: Bearer`.
+The tokens are in the secret store of Z3, and `vibecheck run session-check` asks the whoami of each role before the job
+(`tests/test_issue_313_sessions.py`).
+
 `testcase.cross-tenant-write.json` is the same for `PATCH /api/invoices/{id}` (S1: it writes). It needs the invoices in a local
 PostgreSQL (`schema.sql`) that the app uses: `InvoicesTwinServer(rows=...)`, as in `tests/test_issue_314_writing_job.py`; the
 command below keeps them in memory. `seeds.sql` puts the two seeds back and `seed-count.sql` is the verify query: put both in

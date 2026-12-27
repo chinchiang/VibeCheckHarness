@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The two checks a B4 job needs on its target before it runs, recorded in the run (#302; docs/02 B0, docs/03 sections
-5.5 and 7.6): the ownership of the ROE's targets (`ownership_check`, run.ownership_results) and the restore drill of the
-ROE's database (`restore_drill`, run.restore_drill_ref).
+"""The checks a B4 job needs on its target before it runs, recorded in the run (#302; docs/02 B0, docs/03 sections
+5.5, 7.4 and 7.6): the ownership of the ROE's targets (`ownership_check`, run.ownership_results), the restore drill of the
+ROE's database (`restore_drill`, run.restore_drill_ref), and that the sessions of the test roles are theirs (`session_login`,
+#313).
 
-What touches the target is behind two interfaces, OwnershipVerifier (runs.ownership, #312) and DrillDriver
-(snapshot.logical_dump, #317). The commands refuse without one (configured_verifier, configured_drill_driver).
+What touches the target is behind three interfaces, OwnershipVerifier (runs.ownership, #312), DrillDriver
+(snapshot.logical_dump, #317) and SessionChecker (runs.sessions, #313). The commands refuse without one
+(configured_verifier, configured_drill_driver, configured_sessions).
 
 A step: everything that can refuse it is checked before the target is touched; `out` is created with a note that the
 step started; the results are signed with the Z3 key and take the note's place; the event and its anchor are written
@@ -54,6 +56,8 @@ from .manifest import note_anchor
 
 OWNERSHIP_DOMAIN = "vibecheck/ownership_result/v1"
 DRILL_DOMAIN = "vibecheck/restore_drill/v1"
+SESSION_DOMAIN = "vibecheck/session_result/v1"
+SESSION_REASONS = ("mismatch", "unauthorized", "login_unavailable")
 Z3_EXECUTOR = {"kind": "system", "id": "z3-executor"}
 SNAPSHOT_SERVICE = {"kind": "system", "id": "snapshot-service"}
 LEASE_SECONDS = 120                     # of a job and of a database; renewed every quarter of it while in use
@@ -95,6 +99,24 @@ class OwnershipVerifier(Protocol):
     def verify(self, target: dict[str, Any], step: OwnershipStep) -> OwnershipObservation: ...
 
 
+@dataclass(frozen=True)
+class SessionObservation:
+    """What the whoami of a test role showed. `reason`: one of SESSION_REASONS when it is not ok, else None."""
+
+    ok: bool
+    reason: str | None = None
+
+
+class SessionChecker(Protocol):
+    """Asks the whoami of a ROE test role (a `test_roles[]` entry) with its session, through the Scope Proxy. CannotCheck
+    when it could not be asked, or was not answered: nothing is recorded then. No message carries a credential."""
+
+    def problem(self, role: dict[str, Any], step: OwnershipStep) -> str | None:
+        """Why the role cannot be checked, as far as that is known without touching the target."""
+
+    def whoami(self, role: dict[str, Any], step: OwnershipStep) -> SessionObservation: ...
+
+
 class DrillDriver(ScopedDriver, Protocol):
     """The restore drill's four steps on the ROE's database; what it is, and who else writes to it (ScopedDriver). An
     exception is a failed step; its message is kept, so it must not carry a credential. `use`, `refusal` and `not_ours` are
@@ -119,6 +141,17 @@ def configured_verifier() -> OwnershipVerifier | None:
 
     store, python = os.environ.get(STORE_ENV), os.environ.get(PYTHON_ENV)
     return TargetVerifier(SecretStore(Path(store)), python) if store and python else None
+
+
+def configured_sessions() -> SessionChecker | None:
+    """The checker `run session-check` uses, or None without the secret store or the Python of the Scope Proxy (docs/08
+    section 5.3). ValueError when the store cannot be used."""
+    from ..keys.secret_store import STORE_ENV, SecretStore
+    from ..scope_proxy.job_proxy import PYTHON_ENV
+    from .sessions import ApiTokenSessions                      # it imports this module
+
+    store, python = os.environ.get(STORE_ENV), os.environ.get(PYTHON_ENV)
+    return ApiTokenSessions(SecretStore(Path(store)), python) if store and python else None
 
 
 def stop_file(writer: AuditWriter) -> Path:
@@ -410,6 +443,70 @@ def _observed(step: OwnershipStep, target: dict[str, Any], verifier: OwnershipVe
         detail = _text(f"{type(error).__name__}: {error}")
     return {"target_id": target["id"], "method": target["ownership_proof"]["method"], "ok": ok, "cname_chain": chain,
             "detail": detail}
+
+
+def check_sessions(root: Path, writer: AuditWriter, record: dict[str, Any], *, checker: SessionChecker, batch_id: str,
+                   out: Path, at: str, z3_key: Ed25519PrivateKey, countersigner: AnchorCountersigner,
+                   roles: Sequence[str] = (), allow_test_keys: bool = False) -> list[dict[str, Any]]:
+    """Ask the whoami of `roles` (default: every ROE test role that has one) as batch `batch_id`; returns a row for each.
+    A role whose session is not its own is recorded with ok false. ValueError when the step is refused."""
+    _refuse_test_key(z3_key, allow_test_keys)
+    _refuse_id("batch id", batch_id)
+    events, rid = writer.events(), record["run_id"]
+    roe = _roe_in_force(root, record, events)
+    known = {r["role"]: r for r in roe.get("test_roles") or []}
+    chosen = list(dict.fromkeys(roles)) or [name for name, role in known.items() if isinstance(role.get("whoami"), dict)]
+    unknown = [name for name in chosen if name not in known]
+    if unknown or not chosen:
+        raise ValueError(f"not a test role of the ROE: {unknown}" if unknown else "the ROE has no test role with a whoami")
+    step = OwnershipStep(rid, roe, stop_file(writer).absolute())
+    if not out.exists():                    # a token is sent only to a target that is shown to be the engagement's
+        unowned = sorted({t for name in chosen if not _owned_now(events, t := known[name]["login"]["target_id"])})
+        if unowned:
+            raise ValueError(f"{unowned}: the last ownership check since G0b does not show them to be ours, and the roles sign in "
+                             "there: run ownership-check first (E-RUN-OWNERSHIP)")
+
+    def touch() -> list[dict[str, Any]]:
+        problems = [f"{name}: {problem}" for name in chosen if (problem := checker.problem(known[name], step)) is not None]
+        if problems:
+            raise CannotCheck(f"no role was checked, and nothing is recorded: {'; '.join(problems)}. Name the roles that can be "
+                              "checked with --role")
+        return [_session(step, known[name], checker) for name in chosen]
+
+    results = _step(
+        writer, events, roe, event_type="session_login", step_id=batch_id, out=out, key=z3_key, at=at,
+        expected={"domain": SESSION_DOMAIN, "run_id": rid, "roe_sha256": record["roe_ref"], "batch_id": batch_id},
+        countersigner=countersigner, touch=touch)
+    if [r["role"] for r in results] != chosen:
+        raise ValueError(f"{out} holds batch {batch_id} of {[r['role'] for r in results]}, not of {chosen}: name another "
+                         "batch and another --out")
+    events = writer.events()                                    # the log may have gone on while the roles were checked
+    earlier = _event_of(events, "session_login", batch_id)
+    if earlier is None and any(e.get("event_type") == "run_resume" for e in events[results[0]["log_seq"]:]):
+        raise ValueError(f"run {rid} was resumed after batch {batch_id} was checked: it does not show the sessions since. Check "
+                         "again with another batch and another --out")
+    logged_at = _event_time(events, earlier, results[0]["checked_at"])
+    rows = [{k: r[k] for k in ("role", "ok", "reason")} for r in results]
+    event = PendingEvent("session_login", logged_at, Z3_EXECUTOR, "B4", "Z3", f"{rid}:B4:session_login:{batch_id}",
+                         {"batch_id": batch_id, "results": rows, "ok": all(r["ok"] for r in results)},
+                         payload_refs=tuple(result_ref(r) for r in results))
+    note_anchor(record, writer.anchor_after([event], ts=logged_at, node="B4", zone="Z1", reason="session_login",
+                                            anchor_id=f"session_login-{batch_id}", countersigner=countersigner))
+    return [{**row, "batch_id": batch_id, "checked_at": results[0]["checked_at"]} for row in rows]
+
+
+def _session(step: OwnershipStep, role: dict[str, Any], checker: SessionChecker) -> dict[str, Any]:
+    """One role's result. An answer that is no observation, or an error, is not the role's doing: nothing is recorded."""
+    try:
+        seen = checker.whoami(role, step)
+    except CannotCheck as error:
+        raise CannotCheck(f"{role['role']}: {error}; nothing is recorded") from error
+    except Exception as error:
+        raise CannotCheck(f"{role['role']}: {type(error).__name__}; nothing is recorded") from error
+    if not (isinstance(seen, SessionObservation) and isinstance(seen.ok, bool)
+            and seen.reason in ((None,) if seen.ok else SESSION_REASONS)):
+        raise CannotCheck(f"{role['role']}: the checker's answer is not an observation; nothing is recorded")
+    return {"role": role["role"], "target_id": role["login"]["target_id"], "ok": seen.ok, "reason": seen.reason}
 
 
 def _owned_now(events: list[dict[str, Any]], target_id: str) -> bool:
