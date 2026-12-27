@@ -172,7 +172,7 @@
   {
    "name": "#314: the queries are not looked at first",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "            _command(self._rows_sql())\n",
+   "old": "            _command(self._rows_sql(), trusted=[])\n",
    "new": "",
    "k": "cannot_be_used"
   },
