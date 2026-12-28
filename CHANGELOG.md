@@ -13,6 +13,7 @@
 - **新增**：`graphql_doc`（`src/vibecheck/graphql_doc.py` 與 `tools/vchlib/graphql_doc.py` 同一份程式碼，只用標準函式庫）；代理的拒絕規則 `graphql`、`graphql_document`、`graphql_operation`，以及既有的 `binding`（docs/08 §11.7）。
 - **行為**：body 只能是 `query`／`variables`／`operationName` 的單一物件；document 要與 `graphql_document_sha256` 相同、可解析、沒有 subscription，選中的操作唯一且種類與宣告一致（`introspection` 只能問 `__schema`／`__type`／`__typename`，`query` 不能問 schema）；ID 引數只能是變數，變數的值要是 `object_refs` 的種子或已建立物件；GraphQL 路徑上有 query string 的請求拒絕。
 - **計畫之外的補強**：只看 `variables` 的鍵名會放過 `invoice(id: $x)` 搭配 `{"x": "別人的 ID"}`。解析器因此回報哪些變數被用作 ID 引數、或宣告為 `ID` 型別，它們的值一律要在允許的 ID 裡。
+- **審查後修正**（PR #338）：(1) 變數預設值裡名稱是 ID 的欄位原本沒被看見，`query Q($w: In = {id: "別人的 ID"})` 不送 `variables` 就能放行；現在算作寫死的 ID 而拒絕。(2) 名稱像 ID 的旗標（`includeId: true`、`key: TITLE`）原本被當成寫死的 ID，這類 document 完全送不出去；現在 `true`／`false`／`null` 與 enum 值可以直接寫。
 - **移除**：拒絕規則 `graphql_not_supported`；執行器不再拒絕含 `graphql_operation` 的白名單（Server Actions 仍拒絕，訊息改為 "Server Actions are not supported yet"）。
 - **範例**：invoices app 新增 `POST /graphql`（讀發票、改金額兩個固定 document）與 `testcase.cross-tenant-graphql.json`。
 - **尚未支援**：GraphQL 的 GET、批次、persisted query、subscription、multipart；依 schema 驗證（名稱不像 ID、型別也不是 `ID` 的引數指到哪個物件，代理看不出來）；Server Actions。

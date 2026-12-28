@@ -126,7 +126,8 @@ class _Reader:
         return found
 
     def _variables(self) -> tuple[list[str], bool]:
-        """(the variables that name an object: by their type ID or by their name, whether one of them has a default value)."""
+        """(the variables that name an object: by their type ID or by their name, whether a default value names an object: it is
+        that of such a variable, or an id is written inside it)."""
         names, ids, default = [], [], False
         self.take("punct", "(")
         while not self.has(")"):
@@ -140,8 +141,9 @@ class _Reader:
             ids += [name] if is_id else []
             if self.has("="):
                 self.take()
-                self._value({"literal": [], "variables": []}, None, 1, constant=True)
-                default = default or is_id
+                inside: dict = {"literal": [], "variables": []}
+                self._value(inside, None, 1, constant=True)
+                default = default or is_id or bool(inside["literal"])      # the server takes it when no value is sent
             self._directives({"literal": [], "variables": []})
         self.take("punct", ")")
         if not names:
@@ -224,8 +226,8 @@ class _Reader:
             if named:
                 found["variables"].append(variable)
             return
-        if named:
-            found["literal"].append(name)
+        if named and self.peek()[0] != "name":
+            found["literal"].append(name)             # true, false, null and an enum value name no object
         if self.has("["):
             self.take()
             while not self.has("]"):
