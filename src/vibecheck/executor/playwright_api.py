@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -32,6 +33,8 @@ ADAPTER = "playwright:api"
 START_SECONDS = 60.0                         # until the container says that it listens
 SLACK_SECONDS = 10.0                         # what the tool may take beyond the time limit of a request
 HOSTS = ("localhost", "127.0.0.1")           # what the forwarder in the container listens on
+# a base_url the URL parser of the tool leaves as it is: no upper case, no :80, no user, no path
+_BASE = re.compile(r"http://(localhost|127\.0\.0\.1)(:(?!80$)[1-9][0-9]{0,4})?")
 
 DRIVER = r"""'use strict';
 const { request } = require('playwright-core');
@@ -44,6 +47,7 @@ function say(what) { process.stdout.write(JSON.stringify(what) + '\n'); }
     let out, api, started = process.hrtime.bigint();
     try {
       const r = JSON.parse(line);
+      if (new URL(r.url).href !== r.url) throw new Error('another URL');      // what is sent is what was asked for, or nothing
       api = await request.newContext();
       started = process.hrtime.bigint();
       const answer = await api.fetch(r.url, {
@@ -55,7 +59,8 @@ function say(what) { process.stdout.write(JSON.stringify(what) + '\n'); }
       out = { status: answer.status(), headers: answer.headersArray().map((h) => [h.name, h.value]),
               body: body.subarray(0, r.limit + 1).toString('base64') };
     } catch (error) {
-      out = { error: /timeout|timed out/i.test(String(error && error.message)) ? 'timeout' : 'failed' };
+      out = { error: String(error && error.message) === 'another URL' ? 'rewritten'
+        : /timeout|timed out/i.test(String(error && error.message)) ? 'timeout' : 'failed' };
     }
     out.ms = Number(process.hrtime.bigint() - started) / 1e6;
     if (api) await api.dispose().catch(() => {});
@@ -69,8 +74,12 @@ def problem(targets: Iterable[Mapping[str, Any]], containers: ToolContainers | N
     """Why no playwright:api job on these targets can be run here, or None. Nothing is started."""
     said, targets = [], list(targets)
     for target in targets:
-        if (host := urlsplit(str(target.get("base_url", ""))).hostname) not in HOSTS:
+        base = str(target.get("base_url", ""))
+        if (host := urlsplit(base).hostname) not in HOSTS:
             said.append(f"{target.get('id')}: {ADAPTER} reaches a target by {' or '.join(HOSTS)} only, not {host}")
+        elif not _BASE.fullmatch(base.rstrip("/")):
+            said.append(f"{target.get('id')}: {ADAPTER} would send another URL than {base!r} says: write it as http://{host}:<port>, "
+                        "without the port when it is 80")
     ports = [urlsplit(str(t.get("base_url", ""))).port or 80 for t in targets]
     if len(set(ports)) != len(ports):
         said.append(f"{ADAPTER} cannot tell two targets of a job on one port apart")
@@ -127,6 +136,8 @@ class PlaywrightClient(JobClient):
             answer = json.loads(said)
             took = float(answer["ms"]) / 1000
             if "error" in answer:
+                if answer["error"] == "rewritten":                 # http_program.parser_rewrites did not foresee it
+                    raise ValueError("it would have sent another URL")
                 if answer["error"] == "timeout":
                     raise TimeoutError(f"no answer within {seconds:g} seconds")
                 raise OSError("no answer that can be read")
@@ -134,7 +145,9 @@ class PlaywrightClient(JobClient):
             names = tuple((str(name), str(value)) for name, value in answer["headers"])
             if type(status) is not int or not 100 <= status <= 599 or len(got) > limit + 1 or took < 0:
                 raise ValueError("not an answer")
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError) as error:
             self._tool.close()
+            if str(error) == "it would have sent another URL":
+                raise ToolEnded(f"the tool of {ADAPTER} sent nothing: its URL parser would have asked for another URL than it was given") from None
             raise ToolEnded("the tool container said what cannot be read") from None
         return Answer(status, names, got, took)

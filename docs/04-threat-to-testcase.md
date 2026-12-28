@@ -193,7 +193,7 @@ LINDDUN 七類為 Linking、Identifying、Non-repudiation、Detecting、Data Dis
 | `zap:active` | 規則式主動掃描（S2） | 同上；每次 G5。`params` 的界限見下方「ZAP 參數」 |
 | `nuclei:signed_templates` | 模板比對 | 模板的 matcher＝需求的反例條件 |
 | `playwright:api`、`playwright:ui` | 自訂 assert | oracle 直接寫成 assert（狀態碼、回應欄位、DOM、DB 狀態差異）。這種腳本形式目前沒有執行器；`playwright:api` 可執行的是下一列的宣告式形式（#318） |
-| `playwright:api`（宣告式，#318） | `params` 與 `http:request` 相同；請求由工具容器裡 Playwright 的 `APIRequestContext` 送出，其餘由工具包的執行器決定 | 與 `http:request` 相同 |
+| `playwright:api`（宣告式，#318） | `params` 與 `http:request` 相同；請求由工具容器裡 Playwright 的 `APIRequestContext` 送出，其餘由工具包的執行器決定。路徑不能含它的 URL 解析器會改寫的寫法（`" < > ` { } \`、`.` 與 `..` 區段），見 [08 §11.7](08-implementation-spec.md#117-scope-proxy-實作) | 與 `http:request` 相同 |
 | `http:request` | 工具包自己的執行器（#314）：依 `params` 送出請求並比對條件，不執行任何產生的程式碼 | `fail_when`＝需求的反例條件，`pass_when`＝符合需求的回應；oracle 只能是 `STATUS_AND_BODY`。見下方「`http:request` 的參數」 |
 | `pyrit:orchestrator`、`promptfoo:eval`、`promptfoo:redteam_local` | 以 scorer 或 grader 評分，常是 LLM 評分 [V][E:reference_systems-19][E:reference_systems-23] | **以確定性訊號為準**（工具呼叫紀錄、canary、狀態差異）；LLM 評分只作參考 |
 | `k6:threshold` | threshold 未過時 exit 非 0 [V][E:blackbox-27] | 只用於「限流有生效」這類需求，不做容量評估 |

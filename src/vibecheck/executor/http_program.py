@@ -242,6 +242,16 @@ def load(testcase: Mapping[str, Any], manifest: Mapping[str, Any] | None, create
     return Draft(testcase, manifest).program(created or {})
 
 
+def parser_rewrites(path: str) -> bool:
+    """A URL parser (WHATWG, as Node.js 22 has it) would send another path, with its query, than this one: it writes some
+    characters as %XX, takes \\ for /, and resolves the segments . and .. (also written %2e). The tool of a playwright:api
+    job has such a parser; the client of http:request sends a path as it is."""
+    place, _, query = path.partition("?")
+    if any(c in place for c in '"<>`{}\\#') or any(c in query for c in "\"<>'#") or any(not "!" <= c <= "~" for c in path):
+        return True
+    return any(segment.lower().replace("%2e", ".") in (".", "..") for segment in place.split("/"))
+
+
 def declared(testcase: Mapping[str, Any]) -> bool:
     """The testcase is a program of this kind, so `problems` has a say before G4. An http:request testcase always is; a
     playwright:api one is when its params list requests (its other form, a script, is run by no executor)."""
@@ -267,6 +277,9 @@ def problems(testcase: Mapping[str, Any], roe: Mapping[str, Any], manifest: dict
     except ValueError as error:
         return [*out, str(error)]
     for request in requests:
+        if testcase["tool_binding"]["adapter"] == TOOL_ADAPTER and parser_rewrites(request.path):
+            out.append(f"request {request.id}: {TOOL_ADAPTER} would send another path than {request.path!r}: its URL parser rewrites "
+                       "\" < > ` { } \\ and the segments . and ..")
         rule = _proxy_refuses(request, testcase, roe, manifest, proven_reads, standing)
         if rule is not None:
             out.append(f"request {request.id}: the Scope Proxy would refuse it ({rule})")

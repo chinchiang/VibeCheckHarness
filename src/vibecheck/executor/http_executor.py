@@ -112,6 +112,9 @@ class HttpExecutor:
                  for tid, path in reads if any(safety.path_may_match(path.partition("?")[0], pattern) for pattern in excluded)]
         said += [f"{tid}: {path!r} is read for the build id or the health of the target, and cannot be sent: ASCII without a space or #"
                  for tid, path in reads if not _SENDABLE.fullmatch(path)]
+        if _by_tool(testcase):
+            said += [f"{tid}: {path!r} is read for the build id or the health of the target, and {programs.TOOL_ADAPTER} would send another path"
+                     for tid, path in reads if _SENDABLE.fullmatch(path) and programs.parser_rewrites(path)]
         return "; ".join(said) or None
 
     def _role_problems(self, testcase: dict[str, Any], step: JobStep) -> list[str]:
@@ -401,6 +404,9 @@ class _Run:
                                       body=request.body, seconds=ANSWER_SECONDS, limit=ANSWER_LIMIT)
             status = answer.status
             self.said.append(f"{name} ({request.id}): status {status}")
+        except NotSent:
+            self._refuse_late()               # the window ended while the request was on its way: the proxy says expired
+            raise
         except AnswerRefused as refused:
             self.said.append(f"{name} ({request.id}): {refused}")
             self._judge(self.monitor.record_blocked_request(job_id=self.job_id))

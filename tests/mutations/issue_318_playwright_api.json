@@ -102,9 +102,9 @@
   {
    "name": "#318: a tool that says nonsense goes on",
    "file": "src/vibecheck/executor/playwright_api.py",
-   "old": "            self._tool.close()\n            raise ToolEnded(\"the tool container said what cannot be read\") from None",
-   "new": "            raise ToolEnded(\"the tool container said what cannot be read\") from None",
-   "k": "says_what_cannot_be_read"
+   "old": "        except (ValueError, KeyError, TypeError) as error:\n            self._tool.close()\n",
+   "new": "        except (ValueError, KeyError, TypeError) as error:\n",
+   "k": "says_what_cannot_be_read or would_have_sent_another_url_ends_the_job"
   },
   {
    "name": "#318: a timeout of the tool is any failure",
@@ -137,8 +137,8 @@
   {
    "name": "#318: a target by any name",
    "file": "src/vibecheck/executor/playwright_api.py",
-   "old": "        if (host := urlsplit(str(target.get(\"base_url\", \"\"))).hostname) not in HOSTS:",
-   "new": "        if False:",
+   "old": "        if (host := urlsplit(base).hostname) not in HOSTS:",
+   "new": "        if (host := urlsplit(base).hostname) not in HOSTS and False:",
    "k": "cannot_name or keeps_a_tool_job"
   },
   {
@@ -252,6 +252,118 @@
    "old": "        self._over = True\n        self._kill()\n",
    "new": "        self._over = True\n",
    "k": "until_it_is_closed or without_an_answer_is_over"
+  },
+  {
+   "name": "#318: a path the tool rewrites is approved",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        if testcase[\"tool_binding\"][\"adapter\"] == TOOL_ADAPTER and parser_rewrites(request.path):",
+   "new": "        if False:",
+   "k": "refused_before_it_is_approved"
+  },
+  {
+   "name": "#318: an http job may not have what a tool rewrites",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        if testcase[\"tool_binding\"][\"adapter\"] == TOOL_ADAPTER and parser_rewrites(request.path):",
+   "new": "        if parser_rewrites(request.path):",
+   "k": "refused_before_it_is_approved"
+  },
+  {
+   "name": "#318: a parser rewrites no character of a path",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    if any(c in place for c in '\"<>`{}\\\\#') or any",
+   "new": "    if any",
+   "k": "url_parser_would_rewrite or rewrites_what_is_said"
+  },
+  {
+   "name": "#318: a parser rewrites no character of a query",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": " or any(c in query for c in \"\\\"<>'#\") or any(",
+   "new": " or any(",
+   "k": "url_parser_would_rewrite or rewrites_what_is_said"
+  },
+  {
+   "name": "#318: a parser leaves what is not printable ASCII",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": " or any(not \"!\" <= c <= \"~\" for c in path):",
+   "new": ":",
+   "k": "url_parser_would_rewrite"
+  },
+  {
+   "name": "#318: a parser leaves the segments of dots",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    return any(segment.lower().replace(\"%2e\", \".\") in (\".\", \"..\") for segment in place.split(\"/\"))",
+   "new": "    return False",
+   "k": "url_parser_would_rewrite or rewrites_what_is_said"
+  },
+  {
+   "name": "#318: %2E is no dot",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "segment.lower().replace(\"%2e\", \".\")",
+   "new": "segment.replace(\"%2e\", \".\")",
+   "k": "url_parser_would_rewrite or rewrites_what_is_said"
+  },
+  {
+   "name": "#318: the dots of a query are segments",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "for segment in place.split(\"/\"))",
+   "new": "for segment in path.replace(\"?\", \"/\").replace(\"=\", \"/\").replace(\"&\", \"/\").split(\"/\"))",
+   "k": "url_parser_would_rewrite"
+  },
+  {
+   "name": "#318: a read the tool rewrites is sent",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "for tid, path in reads if _SENDABLE.fullmatch(path) and programs.parser_rewrites(path)]",
+   "new": "for tid, path in reads if False]",
+   "k": "read_the_tool_would_rewrite"
+  },
+  {
+   "name": "#318: an http job may not read what a tool rewrites",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if _by_tool(testcase):\n            said += [f\"{tid}: {path!r} is read for the build id or the health",
+   "new": "        if True:\n            said += [f\"{tid}: {path!r} is read for the build id or the health",
+   "k": "read_the_tool_would_rewrite"
+  },
+  {
+   "name": "#318: a base_url of any form",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "        elif not _BASE.fullmatch(base.rstrip(\"/\")):",
+   "new": "        elif False:",
+   "k": "base_url_the_tool_would_rewrite"
+  },
+  {
+   "name": "#318: a base_url with the port 80",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "(:(?!80$)[1-9][0-9]{0,4})?",
+   "new": "(:[1-9][0-9]{0,4})?",
+   "k": "base_url_the_tool_would_rewrite"
+  },
+  {
+   "name": "#318: no base_url may have a port that begins with 80",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "(:(?!80$)[1-9]",
+   "new": "(:(?!80)[1-9]",
+   "k": "base_url_the_tool_leaves"
+  },
+  {
+   "name": "#318: the driver sends whatever its parser makes of a URL",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "      if (new URL(r.url).href !== r.url) throw new Error('another URL');",
+   "new": "      ;",
+   "k": "sends_nothing_rather_than_another_url"
+  },
+  {
+   "name": "#318: a tool that sent nothing gave no answer of the target",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "                if answer[\"error\"] == \"rewritten\":   ",
+   "new": "                if False:   ",
+   "k": "would_have_sent_another_url_ends_the_job"
+  },
+  {
+   "name": "#318: a request that is late for its window is a request that was not sent",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        except NotSent:\n            self._refuse_late()               # the window ended while the request was on its way: the proxy says expired\n            raise\n",
+   "new": "",
+   "k": "after_the_window_is_the_end_of_the_window"
   }
  ]
 }

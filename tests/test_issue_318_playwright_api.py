@@ -7,6 +7,7 @@ verdict) is what it decides of an http:request job: the tests of those jobs are 
 The tests that start a container need what tests/test_issue_318_tool_container.py needs (CI job tool-container)."""
 import base64
 import copy
+import dataclasses
 import importlib
 import inspect
 import json
@@ -14,7 +15,7 @@ import pathlib
 import subprocess
 import sys
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import test_issue_314_http_executor as http_tests
@@ -33,7 +34,7 @@ from vibecheck.keys.canonical import content_hash
 from vibecheck.sandbox import tool_container as tools
 from vibecheck.sandbox.tool_container import ToolContainers, ToolEnded, ToolSession, ToolStarted
 from vibecheck.scope_proxy import job_proxy
-from vibecheck.scope_proxy.client import Answer
+from vibecheck.scope_proxy.client import Answer, JobClient, NotSent
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MODULES = ("test_issue_314_http_executor", "test_issue_315_created_ids", "test_issue_313_sessions", "test_issue_315_graphql")
@@ -212,6 +213,123 @@ def test_the_driver_follows_nothing_and_keeps_nothing():
         assert wanted in playwright_api.DRIVER, wanted
     assert "storageState" not in playwright_api.DRIVER
     assert "console." not in playwright_api.DRIVER and "process.stderr" not in playwright_api.DRIVER      # it says answers, and nothing else
+
+
+# ================================================================ what is sent is what was approved
+proxy_test = pytest.mark.skipif(not PYTHON, reason="the Python that has mitmproxy is not named")
+
+
+def in_place(job_or_case, place):
+    """The testcase with `place` where its paths have `invoices`."""
+    tc = getattr(job_or_case, "tc", job_or_case)
+    tc["request_allowlist"][0]["path"] = f"/api/{place}/{{id}}"
+    for r in tc["tool_binding"]["params"]["requests"]:
+        r["path"] = r["path"].replace("/api/invoices/", f"/api/{place}/")
+    tc["artifact_sha256"] = content_hash(tc["tool_binding"]["params"])
+    return tc, {("GET", f"/api/{place}/{{}}")}
+
+
+@pytest.mark.parametrize("path, rewritten", [
+    ("/api/invoices/inv-b", False), ("/", False), ("/a'b/(c)*d;e=f,g:h@i!j$k&l+m~n_o-p.q|r^s[t]", False), ("/a/..b/.c/d../e.", False),
+    ("/a%20b/%2F/%zz?q=a+b&r=%27%22&s=~", False), ('/a"b', True), ("/a<b", True), ("/a>b", True), ("/a`b", True), ("/a{b", True), ("/a}b", True),
+    ("/a\\b", True), ("/a/./b", True), ("/a/../b", True), ("/a/..", True), ("/.", True), ("/a/%2e/b", True), ("/a/%2E%2e/b", True), ("/a/.%2E", True),
+    ("/a b", True), ("/a\tb", True), ("/a\u00e9", True), ("/a\x7fb", True), ("/a?q='", True), ('/a?q="', True), ("/a?q=<", True), ("/a?q=>", True),
+    ("/a?q=b#c", True), ("/a?q=./..&r={}`", False),
+])
+def test_what_a_url_parser_would_rewrite(path, rewritten):
+    assert programs.parser_rewrites(path) is rewritten
+
+
+@container_test
+def test_the_parser_of_the_tool_rewrites_what_is_said_and_nothing_else(tmp_path):
+    """Every printable character in a path and in a query, and the segments of dots, as the Node.js of the image parses them."""
+    (tmp_path / "in").mkdir()
+    marks = [chr(c) for c in range(0x21, 0x7f) if chr(c) not in "?#%"]
+    cases = ([f"/a{c}b" for c in marks] + [f"/a?q={c}" for c in marks] + ["/a%41b", "/a?q=%41%2e"]
+             + [f"/a/{dots}{tail}" for dots in (".", "..", "%2e", "%2E.", ".%2e", "%2e%2E", "...", ".a", "%2ea") for tail in ("", "/b")])
+    script = ("const base = 'http://localhost:3000';\n"
+              "console.log(JSON.stringify(JSON.parse(process.argv[2]).map((p) => new URL(base + p).href !== base + p)));\n")
+    ran = ToolContainers().run(tools.ToolSpec("job-parser", tools.NODE, ("node", "/opt/vch/parse.js", json.dumps(cases)), tmp_path / "in", {"parse.js": script}))
+    assert ran.exit_code == 0, ran.stderr
+    said = dict(zip(cases, json.loads(ran.stdout)))
+    assert said == {case: programs.parser_rewrites(case) for case in cases} and sum(said.values()) > 20
+
+
+def test_a_path_the_tool_would_rewrite_is_refused_before_it_is_approved():
+    """An http:request job sends it as it is; a playwright:api job would ask for another path, which the proxy refuses."""
+    tc, reads = in_place(case(), 'in"voices')
+    assert programs.problems(tc, ROE, SEEDS, reads) == []
+    said = programs.problems(by_tool(tc), ROE, SEEDS, reads)
+    assert len(said) == 3 and all("playwright:api would send another path than '/api/in\"voices/" in line for line in said), said
+    assert b3(tc, copy.deepcopy(ROE)).ok is False
+    fine, reads = in_place(by_tool(case()), "in'voi|ces")
+    assert programs.problems(fine, ROE, SEEDS, reads) == []
+
+
+@proxy_test
+def test_a_read_the_tool_would_rewrite_keeps_the_job_from_running(tmp_path, site, anywhere, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(ToolContainers, "problem", lambda self, image: None)
+    for name in "abc":
+        (tmp_path / name).mkdir()
+    assert ToolJob(tmp_path / "a", site, stop={"health_url": site.url + "/health"}).problem() is None
+    said = ToolJob(tmp_path / "b", site, stop={"health_url": site.url + "/he<alth"}).problem_text()
+    assert "'/he<alth' is read for the build id or the health of the target, and playwright:api would send another path" in said
+    assert Job(tmp_path / "c", site, stop={"health_url": site.url + "/he<alth"}).problem() is None
+
+
+@pytest.mark.parametrize("base", ["http://localhost:80", "http://LOCALHOST:3000", "http://localhost:3000/app", "http://localhost:03000", "http://u@localhost:3000",
+                                  "http://localhost:3000?x", "https://localhost:3000"])
+def test_a_base_url_the_tool_would_rewrite(anywhere, base):
+    said = str(REAL([{"id": "app", "base_url": base}], OK_HERE))
+    assert f"app: playwright:api would send another URL than {base!r} says" in said, said
+
+
+@pytest.mark.parametrize("base", ["http://localhost:3000", "http://127.0.0.1:8080/", "http://localhost", "http://localhost:8", "http://localhost:65535", "http://localhost:800"])
+def test_a_base_url_the_tool_leaves_as_it_is(anywhere, base):
+    assert REAL([{"id": "app", "base_url": base}], OK_HERE) is None
+
+
+def test_a_tool_that_would_have_sent_another_url_ends_the_job(tmp_path):
+    client, times = client_of(tmp_path, {"error": "rewritten", "ms": 0.1})
+    try:
+        error = fetch(client)
+    except Exception as raised:      # noqa: BLE001 -- looked at below
+        error = raised
+    assert isinstance(error, ToolEnded) and "sent nothing: its URL parser would have asked for another URL" in str(error), error
+    assert client._tool.closed == 1 and times == [1]
+
+
+@container_test
+def test_the_tool_sends_nothing_rather_than_another_url(tmp_path, site, monkeypatch, started):  # noqa: F811
+    """Should the check before G4 miss a path: the driver compares what its parser makes of the URL with what it was given."""
+    monkeypatch.setattr(programs, "parser_rewrites", lambda path: False)
+    job = ToolJob(tmp_path, site)
+    _, reads = in_place(job, 'in"voices')
+    job.step = dataclasses.replace(job.step, proven_reads=reads)
+    error = job.failed()
+    assert isinstance(error, ToolEnded) and "would have asked for another URL" in str(error), error
+    assert [p for p in job.paths() if "voices" in p and "invoices" not in p] == [] and names_left(started) == []
+
+
+@proxy_test
+def test_a_request_that_gets_to_the_proxy_after_the_window_is_the_end_of_the_window(tmp_path, site, monkeypatch):  # noqa: F811
+    """What a tool sends is on its way for a while. The proxy says `expired` then, and the job says what an http:request job
+    says when its window ends: here with the executor's own client, and a clock of the executor that is late."""
+    late, real = [timedelta(seconds=30)], JobClient.send
+
+    def send(self, *args, **given):
+        try:
+            return real(self, *args, **given)
+        except NotSent:
+            late[0] = timedelta(0)
+            raise
+    monkeypatch.setattr(JobClient, "send", send)
+    job = Job(tmp_path, site, deadline=(datetime.now(UTC) + timedelta(seconds=2)).isoformat())
+    job.executor = HttpExecutor(PYTHON, now=lambda: datetime.now(UTC) - late[0])
+    assert job.problem() is None
+    time.sleep(2.1)
+    error = job.failed()
+    assert isinstance(error, ValueError) and "the testing window ended" in str(error) and site.requests == [], error
 
 
 # ================================================================ a session: lines of a process
