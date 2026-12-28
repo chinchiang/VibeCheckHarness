@@ -25,7 +25,7 @@ v0.5（[2026-10-25 審查](evidence/review-2026-10-25.md) §3）把 v0.5 分支�
 | BL-32 | Scope Proxy 選型前的原型關卡（U-13） | [08 §11.7](08-implementation-spec.md#117-scope-proxy-實作)（SP-01–SP-16）、07 MVP1-X5、MVP2-X5 | 第一段在 MVP-1 的 B4 之前；第二段在 MVP-2 之前 | 進行中（#309）：2026-12-23 執行第一段，SP-01–SP-07 在兩個候選上通過，SP-08 只在網路命名空間裡通過、工具容器未執行（#318），所以第一段尚未全部通過；第二段未執行；使用者選定 mitmproxy（U-13 未結案）。見[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md) |
 | BL-33 | 前導實驗加入純工具組、等費用比較、獨立標註與盲測紀律 | [07 §1.2](07-roadmap.md#12-前導實驗mvp-1-之前的參考量測-h) | 對外宣稱效益之前 | 設計已補齊；語料與人力未定 |
 | BL-34 | G2 駁回後新證據的報告契約（醒目呈現、去重、不覆寫歷史、已結束 run 建 followup 草稿）；裁決仍依 R10 | [02 B6](02-methodology.md#b6-報告) | MVP-0 報告交付之前 | 設計已補齊；報告欄位與去重未實作 |
-| BL-35 | `{created:}` 的執行期 ID 擷取（`id_pointer`、ID 格式限制、綁定 run／job／步驟／目標／宣告 hash）與 GraphQL document 解析 | [04 §5](04-threat-to-testcase.md#5-安全等級計算規則) | MVP-1 黑箱執行之前 | 靜態檢查已實作（`safety.created_resource_problem`、`created_path_allowed`）；`{created:}` 的執行期擷取已實作（#315 第一部分，[08 §11.7](08-implementation-spec.md#117-scope-proxy-實作)）；GraphQL document 解析未實作 |
+| BL-35 | `{created:}` 的執行期 ID 擷取（`id_pointer`、ID 格式限制、綁定 run／job／步驟／目標／宣告 hash）與 GraphQL document 解析 | [04 §5](04-threat-to-testcase.md#5-安全等級計算規則) | MVP-1 黑箱執行之前 | 靜態檢查已實作（`safety.created_resource_problem`、`created_path_allowed`）；`{created:}` 的執行期擷取已實作（#315 第一部分）；GraphQL document 解析已實作（#315 第二部分，`graphql_doc`，[08 §11.7](08-implementation-spec.md#117-scope-proxy-實作)）；GET、批次、persisted query、subscription 仍拒絕 |
 
 ## 1. 低優先項目
 

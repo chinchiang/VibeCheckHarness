@@ -36,6 +36,10 @@ the whole database is put back. It needs `db_access.snapshot_method: logical_dum
 
 `testcase.cross-tenant-created.json` makes its own object first (`setup`, `docs/04 §4.2`): tenant-a opens a chat session with
 `POST /api/chat/sessions`, and tenant-b asks for its messages by `{created:open_session}` (`tests/test_issue_315_created_ids.py`).
+
+`testcase.cross-tenant-graphql.json` asks over GraphQL: `POST /graphql` knows two documents (`READ_INVOICE` and `SET_AMOUNT` in
+`app.py`; it is no GraphQL server, any other document is answered 400). tenant-a reads the invoice of tenant-b with the id in
+`variables`; a refusal is a 200 with `errors`, as GraphQL servers answer (`tests/test_issue_315_graphql.py`).
 Where the seed manifest puts the seeds back before each trial (`reseed_per_trial`), such a job has one trial and is not reset
 between its setup and that trial.
 

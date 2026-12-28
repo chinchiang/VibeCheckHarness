@@ -294,8 +294,10 @@ class Rows:
         self.db.run(f"UPDATE invoices SET amount_usd = {amount_usd} WHERE invoice_id = '{invoice_id}'", self.login)
 
 
-def twin(tmp_path, monkeypatch, db, mode="vulnerable", *, script=None, trials=1, started=True, testcase=WRITE, rows=None, access=None):
-    """The example app on the test database, and a run whose G4 approved the write test, up to its job."""
+def twin(tmp_path, monkeypatch, db, mode="vulnerable", *, script=None, trials=1, started=True, testcase=WRITE, rows=None, access=None,
+         change=None):
+    """The example app on the test database, and a run whose G4 approved the write test, up to its job. `change("roe", doc)`
+    and `change("seeds", doc)`: what a test declares on top of the examples."""
     from app import InvoicesTwinServer
 
     if not PYTHON:
@@ -313,10 +315,14 @@ def twin(tmp_path, monkeypatch, db, mode="vulnerable", *, script=None, trials=1,
     def roe(doc):
         next(x for x in doc["targets"] if x["id"] == DB)["endpoint"] = db.endpoint
         doc["db_access"].update(endpoint=db.endpoint, oracle_tables=["invoices", "agent_tool_calls", "orders"], **(access or {}))
+        if change:
+            change("roe", doc)
 
     def seeds(doc):
         doc["reset"]["script_sha256"] = db.script
         doc["oracle_queries"]["Q-seed-count"].update(sql_sha256=db.count, params=["seed:tenant_a_invoice", "seed:tenant_b_invoice"])
+        if change:
+            change("seeds", doc)
 
     def case(doc):
         doc.clear()

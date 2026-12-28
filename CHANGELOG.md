@@ -6,6 +6,17 @@
 
 
 
+## 執行期：Scope Proxy 解析 GraphQL document（2026-12-28，#315 第二部分）
+
+- **問題**：帶 `graphql_operation` 的測試案例一律被執行器與 job 的 Scope Proxy 拒絕（`graphql_not_supported`），GraphQL 目標無法測試；`graphql_operation` 只是設計者的宣告，沒有東西核對實際送出的操作。
+- **決定**（使用者，2026-12-28）：先比對 document 的 sha256，再以自寫的小型解析器確認操作種類，不加相依套件；物件 ID 由 `variables` 傳入並比照 JSON body 檢查，document 裡寫死的 ID 拒絕。
+- **新增**：`graphql_doc`（`src/vibecheck/graphql_doc.py` 與 `tools/vchlib/graphql_doc.py` 同一份程式碼，只用標準函式庫）；代理的拒絕規則 `graphql`、`graphql_document`、`graphql_operation`，以及既有的 `binding`（docs/08 §11.7）。
+- **行為**：body 只能是 `query`／`variables`／`operationName` 的單一物件；document 要與 `graphql_document_sha256` 相同、可解析、沒有 subscription，選中的操作唯一且種類與宣告一致（`introspection` 只能問 `__schema`／`__type`／`__typename`，`query` 不能問 schema）；ID 引數只能是變數，變數的值要是 `object_refs` 的種子或已建立物件；GraphQL 路徑上有 query string 的請求拒絕。
+- **計畫之外的補強**：只看 `variables` 的鍵名會放過 `invoice(id: $x)` 搭配 `{"x": "別人的 ID"}`。解析器因此回報哪些變數被用作 ID 引數、或宣告為 `ID` 型別，它們的值一律要在允許的 ID 裡。
+- **移除**：拒絕規則 `graphql_not_supported`；執行器不再拒絕含 `graphql_operation` 的白名單（Server Actions 仍拒絕，訊息改為 "Server Actions are not supported yet"）。
+- **範例**：invoices app 新增 `POST /graphql`（讀發票、改金額兩個固定 document）與 `testcase.cross-tenant-graphql.json`。
+- **尚未支援**：GraphQL 的 GET、批次、persisted query、subscription、multipart；依 schema 驗證（名稱不像 ID、型別也不是 `ID` 的引數指到哪個物件，代理看不出來）；Server Actions。
+
 ## 執行期：測試自己建立物件再使用（`{created:}`，2026-12-27，#315 第一部分）
 
 - **問題**：白名單含 `{created:}` 的測試案例一律被執行器拒絕，job 的 Scope Proxy 只認得種子的 ID，所以「先建立物件，再由另一個租戶存取」這類測試無法執行。

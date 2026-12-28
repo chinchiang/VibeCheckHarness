@@ -292,11 +292,11 @@ def ran(job):
 class Through:
     """A client of our own at the proxy of a job: what it lets out is not what the executor happens to ask for."""
 
-    def __init__(self, job, job_id="job-9"):
+    def __init__(self, job, job_id="job-9", seed_manifest=MANIFEST):
         self.job, self.proxies = job, JobProxies(job.dir / f"direct-{job_id}", python=PYTHON)
         permit = SendPermit(str(job.dir / "ledger.sqlite"), job.ledger.claim("run-1", job_id, "z3-executor", None), str(job.stop_file))
         end = self.proxies.open_job("run-1", job_id, job.tc, job.roe, expires_at=(datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
-                                    permit=permit, seed_manifest=MANIFEST, proven_reads=READS)
+                                    permit=permit, seed_manifest=seed_manifest, proven_reads=READS)
         self.log = self.proxies.request_log("run-1", job_id)
         self.client = JobClient(end, self.log)
 
@@ -482,7 +482,8 @@ NOT_A_PROGRAM = {
                        "'{created:nobody}': no setup request before it makes that object"),
     "part_of_a_text": (params("requests.2.path", "/api/chat/sessions/x{created:open_session}/messages"), "is not a seed of the manifest, nor the object of a setup step"),
     "too_many": (lambda tc, p: tc["rate_limit"].update(max_requests=3), "sends 4 requests (1 of the setup, 2 controls, 1 trials), max_requests is 3"),
-    "graphql": (allowlist(1, graphql_operation="query"), "GraphQL and Server Actions are not supported yet (#315)"),
+    "graphql": (allowlist(1, graphql_operation="query"), "the Scope Proxy would refuse it (graphql)"),
+    "action": (allowlist(1, server_action={"action_id": "abcdefgh", "args": []}), "Server Actions are not supported yet"),
 }
 
 

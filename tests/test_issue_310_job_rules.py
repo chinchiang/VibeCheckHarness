@@ -281,8 +281,10 @@ def test_two_actions_on_one_path_are_both_reachable():
 
 
 @pytest.mark.parametrize("path", ["/gql", "/declared"])
-def test_graphql_waits_for_its_own_issue(path):
-    assert ask("POST", path, JSON, body={"query": "mutation { x }", "id": "ord-1"}) == "graphql_not_supported"
+def test_graphql_is_declared_by_the_roe_and_by_the_entry(path):
+    """/gql: an entry says mutation, on a path the ROE does not declare. /declared: the ROE declares it, and no entry says what
+    may be asked there. What a declared request may ask: tests/test_issue_315_graphql.py."""
+    assert ask("POST", path, JSON, body={"query": "mutation { x }", "id": "ord-1"}) == "graphql"
 
 
 def test_the_number_of_requests_is_limited_and_a_refused_one_does_not_count():

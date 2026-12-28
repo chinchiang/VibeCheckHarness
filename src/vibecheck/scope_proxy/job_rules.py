@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
-from .. import safety
+from .. import graphql_doc, safety
 from ..executor.dispatch import SendPermit
 from ..executor.ledger import JobLease
 from ..keys import jsonstrict
@@ -315,8 +315,11 @@ class JobGate:
         return None
 
     def _check_entry(self, asked: Asked, entry: dict[str, Any], data: bytes) -> None:
-        if entry.get("graphql_operation") is not None or asked.path in self._graphql.get(asked.target.target_id, set()):
-            raise Refused("graphql_not_supported")                                              # until #315
+        declared = entry.get("graphql_operation") is not None
+        if not declared and asked.path in self._graphql.get(asked.target.target_id, set()):
+            raise Refused("graphql")                       # nothing says what it may ask for
+        if declared and (asked.method != "POST" or asked.query or not safety.graphql_declared(entry, self._graphql)):
+            raise Refused("graphql")                       # in a query string, a server may read another operation
         if data and asked.method in ("GET", "HEAD", "OPTIONS"):
             raise Refused("body_on_read")
         action = entry.get("server_action")
@@ -329,6 +332,11 @@ class JobGate:
             raise Refused("server_action")
         refs = list(entry.get("object_refs") or [])
         write = safety.is_mutation(entry, self._graphql, self.scope.seed_manifest, self._proven)
+        if declared:
+            if action is not None:
+                raise Refused("graphql")
+            self._check_graphql(asked, entry, body, form, write)
+            return
         if form and any(_UNSURE_NAME.search(k) for k in body) or (write or refs) and any(_UNSURE_NAME.search(k) for k in query):
             raise Refused("binding")                       # which object it names depends on the framework
         if not write and not refs:
@@ -344,6 +352,17 @@ class JobGate:
             and safety._create_endpoint(self.scope.seed_manifest, entry) is None
         if safety.request_binding_problem(query, body, allowed, needs_object, asked.method):
             raise Refused("binding")
+
+    def _check_graphql(self, asked: Asked, entry: dict[str, Any], body: Any, form: bool, write: bool) -> None:
+        """BL-35 (#315): the document is the approved one, the operation the server picks is of the declared kind, and the
+        objects it names are those of the entry (graphql_doc.request_problem). A read is judged too: its variables say
+        which object is read."""
+        resolve = self.resolve(asked.target.target_id)
+        allowed = {resolve[r] for r in entry.get("object_refs") or [] if r in resolve}
+        needs_object = write and safety._create_endpoint(self.scope.seed_manifest, entry) is None
+        problem = ("graphql", "a form") if form else graphql_doc.request_problem(body, entry, allowed, needs_object)
+        if problem is not None:
+            raise Refused(problem[0])
 
     def check_answer(self, to: Target, status: int, locations: list[str]) -> None:
         """An answer the tool must not see: an interim one, which mitmproxy takes for the last and drops the real one, a

@@ -1,0 +1,397 @@
+{
+ "tests": "tests/test_issue_315_graphql.py",
+ "mutations": [
+  {
+   "name": "#315: any document goes out under the label",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "    if not entry.get(\"graphql_document_sha256\") or document_sha256(text) != entry.get(\"graphql_document_sha256\"):",
+   "new": "    if False:",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: a document that is not pinned goes out",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "    if not entry.get(\"graphql_document_sha256\") or document_sha256(text) != entry.get(\"graphql_document_sha256\"):",
+   "new": "    if entry.get(\"graphql_document_sha256\") and document_sha256(text) != entry.get(\"graphql_document_sha256\"):",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: other keys beside the query (extensions, a persisted query)",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "    if not isinstance(body, dict) or not set(body) <= REQUEST_KEYS:",
+   "new": "    if not isinstance(body, dict):",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: extensions are let through",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "REQUEST_KEYS = frozenset({\"query\", \"variables\", \"operationName\"})",
+   "new": "REQUEST_KEYS = frozenset({\"query\", \"variables\", \"operationName\", \"extensions\"})",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: a subscription is read as any operation",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "    if any(o.kind == \"subscription\" for o in found):",
+   "new": "    if False:",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: the first of several operations is taken",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "        if len(found) != 1:",
+   "new": "        if not found:",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: an operationName that names nothing takes the first",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "    if len(named) != 1:\n        raise Unreadable(f\"no operation {operation_name!r}\")\n    return named[0]",
+   "new": "    return named[0] if named else found[0]",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: any operation is a mutation",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "        return None if operation.kind == \"mutation\" else f\"a {operation.kind}, declared a mutation\"",
+   "new": "        return None",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: a mutation goes out as a query",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "    if operation.kind != \"query\":\n        return f\"a {operation.kind}, declared {declared}\"",
+   "new": "    if False:\n        return \"\"",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: anything is introspection",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "        return None if fields <= INTROSPECTION_FIELDS else",
+   "new": "        return None if True else",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: a query may ask for the schema",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "if fields & {\"__schema\", \"__type\"} else None",
+   "new": "if False else None",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: an unknown declaration is a query",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "    return f\"graphql_operation {declared!r}\"",
+   "new": "    return None",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: an id in the text of the document",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "    if operation.literal_ids:",
+   "new": "    if False:",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: the variable of an id argument may be any object",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "        if isinstance(value, bool) or not isinstance(value, (str, int)) or str(value) not in allowed:",
+   "new": "        if isinstance(value, bool) or not isinstance(value, (str, int)):",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: a list is the value of an id",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "        if isinstance(value, bool) or not isinstance(value, (str, int)) or str(value) not in allowed:",
+   "new": "        if isinstance(value, bool) or (isinstance(value, (str, int)) and str(value) not in allowed):",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: a mutation need not name an object",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "    named = safety.request_binding_problem(None, variables, allowed, require_binding and not operation.id_variables, \"POST\")",
+   "new": "    named = safety.request_binding_problem(None, variables, allowed, False, \"POST\")",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: the names of the variables are not read",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "    return (\"binding\", named) if named else None",
+   "new": "    return None",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: the fields of a fragment are not those of the operation",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "            fields += part[\"fields\"] if outermost else []",
+   "new": "            fields += []",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: an id written in a fragment",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "            literal += part[\"literal\"]",
+   "new": "            literal += []",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: an id variable used in a fragment",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "            variables += part[\"variables\"]",
+   "new": "            variables += []",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: a fragment of a fragment is not read",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "            left += [(spread, outermost and inner) for spread, inner in part[\"spreads\"]]",
+   "new": "            left += []",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: an alias is taken for the field",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "                name = self.take(\"name\")          # the one before was an alias",
+   "new": "                self.take(\"name\")",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: inner fields count as outermost",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "            if outermost:\n                found[\"fields\"].append(name)",
+   "new": "            if True:\n                found[\"fields\"].append(name)",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: a fragment spread deep inside counts as outermost",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "                    found[\"spreads\"].append((self.take(), outermost))",
+   "new": "                    found[\"spreads\"].append((self.take(), True))",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: no argument is that of an id",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "        named = name is not None and _is_id(name)",
+   "new": "        named = False",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: ids are not the name of an id",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "    return safety.is_id_key(name) or safety.is_ids_key(name)",
+   "new": "    return safety.is_id_key(name)",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: a variable of the type ID is not an id",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "            is_id = self._type(1) == \"ID\" or _is_id(name)",
+   "new": "            is_id = self._type(1) and _is_id(name)",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: a variable named as an id is not one",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "            is_id = self._type(1) == \"ID\" or _is_id(name)",
+   "new": "            is_id = self._type(1) == \"ID\"",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: the default value of an id",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "                default = default or is_id",
+   "new": "                default = False",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: a selection may be nested without end",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "        if depth > MAX_DEPTH:\n            raise Unreadable(\"the document is nested too deep\")\n        self.take(\"punct\", \"{\")",
+   "new": "        self.take(\"punct\", \"{\")",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: a value may be nested without end",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "        if depth > MAX_DEPTH:\n            raise Unreadable(\"the document is nested too deep\")\n        named =",
+   "new": "        named =",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: a type may be nested without end",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "        if depth > MAX_DEPTH:\n            raise Unreadable(\"the document is nested too deep\")\n        if self.has(\"[\"):",
+   "new": "        if self.has(\"[\"):",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: a document of any length",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "    if len(text.encode(\"utf-8\")) > MAX_BYTES:",
+   "new": "    if False:",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: any number of tokens",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "            if len(out) > MAX_TOKENS:",
+   "new": "            if False:",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: a document without an operation",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "    if not found:\n        raise Unreadable(\"no operation\")\n",
+   "new": "",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: two operations of one name",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "    if len(set(names)) != len(names) or (None in names and len(names) > 1):",
+   "new": "    if False:",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: an empty selection",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "        if self.has(\"}\"):\n            raise Unreadable(\"an empty selection\")\n",
+   "new": "",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: a variable in a default value",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "            if constant:\n                raise Unreadable(\"a variable in a default value\")\n",
+   "new": "",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: a variable declared twice",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "            if name in names:",
+   "new": "            if False:",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: a fragment declared twice",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "                if name == \"on\" or name in fragments:",
+   "new": "                if name == \"on\":",
+   "k": "runtime"
+  },
+  {
+   "name": "#315: a block string ends at its first quote",
+   "file": "src/vibecheck/graphql_doc.py",
+   "old": "(?:\\\\\\\"\\\"\\\"|(?!\\\"\\\"\\\")(?s:.))*",
+   "new": "(?:(?!\\\"\\\"\\\")(?s:.))*",
+   "k": "block_string and runtime"
+  },
+  {
+   "name": "#315: any document goes out under the label (reference)",
+   "file": "tools/vchlib/graphql_doc.py",
+   "old": "    if not entry.get(\"graphql_document_sha256\") or document_sha256(text) != entry.get(\"graphql_document_sha256\"):",
+   "new": "    if False:",
+   "k": "reference"
+  },
+  {
+   "name": "#315: a mutation goes out as a query (reference)",
+   "file": "tools/vchlib/graphql_doc.py",
+   "old": "    if operation.kind != \"query\":\n        return f\"a {operation.kind}, declared {declared}\"",
+   "new": "    if False:\n        return \"\"",
+   "k": "reference"
+  },
+  {
+   "name": "#315: an id in the text of the document (reference)",
+   "file": "tools/vchlib/graphql_doc.py",
+   "old": "    if operation.literal_ids:",
+   "new": "    if False:",
+   "k": "reference"
+  },
+  {
+   "name": "#315: the variable of an id argument may be any object (reference)",
+   "file": "tools/vchlib/graphql_doc.py",
+   "old": "        if isinstance(value, bool) or not isinstance(value, (str, int)) or str(value) not in allowed:",
+   "new": "        if isinstance(value, bool) or not isinstance(value, (str, int)):",
+   "k": "reference"
+  },
+  {
+   "name": "#315: an id variable used in a fragment (reference)",
+   "file": "tools/vchlib/graphql_doc.py",
+   "old": "            variables += part[\"variables\"]",
+   "new": "            variables += []",
+   "k": "reference"
+  },
+  {
+   "name": "#315: a subscription is read as any operation (reference)",
+   "file": "tools/vchlib/graphql_doc.py",
+   "old": "    if any(o.kind == \"subscription\" for o in found):",
+   "new": "    if False:",
+   "k": "reference"
+  },
+  {
+   "name": "#315: a declared GraphQL path is an ordinary path without the label",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        if not declared and asked.path in self._graphql.get(asked.target.target_id, set()):",
+   "new": "        if False:",
+   "k": "gate or graphql_path or declaration or json_over_post or made_object or server_action"
+  },
+  {
+   "name": "#315: a query string on a GraphQL path",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        if declared and (asked.method != \"POST\" or asked.query or not safety.graphql_declared(entry, self._graphql)):",
+   "new": "        if declared and (asked.method != \"POST\" or not safety.graphql_declared(entry, self._graphql)):",
+   "k": "gate or graphql_path or declaration or json_over_post or made_object or server_action"
+  },
+  {
+   "name": "#315: the label counts on a path the ROE does not declare",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        if declared and (asked.method != \"POST\" or asked.query or not safety.graphql_declared(entry, self._graphql)):",
+   "new": "        if declared and (asked.method != \"POST\" or asked.query):",
+   "k": "gate or graphql_path or declaration or json_over_post or made_object or server_action"
+  },
+  {
+   "name": "#315: GraphQL as a form",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        problem = (\"graphql\", \"a form\") if form else graphql_doc.request_problem(body, entry, allowed, needs_object)",
+   "new": "        problem = graphql_doc.request_problem(body, entry, allowed, needs_object)",
+   "k": "gate or graphql_path or declaration or json_over_post or made_object or server_action"
+  },
+  {
+   "name": "#315: the objects of another entry",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        allowed = {resolve[r] for r in entry.get(\"object_refs\") or [] if r in resolve}\n        needs_object = write and safety._create_endpoint",
+   "new": "        allowed = set(resolve.values())\n        needs_object = write and safety._create_endpoint",
+   "k": "gate or graphql_path or declaration or json_over_post or made_object or server_action"
+  },
+  {
+   "name": "#315: a mutation that names no object passes the gate",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        needs_object = write and safety._create_endpoint(self.scope.seed_manifest, entry) is None\n        problem =",
+   "new": "        needs_object = False\n        problem =",
+   "k": "gate or graphql_path or declaration or json_over_post or made_object or server_action"
+  },
+  {
+   "name": "#315: a Server Action under a GraphQL label",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "            if action is not None:\n                raise Refused(\"graphql\")\n",
+   "new": "",
+   "k": "gate or graphql_path or declaration or json_over_post or made_object or server_action"
+  },
+  {
+   "name": "#315: the document rule is not asked",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        if problem is not None:\n            raise Refused(problem[0])",
+   "new": "        if False:\n            raise Refused(problem[0])",
+   "k": "gate or graphql_path or declaration or json_over_post or made_object or server_action"
+  },
+  {
+   "name": "#315: Server Actions reach the executor",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        (any(e.get(\"server_action\") for e in tc[\"request_allowlist\"]), \"request_allowlist: Server Actions are not supported yet\"),",
+   "new": "        (False, \"request_allowlist: Server Actions are not supported yet\"),",
+   "k": "a_server_action"
+  }
+ ]
+}

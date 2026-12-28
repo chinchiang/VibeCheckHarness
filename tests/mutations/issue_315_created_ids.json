@@ -193,8 +193,8 @@
   {
    "name": "#315: a body may not name the new object",
    "file": "src/vibecheck/scope_proxy/job_rules.py",
-   "old": "        resolve = self.resolve(asked.target.target_id)\n        allowed",
-   "new": "        resolve = self.scope.resolve\n        allowed",
+   "old": "        segments = safety.segments(entry[\"path\"])\n        resolve = self.resolve(asked.target.target_id)\n        allowed",
+   "new": "        segments = safety.segments(entry[\"path\"])\n        resolve = self.scope.resolve\n        allowed",
    "k": "names_the_new_object"
   },
   {
@@ -296,11 +296,11 @@
    "k": "too_many"
   },
   {
-   "name": "#315: GraphQL is run",
+   "name": "#315: a Server Action is run",
    "file": "src/vibecheck/executor/http_program.py",
-   "old": "        (any(e.get(\"graphql_operation\") or e.get(\"server_action\") for e in tc[\"request_allowlist\"]),",
-   "new": "        (False,",
-   "k": "graphql"
+   "old": "        (any(e.get(\"server_action\") for e in tc[\"request_allowlist\"]), \"request_allowlist: Server Actions are not supported yet\"),",
+   "new": "        (False, \"request_allowlist: Server Actions are not supported yet\"),",
+   "k": "action"
   },
   {
    "name": "#315: a request that was refused has used up the step",
