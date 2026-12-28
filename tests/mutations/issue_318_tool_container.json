@@ -252,6 +252,13 @@
    "old": "                          keep_host_header=True)",
    "new": "                          keep_host_header=False)",
    "k": "lets_out_what"
+  },
+  {
+   "name": "#318: what is unpacked is read from the file again",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "tarfile.open(fileobj=io.BytesIO(data), mode=\"r:gz\")",
+   "new": "tarfile.open(file, \"r:gz\")",
+   "k": "unpacked_is_what_was_checked"
   }
  ]
 }

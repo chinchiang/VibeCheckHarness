@@ -72,7 +72,7 @@ def entry(**fields):
 
 
 REFUSED = {
-    "adapter": (inside("tool_binding", adapter="playwright:api"), "no executor runs playwright:api"),
+    "adapter": (inside("tool_binding", adapter="zap:baseline"), "no executor runs zap:baseline"),
     "kind": (inside("tool_binding", kind="BUILTIN_CHECK"), "not BUILTIN_CHECK"),
     "oracle": (inside("oracle", types=["CANARY"]), "must be STATUS_AND_BODY alone"),
     "two_oracles": (inside("oracle", types=["STATUS_AND_BODY", "STATE_DIFF"]), "must be STATUS_AND_BODY alone"),

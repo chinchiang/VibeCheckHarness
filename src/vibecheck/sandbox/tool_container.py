@@ -13,8 +13,11 @@ run, the job is not run."""
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import os
+import queue
 import re
 import secrets
 import shutil
@@ -23,10 +26,10 @@ import sys
 import tarfile
 import tempfile
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import IO
+from typing import IO, Any
 
 from ..errors import EgressBlocked, SandboxInfraError
 
@@ -137,6 +140,77 @@ class ToolResult:
     runtime_cmd: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class ToolStarted:
+    """What runs in a session: as ToolResult says it."""
+
+    image_digest: str
+    files_sha256: Mapping[str, str]
+    packages: Mapping[str, str]
+    runtime_cmd: tuple[str, ...]
+
+
+class ToolEnded(SandboxInfraError):
+    """The tool of a session gave no answer that can be used; the session is over."""
+
+
+class ToolSession:
+    """A tool container that is asked one line at a time (ToolContainers.open). Not for two threads at once."""
+
+    def __init__(self, process: subprocess.Popen[bytes], kill: Callable[[], None], files_dir: Path, max_line: int, started: ToolStarted) -> None:
+        self._process, self._kill, self._files_dir, self.started = process, kill, files_dir, started
+        self._lines: queue.Queue[bytes | None] = queue.Queue()
+        self._over = False
+        threading.Thread(target=self._read, args=(max_line,), daemon=True).start()
+
+    def _read(self, max_line: int) -> None:
+        """Whole lines; None once the tool has ended, or said a line that is too long."""
+        stream, kept = self._process.stdout, b""
+        assert stream is not None
+        while chunk := os.read(stream.fileno(), 65536):
+            kept += chunk
+            *whole, kept = kept.split(b"\n")
+            if len(kept) > max_line or any(len(line) > max_line for line in whole):
+                break
+            for line in whole:
+                self._lines.put(line)
+        self._lines.put(None)
+
+    def ask(self, line: bytes | None, seconds: float) -> bytes:
+        """The next line of the tool, after it was given `line` (None: nothing). ToolEnded without one in time: the container
+        is ended then, and every later call says so too."""
+        if not self._over:
+            try:
+                if line is not None:
+                    assert self._process.stdin is not None and b"\n" not in line
+                    self._process.stdin.write(line + b"\n")
+                    self._process.stdin.flush()
+                said = self._lines.get(timeout=seconds)
+                if said is not None:
+                    return said
+            except (OSError, queue.Empty):
+                pass
+            self.close()
+        raise ToolEnded("the tool container gave no answer")
+
+    def close(self) -> None:
+        """Ends the container and removes its files. More than once is no error."""
+        if self._over:
+            return
+        self._over = True
+        self._kill()
+        try:
+            self._process.wait(15)
+        except subprocess.TimeoutExpired:
+            self._process.kill()
+            self._process.wait()
+        for pipe in (self._process.stdin, self._process.stdout):
+            if pipe is not None:
+                with contextlib.suppress(OSError):
+                    pipe.close()
+        shutil.rmtree(self._files_dir, ignore_errors=True)
+
+
 def tool_command(spec: ToolSpec, files_dir: Path, name: str, *, engine: str = "docker") -> list[str]:
     """The command that runs the tool. EgressBlocked for what would give the container more than its job's entry."""
     if not _DIGEST.fullmatch(spec.image.digest) or "@" in spec.image.repository or ":" in spec.image.repository.rpartition("/")[2]:
@@ -176,8 +250,8 @@ def playwright_core() -> tuple[ToolPackage, Path]:
     return PLAYWRIGHT_CORE, Path(named)
 
 
-def unpack(package: ToolPackage, file: Path, modules: Path) -> None:
-    """The package under `modules`/<name>, when the file is the pinned one. ToolUnavailable otherwise: nothing is unpacked."""
+def checked(package: ToolPackage, file: Path) -> bytes:
+    """The bytes of the file of a pinned package. ToolUnavailable when it is another file."""
     try:
         if file.stat().st_size > PACKAGE_LIMIT:
             raise ToolUnavailable(f"{file.name} is too long to be {package.name} {package.version}")
@@ -186,10 +260,16 @@ def unpack(package: ToolPackage, file: Path, modules: Path) -> None:
         raise ToolUnavailable(f"the file of {package.name} cannot be read ({type(error).__name__})") from error
     if hashlib.sha512(data).hexdigest() != package.sha512:
         raise ToolUnavailable(f"{file.name} is not {package.name} {package.version}: another sha512 than the pinned one")
+    return data
+
+
+def unpack(package: ToolPackage, file: Path, modules: Path) -> None:
+    """The package under `modules`/<name>, when the file is the pinned one. ToolUnavailable otherwise: nothing is unpacked."""
+    data = checked(package, file)
     into = modules / package.name
     into.mkdir(parents=True)
     try:
-        with tarfile.open(file, "r:gz") as archive:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:     # what was checked, not the file again
             for member in archive:
                 if not member.name.startswith("package/"):          # as npm packs it
                     raise ToolUnavailable(f"{file.name}: {member.name[:80]!r} is outside the package")
@@ -224,6 +304,26 @@ class ToolContainers:
 
     def run(self, spec: ToolSpec, stdin: bytes = b"") -> ToolResult:
         """ToolUnavailable when it cannot be run at all. A tool that fails is a result."""
+        files_dir, name, argv, said = self._prepared(spec)
+        try:
+            code, out, err, killed = self._execute(argv, name, stdin, spec.limits)
+        finally:
+            shutil.rmtree(files_dir, ignore_errors=True)
+        return ToolResult(code, out, err, killed, **said)
+
+    def open(self, spec: ToolSpec, *, max_line: int) -> ToolSession:
+        """A tool that is asked line by line, until close(). ToolUnavailable when it cannot be started. `max_line`: the
+        longest line it may answer with."""
+        files_dir, name, argv, said = self._prepared(spec)
+        try:
+            process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        except OSError as error:
+            shutil.rmtree(files_dir, ignore_errors=True)
+            raise ToolUnavailable(f"{self._engine} did not start: {error}") from error
+        return ToolSession(process, lambda: self._kill(name), files_dir, max_line, ToolStarted(**said))
+
+    def _prepared(self, spec: ToolSpec) -> tuple[Path, str, list[str], dict[str, Any]]:
+        """(the directory of its files, the name of the container, the command, what a result says of them)."""
         why = self.problem(spec.image)
         if why is not None:
             raise ToolUnavailable(why)
@@ -239,11 +339,12 @@ class ToolContainers:
                 with os.fdopen(os.open(files_dir / file_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400), "w", encoding="utf-8", newline="\n") as f:
                     f.write(text)
             argv = tool_command(spec, files_dir, name, engine=self._engine)
-            code, out, err, killed = self._execute(argv, name, stdin, spec.limits)
-        finally:
+        except BaseException:
             shutil.rmtree(files_dir, ignore_errors=True)
-        return ToolResult(code, out, err, killed, spec.image.digest, {file_name: _sha256(text) for file_name, text in files.items()},
-                          {package.name: package.version for package, _ in spec.packages}, tuple(argv))
+            raise
+        return files_dir, name, argv, {
+            "image_digest": spec.image.digest, "files_sha256": {file_name: _sha256(text) for file_name, text in files.items()},
+            "packages": {package.name: package.version for package, _ in spec.packages}, "runtime_cmd": tuple(argv)}
 
     def _execute(self, argv: list[str], name: str, stdin: bytes, limits: ToolLimits) -> tuple[int, bytes, bytes, str | None]:
         try:

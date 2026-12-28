@@ -34,6 +34,8 @@ from .dispatch import SendPermit
 from .ledger import JobLease
 
 ADAPTER = "http:request"
+TOOL_ADAPTER = "playwright:api"            # the same program, sent by a tool in a container (#318)
+ADAPTERS = (ADAPTER, TOOL_ADAPTER)
 ORACLE = "STATUS_AND_BODY"
 _HEADER = re.compile(r"[A-Za-z][A-Za-z0-9-]*")
 _HEADER_VALUE = re.compile(r"[!-~]([ -~]*[!-~])?")
@@ -240,9 +242,17 @@ def load(testcase: Mapping[str, Any], manifest: Mapping[str, Any] | None, create
     return Draft(testcase, manifest).program(created or {})
 
 
+def declared(testcase: Mapping[str, Any]) -> bool:
+    """The testcase is a program of this kind, so `problems` has a say before G4. An http:request testcase always is; a
+    playwright:api one is when its params list requests (its other form, a script, is run by no executor)."""
+    binding = testcase.get("tool_binding") or {}
+    params = binding.get("params")
+    return binding.get("adapter") == ADAPTER or (binding.get("adapter") == TOOL_ADAPTER and isinstance(params, Mapping) and "requests" in params)
+
+
 def problems(testcase: Mapping[str, Any], roe: Mapping[str, Any], manifest: dict[str, Any] | None,
              proven_reads: set[tuple[str, str]] | None) -> list[str]:
-    """Why the testcase cannot be run as an http:request job; [] when it can."""
+    """Why the testcase cannot be run as an http:request or playwright:api job; [] when it can."""
     out = _not_supported(testcase)
     try:
         spec = _spec(testcase)
@@ -266,8 +276,8 @@ def problems(testcase: Mapping[str, Any], roe: Mapping[str, Any], manifest: dict
 def _not_supported(tc: Mapping[str, Any]) -> list[str]:
     binding, oracle = tc["tool_binding"], tc["oracle"]
     said = [
-        (binding["adapter"] != ADAPTER, f"no executor runs {binding['adapter']}: only {ADAPTER}"),
-        (binding["kind"] != "GENERATED_SCRIPT", f"{ADAPTER} is a GENERATED_SCRIPT, not {binding['kind']}"),
+        (binding["adapter"] not in ADAPTERS, f"no executor runs {binding['adapter']}: only {' and '.join(ADAPTERS)}"),
+        (binding["kind"] != "GENERATED_SCRIPT", f"{binding['adapter']} is a GENERATED_SCRIPT, not {binding['kind']}"),
         (tc["artifact_sha256"] != content_hash(binding["params"]), "artifact_sha256 is not the hash of tool_binding.params"),
         (oracle["types"] != [ORACLE] or oracle["oracle_query_id"] is not None, f"the oracle must be {ORACLE} alone"),
         (bool(tc["multi_turn"]), "multi_turn needs the relay"),

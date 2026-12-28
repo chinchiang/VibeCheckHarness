@@ -112,4 +112,4 @@ PYTHONPATH=src /tmp/gate/bin/python docs/evidence/scope-proxy-gate/run_gate.py -
 
 與原型不同的地方：原型用埠轉送加一般代理模式；產品用反向代理模式，請求行自帶位址的請求一律拒絕。原型把入口目錄限制為 root；產品限制為執行 harness 的使用者（0700）。
 
-仍未做：第二段（SP-09–SP-16）；`playwright:api` 接上執行器（#318 第二部分），在那之前它不啟用。第一段是否據此算通過，由使用者決定；本補記不改 §5 的結論。
+仍未做：第二段（SP-09–SP-16）。`playwright:api` 的宣告式形式已接上執行器（#318 第二部分，`tests/test_issue_318_playwright_api.py`）。第一段是否據此算通過，由使用者決定；本補記不改 §5 的結論。

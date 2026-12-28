@@ -6,6 +6,19 @@
 
 
 
+## 執行期：執行器可執行 `playwright:api`（2026-12-28，#318 第二部分）
+
+- **問題**：沒有執行器能執行 `playwright:api`，測試案例只能用 `http:request`。
+- **決定**（使用者，2026-12-28）：沿用宣告式步驟——`playwright:api` 用與 `http:request` 相同的 `tool_binding.params`，只把送出請求交給容器裡的 Playwright；腳本與自訂 assert 的形式不做。
+- **新增**：`executor.playwright_api`（驅動程式、`PlaywrightClient`、環境檢查）；`ToolContainers.open` 與 `ToolSession`（一行一行對話的容器）；`http_program.declared`；範例 `examples/invoices-app/testcase.cross-tenant-read-playwright.json`。
+- **行為**：
+  - 速率、停止條件、判定與 `http:request` 是同一份程式；`playwright:api` 的速率從上一個請求得到回應時起算。
+  - `params` 列有 `requests` 的 `playwright:api` 測試案例，B3 與參考驗證器依 `http:request` 的規則檢查（`artifact_sha256` 必須是 `params` 的 hash）；沒有 `requests` 的（腳本形式）照舊，但沒有執行器會執行它。
+  - 環境不符（不是 Linux、沒有容器引擎或命名空間、映像或套件檔不在、目標不是以 `localhost`／`127.0.0.1` 指名）時 job 被略過，不改用 `http:request`。
+  - 容器中途結束或回了讀不懂的內容，job 沒有完成，不重送。
+- **修正**：`unpack` 解開的是核對過 sha512 的那份內容，不再重新讀檔。
+- **未做**：run 紀錄沒有記下映像 digest 與套件版本。
+
 ## 執行期：工具容器與 job 的免權杖入口（2026-12-28，#318 第一部分）
 
 - **問題**：黑箱工具沒有地方執行。工具容器強制 `--network=none`，連自己 job 的 Scope Proxy 都連不到；Playwright 對明文 HTTP 的目標也向代理要求 `CONNECT`，所以現有的「一般代理加權杖」接不上。原型關卡的 SP-08 沒有在容器上跑過。
@@ -13,7 +26,7 @@
 - **新增**：`JobProxies.open_tool_job` 與 `ToolEntry`（每個目標一個 Unix socket，反向代理模式，不要求權杖）；`sandbox.tool_container`（`ToolContainers`、`ToolSpec`、`tool_command`、釘住的 `NODE` 與 `PLAYWRIGHT_CORE`）；`JobScope.entry`。
 - **行為**：容器沒有網路，只拿到自己 job 的入口；容器裡的轉送程式讓工具照常請求 `http://localhost:<埠>`。入口套用與其他 job 相同的規則。做不到（不是 Linux、沒有命名空間、沒有引擎、映像不在本機、套件檔不符）就不執行，不改用主機上的埠。
 - **驗證**：SP-02（做法二）與 SP-08 在產品程式上通過，含有網路的對照組；CI 新增 `tool-container` 工作。
-- **尚未做**：把 `playwright:api` 接上執行器（第二部分）；在那之前執行器仍只接受 `http:request`。
+- **當時尚未做**：把 `playwright:api` 接上執行器（見上一節）。
 - **環境**：使用工具容器需要 Docker、`unshare`，以及環境變數 `VIBECHECK_PLAYWRIGHT_CORE_TGZ`（`playwright-core` 1.63.0 的 npm 套件檔）。
 
 ## 驗證器與執行期：GraphQL 路徑比對不分大小寫（2026-12-28，#339）

@@ -22,7 +22,7 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
@@ -33,10 +33,12 @@ from ..runs.artifacts import seed_manifest_doc
 from ..runs.execute_job import JobObservation, JobStep
 from ..runs.sessions import ApiTokenSessions, role_of
 from ..runs.target_checks import CannotCheck
+from ..sandbox.tool_container import ToolContainers, ToolUnavailable
 from ..scope_proxy.client import Answer, AnswerRefused, JobClient, NotSent, read_entry
 from ..scope_proxy.job_proxy import JobProxies, ProxyNotStarted, local_address
 from ..scope_proxy.job_rules import created_from
 from . import http_program as programs
+from . import playwright_api
 from .dispatch import SendPermit
 from .ledger import StaleLease
 from .stop_conditions import StopConditionConfig, StopConditionMonitor, StopDecision, p95
@@ -46,6 +48,10 @@ ANSWER_LIMIT = 10 * 2 ** 20                  # what the proxy lets through too
 BASELINE_READS = 5
 _SENDABLE = re.compile(r"/[!-\"$-~]*")
 _NAP = 1.0                                   # how long a stop, or the end of the lease, may go unnoticed while nothing is sent
+
+
+def _by_tool(testcase: Mapping[str, Any]) -> bool:
+    return bool(testcase["tool_binding"]["adapter"] == programs.TOOL_ADAPTER)
 
 
 def _build_path(target: dict[str, Any]) -> str | None:
@@ -74,14 +80,17 @@ class HttpExecutor:
     """Executor. `python`: the one that has mitmproxy. `sessions`: what signs a request in as a test role; None when the
     secret store is not there."""
 
-    def __init__(self, python: str, *, sessions: ApiTokenSessions | None = None, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
+    def __init__(self, python: str, *, sessions: ApiTokenSessions | None = None, containers: ToolContainers | None = None, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
                  now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
         self._python, self._clock, self._sleep, self._now, self._sessions = python, clock, sleep, now, sessions
-        self._free = clock()                  # when the ROE's rate allows the next request
+        self._containers = containers
+        self._free, self._gap = clock(), 0.0  # when the ROE's rate allows the next request; the time between the last two
 
     def problem(self, job: dict[str, Any], testcase: dict[str, Any], targets: list[dict[str, Any]], step: JobStep) -> str | None:
         manifest = seed_manifest_doc(step.manifest)
         said = programs.problems(testcase, step.roe, manifest, step.proven_reads)
+        if _by_tool(testcase) and (why := playwright_api.problem(targets, self._containers)) is not None:
+            said.append(why)
         if not said and (gone := programs.reset_takes_the_setup_away(testcase, step.roe, manifest, step.proven_reads)):
             said.append(gone)
         reads = [(t["id"], path) for t in targets if (path := _build_path(t)) is not None]
@@ -149,35 +158,64 @@ class HttpExecutor:
         self._sent(step)
 
     def _sent(self, step: JobStep, slower: int = 1) -> None:
-        self._free = self._clock() + slower / step.roe["rate_limits"]["per_host_rps"]
+        self._gap = slower / step.roe["rate_limits"]["per_host_rps"]
+        self._free = self._clock() + self._gap
+
+    def _tool_answered(self) -> None:
+        """A request a tool sent got to the target some time before now, later than it was handed over: the next one is
+        counted from now, so that the target sees no two closer than the rate allows."""
+        self._free = max(self._free, self._clock() + self._gap)
+
+    @contextmanager
+    def _client(self, proxies: JobProxies, step: JobStep, job: str, testcase: Mapping[str, Any], permit: SendPermit,
+                seeds: Mapping[str, Any] | None, proven: set[tuple[str, str]] | None, by_tool: bool) -> Iterator[JobClient]:
+        """What sends the requests of `testcase` through a proxy of its own, opened here. Once this has yielded, the caller
+        closes that proxy (close_job), inside the block; when it raises instead, no proxy is left open."""
+        given: dict[str, Any] = {"expires_at": step.deadline, "permit": permit, "seed_manifest": seeds, "proven_reads": proven}
+        if not by_tool:
+            end = proxies.open_job(step.run_id, job, testcase, step.roe, **given)
+            yield JobClient(end, proxies.request_log(step.run_id, job))
+            return
+        entry = proxies.open_tool_job(step.run_id, job, testcase, step.roe, **given)
+        with ExitStack() as stack:
+            try:
+                tool = stack.enter_context(playwright_api.session(entry, job, ANSWER_LIMIT, self._containers))
+            except BaseException:
+                proxies.close_job(step.run_id, job)
+                raise
+            yield playwright_api.PlaywrightClient(tool, proxies.request_log(step.run_id, job), self._tool_answered)
 
     @contextmanager
     def _reads(self, reads: Sequence[tuple[str, str]], step: JobStep, permit: SendPermit,
-               ids: Mapping[str, str] | None = None) -> Iterator[JobClient]:
+               ids: Mapping[str, str] | None = None, by_tool: bool = False) -> Iterator[JobClient]:
         """A proxy that lets out these reads and nothing else. CannotCheck when it is not the target that keeps us from them.
-        `ids`: what the {seed:key} segments of the paths stand for; the request log has the hash of such a segment."""
+        `ids`: what the {seed:key} segments of the paths stand for; the request log has the hash of such a segment.
+        `by_tool`: the reads are sent as the requests of a playwright:api job are, so that they take as long."""
         proxies, job = JobProxies(step.log_dir, python=self._python), permit.lease.job_id
         entries = [read_entry(tid, path) for tid, path in dict.fromkeys((tid, path.partition("?")[0]) for tid, path in reads)]
         seeds = {"seeds": {key: {"id": found} for key, found in ids.items()}} if ids else None
+        opening = self._client(proxies, step, job, {"request_allowlist": entries, "rate_limit": {"max_requests": 10 ** 6}}, permit, seeds,
+                               {("GET", safety.path_shape(entry["path"]) or "") for entry in entries}, by_tool)
         try:
-            end = proxies.open_job(step.run_id, job, {"request_allowlist": entries, "rate_limit": {"max_requests": 10 ** 6}}, step.roe,
-                                   expires_at=step.deadline, permit=permit, seed_manifest=seeds,
-                                   proven_reads={("GET", safety.path_shape(entry["path"]) or "") for entry in entries})
+            client = opening.__enter__()
         except StaleLease:
             raise
         except SandboxInfraError as error:
-            if isinstance(error, ProxyNotStarted):
+            if isinstance(error, (ProxyNotStarted, ToolUnavailable)):
                 raise CannotCheck(str(error)) from error
             raise                             # the target cannot be resolved, or nothing answers there
         except Exception as error:
             raise CannotCheck(str(error)) from error
         try:
-            yield JobClient(end, proxies.request_log(step.run_id, job))
+            yield client
         except NotSent as error:
             permit.check()
             raise CannotCheck(str(error)) from error
         finally:
-            proxies.close_job(step.run_id, job)
+            try:
+                proxies.close_job(step.run_id, job)
+            finally:
+                opening.__exit__(None, None, None)
 
 
 def _read(client: JobClient, target: dict[str, Any], path: str, headers: Sequence[tuple[str, str]] = ()) -> Answer:
@@ -201,7 +239,7 @@ class _Run:
     def __init__(self, executor: HttpExecutor, job: dict[str, Any], testcase: dict[str, Any], targets: list[dict[str, Any]],
                  step: JobStep, permit: SendPermit) -> None:
         self.ex, self.job_id, self.testcase, self.targets, self.step, self.permit = executor, job["job_id"], testcase, targets, step, permit
-        self.manifest = seed_manifest_doc(step.manifest)
+        self.manifest, self.by_tool = seed_manifest_doc(step.manifest), _by_tool(testcase)
         self.draft = programs.Draft(testcase, self.manifest)
         self.config = StopConditionConfig.of(step.stop_defaults, step.roe.get("stop_conditions") or {})
         self.monitor = StopConditionMonitor(self.config)
@@ -226,7 +264,7 @@ class _Run:
         reads += [] if self.health is None else [(self.health[0]["id"], self.health[1])]
         if not reads:
             return self._job()
-        with self.ex._reads(reads, step, self.permit) as self.reads:
+        with self.ex._reads(reads, step, self.permit, by_tool=self.by_tool) as self.reads:
             self.monitor.baselines_ms = {t["id"]: self._baseline(self.reads, t, asked) for t, asked in baseline}
             return self._job()
 
@@ -264,19 +302,18 @@ class _Run:
                 late.append((target, templates, [self.draft.request(r.id, created) for r in spec]))
         if not late or len(set(ids)) != len(programs.seed_ids(self.manifest)) + len(created):
             return
-        with self.ex._reads([(t["id"], path) for t, templates, _ in late for path in templates], self.step, self.permit, ids) as reads:
+        with self.ex._reads([(t["id"], path) for t, templates, _ in late for path in templates], self.step, self.permit, ids, self.by_tool) as reads:
             for target, _, asked in late:
                 self.monitor.baselines_ms[target["id"]] = self._baseline(reads, target, asked)
 
     def _job(self) -> JobObservation:
         step, proxies = self.step, JobProxies(self.step.log_dir, python=self.ex._python)
-        end = proxies.open_job(step.run_id, self.job_id, self.testcase, step.roe, expires_at=step.deadline, permit=self.permit,
-                               seed_manifest=seed_manifest_doc(step.manifest), proven_reads=step.proven_reads)
-        try:
-            self.client = JobClient(end, proxies.request_log(step.run_id, self.job_id))
-            outcome, controls, k, decided = self._requests()
-        finally:
-            traffic = proxies.close_job(step.run_id, self.job_id)
+        with self.ex._client(proxies, step, self.job_id, self.testcase, self.permit, seed_manifest_doc(step.manifest),
+                             step.proven_reads, self.by_tool) as self.client:
+            try:
+                outcome, controls, k, decided = self._requests()
+            finally:
+                traffic = proxies.close_job(step.run_id, self.job_id)
         stop = next((s for s in self.stops if s.scope == "run"), self.stops[0] if self.stops else None)
         if traffic.stopped_early:
             if stop is None or stop.scope != "run":
@@ -371,6 +408,8 @@ class _Run:
             failed = True
             self.said.append(f"{name} ({request.id}): no answer ({type(error).__name__})")
         now = self.ex._clock()
+        if self.by_tool:                      # as _tool_answered, for the rate of the testcase
+            self.next = max(self.next, now + self.slower * self.interval)
         self._judge(self.monitor.record_http_response(
             job_id=self.job_id, target_id=request.target_id, status_code=status, conn_error=failed, now_s=now,
             latency_ms=1000 * (answer.seconds if answer is not None else now - started),

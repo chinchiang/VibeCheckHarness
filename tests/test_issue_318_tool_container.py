@@ -163,6 +163,21 @@ def test_the_pinned_package_is_unpacked_as_node_reads_it(tmp_path):
     assert sorted(p.name for p in (tmp_path / "node_modules/some-package").iterdir()) == ["lib", "package.json"]
 
 
+def test_what_is_unpacked_is_what_was_checked(tmp_path, monkeypatch):
+    """Not the file once more: it may be another one by then."""
+    package, file = packed({"package/index.js": "checked"}, tmp_path)
+    good = file.read_bytes()
+    real = tools.checked
+
+    def swapped(package, path):
+        data = real(package, path)
+        path.write_bytes(packed({"package/index.js": "swapped"}, tmp_path, "other.tgz")[1].read_bytes())
+        return data
+    monkeypatch.setattr(tools, "checked", swapped)
+    tools.unpack(package, file, tmp_path / "node_modules")
+    assert (tmp_path / "node_modules/some-package/index.js").read_text() == "checked" and file.read_bytes() != good
+
+
 def test_another_file_than_the_pinned_one_is_not_unpacked(tmp_path):
     package, file = packed({"package/index.js": "1"}, tmp_path)
     file.write_bytes(file.read_bytes() + b"\0")

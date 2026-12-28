@@ -198,7 +198,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           echo "VIBECHECK_PLAYWRIGHT_CORE_TGZ=$RUNNER_TEMP/playwright-core-1.63.0.tgz" >> "$GITHUB_ENV"
       - name: A tool in a container reaches the proxy of its job and nothing else
-        run: python -m pytest -q -rs tests/test_issue_318_tool_container.py
+        run: python -m pytest -q -rs tests/test_issue_318_tool_container.py tests/test_issue_318_playwright_api.py
 
   # The coverage report is informational; no threshold is enforced yet. COVERAGE_CORE=sysmon (coverage.py on
   # Python 3.12+, sys.monitoring) measures line coverage at almost no cost: locally the 2059 tests take 5m36s with it and

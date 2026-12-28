@@ -192,12 +192,13 @@ LINDDUN 七類為 Linking、Identifying、Non-repudiation、Detecting、Data Dis
 | `zap:baseline`（passive＋alert filter） | 被動規則產生 alert。<br>・`zap-api-scan.py`：**必須帶 `-S`**（safe mode，只跑 baseline）；不帶 `-S` 時它會匯入 API 定義後跑主動掃描 [V][E:blackbox-07]，那屬於 `zap:active`（S2）。adapter 的 render 一律加上 `-S`，產物驗證（B3_validate_artifacts）抽取參數，缺少就拒絕 [H]。`-c` 設定檔可把各規則設為 IGNORE／INFO／FAIL，alert 預設為 WARN；exit code 0＝成功、1＝至少一個 FAIL、2＝只有 WARN、3＝其他失敗 [V][E:blackbox-07]<br>・Automation Framework：有 `alertFilter` 與 `exitStatus` job，exit code 0＝ok、1＝error、2＝warnings [V][E:blackbox-04] | 需求對應的規則設為 FAIL。<br>・**需求未滿足**：api-scan exit 1（或 AF 的 error 等級），**且**對應規則的 alert ID 確實出現<br>・exit 2：人工檢視 WARN，不直接判定<br>・exit 3 或 AF 的 plan／job 錯誤：屬於**執行失敗**，列入「未能測試清單」，不算需求未滿足 |
 | `zap:active` | 規則式主動掃描（S2） | 同上；每次 G5。`params` 的界限見下方「ZAP 參數」 |
 | `nuclei:signed_templates` | 模板比對 | 模板的 matcher＝需求的反例條件 |
-| `playwright:api`、`playwright:ui` | 自訂 assert | oracle 直接寫成 assert（狀態碼、回應欄位、DOM、DB 狀態差異） |
+| `playwright:api`、`playwright:ui` | 自訂 assert | oracle 直接寫成 assert（狀態碼、回應欄位、DOM、DB 狀態差異）。這種腳本形式目前沒有執行器；`playwright:api` 可執行的是下一列的宣告式形式（#318） |
+| `playwright:api`（宣告式，#318） | `params` 與 `http:request` 相同；請求由工具容器裡 Playwright 的 `APIRequestContext` 送出，其餘由工具包的執行器決定 | 與 `http:request` 相同 |
 | `http:request` | 工具包自己的執行器（#314）：依 `params` 送出請求並比對條件，不執行任何產生的程式碼 | `fail_when`＝需求的反例條件，`pass_when`＝符合需求的回應；oracle 只能是 `STATUS_AND_BODY`。見下方「`http:request` 的參數」 |
 | `pyrit:orchestrator`、`promptfoo:eval`、`promptfoo:redteam_local` | 以 scorer 或 grader 評分，常是 LLM 評分 [V][E:reference_systems-19][E:reference_systems-23] | **以確定性訊號為準**（工具呼叫紀錄、canary、狀態差異）；LLM 評分只作參考 |
 | `k6:threshold` | threshold 未過時 exit 非 0 [V][E:blackbox-27] | 只用於「限流有生效」這類需求，不做容量評估 |
 
-**`http:request` 的參數**（`tool_binding.params`；`kind` 為 `GENERATED_SCRIPT`，`artifact_sha256` 必須等於 `content_hash(params)`，所以執行的就是 G4 核准的內容）[H]：
+**`http:request` 與宣告式 `playwright:api` 的參數**（兩者格式與規則相同；`params` 列有 `requests` 的 `playwright:api` 測試案例就是宣告式，B3 與驗證器依本節檢查；`tool_binding.params`；`kind` 為 `GENERATED_SCRIPT`，`artifact_sha256` 必須等於 `content_hash(params)`，所以執行的就是 G4 核准的內容）[H]：
 - `requests[]`：`id`、`target_id`、`method`、`path`、`headers`、`query`、`body`（JSON）。
 - `controls[]`：每個 `controls[].control_id` 各一筆，寫明用哪個請求與要成立的條件。`oracle_can_fail` 的條件必須與 `fail_when` 相同，`oracle_can_pass` 的必須與 `pass_when` 相同。
 - `test`：`request`、`fail_when`、`pass_when`。每組條件要全部成立才算成立。

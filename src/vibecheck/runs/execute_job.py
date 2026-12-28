@@ -6,7 +6,8 @@
 
 The seeds are made before a job that writes (before its snapshot), and reset after it (after its restore).
 
-What touches the target is behind two interfaces. Executor runs `http:request` jobs (executor.http_executor, #314).
+What touches the target is behind two interfaces. Executor runs `http:request` jobs, and `playwright:api` ones in a tool
+container (executor.http_executor, #314, #318).
 TargetState puts back the seeds of a local PostgreSQL (snapshot.local_postgres, #314), and the whole of it for an S2 job
 (snapshot.logical_dump, #317).
 

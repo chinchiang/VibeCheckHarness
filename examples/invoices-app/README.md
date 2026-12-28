@@ -20,6 +20,10 @@ Build id: with `INVOICES_BUILD_ID` set, every answer has it in `x-build-sha` (RO
 `testcase.cross-tenant-read.json` is an `http:request` testcase (`docs/04 §4.2`) for `vibecheck run execute-job`: FAIL on the
 vulnerable app, PASS on the fixed one. The tenant is the `X-Tenant` header, a simplification of this example and not a sign-in.
 
+`testcase.cross-tenant-read-playwright.json` is the same testcase with the adapter `playwright:api`: the same requests, sent by
+Playwright in a tool container without a network (`docs/08 §11.7`; `tests/test_issue_318_playwright_api.py`). It needs Linux,
+Docker, the pinned image and `VIBECHECK_PLAYWRIGHT_CORE_TGZ`.
+
 `testcase.cross-tenant-read-roles.json` is the same read, sent as two test roles of the ROE (`docs/08 §11.8`): the app is started
 with `tokens={token: {"user_id": ..., "tenant": ...}}`, answers `GET /api/me`, and takes the tenant from `Authorization: Bearer`.
 The tokens are in the secret store of Z3, and `vibecheck run session-check` asks the whoami of each role before the job

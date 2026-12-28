@@ -4,7 +4,7 @@
   {
    "name": "#314: any adapter",
    "file": "src/vibecheck/executor/http_program.py",
-   "old": "binding[\"adapter\"] != ADAPTER,",
+   "old": "binding[\"adapter\"] not in ADAPTERS,",
    "new": "False,",
    "k": "cannot_be_run_is_refused"
   },

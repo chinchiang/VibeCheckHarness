@@ -655,7 +655,7 @@ class AnchorCountersigner(Protocol):
       - 有目標未通過或演練失敗時，紀錄照寫，結束碼為 4。
     - **執行 B4 job**（`runs.execute_job`，#303；CLI `run execute-job --root --run --audit-log --z3-key --anchor-state --job-ledger --job-id --testcase --out`）：推進一個已登記的 job，寫入事件、testresult 與 run 紀錄。
       - 碰目標的部分是兩個介面：`Executor`（讀 build ID、執行 job）與 `TargetState`（快照、還原、checksum、建立與重置種子）。兩者的實作見下兩項。這個環境無法復原目標時（缺少設定、腳本、憑證或快照工具不能用），會寫入的 job 與 S2 job 在碰目標之前以結束碼 3 拒絕，什麼都不寫；已經開始、還欠還原的 job 也拒絕，不會被略過，要用原來的環境完成。沒有設定 `VIBECHECK_SCOPE_PROXY_PYTHON` 時沒有執行器，同樣以結束碼 3 拒絕。沒有 `--at`：事件一律用各步驟的實際時間。
-      - **執行器**（`executor.http_executor`，#314）：執行 adapter 為 `http:request` 的 S0 與 S1 job，只限本地的 http 目標；格式見 [04 §4.2](04-threat-to-testcase.md#42-adapter-與-oracle-語意)。
+      - **執行器**（`executor.http_executor`，#314）：執行 adapter 為 `http:request` 的 S0 與 S1 job（`playwright:api` 的宣告式 job 也由它執行，請求改由工具容器送出，見 §11.7，#318），只限本地的 http 目標；格式見 [04 §4.2](04-threat-to-testcase.md#42-adapter-與-oracle-語意)。
         - 每個 job 一個 per-job 代理（§11.7），測試請求全部經過它；`request_count` 與 `request_log_sha256` 取自代理的紀錄，紀錄檔放在稽核紀錄旁的 `request-logs/`（權限 0700）。build ID、延遲基準與健康檢查走另一個代理，不計入測試案例的請求數；它們與測試請求一樣受租約與停止檔約束。
         - 先跑全部對照，任一個不是 `PASS` 就不送測試請求。每次試驗的 `fail_when` 與 `pass_when` 都成立或都不成立時沒有判定，結果不會是 `PASS`；已達 `fail_k_min` 的 `FAIL` 不受影響。
         - 代理拒絕請求的 403、目標沒有回應時代理自己的 502，都不當成目標的回應；是誰回的由請求紀錄判斷，而且只採計自己的請求。自己的請求被代理擋下，或代理自行結束 → job 沒有完成。
@@ -1949,7 +1949,7 @@ class SeedService(Protocol):
   - `binding`：名稱是 ID 的引數或 input 欄位（`safety.is_id_key`、`is_ids_key`）不能在 document 裡寫值（字串、數字、陣列、物件），只能是變數；`true`、`false`、`null` 與 enum 值不指名物件，可以直接寫（例如 `includeId: true`），這種旗標不能改用變數傳；變數的預設值裡也不能有這種欄位的值（沒送值時伺服器會採用預設值）；這種變數、宣告型別為 `ID` 的變數與名稱是 ID 的變數，在 `variables` 的值必須是一個字串或整數，且是該項目 `object_refs` 解析出的種子或已建立物件的 ID（沒給值、null、陣列、有預設值都拒絕）；`variables` 其餘內容比照 JSON body（`safety.request_binding_problem`）；不是建立端點的 mutation 至少要指名一個物件。讀取也檢查。
   - 代理只看 document 的 token 與結構，不依 schema 驗證：引數名稱不像 ID、型別也不是 `ID` 的參數（例如 `invoice(number: $n)`）指到哪個物件，代理看不出來；document 由 `graphql_document_sha256` 釘住，這種情況靠 G4 審核 document。
 - 尚未支援，一律拒絕：GraphQL 的 GET、批次、persisted query、subscription、multipart；Server Actions；HTTPS 與非本地目標（第二段）。速率由執行器控制（§2.3）。
-- 工具容器與它的入口（#318，SP-02 的第二種做法與 SP-08）。黑箱工具（先是 `playwright:api`）在容器裡執行，經 job 自己的入口連到代理；容器接上執行器是 #318 的第二部分，目前執行器仍只用自己的 HTTP 用戶端。
+- 工具容器與它的入口（#318，SP-02 的第二種做法與 SP-08）。黑箱工具（先是 `playwright:api`）在容器裡執行，經 job 自己的入口連到代理；執行器對 adapter 為 `playwright:api` 的 job 使用這條路徑（下面「接上執行器」）。
   - **入口**（`JobProxies.open_tool_job`）：代理行程在自己的網路命名空間裡執行（`unshare --net`；不是 root 時加 `--user --map-root-user`），以 mitmproxy 的反向代理模式為 job 的每個目標各聽一個埠，**不要求權杖**。這些埠不在主機上；唯一的入口是一個只有本使用者進得去的目錄（0700）裡的 Unix socket（每個目標一個，檔名是目標的埠號，0600）。從哪個入口進來決定它是哪個 job 的哪個目標，請求自帶的內容不能改變身分；`Proxy-Authorization` 不轉給目標。其餘規則（白名單、物件綁定、`{created:}`、GraphQL、排除路徑、轉址、租約與停止檔、請求紀錄）與帶權杖的 job 是同一份程式。
   - 請求行自帶位址（absolute-form）一律以 `host` 拒絕：反向代理不論它寫什麼都會送到目標。
   - 代理往目標的連線同樣只經 socket 離開它的命名空間，由開啟 job 的行程連到已固定的目標位址。
@@ -1957,10 +1957,18 @@ class SeedService(Protocol):
   - **釘住的內容**：映像以 digest 指名（`node:22-slim`，Node.js 22.24.0），job 不會拉映像。`playwright:api` 只用 `APIRequestContext`，不需要瀏覽器；函式庫 `playwright-core` 1.63.0 是事先下載的 npm 套件檔（環境變數 `VIBECHECK_PLAYWRIGHT_CORE_TGZ`），每次執行前核對 sha512 與程式裡釘住的值相同才解開，解開時不接受離開目錄的路徑或連結。官方的 Playwright 映像只有瀏覽器、沒有這個函式庫，所以不用它。
   - **做不到就不執行**：不是 Linux、沒有 `unshare`、建不了網路命名空間、沒有容器引擎、映像不在本機、套件檔不是釘住的那一個 → `ProxyNotStarted` 或 `ToolUnavailable`，不改用主機上的監聽埠，也不直連。
   - 逾時或輸出超過上限時，容器被終止（結束用戶端行程不會停掉容器）。
+  - **接上執行器**（`executor.playwright_api`，#318 第二部分）：`playwright:api` 的 job 用與 `http:request` 相同的 `tool_binding.params`。速率、停止條件、`{created:}`、判定與請求紀錄的讀法都是 `http_executor` 原有的程式；不同的只有送出請求的用戶端。
+    - 每個 job 一個容器，執行一支固定的驅動程式：一行 JSON 進、送一個請求、一行 JSON 出。驅動程式不跟隨轉址、不重送、每個請求用新的 context（不保留 cookie）、要求不壓縮的回應，並回報容器內量到的耗時。
+    - 延遲基準與健康檢查的讀取，在 `playwright:api` 的 job 裡也經同一種容器送出，耗時才能互相比較。build id 的讀取維持執行器自己的用戶端。
+    - 工具送出的請求到達目標的時間比交給工具的時間晚、而且不固定；所以 `playwright:api` 的速率從上一個請求**得到回應**時起算，目標看到的間隔不會短於速率限制（代價是每個請求多等一個回應時間）。
+    - 測試角色的標頭經容器的標準輸入交給驅動程式，不寫入檔案、指令列、紀錄或觀察結果。
+    - 開始前檢查環境（`problem`）：目標要以 `localhost` 或 `127.0.0.1` 指名、同一個 job 的目標不能同埠、要有網路命名空間、容器引擎、映像與釘住的套件檔；不符就略過該 job 並說明原因，不改用 `http:request`。
+    - 容器中途結束、逾時不回應或回了讀不懂的內容 → `ToolEnded`，job 沒有完成（不是目標的回應）；容器被移除，不重啟重送。
+    - 未做：run 紀錄沒有記下映像 digest 與套件版本（它們由產品版本決定：釘在 `sandbox/tool_container.py`）；腳本形式的 `playwright:api`（自訂 assert）沒有執行器。
   - 限制：入口目錄的保護是檔案權限，同一個使用者的其他程式進得去（它們本來也讀得到帶權杖 job 的權杖）；轉送程式與工具在同一個容器，工具可以弄壞它，但只會失去通往自己 job 的路；容器執行環境是引擎預設的 `runc`，沒有 gVisor；只支援 Linux。
 - B1 的 `ScopeProxyHttpServer` 不再自動跟隨轉址；越界的 `Location` 回 403 並記錄（N-17）。它也不使用環境變數指定的代理（`HTTP_PROXY`）。
 
-**選型前的原型關卡**[H]：以本地拋棄式目標與「越界接收器」驗證候選代理；**已選定 mitmproxy（使用者，2026-12-23），但第一段尚未全部通過**：SP-01–SP-07 在 mitmproxy 12.3.2 與自製代理上都通過；SP-08 只在網路命名空間裡通過，工具容器未執行；第二段沒有執行過。見[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)。2026-12-28 補記：SP-08 的容器部分在產品程式上通過（#318 第一部分，報告 §8）；第一段是否據此算通過由使用者決定，`playwright:api` 在接上執行器之前不啟用。下表本身只列待驗證的事，不記結果。「要回答的問題」欄寫的都是待驗證的事，通過條件只引用本節上文已有的規則，不對任何代理或工具的行為做新的斷言。
+**選型前的原型關卡**[H]：以本地拋棄式目標與「越界接收器」驗證候選代理；**已選定 mitmproxy（使用者，2026-12-23），但第一段尚未全部通過**：SP-01–SP-07 在 mitmproxy 12.3.2 與自製代理上都通過；SP-08 只在網路命名空間裡通過，工具容器未執行；第二段沒有執行過。見[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)。2026-12-28 補記：SP-08 的容器部分在產品程式上通過（#318 第一部分，報告 §8）；`playwright:api` 的宣告式形式已接上執行器（#318 第二部分），依據是第一段每個案例都已有通過紀錄（SP-01–SP-07 在原型、SP-08 的容器部分在產品程式）；第一段的正式宣告與 U-13 的結案仍由使用者決定。下表本身只列待驗證的事，不記結果。「要回答的問題」欄寫的都是待驗證的事，通過條件只引用本節上文已有的規則，不對任何代理或工具的行為做新的斷言。
 
 - 做法：拋棄式程式，不進產品。每個允許的案例要收到預期回應；每個禁止的案例要有拒絕紀錄，且越界接收器零命中。報告記錄候選代理與各工具的實際版本、支援與拒絕情況。
 - **分兩段**（2026-11-25 重驗發現 D5）：MVP-1 的出場準則是範例 A，它的 adapter 是 `playwright:api`（[04 §6.1](04-threat-to-testcase.md#61-範例-awebapi-的-idorbola)），所以 Playwright 經代理的路徑在 MVP-1 就要用到，不能等到 MVP-2。
