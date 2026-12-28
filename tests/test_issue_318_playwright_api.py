@@ -224,11 +224,13 @@ def session_of(tmp_path, code, max_line=1000):
     return session, process, killed, files
 
 
-ECHO = "import sys\nfor line in sys.stdin:\n    print('got ' + line.strip(), flush=True)\n"
+# bytes, as the driver writes them: a line of text ends with \r\n on Windows
+SAY = "import sys, time\ndef say(text):\n    sys.stdout.buffer.write(text)\n    sys.stdout.buffer.flush()\n"
+ECHO = "for line in sys.stdin.buffer:\n    say(b'got ' + line.strip() + b'\\n')\n"
 
 
 def test_a_session_answers_line_by_line_until_it_is_closed(tmp_path):
-    session, process, killed, files = session_of(tmp_path, "print('ready', flush=True)\n" + ECHO)
+    session, process, killed, files = session_of(tmp_path, SAY + "say(b'ready\\n')\n" + ECHO)
     assert session.ask(None, 10) == b"ready" and session.ask(b"one", 10) == b"got one" and session.ask(b"two", 10) == b"got two"
     assert process.poll() is None and files.exists() and killed == []
     session.close()
@@ -239,11 +241,11 @@ def test_a_session_answers_line_by_line_until_it_is_closed(tmp_path):
 
 
 @pytest.mark.parametrize("code, line", [
-    ("import time\ntime.sleep(60)\n", b"x"), ("print('x' * 1001, flush=True)\nimport time\ntime.sleep(60)\n", None), ("raise SystemExit(3)\n", b"x"),
-    ("import sys\nsys.stdout.write('x' * 500)\nsys.stdout.flush()\nimport time\ntime.sleep(60)\n", None),
+    ("time.sleep(60)\n", b"x"), ("say(b'x' * 1001 + b'\\n')\ntime.sleep(60)\n", None), ("raise SystemExit(3)\n", b"x"),
+    ("say(b'x' * 500)\ntime.sleep(60)\n", None),
 ], ids=["no_answer_in_time", "a_line_that_is_too_long", "ended", "half_a_line"])
 def test_a_session_without_an_answer_is_over(tmp_path, code, line):
-    session, process, killed, files = session_of(tmp_path, code)
+    session, process, killed, files = session_of(tmp_path, SAY + code)
     started = time.monotonic()
     with pytest.raises(ToolEnded, match="gave no answer"):
         session.ask(line, 1.5)
@@ -262,7 +264,7 @@ def said(ask, *args):
 
 
 def test_a_line_of_the_longest_length_is_an_answer(tmp_path):
-    session, *_ = session_of(tmp_path, "print('x' * 1000, flush=True)\nprint('y', flush=True)\nimport time\ntime.sleep(60)\n")
+    session, *_ = session_of(tmp_path, SAY + "say(b'x' * 1000 + b'\\n')\nsay(b'y\\n')\ntime.sleep(60)\n")
     try:
         assert said(session.ask, None, 10) == b"x" * 1000 and said(session.ask, None, 10) == b"y"
     finally:
@@ -271,7 +273,7 @@ def test_a_line_of_the_longest_length_is_an_answer(tmp_path):
 
 def test_a_line_that_does_not_end_is_not_waited_for(tmp_path):
     """Longer than a line may be, and no end of it yet: the session is over at once, not when the time is up."""
-    session, process, killed, _ = session_of(tmp_path, "import sys, time\nsys.stdout.write('x' * 1500)\nsys.stdout.flush()\ntime.sleep(60)\n")
+    session, process, killed, _ = session_of(tmp_path, SAY + "say(b'x' * 1500)\ntime.sleep(60)\n")
     started = time.monotonic()
     assert isinstance(said(session.ask, None, 30), ToolEnded) and time.monotonic() - started < 15 and killed == [1]
 

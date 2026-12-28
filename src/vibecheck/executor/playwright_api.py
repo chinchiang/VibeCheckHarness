@@ -67,7 +67,7 @@ function say(what) { process.stdout.write(JSON.stringify(what) + '\n'); }
 
 def problem(targets: Iterable[Mapping[str, Any]], containers: ToolContainers | None = None) -> str | None:
     """Why no playwright:api job on these targets can be run here, or None. Nothing is started."""
-    said = []
+    said, targets = [], list(targets)
     for target in targets:
         if (host := urlsplit(str(target.get("base_url", ""))).hostname) not in HOSTS:
             said.append(f"{target.get('id')}: {ADAPTER} reaches a target by {' or '.join(HOSTS)} only, not {host}")

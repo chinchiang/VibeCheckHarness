@@ -66,10 +66,26 @@ def spec(tmp_path, **changes):
     return ToolSpec(**{**given, **changes})
 
 
+# the paths of a Linux host: one with a colon in it (C:\...) would say more than a place to the engine, and is refused
+linux_paths = pytest.mark.skipif(sys.platform == "win32", reason="a tool container is given the paths of a Linux host")
+
+
+def test_a_path_of_windows_is_not_given_to_a_container(tmp_path, monkeypatch):
+    """On any platform: what tool_command says of the paths Windows has."""
+    monkeypatch.setattr(pathlib.Path, "resolve", lambda self, strict=False: pathlib.PurePosixPath("C:/Users/x") / self.name)
+    refused = None
+    try:
+        command(tmp_path)
+    except EgressBlocked as error:
+        refused = str(error)
+    assert refused is not None and "a path that says more than a place" in refused
+
+
 def command(tmp_path, **changes):
     return tools.tool_command(spec(tmp_path, **changes), tmp_path / "files", "vch-job-9-abc")
 
 
+@linux_paths
 def test_a_tool_container_has_no_network_and_no_way_to_get_one(tmp_path):
     argv = command(tmp_path)
     for flag in ("--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pull=never", "--rm", "--init"):
@@ -80,6 +96,7 @@ def test_a_tool_container_has_no_network_and_no_way_to_get_one(tmp_path):
     assert not any("docker.sock" in a for a in argv)
 
 
+@linux_paths
 def test_all_it_is_given_is_the_entry_of_its_job_and_its_files_read_only(tmp_path):
     argv = command(tmp_path)
     mounts = [argv[i + 1] for i, a in enumerate(argv) if a == "--volume"]
@@ -88,6 +105,7 @@ def test_all_it_is_given_is_the_entry_of_its_job_and_its_files_read_only(tmp_pat
     assert "--env=NODE_PATH=/opt/vch/node_modules" in argv and "--tmpfs=/tmp:rw,noexec,nosuid,size=64m" in argv
 
 
+@linux_paths
 def test_the_image_is_the_one_of_a_digest_and_the_forwarder_starts_the_tool(tmp_path):
     argv = command(tmp_path)
     at = argv.index(NODE.reference)
@@ -101,6 +119,7 @@ def test_the_tool_runs_as_the_user_whose_sockets_they_are(tmp_path):
     assert f"--user={os.getuid()}:{os.getgid()}" in command(tmp_path)
 
 
+@linux_paths
 def test_its_limits_are_on_the_command(tmp_path):
     argv = command(tmp_path, limits=ToolLimits(cpu=0.5, memory_mib=256, pids=32))
     assert {"--cpus=0.5", "--memory=256m", "--memory-swap=256m", "--pids-limit=32"} <= set(argv)
