@@ -271,8 +271,7 @@ def _not_supported(tc: Mapping[str, Any]) -> list[str]:
         (tc["artifact_sha256"] != content_hash(binding["params"]), "artifact_sha256 is not the hash of tool_binding.params"),
         (oracle["types"] != [ORACLE] or oracle["oracle_query_id"] is not None, f"the oracle must be {ORACLE} alone"),
         (bool(tc["multi_turn"]), "multi_turn needs the relay"),
-        (any(e.get("graphql_operation") or e.get("server_action") for e in tc["request_allowlist"]),
-         "request_allowlist: GraphQL and Server Actions are not supported yet (#315)"),
+        (any(e.get("server_action") for e in tc["request_allowlist"]), "request_allowlist: Server Actions are not supported yet"),
     ]
     return [why for wrong, why in said if wrong]
 

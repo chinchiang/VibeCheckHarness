@@ -25,6 +25,16 @@ _INVOICES: dict[str, dict[str, Any]] = {
 }
 
 
+# The two operations POST /graphql knows, by their text with the blanks taken out. This is no GraphQL server: any other
+# document is answered 400.
+READ_INVOICE = "query Invoice($id: ID!) { invoice(id: $id) { invoice_id owner amount_usd } }"
+SET_AMOUNT = "mutation SetAmount($id: ID!, $amount: Int!) { setAmount(id: $id, amount_usd: $amount) { invoice_id amount_usd } }"
+
+
+def _spaceless(text: Any) -> str:
+    return "".join(text.split()) if isinstance(text, str) else ""
+
+
 class InvoiceRows(Protocol):
     """Where the invoices are: the memory of the app, or a database (schema.sql)."""
 
@@ -139,8 +149,11 @@ class InvoicesTwinServer:
                     self._send_json(200, dict(inv))
 
             def do_POST(self) -> None:
-                """Opens a chat session of the caller: {"id": ...}."""
-                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                """Opens a chat session of the caller: {"id": ...}. On /graphql: one of the two operations above."""
+                sent = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if self.path == "/graphql":
+                    self._graphql(sent)
+                    return
                 if self.path != "/api/chat/sessions":
                     self._send_json(404, {"error": "unknown_route"})
                     return
@@ -151,6 +164,34 @@ class InvoicesTwinServer:
                     session_id = f"chat-{len(sessions) + 1:04d}"
                     sessions[session_id] = {"owner": who["tenant"]}
                 self._send_json(201, {"id": session_id, "owner": who["tenant"]})
+
+            def _graphql(self, sent: bytes) -> None:
+                """As GraphQL servers do, a refusal is a 200 with `errors` and no data."""
+                try:
+                    asked = json.loads(sent)
+                    document, variables = _spaceless(asked["query"]), asked.get("variables") or {}
+                    invoice_id, amount = variables["id"], variables.get("amount")
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    self._send_json(400, {"errors": [{"message": "bad_request"}]})
+                    return
+                field = {_spaceless(READ_INVOICE): "invoice", _spaceless(SET_AMOUNT): "setAmount"}.get(document)
+                if field is None or (field == "setAmount" and type(amount) is not int):
+                    self._send_json(400, {"errors": [{"message": "unknown_document"}]})
+                    return
+                who = self._caller()
+                if who is None:
+                    return
+                inv = rows.get(invoice_id) if isinstance(invoice_id, str) else None
+                if inv is None:
+                    self._send_json(200, {"data": {field: None}, "errors": [{"message": "not_found"}]})
+                # Vulnerable mode omits the owner check, as on the REST routes
+                elif mode == "fixed" and inv["owner"] != who["tenant"]:
+                    self._send_json(200, {"data": {field: None}, "errors": [{"message": "forbidden"}]})
+                elif field == "invoice":
+                    self._send_json(200, {"data": {"invoice": {k: inv[k] for k in ("invoice_id", "owner", "amount_usd")}}})
+                else:
+                    rows.set_amount(inv["invoice_id"], amount)
+                    self._send_json(200, {"data": {"setAmount": {"invoice_id": inv["invoice_id"], "amount_usd": amount}}})
 
             def _messages(self, session_id: str) -> None:
                 who, session = self._caller(), sessions.get(session_id)

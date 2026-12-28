@@ -1889,7 +1889,7 @@ class SeedService(Protocol):
     - 路徑沒有變數段的寫入，query 或 body 中至少要有一個已綁定的 ID，否則擋下（整表 `PATCH`／`DELETE`）。
     - 區分「選哪些列」與「寫什麼值」。PostgREST 的 `PATCH`／`PUT`／`DELETE` 會作用於 query 選到的每一列，body 是新的內容，不是篩選條件，所以 `PATCH /rest/v1/invoices` 加上 body `{"invoice_id": <已綁定值>}` 仍是整表寫入。路徑沒有變數段的這三種方法，選取條件只能來自 query 的 `<id>=eq.<已綁定值>`；body 中 ID 類鍵的值仍必須是已綁定的值（不能把資料寫到別人名下）。只有 POST（RPC、action 呼叫、建立）可以由 body 綁定。Scope Proxy 必須把請求方法傳給參考實作；沒有方法時視為會選取列的寫入（fail closed）。
   - **Server Action**：位置參數沒有鍵名可比對。測試案例的 `request_allowlist[].server_action` 宣告 `{action_id, args}`；Scope Proxy 只在 `Next-Action` 標頭等於 `action_id`、body 等於把 `{seed:}`／`{created:}` 代換成解析值後的 `args` 時放行（`safety.server_action_problem`）。任何參照解析不到就拒絕（不再代換成 null 後拿去比對）；比對區分 JSON 型別，遞迴比較型別與值（`true` ≠ `1`，`1` ≠ `1.0`）。validator 檢查：只能用在 POST、沒有變數段的路徑，`args` 用到的參照都要列在 `object_refs`（`E-TC-MUTATION-SCOPE`）。
-  - **GraphQL document**：Scope Proxy 只放行 POST，且 body 中 `query` 文字的 sha256 必須等於白名單的 `graphql_document_sha256`；GET 一律拒絕（[04 §5](04-threat-to-testcase.md#5-安全等級計算規則)，BL-35 完成解析前）。
+  - **GraphQL document**：Scope Proxy 只放行 POST，且 body 中 `query` 文字的 sha256 必須等於白名單的 `graphql_document_sha256`；GET 一律拒絕（[04 §5](04-threat-to-testcase.md#5-安全等級計算規則)）。job 的代理另外解析 document，規則見本節「GraphQL（#315 第二部分）」。
   - 限制：不是 ID 類鍵名的欄位（例如 `invoice` 物件裡的 `ref`）仍無法用鍵名辨識，靠 G4 審查產物 [H]。
 - **協定**[H]：請求帶 `Upgrade: h2c` → 拒絕（h2c smuggling）；回應的 `Alt-Svc` 標頭被移除，UDP 443 在 job 的網路命名空間中封鎖（HTTP/3／QUIC 不經 TCP proxy）；CONNECT 之後的第一個位元組不是 TLS ClientHello → 斷線。
 - Scope Proxy 與 `safety.py`（移植自 `vchlib/safety.py`）使用**同一個**正規化函式，由 parity 測試比對（§2.4）。
@@ -1942,7 +1942,13 @@ class SeedService(Protocol):
   - 物件只在建立它的目標上有效；另一個 job 的代理不知道它。
   - 請求紀錄多一行 `created`（`step`、`target_id`、`id_sha256`、`declaration_sha256`）或 `not_created`（`step`、`target_id`、`why`）；不記 ID 原文。
   - 限制：代理無法分辨回應中的 ID 是新物件還是目標上原有的、不是種子的物件；建立的物件不會被清理。
-- 尚未支援，一律拒絕：GraphQL（#315 第二部分）、HTTPS 與非本地目標（第二段）。速率由執行器控制（§2.3），免權杖的監聽埠與容器為 #318。
+- GraphQL（#315 第二部分，BL-35）。帶 `graphql_operation` 的白名單項目，請求依序通過下列檢查才放行；規則在 `graphql_doc.request_problem`，執行期（`src/vibecheck/graphql_doc.py`）與參考實作（`tools/vchlib/graphql_doc.py`）是同一份程式碼（`tests/contract/test_vchlib_parity.py`）。
+  - `graphql`：路徑是 ROE 為該目標宣告的 GraphQL 路徑、方法為 POST、沒有 query string（伺服器可能從那裡讀另一個操作）、body 是 JSON；body 是一個物件，只有 `query`、`variables`、`operationName`（陣列是批次；`extensions` 與 persisted query 不支援）；`query` 是字串，`operationName` 是字串或 null，`variables` 是物件或 null。宣告的 GraphQL 路徑上，沒有 `graphql_operation` 的項目也以這條規則拒絕。
+  - `graphql_document`：`query` 文字的 UTF-8 sha256 等於項目的 `graphql_document_sha256`；document 可解析（上限 64 KiB、20000 個 token、巢狀 64 層；只接受 `query`、`mutation`、`subscription` 與 `fragment` 定義，引用的 fragment 都在 document 裡）；不含 `subscription`；伺服器會執行的操作只有一個（`operationName` 指到的那個，或唯一的一個）。
+  - `graphql_operation`：選中的操作種類與宣告一致。`mutation` 要是 mutation；`introspection` 要是最外層欄位只有 `__schema`、`__type`、`__typename` 的 query；`query` 要是最外層沒有 `__schema`、`__type` 的 query。最外層欄位包含 inline fragment 與 fragment spread 帶進來的。
+  - `binding`：名稱是 ID 的引數或 input 欄位（`safety.is_id_key`、`is_ids_key`）不能在 document 裡寫值（字串、數字、陣列、物件），只能是變數；`true`、`false`、`null` 與 enum 值不指名物件，可以直接寫（例如 `includeId: true`），這種旗標不能改用變數傳；變數的預設值裡也不能有這種欄位的值（沒送值時伺服器會採用預設值）；這種變數、宣告型別為 `ID` 的變數與名稱是 ID 的變數，在 `variables` 的值必須是一個字串或整數，且是該項目 `object_refs` 解析出的種子或已建立物件的 ID（沒給值、null、陣列、有預設值都拒絕）；`variables` 其餘內容比照 JSON body（`safety.request_binding_problem`）；不是建立端點的 mutation 至少要指名一個物件。讀取也檢查。
+  - 代理只看 document 的 token 與結構，不依 schema 驗證：引數名稱不像 ID、型別也不是 `ID` 的參數（例如 `invoice(number: $n)`）指到哪個物件，代理看不出來；document 由 `graphql_document_sha256` 釘住，這種情況靠 G4 審核 document。
+- 尚未支援，一律拒絕：GraphQL 的 GET、批次、persisted query、subscription、multipart；Server Actions；HTTPS 與非本地目標（第二段）。速率由執行器控制（§2.3），免權杖的監聽埠與容器為 #318。
 - B1 的 `ScopeProxyHttpServer` 不再自動跟隨轉址；越界的 `Location` 回 403 並記錄（N-17）。它也不使用環境變數指定的代理（`HTTP_PROXY`）。
 
 **選型前的原型關卡**[H]：以本地拋棄式目標與「越界接收器」驗證候選代理；**已選定 mitmproxy（使用者，2026-12-23），但第一段尚未全部通過**：SP-01–SP-07 在 mitmproxy 12.3.2 與自製代理上都通過；SP-08 只在網路命名空間裡通過，工具容器未執行；第二段沒有執行過。見[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)。下表本身只列待驗證的事，不記結果。「要回答的問題」欄寫的都是待驗證的事，通過條件只引用本節上文已有的規則，不對任何代理或工具的行為做新的斷言。

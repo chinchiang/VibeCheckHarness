@@ -313,7 +313,7 @@
                   "mutation",
                   "introspection"
                 ],
-                "description": "GraphQL 請求的操作種類，是測試設計者的宣告，不構成唯讀證明。query／introspection 只有送往簽署 ROE 為該目標宣告的 GraphQL 路徑（targets[].graphql_paths）時才算讀取，否則 S3（E-TC-MUTATION-SCOPE）；mutation 只能以 POST 送出。BL-35 完成前，GraphQL 請求一律只能以 POST 送出，並以 graphql_document_sha256 釘住 document（否則 S3）；POST 仍使等級 ≥ S1"
+                "description": "GraphQL 請求的操作種類，是測試設計者的宣告，不構成唯讀證明。query／introspection 只有送往簽署 ROE 為該目標宣告的 GraphQL 路徑（targets[].graphql_paths）時才算讀取，否則 S3（E-TC-MUTATION-SCOPE）；mutation 只能以 POST 送出。GraphQL 請求一律只能以 POST 送出，並以 graphql_document_sha256 釘住 document（否則 S3）；POST 仍使等級 ≥ S1。執行期 Scope Proxy 解析 document，核對實際執行的操作與這個宣告一致（BL-35，docs/08 §11.7）"
               },
               {
                 "type": "null"
@@ -329,7 +329,7 @@
                 "type": "null"
               }
             ],
-            "description": "v0.6（審查 r7 3.8）：GraphQL 請求的 document（query 文字）的 hash；Scope Proxy 只放行 body 中 document 的 hash 等於它的請求。graphql_operation 不是 null 時必填，而且 GraphQL 只能以 POST 送出（BL-35 完成前；否則 S3）"
+            "description": "v0.6（審查 r7 3.8）：GraphQL 請求的 document（query 文字）的 hash；Scope Proxy 只放行 body 中 document 的 hash 等於它的請求。graphql_operation 不是 null 時必填，而且 GraphQL 只能以 POST 送出（否則 S3）"
           },
           "object_refs": {
             "type": "array",
