@@ -74,6 +74,9 @@ class JobScope:
     max_requests: int
     expires_at: str
     permit: SendPermit                       # the lease of the job and the stop file, asked before every request (#311)
+    # "token": a request shows the token of the job. "socket" (#318): the proxy listens where only the tool container of this
+    # job gets to, so the way a request came in says whose it is, and nothing the request carries does.
+    entry: str = "token"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -241,7 +244,7 @@ class JobGate:
 
     def check_head(self, method: str, scheme: str, host: str, port: int, target: str, headers: Headers) -> Asked:
         """`target` is the path with its query as the client wrote it."""
-        if not self._authenticated(headers):
+        if self.scope.entry != "socket" and not self._authenticated(headers):
             raise Refused("token")
         self._not_expired()
         if method == "CONNECT" or _values(headers, "upgrade") or _values(headers, "http2-settings"):

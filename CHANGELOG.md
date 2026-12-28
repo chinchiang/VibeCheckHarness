@@ -6,6 +6,16 @@
 
 
 
+## 執行期：工具容器與 job 的免權杖入口（2026-12-28，#318 第一部分）
+
+- **問題**：黑箱工具沒有地方執行。工具容器強制 `--network=none`，連自己 job 的 Scope Proxy 都連不到；Playwright 對明文 HTTP 的目標也向代理要求 `CONNECT`，所以現有的「一般代理加權杖」接不上。原型關卡的 SP-08 沒有在容器上跑過。
+- **決定**（使用者，2026-12-28）：代理放進自己的網路命名空間，job 的入口不開在主機上；映像用 `node:22-slim`，另外提供釘住的 `playwright-core`（官方 Playwright 映像只有瀏覽器，沒有函式庫）。
+- **新增**：`JobProxies.open_tool_job` 與 `ToolEntry`（每個目標一個 Unix socket，反向代理模式，不要求權杖）；`sandbox.tool_container`（`ToolContainers`、`ToolSpec`、`tool_command`、釘住的 `NODE` 與 `PLAYWRIGHT_CORE`）；`JobScope.entry`。
+- **行為**：容器沒有網路，只拿到自己 job 的入口；容器裡的轉送程式讓工具照常請求 `http://localhost:<埠>`。入口套用與其他 job 相同的規則。做不到（不是 Linux、沒有命名空間、沒有引擎、映像不在本機、套件檔不符）就不執行，不改用主機上的埠。
+- **驗證**：SP-02（做法二）與 SP-08 在產品程式上通過，含有網路的對照組；CI 新增 `tool-container` 工作。
+- **尚未做**：把 `playwright:api` 接上執行器（第二部分）；在那之前執行器仍只接受 `http:request`。
+- **環境**：使用工具容器需要 Docker、`unshare`，以及環境變數 `VIBECHECK_PLAYWRIGHT_CORE_TGZ`（`playwright-core` 1.63.0 的 npm 套件檔）。
+
 ## 驗證器與執行期：GraphQL 路徑比對不分大小寫（2026-12-28，#339）
 
 - **問題**：ROE 宣告 `/graphql` 時，白名單裡沒有 `graphql_operation` 的 `POST /GraphQL` 被驗證器與 job 的 Scope Proxy 當成普通 JSON 寫入，GraphQL 的規則完全不套用；路由不分大小寫的伺服器會把它送到 GraphQL 端點，任意 mutation 都能送出。路徑完全相同的一般項目，驗證器也不擋（只有代理在執行期拒絕）。

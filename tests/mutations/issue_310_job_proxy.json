@@ -179,8 +179,8 @@
   {
    "name": "#310: the start holds the lock",
    "file": "src/vibecheck/scope_proxy/job_proxy.py",
-   "old": "            running, port = self._start(scope)                  # without the lock: closing the other jobs must not wait for it",
-   "new": "            with self._lock:\n                running, port = self._start(scope)",
+   "old": "            running, told = self._start(scope)                  # without the lock: closing the other jobs must not wait for it",
+   "new": "            with self._lock:\n                running, told = self._start(scope)",
    "k": "hold_up_the_end"
   },
   {

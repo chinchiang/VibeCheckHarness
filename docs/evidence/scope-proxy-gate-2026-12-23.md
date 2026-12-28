@@ -2,7 +2,7 @@
 
 - **日期**：2026-12-23
 - **依據規格**：[docs/08 §11.7](../08-implementation-spec.md#117-scope-proxy-實作) 的必要案例與決策規則
-- **結論**：兩個候選在 SP-01–SP-07 全部通過。SP-08 只在網路命名空間裡通過，**還沒有在工具容器裡執行**，所以第一段**尚未全部通過**，`playwright:api` 維持停用。
+- **結論**：兩個候選在 SP-01–SP-07 全部通過。SP-08 只在網路命名空間裡通過，**還沒有在工具容器裡執行**，所以第一段**尚未全部通過**，`playwright:api` 維持停用。（2026-12-28 補記：SP-08 的容器部分已在產品程式上通過，見 §8。）
 - **U-13**：已選定 mitmproxy（使用者，2026-12-23，§5）；尚未結案，SP-08 的容器部分與第二段未執行。
 - **性質**：拋棄式原型，不是產品程式。§8.2 的 N-17、N-18、N-32、N-33 仍要在產品程式上執行。
 
@@ -92,3 +92,24 @@ python3.13 -m venv /tmp/gate && /tmp/gate/bin/pip install mitmproxy==12.3.2 http
 ```bash
 PYTHONPATH=src /tmp/gate/bin/python docs/evidence/scope-proxy-gate/run_gate.py --json /tmp/gate/results.json
 ```
+
+## 8. 補記：SP-08 的容器部分與 SP-02 在產品程式上（2026-12-28，#318）
+
+§4 的第一項限制（SP-08 沒有在工具容器裡執行）已在產品程式上補做；原型沒有重跑，上面各節的結果不變。
+
+| 項目 | 實際內容 |
+|---|---|
+| 代理 | mitmproxy 12.3.2，反向代理模式，在自己的網路命名空間裡（`scope_proxy.job_proxy.JobProxies.open_tool_job`） |
+| 容器 | Docker 29.10.1，`node:22-slim`（digest `sha256:c88745c2…ed14b31e`，Node.js 22.24.0），`--network=none` |
+| 工具 | `playwright-core` 1.63.0（npm 套件檔，sha512 釘住）的 `APIRequestContext` |
+| 測試 | `tests/test_issue_318_tool_container.py`（CI 的 `tool-container` 工作） |
+
+| 案例 | 結果 | 內容 |
+|---|---|---|
+| 容器：SP-08 | 通過 | 容器內的 Playwright 經入口送出的允許請求到達目標；白名單外的請求被拒絕並有紀錄；直連越界接收器（`127.0.0.1`、引擎的橋接位址、主機對外的位址）、metadata 位址、其他位址與 DNS 查詢全部失敗；越界接收器零命中 |
+| 容器：SP-08 對照 | 偵測到 | 同一支探測程式在有網路的容器裡（`--network=host`）連得到接收器，所以零命中不是因為接收器收不到 |
+| 容器：SP-02（做法二） | 通過 | 每個 job 的容器只拿到自己 job 的入口；借用另一個 job 的白名單被拒絕，另一個 job 建立的物件也不能用；job 的監聽埠不在主機的網路命名空間裡 |
+
+與原型不同的地方：原型用埠轉送加一般代理模式；產品用反向代理模式，請求行自帶位址的請求一律拒絕。原型把入口目錄限制為 root；產品限制為執行 harness 的使用者（0700）。
+
+仍未做：第二段（SP-09–SP-16）；`playwright:api` 接上執行器（#318 第二部分），在那之前它不啟用。第一段是否據此算通過，由使用者決定；本補記不改 §5 的結論。

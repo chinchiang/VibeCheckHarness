@@ -1389,7 +1389,7 @@ $VIBECHECK_AUDIT_ROOT/<engagement_id>/
 | U-10 | Calibration 語料的標註人力（兩位標註者＋仲裁者）與預算（05 §5.1） | 使用者 | M2 的出口準則 M2-X1 無法完成 | M2 |
 | U-11 | **已決定（2026-09-25，使用者）**：`claude_haiku`（Claude Haiku 4.5，最早 2026-10-15 退役 [V][E:providers-49]）換成 `claude_opus_48`（`claude-opus-4-8`，legacy 但仍為 Active，最早 2027-05-28 退役，1M context，每百萬 token $5／$25 [V][單源][E:providers-52]）；reporter、Lane A 與 `claude_sonnet` 的 fallback 改用它 | `toolkit_maintainer`＋使用者 | 單價是 Haiku 4.5 的 5 倍，reporter 與 Lane A 的成本上升 [V][單源][E:providers-52]；替代模型仍要先完成 05 §5.8 的最小重跑；Opus 4.8 已是 legacy，2027-05-28 前要再選後繼版本 | M2 |
 | U-12 | **已決定（2026-09-25，使用者）**：`gpt_flagship` 綁 GPT-6 Sol（`openai/gpt-6-sol` [V][E:providers-46]；1,050,000 context [V][E:providers-46]）；走 Responses API，因為 Chat Completions 只有 `reasoning_effort=none` 時才能 function calling [P][E:providers-47] | 使用者 | OpenAI 模型頁目前沒有列退役日；C 級使用前仍需確認 GPT-6 的 ZDR 資格 [V][E:providers-48]；M2 的 manual 線仍要驗證 structured outputs 與工具呼叫 | M2 |
-| U-13 | M4 黑箱工具使用的 HTTP 攔截式 proxy 實作（ZAP、Playwright 等工具要經 Scope Proxy） | **已選定 mitmproxy（2026-12-23，使用者）**，尚未結案：依 §11.7 的原型報告（第一段：[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)，SP-08 的容器部分與第二段未執行） | M1 的 Scope Proxy 只服務 Executor 自己的 HTTP 用戶端（httpx 0.28.1，BSD-3-Clause [V][E:orchestration-57]；DNS 使用 dnspython 2.8.0，ISC [V][E:orchestration-58]）；MVP-1 的 `playwright:api` 只在 §11.7 原型關卡第一段（SP-01–SP-08）通過後啟用，其他工具與 TLS 終結等第二段 | M4 |
+| U-13 | M4 黑箱工具使用的 HTTP 攔截式 proxy 實作（ZAP、Playwright 等工具要經 Scope Proxy） | **已選定 mitmproxy（2026-12-23，使用者）**，尚未結案：依 §11.7 的原型報告（第一段：[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)，SP-08 的容器部分與第二段未執行；2026-12-28：SP-08 的容器部分在產品程式上通過，#318 第一部分，報告 §8） | M1 的 Scope Proxy 只服務 Executor 自己的 HTTP 用戶端（httpx 0.28.1，BSD-3-Clause [V][E:orchestration-57]；DNS 使用 dnspython 2.8.0，ISC [V][E:orchestration-58]）；MVP-1 的 `playwright:api` 只在 §11.7 原型關卡第一段（SP-01–SP-08）通過後啟用，其他工具與 TLS 終結等第二段 | M4 |
 | U-14 | 鎖檔工具（pip 的 hash 檢查模式、或其他工具） | `toolkit_maintainer` | 以 pip 的 hash 檢查模式實作；它的行為以 T-01 的驗收測試證明，不另外引用文件 | M1 |
 | U-15 | `high_precision_min` 的值：掃描器規則要多準，才能單獨當強工具佐證（[05 §5.10](05-bias-calibration.md#510-掃描器規則的高精準名單high_precision_rules)、§11.2） | `toolkit_maintainer`＋校準負責人 | 0.90。校準前名單是空的，所以暫時不影響任何裁決 | M2 |
 | U-16 | 具名的 PII 偵測器：Presidio（presidio-analyzer 2.2.364 在 PyPI 標 MIT [V][E:whitebox-57]；相依的語言模型另有授權，未查證）或其他 | `toolkit_maintainer`、`legal_reviewer` | 工具包自己的規則式偵測器：email、電話、信用卡號（Luhn）、常見身分證號格式（檢查碼）（§11.17） | M4 |
@@ -1948,10 +1948,19 @@ class SeedService(Protocol):
   - `graphql_operation`：選中的操作種類與宣告一致。`mutation` 要是 mutation；`introspection` 要是最外層欄位只有 `__schema`、`__type`、`__typename` 的 query；`query` 要是最外層沒有 `__schema`、`__type` 的 query。最外層欄位包含 inline fragment 與 fragment spread 帶進來的。
   - `binding`：名稱是 ID 的引數或 input 欄位（`safety.is_id_key`、`is_ids_key`）不能在 document 裡寫值（字串、數字、陣列、物件），只能是變數；`true`、`false`、`null` 與 enum 值不指名物件，可以直接寫（例如 `includeId: true`），這種旗標不能改用變數傳；變數的預設值裡也不能有這種欄位的值（沒送值時伺服器會採用預設值）；這種變數、宣告型別為 `ID` 的變數與名稱是 ID 的變數，在 `variables` 的值必須是一個字串或整數，且是該項目 `object_refs` 解析出的種子或已建立物件的 ID（沒給值、null、陣列、有預設值都拒絕）；`variables` 其餘內容比照 JSON body（`safety.request_binding_problem`）；不是建立端點的 mutation 至少要指名一個物件。讀取也檢查。
   - 代理只看 document 的 token 與結構，不依 schema 驗證：引數名稱不像 ID、型別也不是 `ID` 的參數（例如 `invoice(number: $n)`）指到哪個物件，代理看不出來；document 由 `graphql_document_sha256` 釘住，這種情況靠 G4 審核 document。
-- 尚未支援，一律拒絕：GraphQL 的 GET、批次、persisted query、subscription、multipart；Server Actions；HTTPS 與非本地目標（第二段）。速率由執行器控制（§2.3），免權杖的監聽埠與容器為 #318。
+- 尚未支援，一律拒絕：GraphQL 的 GET、批次、persisted query、subscription、multipart；Server Actions；HTTPS 與非本地目標（第二段）。速率由執行器控制（§2.3）。
+- 工具容器與它的入口（#318，SP-02 的第二種做法與 SP-08）。黑箱工具（先是 `playwright:api`）在容器裡執行，經 job 自己的入口連到代理；容器接上執行器是 #318 的第二部分，目前執行器仍只用自己的 HTTP 用戶端。
+  - **入口**（`JobProxies.open_tool_job`）：代理行程在自己的網路命名空間裡執行（`unshare --net`；不是 root 時加 `--user --map-root-user`），以 mitmproxy 的反向代理模式為 job 的每個目標各聽一個埠，**不要求權杖**。這些埠不在主機上；唯一的入口是一個只有本使用者進得去的目錄（0700）裡的 Unix socket（每個目標一個，檔名是目標的埠號，0600）。從哪個入口進來決定它是哪個 job 的哪個目標，請求自帶的內容不能改變身分；`Proxy-Authorization` 不轉給目標。其餘規則（白名單、物件綁定、`{created:}`、GraphQL、排除路徑、轉址、租約與停止檔、請求紀錄）與帶權杖的 job 是同一份程式。
+  - 請求行自帶位址（absolute-form）一律以 `host` 拒絕：反向代理不論它寫什麼都會送到目標。
+  - 代理往目標的連線同樣只經 socket 離開它的命名空間，由開啟 job 的行程連到已固定的目標位址。
+  - **容器**（`sandbox.tool_container`）：`--network=none`、唯讀、`--cap-drop=ALL`、`no-new-privileges`、CPU／記憶體／行程數上限、以本使用者的 uid 執行、`--pull=never`；不掛容器引擎的 socket。掛進去的只有兩個唯讀目錄：job 的入口，以及這次執行的檔案。容器裡先啟動一支轉送程式，在 `127.0.0.1`（與 `::1`）的目標埠上監聽並接到 socket，再啟動工具；工具照常請求 `http://localhost:<埠>`，不設定代理，`Host` 不變。Z2 沙箱的 `--network=none` 規則沒有放寬。
+  - **釘住的內容**：映像以 digest 指名（`node:22-slim`，Node.js 22.24.0），job 不會拉映像。`playwright:api` 只用 `APIRequestContext`，不需要瀏覽器；函式庫 `playwright-core` 1.63.0 是事先下載的 npm 套件檔（環境變數 `VIBECHECK_PLAYWRIGHT_CORE_TGZ`），每次執行前核對 sha512 與程式裡釘住的值相同才解開，解開時不接受離開目錄的路徑或連結。官方的 Playwright 映像只有瀏覽器、沒有這個函式庫，所以不用它。
+  - **做不到就不執行**：不是 Linux、沒有 `unshare`、建不了網路命名空間、沒有容器引擎、映像不在本機、套件檔不是釘住的那一個 → `ProxyNotStarted` 或 `ToolUnavailable`，不改用主機上的監聽埠，也不直連。
+  - 逾時或輸出超過上限時，容器被終止（結束用戶端行程不會停掉容器）。
+  - 限制：入口目錄的保護是檔案權限，同一個使用者的其他程式進得去（它們本來也讀得到帶權杖 job 的權杖）；轉送程式與工具在同一個容器，工具可以弄壞它，但只會失去通往自己 job 的路；容器執行環境是引擎預設的 `runc`，沒有 gVisor；只支援 Linux。
 - B1 的 `ScopeProxyHttpServer` 不再自動跟隨轉址；越界的 `Location` 回 403 並記錄（N-17）。它也不使用環境變數指定的代理（`HTTP_PROXY`）。
 
-**選型前的原型關卡**[H]：以本地拋棄式目標與「越界接收器」驗證候選代理；**已選定 mitmproxy（使用者，2026-12-23），但第一段尚未全部通過**：SP-01–SP-07 在 mitmproxy 12.3.2 與自製代理上都通過；SP-08 只在網路命名空間裡通過，工具容器未執行；第二段沒有執行過。見[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)。下表本身只列待驗證的事，不記結果。「要回答的問題」欄寫的都是待驗證的事，通過條件只引用本節上文已有的規則，不對任何代理或工具的行為做新的斷言。
+**選型前的原型關卡**[H]：以本地拋棄式目標與「越界接收器」驗證候選代理；**已選定 mitmproxy（使用者，2026-12-23），但第一段尚未全部通過**：SP-01–SP-07 在 mitmproxy 12.3.2 與自製代理上都通過；SP-08 只在網路命名空間裡通過，工具容器未執行；第二段沒有執行過。見[2026-12-23 報告](evidence/scope-proxy-gate-2026-12-23.md)。2026-12-28 補記：SP-08 的容器部分在產品程式上通過（#318 第一部分，報告 §8）；第一段是否據此算通過由使用者決定，`playwright:api` 在接上執行器之前不啟用。下表本身只列待驗證的事，不記結果。「要回答的問題」欄寫的都是待驗證的事，通過條件只引用本節上文已有的規則，不對任何代理或工具的行為做新的斷言。
 
 - 做法：拋棄式程式，不進產品。每個允許的案例要收到預期回應；每個禁止的案例要有拒絕紀錄，且越界接收器零命中。報告記錄候選代理與各工具的實際版本、支援與拒絕情況。
 - **分兩段**（2026-11-25 重驗發現 D5）：MVP-1 的出場準則是範例 A，它的 adapter 是 `playwright:api`（[04 §6.1](04-threat-to-testcase.md#61-範例-awebapi-的-idorbola)），所以 Playwright 經代理的路徑在 MVP-1 就要用到，不能等到 MVP-2。

@@ -1,0 +1,257 @@
+{
+ "tests": "tests/test_issue_318_tool_container.py",
+ "mutations": [
+  {
+   "name": "#318: the container gets the network of the host",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "\"--network=none\", \"--read-only\"",
+   "new": "\"--network=host\", \"--read-only\"",
+   "k": "has_no_network or sp08_a_tool"
+  },
+  {
+   "name": "#318: the container may write its root",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "\"--network=none\", \"--read-only\", ",
+   "new": "\"--network=none\", ",
+   "k": "has_no_network or cannot_write"
+  },
+  {
+   "name": "#318: the container keeps its capabilities",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": " \"--cap-drop=ALL\",",
+   "new": "",
+   "k": "has_no_network"
+  },
+  {
+   "name": "#318: the container may gain privileges",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": " \"--security-opt=no-new-privileges\",",
+   "new": "",
+   "k": "has_no_network"
+  },
+  {
+   "name": "#318: the engine may fetch the image",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": " \"--pull=never\",",
+   "new": "",
+   "k": "has_no_network"
+  },
+  {
+   "name": "#318: the entry is mounted for writing",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "f\"{mounts[0]}:{ENTRY}:ro\"",
+   "new": "f\"{mounts[0]}:{ENTRY}\"",
+   "k": "all_it_is_given"
+  },
+  {
+   "name": "#318: the files of the tool are mounted for writing",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "f\"{mounts[1]}:{FILES}:ro\"",
+   "new": "f\"{mounts[1]}:{FILES}\"",
+   "k": "all_it_is_given or cannot_write"
+  },
+  {
+   "name": "#318: an image is run by whatever names it",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "    if not _DIGEST.fullmatch(spec.image.digest) or \"@\" in spec.image.repository or \":\" in spec.image.repository.rpartition(\"/\")[2]:",
+   "new": "    if False:",
+   "k": "not_named_by"
+  },
+  {
+   "name": "#318: a digest may be anything",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "    if not _DIGEST.fullmatch(spec.image.digest) or ",
+   "new": "    if ",
+   "k": "not_named_by"
+  },
+  {
+   "name": "#318: a tag in the name of the image",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": " or \":\" in spec.image.repository.rpartition(\"/\")[2]:",
+   "new": ":",
+   "k": "not_named_by"
+  },
+  {
+   "name": "#318: the socket of the engine may be mounted",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "    if any(marker in path.lower() for path in mounts for marker in _SOCKETS) or any(\":\" in path or \",\" in path for path in mounts):",
+   "new": "    if any(\":\" in path or \",\" in path for path in mounts):",
+   "k": "gives_more"
+  },
+  {
+   "name": "#318: a path with a colon is mounted",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": " or any(\":\" in path or \",\" in path for path in mounts):",
+   "new": ":",
+   "k": "gives_more"
+  },
+  {
+   "name": "#318: the tool runs as another user than the one of the sockets",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "        user = f\"{os.getuid()}:{os.getgid()}\"",
+   "new": "        user = \"1:1\"",
+   "k": "runs_as"
+  },
+  {
+   "name": "#318: no limit of processes",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "        f\"--pids-limit={spec.limits.pids}\",\n",
+   "new": "",
+   "k": "limits"
+  },
+  {
+   "name": "#318: a package is unpacked whatever its sha512",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "    if hashlib.sha512(data).hexdigest() != package.sha512:",
+   "new": "    if False:",
+   "k": "another_file or not_the_pinned_one"
+  },
+  {
+   "name": "#318: a member outside the package is unpacked",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "                if not member.name.startswith(\"package/\"):          # as npm packs it",
+   "new": "                if False:",
+   "k": "would_leave"
+  },
+  {
+   "name": "#318: a link out of the package is unpacked",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "archive.extract(member, into, filter=\"data\")",
+   "new": "archive.extract(member, into, filter=\"fully_trusted\")",
+   "k": "would_leave"
+  },
+  {
+   "name": "#318: a package of any length is read",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "        if file.stat().st_size > PACKAGE_LIMIT:",
+   "new": "        if False:",
+   "k": "too_long"
+  },
+  {
+   "name": "#318: a tool container on any platform",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "        if sys.platform != \"linux\":\n            return \"a tool container needs Linux\"",
+   "new": "        if False:\n            return \"a tool container needs Linux\"",
+   "k": "needs_linux"
+  },
+  {
+   "name": "#318: an image that is not here is run",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "        if seen.returncode != 0:",
+   "new": "        if False:",
+   "k": "not_here"
+  },
+  {
+   "name": "#318: a file of a tool with any name",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "        if any(not _FILE.fullmatch(name) or name == \"forward.js\" for name in spec.files):",
+   "new": "        if False:",
+   "k": "plain_name"
+  },
+  {
+   "name": "#318: a tool that does not end is left alone",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "            killed = \"timeout\"\n            self._kill(name)",
+   "new": "            killed = \"timeout\"",
+   "k": "does_not_end"
+  },
+  {
+   "name": "#318: a tool may say as much as it likes",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "                if len(kept[\"out\"]) + len(kept[\"err\"]) + len(chunk) > limits.max_output_bytes:",
+   "new": "                if False:",
+   "k": "says_too_much"
+  },
+  {
+   "name": "#318: the forwarder listens on every address",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "listen(port, '127.0.0.1', ready)",
+   "new": "listen(port, '0.0.0.0', ready)",
+   "k": "forwarder_listens"
+  },
+  {
+   "name": "#318: the entry asks for a token",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        if self.scope.entry != \"socket\" and not self._authenticated(headers):",
+   "new": "        if not self._authenticated(headers):",
+   "k": "lets_out_what"
+  },
+  {
+   "name": "#318: any other entry than the port asks for no token",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        if self.scope.entry != \"socket\" and not self._authenticated(headers):",
+   "new": "        if self.scope.entry == \"token\" and not self._authenticated(headers):",
+   "k": "still_shows_its_token"
+  },
+  {
+   "name": "#318: the entry on any platform",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "    if sys.platform != \"linux\":\n        raise ProxyNotStarted(\"the entry of a tool container needs the network namespaces of Linux\")\n    unshare",
+   "new": "    if False:\n        raise ProxyNotStarted(\"the entry of a tool container needs the network namespaces of Linux\")\n    unshare",
+   "k": "needs_the_network_namespaces"
+  },
+  {
+   "name": "#318: a user that is not root gets no user namespace",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "    return [unshare, \"--net\"] if os.geteuid() == 0 else [unshare, \"--user\", \"--map-root-user\", \"--net\"]",
+   "new": "    return [unshare, \"--net\"]",
+   "k": "as_root_or"
+  },
+  {
+   "name": "#318: two targets on one port share a socket",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "        if len({t.port for t in targets}) != len(targets):",
+   "new": "        if False:",
+   "k": "two_targets"
+  },
+  {
+   "name": "#318: the directory of the entry is open to others",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "        (self.base / \"in\").mkdir(mode=0o700)",
+   "new": "        (self.base / \"in\").mkdir(mode=0o755)\n        os.chmod(self.base / \"in\", 0o755)",
+   "k": "this_users_alone"
+  },
+  {
+   "name": "#318: the socket out is open to others",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "        os.chmod(path, 0o600)\n        threading.Thread",
+   "new": "        os.chmod(path, 0o666)\n        threading.Thread",
+   "k": "this_users_alone"
+  },
+  {
+   "name": "#318: a closed job leaves its entry",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "        self.servers.clear()\n        shutil.rmtree(self.base, ignore_errors=True)",
+   "new": "        self.servers.clear()",
+   "k": "leaves_no_entry or without_a_network_namespace"
+  },
+  {
+   "name": "#318: an entry that did not start leaves its sockets",
+   "file": "src/vibecheck/scope_proxy/job_proxy.py",
+   "old": "            process.kill()\n            process.wait()\n            if sockets is not None:\n                sockets.close()",
+   "new": "            process.kill()\n            process.wait()",
+   "k": "without_a_network_namespace"
+  },
+  {
+   "name": "#318: a request line that names another place is sent to the target",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "        if r.authority or (r.scheme, r.host, r.port) != (\"http\", to.ip, to.port):",
+   "new": "        if (r.scheme, r.host, r.port) != (\"http\", to.ip, to.port):",
+   "k": "names_another_place"
+  },
+  {
+   "name": "#318: the socket in is open to others",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "        out.append(await asyncio.start_unix_server(functools.partial(_join, connect=enter), path))\n        os.chmod(path, 0o600)",
+   "new": "        out.append(await asyncio.start_unix_server(functools.partial(_join, connect=enter), path))\n        os.chmod(path, 0o666)",
+   "k": "this_users_alone"
+  },
+  {
+   "name": "#318: the entry rewrites the Host of the tool",
+   "file": "src/vibecheck/scope_proxy/mitm_process.py",
+   "old": "                          keep_host_header=True)",
+   "new": "                          keep_host_header=False)",
+   "k": "lets_out_what"
+  }
+ ]
+}

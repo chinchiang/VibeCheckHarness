@@ -41,6 +41,16 @@ jobs:
       # some lists run tools from requirements-dev.txt (typing_ratchet needs mypy); without them the test is skipped and
       # the mutation is reported as VERIFY
       - run: python -m pip install --require-hashes -r requirements-dev.txt
+      # a tool of B4 runs in a container without a network (issue #318): the image and the package it reads are pinned in
+      # src/vibecheck/sandbox/tool_container.py, and fetched here because a job never fetches them. The proxy of such a job
+      # gets a network namespace of its own; the runner image does not let a user make one until this is switched off.
+      - name: The image and the package of a tool container
+        run: |
+          docker pull node@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
+          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/playwright-core-1.63.0.tgz" https://registry.npmjs.org/playwright-core/-/playwright-core-1.63.0.tgz
+          echo "ad80ac045fcce478d4721e766dbb5538d1058efe97bbcb26f21ef674d951e5bcc81357ef0bf6f182ca7392349f53e3307843263ccf0a25e6c6ea79f2c68e660a  $RUNNER_TEMP/playwright-core-1.63.0.tgz" | sha512sum --check
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          echo "VIBECHECK_PLAYWRIGHT_CORE_TGZ=$RUNNER_TEMP/playwright-core-1.63.0.tgz" >> "$GITHUB_ENV"
       - name: Start the PostgreSQL server of the runner image (issue #314)
         run: |
           sudo systemctl start postgresql.service
