@@ -6,6 +6,14 @@
 
 
 
+## 驗證器與執行期：GraphQL 路徑比對不分大小寫（2026-12-28，#339）
+
+- **問題**：ROE 宣告 `/graphql` 時，白名單裡沒有 `graphql_operation` 的 `POST /GraphQL` 被驗證器與 job 的 Scope Proxy 當成普通 JSON 寫入，GraphQL 的規則完全不套用；路由不分大小寫的伺服器會把它送到 GraphQL 端點，任意 mutation 都能送出。路徑完全相同的一般項目，驗證器也不擋（只有代理在執行期拒絕）。
+- **決定**（使用者，2026-12-28）：比對時不分大小寫，沿用排除路徑的 `normalize_for_match`。
+- **新增**：`safety.is_graphql_path`（參考實作與執行期相同）；`graphql_declared`、安全等級計算與 `job_rules` 都改用它。
+- **行為**：落在宣告的 GraphQL 路徑上（不分大小寫）、沒有 `graphql_operation` 的白名單項目 → 安全等級 S3，代理以 `graphql` 拒絕；帶 `graphql_operation` 的 `/GraphQL` 視為宣告的路徑，套用 document 規則。
+- **影響**：大小寫敏感的伺服器上，`/GraphQL` 若是另一個非 GraphQL 端點，也會被要求帶 `graphql_operation`。
+
 ## 執行期：Scope Proxy 解析 GraphQL document（2026-12-28，#315 第二部分）
 
 - **問題**：帶 `graphql_operation` 的測試案例一律被執行器與 job 的 Scope Proxy 拒絕（`graphql_not_supported`），GraphQL 目標無法測試；`graphql_operation` 只是設計者的宣告，沒有東西核對實際送出的操作。

@@ -64,7 +64,8 @@ def test_a_wildcard_does_not_reach_past_its_own_segment(exclusion, path):
 
 PARITY_CASES = [(path, pattern)
                 for pattern in ("/admin/billing/*", "/users/*.csv", "/api/v*/admin", "/api/*/users", "/files/?",
-                                "/literal/[a-z]", "/a/b", "/*", "/", "", "/Admin/Billing/*", "/a;x=1/b", "/a%2a/b")
+                                "/literal/[a-z]", "/a/b", "/*", "/", "", "/Admin/Billing/*", "/a;x=1/b", "/a%2a/b",
+                                "/api/v*")       # a last segment that only ends in *: no open tail (not left to the generated cases)
                 for path in ("/admin/billing/x", "/admin/billing", "/admin/billing/a/b", "/ADMIN/%62illing/x",
                              "/admin;jsessionid=1/billing/x", "/admin\\billing/x", "/admin%5Cbilling/x",
                              "/users/export.csv", "/users/a/b.csv", "/api/v2/admin", "/api/v12/users", "/api/x/users",
