@@ -316,7 +316,7 @@ class JobGate:
 
     def _check_entry(self, asked: Asked, entry: dict[str, Any], data: bytes) -> None:
         declared = entry.get("graphql_operation") is not None
-        if not declared and asked.path in self._graphql.get(asked.target.target_id, set()):
+        if not declared and safety.is_graphql_path(asked.target.target_id, asked.path, self._graphql):
             raise Refused("graphql")                       # nothing says what it may ask for
         if declared and (asked.method != "POST" or asked.query or not safety.graphql_declared(entry, self._graphql)):
             raise Refused("graphql")                       # in a query string, a server may read another operation

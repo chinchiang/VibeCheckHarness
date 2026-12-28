@@ -1,0 +1,82 @@
+{
+ "tests": "tests/test_issue_339_graphql_path.py",
+ "mutations": [
+  {
+   "name": "#339: a GraphQL path is compared letter by letter",
+   "file": "src/vibecheck/safety.py",
+   "old": "    return normalize_for_match(path) in {normalize_for_match(p) for p in (gql or {}).get(target_id, set())}",
+   "new": "    return path in (gql or {}).get(target_id, set())",
+   "k": "runtime"
+  },
+  {
+   "name": "#339: every path of a target with GraphQL is a GraphQL path",
+   "file": "src/vibecheck/safety.py",
+   "old": "    return normalize_for_match(path) in {normalize_for_match(p) for p in (gql or {}).get(target_id, set())}",
+   "new": "    return bool((gql or {}).get(target_id, set()))",
+   "k": "runtime"
+  },
+  {
+   "name": "#339: GraphQL is declared over any method",
+   "file": "src/vibecheck/safety.py",
+   "old": "    return r.get(\"method\") in GRAPHQL_METHODS and is_graphql_path(r.get(\"target_id\"), r.get(\"path\"), gql)",
+   "new": "    return is_graphql_path(r.get(\"target_id\"), r.get(\"path\"), gql)",
+   "k": "runtime"
+  },
+  {
+   "name": "#339: a GraphQL path is compared letter by letter (reference)",
+   "file": "tools/vchlib/safety.py",
+   "old": "    return normalize_for_match(path) in {normalize_for_match(p) for p in (gql or {}).get(target_id, set())}",
+   "new": "    return path in (gql or {}).get(target_id, set())",
+   "k": "reference or declared_graphql_path_says or label_counts"
+  },
+  {
+   "name": "#339: every path of a target with GraphQL is a GraphQL path (reference)",
+   "file": "tools/vchlib/safety.py",
+   "old": "    return normalize_for_match(path) in {normalize_for_match(p) for p in (gql or {}).get(target_id, set())}",
+   "new": "    return bool((gql or {}).get(target_id, set()))",
+   "k": "reference or declared_graphql_path_says or label_counts"
+  },
+  {
+   "name": "#339: GraphQL is declared over any method (reference)",
+   "file": "tools/vchlib/safety.py",
+   "old": "    return r.get(\"method\") in GRAPHQL_METHODS and is_graphql_path(r.get(\"target_id\"), r.get(\"path\"), gql)",
+   "new": "    return is_graphql_path(r.get(\"target_id\"), r.get(\"path\"), gql)",
+   "k": "reference or declared_graphql_path_says or label_counts"
+  },
+  {
+   "name": "#339: an ordinary request to a declared GraphQL path has a class",
+   "file": "tools/vchlib/safety.py",
+   "old": "        if on_declared and r.get(\"graphql_operation\") is None:",
+   "new": "        if False:",
+   "k": "says_what_it_asks"
+  },
+  {
+   "name": "#339: GET to a GraphQL path in another case",
+   "file": "tools/vchlib/safety.py",
+   "old": "        if (r.get(\"graphql_operation\") is not None or on_declared) and r[\"method\"] != \"POST\":",
+   "new": "        if r.get(\"graphql_operation\") is not None and r[\"method\"] != \"POST\":",
+   "k": "label_counts"
+  },
+  {
+   "name": "#339: the gate compares the path letter by letter",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        if not declared and safety.is_graphql_path(asked.target.target_id, asked.path, self._graphql):",
+   "new": "        if not declared and asked.path in self._graphql.get(asked.target.target_id, set()):",
+   "k": "gate or program"
+  },
+  {
+   "name": "#339: the gate takes ordinary requests on GraphQL paths",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        if not declared and safety.is_graphql_path(asked.target.target_id, asked.path, self._graphql):",
+   "new": "        if False:",
+   "k": "gate or program"
+  },
+  {
+   "name": "#339: the gate takes every path for a GraphQL path",
+   "file": "src/vibecheck/scope_proxy/job_rules.py",
+   "old": "        if not declared and safety.is_graphql_path(asked.target.target_id, asked.path, self._graphql):",
+   "new": "        if not declared and self._graphql.get(asked.target.target_id):",
+   "k": "gate or program"
+  }
+ ]
+}

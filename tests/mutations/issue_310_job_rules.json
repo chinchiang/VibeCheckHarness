@@ -214,7 +214,7 @@
   {
    "name": "#310: a declared graphql path goes through",
    "file": "src/vibecheck/scope_proxy/job_rules.py",
-   "old": "        if not declared and asked.path in self._graphql.get(asked.target.target_id, set()):",
+   "old": "        if not declared and safety.is_graphql_path(asked.target.target_id, asked.path, self._graphql):",
    "new": "        if False:",
    "k": "graphql"
   },

@@ -270,9 +270,18 @@ def graphql_paths(roe: dict | None) -> dict[str, set[str]]:
     return out
 
 
+def is_graphql_path(target_id, path, gql: dict[str, set[str]] | None) -> bool:
+    """#339: the path is one the ROE declares as GraphQL for the target. Compared as exclusions are (normalize_for_match):
+    a router that takes /GraphQL for /graphql serves the same endpoint, and compared letter by letter an entry for
+    /GraphQL was an ordinary request, with none of the rules of a GraphQL request."""
+    if not isinstance(path, str) or not isinstance(target_id, str):
+        return False
+    return normalize_for_match(path) in {normalize_for_match(p) for p in (gql or {}).get(target_id, set())}
+
+
 def graphql_declared(r: dict, gql: dict[str, set[str]] | None) -> bool:
     """The request goes to a ROE-declared GraphQL path of its target over GET / POST."""
-    return r.get("method") in GRAPHQL_METHODS and r.get("path") in (gql or {}).get(r.get("target_id"), set())  # type: ignore[arg-type]  # a missing target_id finds nothing
+    return r.get("method") in GRAPHQL_METHODS and is_graphql_path(r.get("target_id"), r.get("path"), gql)
 
 
 def _endpoint_in(manifest, key: str, r: dict) -> dict | None:
@@ -1022,9 +1031,12 @@ def compute_safety_class(tc: dict, roe: dict, tools: dict, manifest: dict | None
     # mutation, and an unpinned body can carry any operation under a "query" label
     gql_paths = graphql_paths(roe)
     for r in reqs:
-        graphql = r.get("graphql_operation") is not None or r["path"] in gql_paths.get(r["target_id"], set())
-        if graphql and r["method"] != "POST":
+        on_declared = is_graphql_path(r["target_id"], r["path"], gql_paths)
+        if (r.get("graphql_operation") is not None or on_declared) and r["method"] != "POST":
             return "S3", [f"{r['method']} {r['path']}: GraphQL only over POST until the proxy parses documents (BL-35)"]
+        if on_declared and r.get("graphql_operation") is None:
+            # #339: the Scope Proxy refuses it (graphql); as an ordinary request it would carry any operation
+            return "S3", [f"{r['method']} {r['path']}: a request to a declared GraphQL path says what it asks (graphql_operation)"]
         if r.get("graphql_operation") is not None and not r.get("graphql_document_sha256"):
             return "S3", [f"{r['method']} {r['path']}: a GraphQL request pins its document (graphql_document_sha256)"]
     # every mutation is seed-bound or a create in the run namespace; seeds only on their own resources

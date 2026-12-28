@@ -183,7 +183,7 @@ class Target(SchemaModel):
     graphql_paths: Annotated[
         list[GraphqlPath] | None,
         Field(
-            description='v0.4：這個目標上的 GraphQL 端點路徑（已正規化）。測試案例請求的 graphql_operation 為 query／introspection 時，只有路徑在這份清單中、方法為 GET／POST，才算讀取；其他帶 graphql_operation 的請求一律 S3（E-TC-MUTATION-SCOPE）。省略＝此目標沒有 GraphQL 端點'
+            description='v0.4：這個目標上的 GraphQL 端點路徑（已正規化）。測試案例請求的 graphql_operation 為 query／introspection 時，只有路徑在這份清單中、方法為 GET／POST，才算讀取；其他帶 graphql_operation 的請求一律 S3（E-TC-MUTATION-SCOPE）。路徑的比對與排除路徑相同，不分大小寫（#339）；落在這些路徑上的請求必須帶 graphql_operation。省略＝此目標沒有 GraphQL 端點'
         ),
     ] = None
 
