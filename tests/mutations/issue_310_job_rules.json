@@ -179,8 +179,8 @@
   {
    "name": "#310: the reads that are proven are not used",
    "file": "src/vibecheck/scope_proxy/job_rules.py",
-   "old": "self.scope.resolve, self._graphql, self.scope.seed_manifest, self._proven) is not None)",
-   "new": "self.scope.resolve, self._graphql, self.scope.seed_manifest, None) is not None)",
+   "old": "self.resolve(to.target_id), self._graphql, self.scope.seed_manifest, self._proven) is not None)",
+   "new": "self.resolve(to.target_id), self._graphql, self.scope.seed_manifest, None) is not None)",
    "k": "unproven_get"
   },
   {
@@ -270,7 +270,7 @@
   {
    "name": "#310: the arguments are not compared",
    "file": "src/vibecheck/scope_proxy/job_rules.py",
-   "old": "if safety.server_action_problem(dict(asked.headers), body, action, self.scope.resolve):",
+   "old": "if safety.server_action_problem(dict(asked.headers), body, action, resolve):",
    "new": "if False:",
    "k": "declared_one"
   },

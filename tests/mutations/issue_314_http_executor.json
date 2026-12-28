@@ -179,7 +179,7 @@
   {
    "name": "#314: a small job is measured",
    "file": "src/vibecheck/executor/http_executor.py",
-   "old": "if len(self.program.controls) + trials >= self.config.min_window_requests else []",
+   "old": "if len(self.draft.spec.controls) + trials >= self.config.min_window_requests else []",
    "new": "",
    "k": "small_job"
   },

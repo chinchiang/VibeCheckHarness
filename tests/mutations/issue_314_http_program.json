@@ -53,22 +53,8 @@
   {
    "name": "#314: a Server Action",
    "file": "src/vibecheck/executor/http_program.py",
-   "old": "e.get(\"server_action\") or ",
-   "new": "",
-   "k": "cannot_be_run_is_refused"
-  },
-  {
-   "name": "#314: a created object in the path",
-   "file": "src/vibecheck/executor/http_program.py",
-   "old": "safety.created_refs(e[\"path\"])\n",
-   "new": "False\n",
-   "k": "cannot_be_run_is_refused"
-  },
-  {
-   "name": "#314: a created object in the body",
-   "file": "src/vibecheck/executor/http_program.py",
-   "old": "or any(ref.startswith(\"{created:\") for",
-   "new": "or any(False for",
+   "old": " or e.get(\"server_action\") for e in tc[\"request_allowlist\"]),",
+   "new": " for e in tc[\"request_allowlist\"]),",
    "k": "cannot_be_run_is_refused"
   },
   {
@@ -193,7 +179,7 @@
   {
    "name": "#314: a seed that is not there",
    "file": "src/vibecheck/executor/http_program.py",
-   "old": "        if value not in self.ids:\n            raise ValueError(f\"{value!r} is not a seed of the manifest ({{created:}} waits for #315)\")\n        return self.ids[value]",
+   "old": "        if value not in self.ids:\n            if safety.CREATED_REF_RE.match(value):\n                raise Unbound(f\"{value!r}: no setup request before it makes that object\")\n            raise ValueError(f\"{value!r} is not a seed of the manifest, nor the object of a setup step\")\n        return self.ids[value]",
    "new": "        return self.ids.get(value, value)",
    "k": "cannot_be_run_is_refused"
   },

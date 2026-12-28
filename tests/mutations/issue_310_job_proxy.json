@@ -18,7 +18,7 @@
   {
    "name": "#310: the body is not judged",
    "file": "src/vibecheck/scope_proxy/mitm_process.py",
-   "old": "        self.gate.check_body(asked, body)\n",
+   "old": "        flow.metadata[\"creating\"] = self.gate.check_body(asked, body)\n",
    "new": "",
    "k": "judged_before"
   },

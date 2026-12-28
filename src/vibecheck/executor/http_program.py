@@ -7,7 +7,11 @@ code of a testcase is ever run. B3 reads it (nodes.validate_b3_artifact), and th
 target. Each request is also put to the rules of the Scope Proxy itself, so what the proxy would refuse is found here.
 
 A request names the test role it is sent as (`role`, one of data_needed.roles), never a credential: the executor adds the
-headers of that role when it sends the request (runs.sessions, #313)."""
+headers of that role when it sends the request (runs.sessions, #313).
+
+`setup` (#315): create requests that are sent once, in their order, before the controls. The answer to each names a new
+object, which the requests after it mean by {created:step}; so such a request can be written out only once that answer is
+there (`Draft`)."""
 
 from __future__ import annotations
 
@@ -25,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .. import safety
 from ..keys import jsonstrict
 from ..keys.canonical import content_hash
-from ..scope_proxy.job_rules import NOT_FORWARDED, JobGate, JobScope, Refused, Target
+from ..scope_proxy.job_rules import NOT_FORWARDED, JobGate, JobScope, Refused, Target, created_steps
 from .dispatch import SendPermit
 from .ledger import JobLease
 
@@ -86,6 +90,7 @@ class TrialSpec(_Model):
 
 class ProgramSpec(_Model):
     requests: Annotated[list[RequestSpec], Field(min_length=1)]
+    setup: list[str] = []                    # the create requests, sent once before the controls (#315)
     controls: Annotated[list[ControlSpec], Field(min_length=1)]
     test: TrialSpec
 
@@ -125,11 +130,20 @@ class NotReadable(Exception):
 
 # ------------------------------------------------------------------ the program
 
+class Unbound(ValueError):
+    """A {created:step} whose create request has not been answered yet."""
+
+
+def seed_ids(manifest: Mapping[str, Any] | None) -> dict[str, str]:
+    seeds = (manifest or {}).get("seeds") or {}
+    return {"{seed:" + key + "}": seed["id"] for key, seed in seeds.items() if isinstance(seed.get("id"), str) and seed["id"]}
+
+
 class _Seeds:
-    def __init__(self, manifest: Mapping[str, Any] | None) -> None:
-        seeds = (manifest or {}).get("seeds") or {}
-        self.ids = {"{seed:" + key + "}": seed["id"] for key, seed in seeds.items()
-                    if isinstance(seed.get("id"), str) and seed["id"]}
+    """`created`: step -> the id of the object its create request made."""
+
+    def __init__(self, manifest: Mapping[str, Any] | None, created: Mapping[str, str] | None = None) -> None:
+        self.ids = {**seed_ids(manifest), **{"{created:" + step + "}": found for step, found in (created or {}).items()}}
 
     def fill(self, value: Any) -> Any:
         """`value` with the ids of the seeds; a placeholder is a whole string."""
@@ -140,7 +154,9 @@ class _Seeds:
         if not isinstance(value, str) or ("{seed:" not in value and "{created:" not in value):
             return value
         if value not in self.ids:
-            raise ValueError(f"{value!r} is not a seed of the manifest ({{created:}} waits for #315)")
+            if safety.CREATED_REF_RE.match(value):
+                raise Unbound(f"{value!r}: no setup request before it makes that object")
+            raise ValueError(f"{value!r} is not a seed of the manifest, nor the object of a setup step")
         return self.ids[value]
 
     def conditions(self, given: Sequence[Condition]) -> tuple[Condition, ...]:
@@ -168,12 +184,60 @@ def _spec(testcase: Mapping[str, Any]) -> ProgramSpec:
         raise ValueError("tool_binding.params is not a program: " + "; ".join(said)) from None
 
 
-def load(testcase: Mapping[str, Any], manifest: Mapping[str, Any] | None) -> Program:
-    """The program of a testcase that has no `problems`."""
-    spec, seeds = _spec(testcase), _Seeds(manifest)
-    requests = {r.id: seeds.request(r) for r in spec.requests}
-    return Program(tuple(Control(c.control_id, requests[c.request], seeds.conditions(c.conditions)) for c in spec.controls),
-                   requests[spec.test.request], seeds.conditions(spec.test.fail_when), seeds.conditions(spec.test.pass_when))
+@dataclass(frozen=True)
+class Setup:
+    """A create request of `setup`. `endpoint`: what the seed manifest declares of the object it makes."""
+
+    step: str
+    request: str
+    endpoint: dict[str, Any]
+
+
+def _steps_of(r: RequestSpec, testcase: Mapping[str, Any], manifest: Mapping[str, Any] | None) -> list[tuple[str, dict[str, Any]]]:
+    """(the step, its create endpoint) of each allow-list entry this request can be written from, in their order."""
+    return [(e["step_id"], endpoint) for e in testcase["request_allowlist"]
+            if (e["target_id"], e["method"], e["path"]) == (r.target_id, r.method, r.path) and isinstance(e.get("step_id"), str)
+            and (endpoint := safety._create_endpoint(manifest, e))]
+
+
+def _step_of(r: RequestSpec, testcase: Mapping[str, Any], manifest: Mapping[str, Any] | None,
+             made: Sequence[str] = ()) -> tuple[str, dict[str, Any]] | None:
+    """The step this request makes: of the entries it can be written from, the first whose step is not in `made`. So two
+    requests of one create endpoint make the objects of two steps, in the order of the allow-list; the proxy of the job
+    reads them the same way (JobGate.check_body)."""
+    return next((found for found in _steps_of(r, testcase, manifest) if found[0] not in made), None)
+
+
+class Draft:
+    """The program of a testcase that has no `problems`, before its create requests have been answered."""
+
+    def __init__(self, testcase: Mapping[str, Any], manifest: Mapping[str, Any] | None) -> None:
+        self.spec, self._manifest = _spec(testcase), manifest
+        self._requests = {r.id: r for r in self.spec.requests}
+        setup: list[Setup] = []
+        for rid in self.spec.setup:
+            found = _step_of(self._requests[rid], testcase, manifest, [s.step for s in setup]) if rid in self._requests else None
+            if found is not None:
+                setup.append(Setup(found[0], rid, found[1]))
+        self.setup = tuple(setup)
+
+    def spec_of(self, request_id: str) -> RequestSpec:
+        return self._requests[request_id]
+
+    def request(self, request_id: str, created: Mapping[str, str]) -> Request:
+        """Unbound when it means an object that `created` does not have."""
+        return _Seeds(self._manifest, created).request(self._requests[request_id])
+
+    def program(self, created: Mapping[str, str]) -> Program:
+        seeds, spec = _Seeds(self._manifest, created), self.spec
+        requests = {r.id: seeds.request(r) for r in spec.requests if r.id not in spec.setup}
+        return Program(tuple(Control(c.control_id, requests[c.request], seeds.conditions(c.conditions)) for c in spec.controls),
+                       requests[spec.test.request], seeds.conditions(spec.test.fail_when), seeds.conditions(spec.test.pass_when))
+
+
+def load(testcase: Mapping[str, Any], manifest: Mapping[str, Any] | None, created: Mapping[str, str] | None = None) -> Program:
+    """The program of a testcase that has no `problems`. `created`: the objects of its setup steps."""
+    return Draft(testcase, manifest).program(created or {})
 
 
 def problems(testcase: Mapping[str, Any], roe: Mapping[str, Any], manifest: dict[str, Any] | None,
@@ -182,14 +246,18 @@ def problems(testcase: Mapping[str, Any], roe: Mapping[str, Any], manifest: dict
     out = _not_supported(testcase)
     try:
         spec = _spec(testcase)
-        out += _structure(spec, testcase) + _roles(spec, testcase, roe)
+        out += _structure(spec, testcase) + _setup(spec, testcase, manifest) + _roles(spec, testcase, roe)
         if out:
             return out
-        program = load(testcase, manifest)
+        draft = Draft(testcase, manifest)
+        # what the proxy says of a request that means a new object does not depend on which id that object gets
+        standing = {s.step: f"new-{i}" for i, s in enumerate(draft.setup)}
+        requests = [draft.request(r.id, standing) for r in spec.requests]
+        draft.program(standing)
     except ValueError as error:
         return [*out, str(error)]
-    for request in dict.fromkeys([*(c.request for c in program.controls), program.test]):
-        rule = _proxy_refuses(request, testcase, roe, manifest, proven_reads)
+    for request in requests:
+        rule = _proxy_refuses(request, testcase, roe, manifest, proven_reads, standing)
         if rule is not None:
             out.append(f"request {request.id}: the Scope Proxy would refuse it ({rule})")
     return out
@@ -203,9 +271,8 @@ def _not_supported(tc: Mapping[str, Any]) -> list[str]:
         (tc["artifact_sha256"] != content_hash(binding["params"]), "artifact_sha256 is not the hash of tool_binding.params"),
         (oracle["types"] != [ORACLE] or oracle["oracle_query_id"] is not None, f"the oracle must be {ORACLE} alone"),
         (bool(tc["multi_turn"]), "multi_turn needs the relay"),
-        (any(e.get("graphql_operation") or e.get("server_action") or safety.created_refs(e["path"])
-             or any(ref.startswith("{created:") for ref in e.get("object_refs") or []) for e in tc["request_allowlist"]),
-         "request_allowlist: GraphQL, Server Actions and {created:} are not supported yet (#315)"),
+        (any(e.get("graphql_operation") or e.get("server_action") for e in tc["request_allowlist"]),
+         "request_allowlist: GraphQL and Server Actions are not supported yet (#315)"),
     ]
     return [why for wrong, why in said if wrong]
 
@@ -214,9 +281,10 @@ def _structure(spec: ProgramSpec, tc: Mapping[str, Any]) -> list[str]:
     out: list[str] = []
     ids, kinds = [r.id for r in spec.requests], {c["control_id"]: c["kind"] for c in tc["controls"]}
     by_id = {r.id: r for r in spec.requests}
-    used = [c.request for c in spec.controls] + [spec.test.request]
+    used = [*spec.setup, *(c.request for c in spec.controls), spec.test.request]
     if len(set(ids)) != len(ids) or set(ids) != set(used):
-        out.append(f"requests {sorted(ids)} are not, each once, those the controls and the test use {sorted(set(used))}")
+        who = "the setup, the controls and the test" if spec.setup else "the controls and the test"
+        out.append(f"requests {sorted(ids)} are not, each once, those {who} use {sorted(set(used))}")
     if sorted(c.control_id for c in spec.controls) != sorted(kinds):
         out.append(f"params.controls are not, each once, the controls of the testcase {sorted(kinds)}")
     for control in spec.controls:
@@ -249,10 +317,78 @@ def _structure(spec: ProgramSpec, tc: Mapping[str, Any]) -> list[str]:
             out.append(f"request {r.id}: the headers {bad} cannot be set")
         if secret:
             out.append(f"request {r.id}: the headers {secret} carry a credential, which a testcase must not hold (#313)")
-    needed, limit = len(spec.controls) + tc["trials"]["n"], tc["rate_limit"]["max_requests"]
+    needed, limit = len(spec.setup) + len(spec.controls) + tc["trials"]["n"], tc["rate_limit"]["max_requests"]
     if needed > limit:
-        out.append(f"the job sends {needed} requests ({len(spec.controls)} controls, {tc['trials']['n']} trials), max_requests is {limit}")
+        first = f"{len(spec.setup)} of the setup, " if spec.setup else ""
+        out.append(f"the job sends {needed} requests ({first}{len(spec.controls)} controls, {tc['trials']['n']} trials), max_requests is {limit}")
     return out
+
+
+def _setup(spec: ProgramSpec, tc: Mapping[str, Any], manifest: Mapping[str, Any] | None) -> list[str]:
+    """What is wrong with the create requests and with what refers to the objects they make (#315)."""
+    out: list[str] = []
+    by_id, later = {r.id: r for r in spec.requests}, {c.request for c in spec.controls} | {spec.test.request}
+    if len(set(spec.setup)) != len(spec.setup) or set(spec.setup) & later:
+        out.append(f"setup {spec.setup}: a create request is sent once, and is neither a control nor the test")
+    made: list[str] = []
+    for rid in spec.setup:
+        found = _step_of(by_id[rid], tc, manifest, made) if rid in by_id else None
+        if found is None and rid in by_id and _steps_of(by_id[rid], tc, manifest):
+            out.append(f"setup {rid}: the requests before it have made every step of the allow-list that it can be written from")
+        elif found is None:
+            out.append(f"setup {rid}: no create request of the allow-list with a step_id (a create_only_endpoints entry of the seed manifest)")
+        else:
+            out += [f"setup {rid}: {{created:{step}}} is made after it, or not at all" for step in _refs(by_id[rid]) if step not in made]
+            made.append(found[0])
+    for r in spec.requests:
+        if r.id not in spec.setup:
+            out += [f"request {r.id}: {{created:{step}}} is made by no setup request" for step in _refs(r) if step not in made]
+    referred = created_steps(tc["request_allowlist"])
+    out += [f"the allow-list refers to {{created:{step}}}, which no setup request makes" for step in sorted(referred - set(made))]
+    again = sorted({step for r in spec.requests if r.id not in spec.setup for step, _ in _steps_of(r, tc, manifest) if step in referred})
+    if again:
+        out.append(f"the steps {again} make objects that requests refer to: the proxy lets each be made once, so their requests belong in setup")
+    return out
+
+
+def reset_takes_the_setup_away(testcase: Mapping[str, Any], roe: Mapping[str, Any], manifest: dict[str, Any] | None,
+                               proven_reads: set[tuple[str, str]] | None) -> str | None:
+    """Why a program with a setup cannot be run where the seeds are put back before each trial (reseed_per_trial), or None.
+    A restore of the snapshot, or a script that empties a table, takes the new object away: the test would then be answered
+    404 for an object that is not there, which reads like a refusal. So the seeds are not put back between the setup and
+    the trial; that is right only when there is one trial, and the controls before it change nothing."""
+    spec = _spec(testcase)
+    if not spec.setup or not (manifest or {}).get("reseed_per_trial"):
+        return None
+    if testcase["trials"]["n"] != 1:
+        return (f"its setup makes objects, and the seed manifest puts the seeds back before each trial (reseed_per_trial): what "
+                f"was made may be gone by then, so such a job has one trial, not {testcase['trials']['n']} (#315)")
+    by_id, gql = {r.id: r for r in spec.requests}, safety.graphql_paths(dict(roe))
+    writes = sorted(c.control_id for c in spec.controls if _writes(by_id[c.request], testcase, gql, manifest, proven_reads))
+    if writes:
+        return (f"its setup makes objects, so the seeds are not put back before the trial (reseed_per_trial), and the controls "
+                f"{writes} are not proven reads: the trial would see what they changed (#315)")
+    return None
+
+
+def _writes(r: RequestSpec, tc: Mapping[str, Any], gql: dict[str, set[str]], manifest: dict[str, Any] | None,
+            proven_reads: set[tuple[str, str]] | None) -> bool:
+    entries = [e for e in tc["request_allowlist"] if (e["target_id"], e["method"], e["path"]) == (r.target_id, r.method, r.path)]
+    return not entries or any(safety.is_mutation(e, gql, manifest, proven_reads) for e in entries)
+
+
+def _refs(r: RequestSpec) -> list[str]:
+    """The steps a request means by {created:step}, wherever it is written."""
+    left, out = [r.path.split("/"), r.query, r.body, r.headers], []
+    while left:
+        value = left.pop()
+        if isinstance(value, dict):
+            left += [*value, *value.values()]
+        elif isinstance(value, list):
+            left += value
+        elif isinstance(value, str) and (m := safety.CREATED_REF_RE.match(value)):
+            out.append(m.group(1))
+    return sorted(set(out))
 
 
 def _roles(spec: ProgramSpec, tc: Mapping[str, Any], roe: Mapping[str, Any]) -> list[str]:
@@ -274,12 +410,13 @@ def _roles(spec: ProgramSpec, tc: Mapping[str, Any], roe: Mapping[str, Any]) -> 
 
 
 def _proxy_refuses(r: Request, tc: Mapping[str, Any], roe: Mapping[str, Any], manifest: dict[str, Any] | None,
-                   proven_reads: set[tuple[str, str]] | None) -> str | None:
-    """The rule by which the proxy of the job would refuse this request, or None. The address of the target does not matter."""
+                   proven_reads: set[tuple[str, str]] | None, created: Mapping[str, str] | None = None) -> str | None:
+    """The rule by which the proxy of the job would refuse this request, or None. The address of the target does not matter.
+    `created`: the ids that stand for the objects of the setup steps in `r`."""
     scope = JobScope(
         run_id="check", job_id="check", token_sha256=hashlib.sha256(b"check").hexdigest(),
         targets=(Target(r.target_id, "localhost", 80, "127.0.0.1"),), allowlist=tuple(tc["request_allowlist"]),
-        resolve=_Seeds(manifest).ids, excluded_paths=tuple((roe.get("exclusions") or {}).get("paths") or ()),
+        resolve=_Seeds(manifest, created).ids, excluded_paths=tuple((roe.get("exclusions") or {}).get("paths") or ()),
         graphql_paths={t: sorted(paths) for t, paths in safety.graphql_paths(dict(roe)).items()}, seed_manifest=manifest,
         proven_reads=tuple(sorted(proven_reads or ())), max_requests=1, expires_at="9999-12-31T00:00:00+00:00",
         permit=SendPermit("", JobLease("check", "check", "check", 0, ""), ""))
