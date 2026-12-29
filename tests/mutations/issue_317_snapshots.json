@@ -578,8 +578,8 @@
   {
    "name": "#317 review: cannot_restore asks about the path too",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "                _command(self._oracle_sql(), trusted=self._trusted())\n        except ValueError as error:",
-   "new": "                _command(self._oracle_sql(), trusted=self._trusted())\n            return self.refusal.__func__ and unsafe_path(self._login('snapshot_credential_ref'), 'snapshot_credential_ref')\n        except ValueError as error:",
+   "old": "            _command(self._rows_sql(), trusted=self._trusted())\n        except ValueError as error:",
+   "new": "            _command(self._rows_sql(), trusted=self._trusted())\n            return self.refusal.__func__ and unsafe_path(self._login('snapshot_credential_ref'), 'snapshot_credential_ref')\n        except ValueError as error:",
    "k": "put_back_where"
   },
   {

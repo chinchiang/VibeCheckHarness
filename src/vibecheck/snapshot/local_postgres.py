@@ -361,6 +361,9 @@ class LocalPostgresState:
         why = self.cannot_restore(job)
         if why is None:
             try:
+                if self._it.get("oracle_query") is not None:
+                    # for a start only: putting the target back does not ask the query, and must not wait for its file
+                    _command(self._oracle_sql(), trusted=self._trusted())
                 ours = self._login("snapshot_credential_ref")
                 oracle = self._login("oracle_readonly_credential_ref")
                 why = unsafe_path(ours, "snapshot_credential_ref") or unsafe_path(oracle, "oracle_readonly_credential_ref", [ours.user])
@@ -380,8 +383,6 @@ class LocalPostgresState:
             self._login("oracle_readonly_credential_ref")
             _command(self._sql(self._it["reset"]["script_sha256"]), signed=True)
             _command(self._rows_sql(), trusted=self._trusted())
-            if self._it.get("oracle_query") is not None:
-                _command(self._oracle_sql(), trusted=self._trusted())
         except ValueError as error:
             return str(error)
         return None

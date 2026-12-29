@@ -17,6 +17,7 @@
   - `runs/execute_job.py`：`JobStep.state_of`、`TargetState.oracle`；不寫入的 job 用到 `state` 條件時拒絕。
   - 範例：`examples/invoices-app/testcase.cross-tenant-write-state.json` 與 `invoice-row.sql`。
   - docs/04 §4.2 與威脅對照表（原本標「缺②」的列）、docs/08 §2.3。
+- **資安審查後修正**：oracle 查詢的 SQL 檔是否相符，只在 job 開始前檢查，不在還原前檢查。原本中斷的 job 若 SQL 檔不見或被改過，目標會還原不了；還原用不到這個查詢。
 - **與計畫不同**：計畫寫「唯讀的 job 用到 DB oracle 時也檢查所有權」；實作改為直接拒絕這種 job，只支援會寫入的 job，沿用它們既有的所有權、租約與搜尋路徑檢查，不另開一條檢查較少的路徑。
 - **限制**：只支援本機直連的 PostgreSQL；一個測試案例一個查詢；兩次查詢之間的其他寫入者會造成誤判（靠重播確認）；回應之後才寫入的目標看不到。
 - **未做**：主範例 TC-012-01 還沒改寫成宣告式（#346 第二階段）。

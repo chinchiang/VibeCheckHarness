@@ -683,6 +683,7 @@ class AnchorCountersigner(Protocol):
         - 執行器經 `JobStep.state_of` 取得這個 hash，自己不接觸憑證與 SQL。查詢前先確認 job 的租約仍有效、run 沒有被停止、測試時段未結束。
         - 沿用會寫入的 job 的所有檢查：資料庫所有權（`db_comment`）、排他租約、搜尋路徑檢查（查詢當下再檢查一次）。另外拒絕以超級使用者當 oracle 帳號來執行測試案例的查詢。
         - 不寫入的 job 用到 `state` 條件時拒絕：這些檢查只對會寫入的 job 做。
+        - SQL 檔的檢查只在 job 開始前做（`refusal`）；中斷後還原目標時不檢查（`cannot_restore`），還原用不到這個查詢。
         - 限制：程式不解析 SQL 來證明它只讀 `oracle_tables`；靠的是簽署與 hash 綁定、唯讀交易，以及 oracle 帳號的權限（基礎設施擁有者負責，[03 §7.6](03-system-architecture.md#76-db-快照種子資料與-oracle-唯讀存取)）。
       - **整庫快照與還原**（`snapshot.logical_dump`，#317）：S2 job 與還原演練使用，只限本地的 PostgreSQL。ROE 的 `snapshot_method` 必須是 `logical_dump`（`provider_api` 拒絕）。除了種子需要的設定，還要 `pg_dump`、`pg_restore`（主版本不低於伺服器）與 `VIBECHECK_Z3_SNAPSHOT_DIR`（§5.3）。
         - **快照**：以 `snapshot_credential_ref` 執行 `pg_dump` 自訂格式，寫成只有執行者能讀的檔案；參照是檔案的 sha256。**還原**：先核對 hash，再以單一交易執行 `pg_restore`，任何錯誤都整個退回。擴充套件（extension）本身、它所在的 schema 與它的設定資料表不還原，因為多數屬於超級使用者；這些內容若有改變，由 checksum 發現。快照帳號有預設權限（`ALTER DEFAULT PRIVILEGES`）時拒絕快照：重建的資料表會多出這些權限，應用程式可能讀到原本不能讀的資料。

@@ -402,6 +402,8 @@ def test_a_query_that_is_not_the_signed_one_is_not_run(db):
     (db.sql_dir / (db.put(ROW).removeprefix("sha256:") + ".sql")).write_text("SELECT 1")
     assert "does not have that hash" in why_not(state)
     assert "does not have that hash" in raised(state.oracle)[1]
+    # a job that stopped half way is put back all the same: that does not ask the query (security review of #349)
+    assert state.cannot_restore({}) is None
 
 
 def test_a_superuser_does_not_ask(db, monkeypatch):

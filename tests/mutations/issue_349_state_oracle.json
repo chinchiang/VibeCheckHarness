@@ -172,8 +172,8 @@
   {
    "name": "#349: a query that changed since it was signed is found when it is run",
    "file": "src/vibecheck/snapshot/local_postgres.py",
-   "old": "            if self._it.get(\"oracle_query\") is not None:\n                _command(self._oracle_sql(), trusted=self._trusted())",
-   "new": "            if False:\n                _command(self._oracle_sql(), trusted=self._trusted())",
+   "old": "                if self._it.get(\"oracle_query\") is not None:\n                    # for a start",
+   "new": "                if False:\n                    # for a start",
    "k": "not_the_signed_one"
   },
   {
@@ -217,6 +217,13 @@
    "old": "R.check(watched == (\"STATE_DIFF\" in (oracle.get(\"types\") or [])) == (oracle.get(\"oracle_query_id\") is not None), \"E-TC-TOOL\", w,",
    "new": "R.check(True, \"E-TC-TOOL\", w,",
    "k": "reference_validator"
+  },
+  {
+   "name": "#349: a target is not put back until the file of the query is there again",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "            _command(self._rows_sql(), trusted=self._trusted())\n        except ValueError as error:",
+   "new": "            _command(self._rows_sql(), trusted=self._trusted())\n            self._it.get('oracle_query') and self._oracle_sql()\n        except ValueError as error:",
+   "k": "not_the_signed_one"
   }
  ]
 }
