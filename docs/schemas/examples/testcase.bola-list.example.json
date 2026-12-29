@@ -44,8 +44,8 @@
       "STATUS_AND_BODY"
     ],
     "conditions": [
-      "status 200",
-      "tenantA_user 的列表回應不含 tenant_b_invoice 的 id（inv-b-0001）"
+      "PASS：status 200，且 tenantA_user 的列表回應不含 tenant_b_invoice 的 id（inv-b-0001）",
+      "FAIL：status 200，且回應含 inv-b-0001"
     ],
     "requirement_refs": [
       "REQ-ASVS-8.2.2",
@@ -58,10 +58,75 @@
     "kind": "GENERATED_SCRIPT",
     "adapter": "playwright:api",
     "params": {
-      "contexts": [
-        "tenantA_user",
-        "tenantB_user"
-      ]
+      "requests": [
+        {
+          "id": "own_list",
+          "target_id": "tgt-staging-api",
+          "method": "GET",
+          "path": "/api/invoices",
+          "role": "tenantA_user"
+        },
+        {
+          "id": "other_list",
+          "target_id": "tgt-staging-api",
+          "method": "GET",
+          "path": "/api/invoices",
+          "role": "tenantB_user"
+        }
+      ],
+      "controls": [
+        {
+          "control_id": "CTL-01",
+          "request": "own_list",
+          "conditions": [
+            {
+              "status_in": [
+                200
+              ]
+            },
+            {
+              "body_contains": "inv-a-0001"
+            }
+          ]
+        },
+        {
+          "control_id": "CTL-02",
+          "request": "other_list",
+          "conditions": [
+            {
+              "status_in": [
+                200
+              ]
+            },
+            {
+              "body_contains": "inv-b-0001"
+            }
+          ]
+        }
+      ],
+      "test": {
+        "request": "own_list",
+        "fail_when": [
+          {
+            "status_in": [
+              200
+            ]
+          },
+          {
+            "body_contains": "inv-b-0001"
+          }
+        ],
+        "pass_when": [
+          {
+            "status_in": [
+              200
+            ]
+          },
+          {
+            "body_lacks": "inv-b-0001"
+          }
+        ]
+      }
     },
     "manual_reason": null
   },
@@ -110,7 +175,7 @@
   "multi_turn": false,
   "script_turns": null,
   "strategy_template_sha256": null,
-  "artifact_sha256": "sha256:6d1f0c3b5a7e9d2f4b6a8c0e1d3f5a7b9c2e4d6f8a0b1c3e5d7f9a2b4c6e8d0f",
+  "artifact_sha256": "sha256:f2125e158005b8397f72dd0fddbfce9bb45d1f857c5cc00ec2d9305da6242c61",
   "expected_error_statuses": [],
   "access_cells": [
     {

@@ -153,12 +153,12 @@
   "threat_model_ref": "sha256:348c5e807e303deae7615d3f08d1042ce3f91424cd7fe7e6687eb17f10c3535c",
   "b1_diff_dispositions_ref": null,
   "g3_round": 0,
-  "testplan_ref": "sha256:fedf098de9d6e878229462390a339cf3b8bb6df486033b161949b48e9e7779ba",
+  "testplan_ref": "sha256:25e47606511cb53b10ba0581ea07dc4b142af0f2a5de36e9195cfe17f6af3c16",
   "testcase_ids": [
     "TC-012-01"
   ],
   "artifact_hashes": {
-    "TC-012-01": "sha256:dee7ee0db171662f9a282407e4ed6ea22925e6ad555142a6e7a8c6eff7ce6ae5"
+    "TC-012-01": "sha256:1129805ac95a9c0a86bcf57048edf79813808122580be177a3792225620b62fd"
   },
   "g4_round": 1,
   "approved_testcase_ids": [
@@ -169,13 +169,13 @@
     "job-idor-002": {
       "job_id": "job-idor-002",
       "testcase_id": "TC-012-01",
-      "safety_class": "S1",
+      "safety_class": "S0",
       "target_id": "tgt-staging-api",
       "status": "EXECUTED",
       "g5_record_id": null,
       "snapshot_ref": null,
       "restore_verified": false,
-      "result_ref": "sha256:042f8b06faeb270914834e35d789fade67171c1b9ec81eadeff14121da825cd0",
+      "result_ref": "sha256:70fca8e89ba6d5cd3d1548cfbfb5d23a206d1c2e9c9f358b7ab1ef562961b631",
       "skip_reason": null
     }
   },
@@ -185,7 +185,7 @@
   "stop_events": [],
   "kill_switch": false,
   "testresults": [
-    "sha256:042f8b06faeb270914834e35d789fade67171c1b9ec81eadeff14121da825cd0"
+    "sha256:70fca8e89ba6d5cd3d1548cfbfb5d23a206d1c2e9c9f358b7ab1ef562961b631"
   ],
   "manual_review_clusters": [],
   "followup_drafts": [],
@@ -236,7 +236,7 @@
       "gate_record_id": "GR-G4-0002",
       "outcome": "APPROVED",
       "round": 1,
-      "subject_hash": "sha256:fedf098de9d6e878229462390a339cf3b8bb6df486033b161949b48e9e7779ba",
+      "subject_hash": "sha256:25e47606511cb53b10ba0581ea07dc4b142af0f2a5de36e9195cfe17f6af3c16",
       "job_id": null,
       "opened_at": "2026-10-07T10:30:00+08:00",
       "decided_at": "2026-10-08T10:00:00+08:00"
@@ -301,11 +301,11 @@
     },
     {
       "seq": 29,
-      "line_sha256": "sha256:c937156506ee799beedde6643a325b3066834c02fde30afb3f543a2c4a1f6b18"
+      "line_sha256": "sha256:267738fe0ef04f5f544d91b63b54d73211f65f710c3baaa5d68898a06afc7c77"
     },
     {
       "seq": 35,
-      "line_sha256": "sha256:d511660b95c5cd9310c73a1816db4fec4135618bb48b1a1ce39ccbc94ea7f30a"
+      "line_sha256": "sha256:eca0428cadeaa0340e16285a38a7fe5b580300255d729349a9144f5de975b0ef"
     }
   ],
   "errors": [],

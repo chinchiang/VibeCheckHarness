@@ -6,6 +6,20 @@
 
 
 
+## 執行期：`playwright:api` 的腳本寫法在 B3 就拒絕（2026-12-29，#346 第二階段）
+
+- **問題**：`playwright:api` 只做宣告式（第一階段的決定），但 `params` 沒有 `requests` 的舊寫法仍通過 B3 與參考驗證器、進到 G4 讓人簽核，執行時才被略過。主範例的兩個測試案例就是這種寫法。
+- **變更**：
+  - `executor/http_program.py` 的 `declared()`：adapter 是 `playwright:api` 就當宣告式檢查，不再看有沒有 `requests`。B3 因此回報 `requests: Field required` 等問題；參考驗證器回報 `E-TC-TOOL`（no requests）。
+  - 主範例改寫成宣告式：TC-033-01（列表）與 TC-012-01（跨租戶讀取單張發票），都只用 `STATUS_AND_BODY`，都通過 B3 的全部檢查（含 Scope Proxy 的規則）。雜湊、簽章、稽核鏈與四個變體由 `tools/sign_examples.py`、`tools/build_variants.py` 重新產生。
+  - 移除離線的 `PlaywrightApiAdapter`（它產生 `npx playwright test` 指令，沒有任何執行路徑使用）；`default_b4_registry()` 不再有 `playwright:api`。
+  - docs/04 §4.2 與 §6.1 的範例、docs/08 §11.7 與 §11.17 的覆蓋率數字、`docs/schemas/README.md` 的 `E-TC-TOOL`。
+- **TC-012-01 變小了**（決定：使用者，2026-12-29）：宣告式一個測試案例只有一個測試請求。原本的敘述是「對 B 的發票送 GET、PUT、DELETE」，而且用資料庫狀態判定；它確認的叢集 K-005 在 GET 的 handler，所以改寫後只保留跨租戶的 GET。
+  - 安全等級 S1 → S0；`oracle.types` 去掉 `STATE_DIFF`，不再有 `oracle_query_id`；`request_allowlist` 四列變兩列；`access_cells` 只剩 read。
+  - 範例報告的覆蓋率因此下降：存取矩陣 0.5714 → 0.4286（發票的修改與刪除兩格沒有測試案例），端點測試 0.8571 → 0.5714（PUT 與 DELETE 兩個端點）。
+  - 資料庫狀態 oracle 的範例在 `examples/invoices-app/testcase.cross-tenant-write-state.json`（#349）。測試裡需要「會寫入的 TC-012-01」的地方改用 `tests/fixtures/testcase.cross-tenant-delete.json`。
+- **沒有改**：裁決規則（`rule_version` 不變）；selftest 的固定資料（只有 B5 讀得到的欄位，不經過 B3）。
+
 ## 執行期：宣告式請求可以用資料庫狀態判定（2026-12-29，#349）
 
 - **問題**：`http:request` 與 `playwright:api` 的 oracle 只能是 `STATUS_AND_BODY`。目標回 403 卻照樣寫入、或回 200 卻什麼都沒做，只看回應分不出來；需要 `STATE_DIFF` 的測試（IDOR 的寫入、mass assignment、稽核紀錄）無法執行。

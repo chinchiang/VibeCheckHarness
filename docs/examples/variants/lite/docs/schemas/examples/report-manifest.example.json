@@ -22,17 +22,17 @@
     {
       "kind": "test_plan",
       "ref": "GR-G4-0001",
-      "sha256": "sha256:e9fe2f4d78e43252a8b8af58be7c1bbaa3e24d4d78bbd3a926ad37226b3927c6"
+      "sha256": "sha256:88936b77072ba383d11ad39ef12840961363e6dd61ae2390400941ec5ea2cf21"
     },
     {
       "kind": "testresult",
       "ref": "R-TC-012-01-1",
-      "sha256": "sha256:039104c7ca1abbc6d31825f8dd7789d1a8fe5ca2b96684a95da58bf0a14731dd"
+      "sha256": "sha256:d00ec6058131a83a4b2b831bf512933769790380b1d0e89ed57af5720ee5ea1c"
     },
     {
       "kind": "testresult",
       "ref": "R-TC-033-01-1",
-      "sha256": "sha256:0b7d131baad7fa6e3eb9d1bf1b248e747fcbc508f1bae4d1f64b98cdc659ef67"
+      "sha256": "sha256:3263f9c05cd9b8cdbb6aa186ebb92302bd499761cb3ef57bf744de36c2fdbb33"
     },
     {
       "kind": "testresult",
@@ -57,7 +57,7 @@
     {
       "kind": "verdict",
       "ref": "V-005-2",
-      "sha256": "sha256:7d231edb9555b5fee0a0511833a44a009651597cc217a53c94d4f1bdba9b932f"
+      "sha256": "sha256:105d0c5fed8175a9ce0f1803a8ca6b7451d5bb489aeac0f5dfb0c1e7852147a2"
     },
     {
       "kind": "verdict",
@@ -72,7 +72,7 @@
     {
       "kind": "verdict",
       "ref": "V-201-1",
-      "sha256": "sha256:fc45684cafa7c48de32462a179051b546f733a3becd578e3943ad3416b009abb"
+      "sha256": "sha256:d639a1e3c8cfd92d778a283ae8819f6d75c18edee9e07dcdb314a19c5d1acea2"
     },
     {
       "kind": "verdict",
@@ -122,12 +122,12 @@
     {
       "kind": "gate_record",
       "ref": "GR-G4-0001",
-      "sha256": "sha256:b9f1ccb280a2a8622da889fbbc4d8b2feb00f12a4cf23ec7abf02fd8e48a8f58"
+      "sha256": "sha256:f030fbee7f2f7ee085ca3b63f57d5edcda20b98699162bde4bba6ada71146caf"
     },
     {
       "kind": "audit_log",
       "ref": "docs/schemas/examples/audit-event.run-2026-09-23-001.example.jsonl",
-      "sha256": "sha256:031ce39793181a722dce1e4fed1558f5d332f1ca8fa986e330f4d39c0fa8885f"
+      "sha256": "sha256:9aa8ad7f925d7cfbd4cd4aab55e4229bf8eefa4e7435c253900aaccc514b76d5"
     },
     {
       "kind": "followup_draft",
@@ -162,11 +162,11 @@
     "results_total": 4,
     "results_invalid": 0,
     "control_pass_rate": 1.0,
-    "planned_access_matrix_coverage": 0.5714,
-    "executed_access_matrix_coverage": 0.5714,
+    "planned_access_matrix_coverage": 0.4286,
+    "executed_access_matrix_coverage": 0.4286,
     "endpoint_slice_coverage": 0.8571,
-    "planned_endpoint_test_coverage": 0.8571,
-    "executed_endpoint_test_coverage": 0.8571
+    "planned_endpoint_test_coverage": 0.5714,
+    "executed_endpoint_test_coverage": 0.5714
   },
   "build_unverified_targets": [],
   "absent_fingerprints": [],

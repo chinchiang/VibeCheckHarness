@@ -7,6 +7,7 @@ import pytest
 
 from conftest import codes, doc, proven_reads
 from vchlib import safety
+from writing_case import writing_case
 
 TC_IDOR, TC_LLM, TC_LIST = "testcase.idor.example.json", "testcase.llm.example.json", "testcase.bola-list.example.json"
 
@@ -104,7 +105,7 @@ def test_graphql_introspection_over_post_is_s1(b):
 # ================================================================ D11 seed path binding (regression)
 def test_delete_with_seed_of_another_resource_is_s3(b):
     """v0.2: DELETE /api/users/{seed:tenant_b_invoice} (an invoices seed) was S1."""
-    tc = copy.deepcopy(doc(b, TC_IDOR).data)
+    tc = writing_case()
     next(r for r in tc["request_allowlist"] if r["method"] == "DELETE")["path"] = "/api/users/{seed:tenant_b_invoice}"
     lv, trace = level(b, tc)
     assert lv == "S3" and "not declared for /api/users/{seed:tenant_b_invoice}" in trace[0]

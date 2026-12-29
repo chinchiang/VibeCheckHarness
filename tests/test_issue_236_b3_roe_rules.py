@@ -22,6 +22,7 @@ import yaml
 from conftest import doc, proven_reads, unquarantined
 from vchlib import checks_roe
 
+from writing_case import put_in
 from vibecheck import roe_rules
 from vibecheck.nodes import validate_b3_artifact
 from vibecheck.runs.artifacts import PinnedSeedManifest
@@ -140,6 +141,7 @@ def test_whoami_refuses_exactly_the_testcases_that_use_the_role(base_bundle):
 
 def test_a_shared_platform_target_refuses_the_testcases_above_s0_the_reference_names(base_bundle):
     bundle = base_bundle.clone()
+    put_in(next(tc for tc in cases_of(bundle) if tc["testcase_id"] == "TC-012-01"))     # as a test that writes: S1
     on_shared_platform(technical_proof=False)(bundle)
     named = {tc["testcase_id"] for tc in cases_of(bundle) if any(tc["testcase_id"] in m for m in reference(bundle)["E-ROE-PLATFORM"])}
     got = flagged(runtime(bundle), "E-ROE-PLATFORM")
@@ -150,6 +152,7 @@ def test_a_shared_platform_target_refuses_the_testcases_above_s0_the_reference_n
 
 def test_the_class_judged_is_the_one_b3_computes_not_the_one_the_testcase_claims(base_bundle):
     bundle = base_bundle.clone()
+    put_in(next(tc for tc in cases_of(bundle) if tc["testcase_id"] == "TC-012-01"))     # as a test that writes: S1
     on_shared_platform(technical_proof=False)(bundle)
     tc = next(tc for tc in cases_of(bundle) if tc["testcase_id"] == "TC-012-01")
     tc["safety_class_computed"] = "S0"                                  # an LLM-written testcase may say anything

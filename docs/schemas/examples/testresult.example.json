@@ -37,7 +37,7 @@
     "GET 回應 200 且 body 含 B 的發票欄位（違反 REQ-ASVS-8.2.2、INV-AC-007）",
     "重播 job 2 次結果相同"
   ],
-  "request_count": 5,
+  "request_count": 3,
   "stop_reason": null,
   "precondition_reached": {
     "value": true,
@@ -47,7 +47,7 @@
     "value": true,
     "evidence_ref": "sha256:a5447905a77d65e8bd14456c6fe4940fe14f0c244c1c942b1b6cbfcddbc95574"
   },
-  "artifact_sha256": "sha256:391007bf87c869892bccfff6bce2239f19da9479f2e5b669f4fe317550e6d78f",
+  "artifact_sha256": "sha256:57b83e6fa3887b77c27ebe00258ba16eaa03ab4e9e42c8ab307cadb6670f9da1",
   "observed_build_id": "4f2a9c1e8b3d",
   "request_log_sha256": "sha256:3c9e1a7b5d2f4e6a8c0b1d3f5e7a9c2b4d6f8e0a1c3b5d7f9e2a4c6b8d0f1e3a",
   "interpreted_by": {

@@ -11,6 +11,7 @@ import copy
 
 from conftest import doc, proven_reads
 from vchlib import safety
+from writing_case import writing_case
 
 IDOR, LIST, LLM = "testcase.idor.example.json", "testcase.bola-list.example.json", "testcase.llm.example.json"
 DOC = "sha256:" + "d" * 64
@@ -31,29 +32,29 @@ def test_the_examples_keep_their_class(b):
 def test_a_seed_with_external_side_effects_is_s2(b):
     """TC-012-01 PUTs tenant_b_invoice; if updating an invoice mails the customer, that is S2 (G5 + snapshot)."""
     doc(b, "seed-manifest.yaml").data["seeds"]["tenant_b_invoice"].update(side_effects="external", contained=False)
-    lv, trace = level(b, copy.deepcopy(doc(b, IDOR).data))
+    lv, trace = level(b, writing_case())
     assert lv == "S2" and any("tenant_b_invoice" in t for t in trace)
 
 
 def test_contained_side_effects_stay_s1(b):
     doc(b, "seed-manifest.yaml").data["seeds"]["tenant_b_invoice"].update(side_effects="external", contained=True)
-    assert level(b, copy.deepcopy(doc(b, IDOR).data))[0] == "S1"
+    assert level(b, writing_case())[0] == "S1"
 
 
 def test_an_undeclared_seed_fails_closed_while_an_integration_is_live(b):
     seed = doc(b, "seed-manifest.yaml").data["seeds"]["tenant_b_invoice"]
     del seed["side_effects"], seed["contained"]
-    assert level(b, copy.deepcopy(doc(b, IDOR).data))[0] == "S2"            # email is in sandbox mode, not disabled
+    assert level(b, writing_case())[0] == "S2"            # email is in sandbox mode, not disabled
     for i in doc(b, "roe.yaml").data["integrations"]:
         i["mode"] = "disabled"
-    assert level(b, copy.deepcopy(doc(b, IDOR).data))[0] == "S1"
+    assert level(b, writing_case())[0] == "S1"
 
 
 def test_reading_a_seed_is_not_a_write(b):
     """A GET of the seed's own resource reads it; the side effects of writing it do not raise the read."""
     doc(b, "seed-manifest.yaml").data["seeds"]["tenant_b_invoice"].update(side_effects="external", contained=False)
-    tc = copy.deepcopy(doc(b, IDOR).data)
-    tc["request_allowlist"] = [r for r in tc["request_allowlist"] if r["method"] == "GET" and "{seed:tenant_b_invoice}" in r["path"]]
+    tc = writing_case()
+    tc["request_allowlist"] = [dict(r, method="GET") for r in tc["request_allowlist"] if r["method"] == "PUT" and "{seed:tenant_b_invoice}" in r["path"]]
     assert tc["request_allowlist"]
     lv, trace = level(b, tc)
     assert lv == "S1" and not any("side effects" in t for t in trace)      # S1 is the proposal floor, not the seed
@@ -69,7 +70,7 @@ def test_the_budget_counts_replays(b):
 
 def test_replays_can_raise_the_class(b):
     """400 requests fit the S1 cap of 500; with two full replays (n = 1) the job may send 1200."""
-    tc = copy.deepcopy(doc(b, IDOR).data)
+    tc = writing_case()
     tc["rate_limit"]["max_requests"] = tc["rate_limit"]["max_requests_per_trial"] = 400      # n = 1: the trial is the job
     lv, trace = level(b, tc)
     assert lv == "S2" and any("replays = 1200" in t for t in trace)

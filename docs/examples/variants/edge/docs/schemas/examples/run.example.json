@@ -231,7 +231,7 @@
   "threat_model_ref": "sha256:599b2fb0f02afdc8b1ba549a5f86d335f47af6d6e3203f1ba8c7e20faa8d9441",
   "b1_diff_dispositions_ref": "sha256:5647a710ee3efacde3402733bd5692419bcf526667623df8c2954368d00087f4",
   "g3_round": 1,
-  "testplan_ref": "sha256:f53c1e10dd5352549a1e0ce165b81ff3baf35dd47575600abd5df1bd2c07516b",
+  "testplan_ref": "sha256:53d31c315e9e4c8b2174534652de7aeee3e7cdf1b293a47434e1a635bb13f1b1",
   "testcase_ids": [
     "TC-012-01",
     "TC-027-01",
@@ -239,10 +239,10 @@
     "TC-033-01"
   ],
   "artifact_hashes": {
-    "TC-012-01": "sha256:dee7ee0db171662f9a282407e4ed6ea22925e6ad555142a6e7a8c6eff7ce6ae5",
+    "TC-012-01": "sha256:1129805ac95a9c0a86bcf57048edf79813808122580be177a3792225620b62fd",
     "TC-027-01": "sha256:fbe6e550967fc3a252721e2678f3e37dab8f6d2c5ee554447994cd45a7f110a5",
     "TC-031-01": "sha256:b5b935fce8bfc12afeb53983554a79230d64950806e590a75221f2cf4beb5910",
-    "TC-033-01": "sha256:ab9ba10827b7688ae811738f9ab52134632aeeff40be7cfe1be91913b6e10853"
+    "TC-033-01": "sha256:22430d4c04721e3b6107d1dde6a5da5256935c554ff26cb98884e4347eb95301"
   },
   "g4_round": 1,
   "approved_testcase_ids": [
@@ -256,13 +256,13 @@
     "job-idor-001": {
       "job_id": "job-idor-001",
       "testcase_id": "TC-012-01",
-      "safety_class": "S1",
+      "safety_class": "S0",
       "target_id": "tgt-staging-api",
       "status": "EXECUTED",
       "g5_record_id": null,
       "snapshot_ref": null,
       "restore_verified": false,
-      "result_ref": "sha256:039104c7ca1abbc6d31825f8dd7789d1a8fe5ca2b96684a95da58bf0a14731dd",
+      "result_ref": "sha256:d00ec6058131a83a4b2b831bf512933769790380b1d0e89ed57af5720ee5ea1c",
       "skip_reason": null
     },
     "job-list-001": {
@@ -274,7 +274,7 @@
       "g5_record_id": null,
       "snapshot_ref": null,
       "restore_verified": false,
-      "result_ref": "sha256:0b7d131baad7fa6e3eb9d1bf1b248e747fcbc508f1bae4d1f64b98cdc659ef67",
+      "result_ref": "sha256:3263f9c05cd9b8cdbb6aa186ebb92302bd499761cb3ef57bf744de36c2fdbb33",
       "skip_reason": null
     },
     "job-llm-001": {
@@ -312,8 +312,8 @@
   "kill_switch": false,
   "testresults": [
     "sha256:65be0681f6bd3b7d11809c7a1a01f404843ce70d9ce8661049006e7f7ddd469e",
-    "sha256:039104c7ca1abbc6d31825f8dd7789d1a8fe5ca2b96684a95da58bf0a14731dd",
-    "sha256:0b7d131baad7fa6e3eb9d1bf1b248e747fcbc508f1bae4d1f64b98cdc659ef67",
+    "sha256:d00ec6058131a83a4b2b831bf512933769790380b1d0e89ed57af5720ee5ea1c",
+    "sha256:3263f9c05cd9b8cdbb6aa186ebb92302bd499761cb3ef57bf744de36c2fdbb33",
     "sha256:dc7b079e86b798589d4973a2a6a7a5cc32acb82bbc738a45f8b3021c3af6646f",
     "sha256:48980b0f50de005482630907cde316e8caee37193b3accb04bf1c4bcf5a7562d"
   ],
@@ -321,7 +321,7 @@
   "followup_drafts": [
     "FD-001"
   ],
-  "report_manifest_ref": "sha256:81c25d42ca75ae9f5267e31d0e6dfb110cd878b7d5ae096d58d2819ec17ec8b1",
+  "report_manifest_ref": "sha256:a3732881b6a34d6e2fc8bce80b1942b05de540a36963c5d2bc5aea2dd582cc47",
   "gate_records": [
     {
       "gate": "G0a",
@@ -388,7 +388,7 @@
       "gate_record_id": "GR-G4-0001",
       "outcome": "APPROVED",
       "round": 1,
-      "subject_hash": "sha256:f53c1e10dd5352549a1e0ce165b81ff3baf35dd47575600abd5df1bd2c07516b",
+      "subject_hash": "sha256:53d31c315e9e4c8b2174534652de7aeee3e7cdf1b293a47434e1a635bb13f1b1",
       "job_id": null,
       "opened_at": "2026-10-02T12:00:00+08:00",
       "decided_at": "2026-10-03T11:00:00+08:00"
@@ -477,19 +477,19 @@
     },
     {
       "seq": 49,
-      "line_sha256": "sha256:19d79a6ab5f2aa4fadbe1db2dabd81008acd12faf0b57ca19b1f63ab9202dc2d"
+      "line_sha256": "sha256:f3ead36d751aef672b625aeb4c7a6b81c6a160150ea7a471f76c2dfed6217638"
     },
     {
       "seq": 59,
-      "line_sha256": "sha256:f8fcaa675e6b6db110fa6731c41616b56a0b759e2824104a093c5b76440abc8d"
+      "line_sha256": "sha256:4318020554073548917fcf4840b02057242aa34e9b936dc636ab45d5def07beb"
     },
     {
       "seq": 64,
-      "line_sha256": "sha256:9d54b7d5d882bfb7b308bc7dbc851511992b28a29d6e574adef80fdae2226ad2"
+      "line_sha256": "sha256:42f5dc868ac7da7a632e647a143cee0196f6859d5cfff44be418b0d2d7b7670d"
     },
     {
       "seq": 73,
-      "line_sha256": "sha256:64fcba6f29824fec917858ea5eccabbe2daaa047bf8a26d0caf27c5b5016f0ad"
+      "line_sha256": "sha256:6d86a1e9419099fee6c039608178f934f4d6da7cd2fec135e55d89e65836ff28"
     }
   ],
   "errors": [],

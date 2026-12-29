@@ -13,7 +13,7 @@
     "class": "E_pass",
     "results": [
       {
-        "result_ref": "sha256:042f8b06faeb270914834e35d789fade67171c1b9ec81eadeff14121da825cd0",
+        "result_ref": "sha256:70fca8e89ba6d5cd3d1548cfbfb5d23a206d1c2e9c9f358b7ab1ef562961b631",
         "class": "E_pass",
         "positive_control": true,
         "reason": "回歸 PASS，正對照通過"

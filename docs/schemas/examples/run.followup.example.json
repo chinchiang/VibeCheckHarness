@@ -107,12 +107,12 @@
   "threat_model_ref": "sha256:348c5e807e303deae7615d3f08d1042ce3f91424cd7fe7e6687eb17f10c3535c",
   "b1_diff_dispositions_ref": null,
   "g3_round": 0,
-  "testplan_ref": "sha256:fedf098de9d6e878229462390a339cf3b8bb6df486033b161949b48e9e7779ba",
+  "testplan_ref": "sha256:25e47606511cb53b10ba0581ea07dc4b142af0f2a5de36e9195cfe17f6af3c16",
   "testcase_ids": [
     "TC-012-01"
   ],
   "artifact_hashes": {
-    "TC-012-01": "sha256:dee7ee0db171662f9a282407e4ed6ea22925e6ad555142a6e7a8c6eff7ce6ae5"
+    "TC-012-01": "sha256:1129805ac95a9c0a86bcf57048edf79813808122580be177a3792225620b62fd"
   },
   "g4_round": 1,
   "approved_testcase_ids": [],
@@ -171,7 +171,7 @@
       "gate_record_id": null,
       "outcome": null,
       "round": 1,
-      "subject_hash": "sha256:fedf098de9d6e878229462390a339cf3b8bb6df486033b161949b48e9e7779ba",
+      "subject_hash": "sha256:25e47606511cb53b10ba0581ea07dc4b142af0f2a5de36e9195cfe17f6af3c16",
       "job_id": null,
       "opened_at": "2026-10-07T10:30:00+08:00",
       "decided_at": null

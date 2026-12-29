@@ -8,7 +8,7 @@
      "old": "    ownership: {kind: owner_field, field: document.uploader_id, via: session.user_id}", "new": "    ownership: {kind: membership, field: document.workspace_id, via: session.workspace_ids}",
      "k": "uploader_may_change"},
     {"name": "the report counts the uncovered cells", "file": "docs/schemas/examples/report-manifest.example.json",
-     "old": "\"planned_access_matrix_coverage\": 0.5714", "new": "\"planned_access_matrix_coverage\": 1.0",
+     "old": "\"planned_access_matrix_coverage\": 0.4286", "new": "\"planned_access_matrix_coverage\": 1.0",
      "k": "uncovered_cells"},
     {"name": "04 drops the missing-row note", "file": "docs/04-threat-to-testcase.md",
      "old": "已由 G1 簽核；BL-47。", "new": "範例的 `invariants.yaml` 沒有這一列。",

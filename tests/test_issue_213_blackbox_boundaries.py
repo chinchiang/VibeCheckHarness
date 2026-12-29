@@ -20,7 +20,6 @@ import pytest
 from vibecheck.adapters import (
     EgressObservation,
     NucleiSignedAdapter,
-    PlaywrightApiAdapter,
     PromptfooAdapter,
     PyRITAdapter,
     SchemathesisAdapter,
@@ -99,7 +98,7 @@ TESTCASE = {
     "tool_binding": {"config": {"template_path": "t.yaml", "template_sha256": "sha256:" + "a" * 64},
                      "params": {"delayInMs": 500, "threadPerHost": 1, "other": "ignored"}},
 }
-ADAPTERS = [SchemathesisAdapter, ZapAfAdapter, PlaywrightApiAdapter, NucleiSignedAdapter]
+ADAPTERS = [SchemathesisAdapter, ZapAfAdapter, NucleiSignedAdapter]
 
 
 def flag_value(command, flag):
@@ -111,7 +110,7 @@ def test_the_rate_limit_of_the_testcase_is_in_every_rendered_job():
     jobs = {cls.adapter_id: cls().render(TESTCASE, base_url="https://stg.example.test") for cls in ADAPTERS}
     assert flag_value(jobs["schemathesis:openapi"].command, "--rate-limit") == "2/s"
     assert flag_value(jobs["nuclei:signed_templates"].command, "-rate-limit") == "2"
-    for adapter_id in ("schemathesis:openapi", "playwright:api", "nuclei:signed_templates"):
+    for adapter_id in ("schemathesis:openapi", "nuclei:signed_templates"):
         assert json.loads(jobs[adapter_id].config_text).get("rate_limit") == RATE, adapter_id
     zap_env = json.loads(jobs["zap:automation"].config_text)["env"]
     assert zap_env.get("vars") == {"vibecheck_requests_per_second": "2", "vibecheck_max_requests": "50"}

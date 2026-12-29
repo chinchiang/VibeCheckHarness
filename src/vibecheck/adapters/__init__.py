@@ -4,7 +4,6 @@
 from .base import LEGAL_GATE_UNREGISTERED, AdapterRegistry, ParsedFinding, RenderedJob, ToolAdapter
 from .blackbox import (
     NucleiSignedAdapter,
-    PlaywrightApiAdapter,
     SchemathesisAdapter,
     ZapAfAdapter,
     default_b4_registry,
@@ -25,7 +24,6 @@ __all__ = [
     "EgressObservation",
     "NucleiSignedAdapter",
     "ParsedFinding",
-    "PlaywrightApiAdapter",
     "PromptfooAdapter",
     "PromptfooEgressAuditReport",
     "PyRITAdapter",

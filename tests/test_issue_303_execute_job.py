@@ -38,6 +38,8 @@ from vibecheck.runs.resume import resume_suspended_run
 
 Z3 = crypto.load_private_pem(Z3_KEY)
 S1_CASE = EXAMPLES + "testcase.idor.example.json"
+# TC-012-01 as a test that writes (a DELETE judged by the row, #349): the main example only reads since #346
+S1_SOURCE = ROOT / "tests" / "fixtures" / "testcase.cross-tenant-delete.json"
 S0_JOB, S1_JOB = "job-s0-001", "job-s1-001"
 OWN_AT, DRILL_AT, G4_AT, G5_AT, JOB_AT = (t(MON, x) for x in ("21:10:00", "21:15:00", "21:20:00", "21:30:00", "21:40:00"))
 LOG = "sha256:" + "ab" * 32
@@ -123,6 +125,9 @@ class Target:
 
     def not_ours(self):
         return self.foreign
+
+    def oracle(self):                       # what the oracle query of the testcase answers (#349): the row, as a hash
+        return f"hash-{self.row}"
 
     def setup_seeds(self):
         self._step("setup")
@@ -216,12 +221,13 @@ def low_ready(tmp_path, monkeypatch, *cases, owned=True):
 
 @pytest.fixture
 def s1_run(tmp_path, monkeypatch):
-    """TC-012-01 writes; its threat T-012 is put in the bundle without its white-box source and accepted at G3."""
+    """TC-012-01 writes (S1_SOURCE, in the place of the example); its threat T-012 is put in the bundle without its white-box
+    source and accepted at G3."""
     run = verified(tmp_path, threat_accepted=False)
     threat = next(p for p in (ROOT / EXAMPLES).glob("threat*.json")
                   if json.loads(p.read_text(encoding="utf-8")).get("threat_id") == "T-012")
-    for source in (threat, ROOT / S1_CASE):
-        shutil.copy(source, run.root / EXAMPLES / source.name)
+    shutil.copy(threat, run.root / EXAMPLES / threat.name)
+    shutil.copy(S1_SOURCE, run.root / S1_CASE)
     monkeypatch.setitem(ITEMS, "G3", [EXAMPLES + threat.name])
     monkeypatch.setitem(ITEMS, "G4", [S1_CASE])
     g3 = decide(run, "G3", ERIN, FRANK, at=t(MON, "21:05:00"), gate_record_id="GR-G3-s1")

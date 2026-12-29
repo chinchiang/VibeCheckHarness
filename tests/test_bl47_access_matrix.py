@@ -4,7 +4,7 @@
 Example B′ tests indirect injection through a document U2 shares with U1 in a workspace. The example
 invariants.yaml had no row allowing that read, so the threat had no G1 requirement to trace to and 04 said so. The
 two workspace_document rows (members read, only the uploader updates or deletes) are now in the matrix, G1 is
-re-signed over it, and the report's access-matrix coverage drops to 4 of 7 cells because no testcase covers the new
+re-signed over it, and the report's access-matrix coverage drops to 4 of 7 cells (3 of 7 since #346: TC-012-01 covers the read alone, not the update and the delete) because no testcase covers the new
 ones. Each test failed before this change and passes after it (tests/mutations/bl47_access_matrix.json)."""
 from conftest import doc
 from vchlib.checks import report_metrics, run_all
@@ -48,8 +48,8 @@ def test_a_testcase_may_now_cover_the_shared_read(b):
 
 def test_the_report_counts_the_uncovered_cells(b):
     m = report_metrics(Ctx(b), RUN_ID)
-    assert (m["planned_access_matrix_coverage"], m["executed_access_matrix_coverage"]) == (0.5714, 0.5714)
-    assert doc(b, "report-manifest.example.json").data["metrics"]["planned_access_matrix_coverage"] == 0.5714
+    assert (m["planned_access_matrix_coverage"], m["executed_access_matrix_coverage"]) == (0.4286, 0.4286)
+    assert doc(b, "report-manifest.example.json").data["metrics"]["planned_access_matrix_coverage"] == 0.4286
 
 
 def test_04_no_longer_says_the_row_is_missing():

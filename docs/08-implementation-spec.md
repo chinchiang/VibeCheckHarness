@@ -1974,7 +1974,7 @@ class SeedService(Protocol):
     - **送出的就是核准的**：工具的 URL 解析器會改寫部分路徑（把 `" < > ` { }` 寫成 `%XX`、把 `\` 當成 `/`、解開 `.` 與 `..` 區段，含寫成 `%2e` 的）；`http:request` 則照原樣送出。所以 `playwright:api` 的測試案例含這種路徑時，在核准前（B3、`problem`）就被拒絕；讀取 build id 與健康檢查的路徑、目標的 `base_url`（要寫成 `http://localhost:<埠>` 或 `http://127.0.0.1:<埠>`，埠是 80 時不寫）也一樣。驅動程式送出前再比對一次解析後的 URL，不同就什麼都不送，job 以 `ToolEnded` 結束。
     - 容器中途結束、逾時不回應或回了讀不懂的內容 → `ToolEnded`，job 沒有完成（不是目標的回應）；容器被移除，不重啟重送。
     - 未做：run 紀錄沒有記下映像 digest 與套件版本（它們由產品版本決定：釘在 `sandbox/tool_container.py`）；腳本形式的 `playwright:api`（自訂 assert）沒有執行器。（追蹤：#345）
-    - `playwright:api` 只有宣告式一種形式（決定：2026-12-29，#346）：不執行產生的腳本。宣告式還表達不了的 oracle（回應標頭、多步驟流程、比較兩個回應；資料庫狀態已由 #349 補上）在 [04 §4.3](04-threat-to-testcase.md#43-binding-表) 的對照表逐列註明，並各有 Issue（#348–#351）。
+    - `playwright:api` 只有宣告式一種形式（決定：2026-12-29，#346）：不執行產生的腳本。宣告式還表達不了的 oracle（回應標頭、多步驟流程、比較兩個回應；資料庫狀態已由 #349 補上）在 [04 §4.3](04-threat-to-testcase.md#43-binding-表) 的對照表逐列註明，並各有 Issue（#348–#351）。第二階段起，`params` 沒有 `requests` 的 `playwright:api` 測試案例在 B3 與參考驗證器（`E-TC-TOOL`）就被拒絕，不再進到 G4；主範例 TC-012-01、TC-033-01 已改寫成宣告式，離線的 `PlaywrightApiAdapter`（產生 `npx playwright test` 指令）已移除。
   - 限制：入口目錄的保護是檔案權限，同一個使用者的其他程式進得去（它們本來也讀得到帶權杖 job 的權杖）；轉送程式與工具在同一個容器，工具可以弄壞它，但只會失去通往自己 job 的路；容器執行環境是引擎預設的 `runc`，沒有 gVisor；只支援 Linux。
 - B1 的 `ScopeProxyHttpServer` 不再自動跟隨轉址；越界的 `Location` 回 403 並記錄（N-17）。它也不使用環境變數指定的代理（`HTTP_PROXY`）。
 
@@ -2551,8 +2551,8 @@ W4 需要安裝相依並建置受測程式 [H]：
 #### 覆蓋指標
 
 - report-manifest 的 `metrics` 由 validator 以本 run 的測試結果重算：`results_total`、`results_invalid`、`control_pass_rate`（PASS 的對照結果數 ÷ 全部對照結果數，四捨五入到小數 4 位；沒有對照時為 null）（`E-REPORT-METRICS`）。範例報告是 5 個結果（含 W4 的 R-WTC-015-01-1）、0 個 `INVALID`、`control_pass_rate` 1.0。
-- v0.5（[09 BL-20](09-backlog.md)）另有三個指標，也由 validator 重算：`access_matrix_coverage`（本 run 的 testcase 與 w4-testcase 以 `access_cells` 宣告涵蓋的 G1 矩陣格子 ÷ 總格數，每格必須在矩陣中，`E-TC-ACCESS-CELL`）、`endpoint_slice_coverage`（handler 檔案在本 run 切片中的端點 ÷ 總數）、`endpoint_test_coverage`（被黑箱 testcase 的 `request_allowlist` 打到的端點，方法與路徑樣板都相同 ÷ 總數）。範例是 0.5714、0.8571、0.8571：矩陣 7 格中，範例 B′ 的工作區文件 3 格（BL-47）沒有 testcase；新增的排程工作沒有切片也沒有測試。
-- 上面兩個測試覆蓋率只代表**計畫**，所以拿掉全部測試結果仍是 0.5714 與 0.8571。改名為 `planned_access_matrix_coverage`、`planned_endpoint_test_coverage`，並新增 `executed_access_matrix_coverage`、`executed_endpoint_test_coverage`：只算至少有一個有效執行結果的測試案例（outcome 為 PASS 或 FAIL，INVALID／ERROR／SKIPPED／STOPPED 不算；對照全部 PASS；本 run 稽核紀錄中恰好一筆已錨定的 `sandbox_job_end`，outcome 與三個 hash 相符，`checks.execution_backed`）。報告正文必須把 planned 與 executed 並列；只寫其中一個不符合報告契約。`endpoint_slice_coverage` 量的是 W3 實際審查的切片，名稱不變。
+- v0.5（[09 BL-20](09-backlog.md)）另有三個指標，也由 validator 重算：`access_matrix_coverage`（本 run 的 testcase 與 w4-testcase 以 `access_cells` 宣告涵蓋的 G1 矩陣格子 ÷ 總格數，每格必須在矩陣中，`E-TC-ACCESS-CELL`）、`endpoint_slice_coverage`（handler 檔案在本 run 切片中的端點 ÷ 總數）、`endpoint_test_coverage`（被黑箱 testcase 的 `request_allowlist` 打到的端點，方法與路徑樣板都相同 ÷ 總數）。範例是 0.4286、0.8571、0.5714：矩陣 7 格中，範例 B′ 的工作區文件 3 格（BL-47）沒有 testcase，發票的修改與刪除兩格也沒有（#346：TC-012-01 改寫成宣告式後只測讀取，PUT 與 DELETE 兩個端點因此沒有測試）；新增的排程工作沒有切片也沒有測試。
+- 上面兩個測試覆蓋率只代表**計畫**，所以拿掉全部測試結果仍是 0.4286 與 0.5714。改名為 `planned_access_matrix_coverage`、`planned_endpoint_test_coverage`，並新增 `executed_access_matrix_coverage`、`executed_endpoint_test_coverage`：只算至少有一個有效執行結果的測試案例（outcome 為 PASS 或 FAIL，INVALID／ERROR／SKIPPED／STOPPED 不算；對照全部 PASS；本 run 稽核紀錄中恰好一筆已錨定的 `sandbox_job_end`，outcome 與三個 hash 相符，`checks.execution_backed`）。報告正文必須把 planned 與 executed 並列；只寫其中一個不符合報告契約。`endpoint_slice_coverage` 量的是 W3 實際審查的切片，名稱不變。
 
 **里程碑**：嚴重度 rubric、敘事 linter、W4 防護測試、本地 RLS 測試、Z2 建置政策、公開前綴 secret → M2（MVP-0）；B2 merger 鍵 → M3；W0 用的規則式 PII 偵測器 → M1（MVP-0；W0 是 M1 節點，見 §1 的 `pii` 列，第十四輪內部審查之前寫 M2）；具名 PII 偵測器的其餘用途與 fix brief 的掃描 → M4（MVP-2）。
 

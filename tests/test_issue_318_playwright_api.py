@@ -8,6 +8,7 @@ The tests that start a container need what tests/test_issue_318_tool_container.p
 import base64
 import copy
 import dataclasses
+import functools
 import importlib
 import inspect
 import json
@@ -19,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import test_issue_314_http_executor as http_tests
+import yaml
 from test_issue_310_job_proxy import PYTHON
 from test_issue_314_http_executor import FORBIDDEN, Job, cross_tenant, vulnerable
 from test_issue_314_http_executor import site  # noqa: F401 -- a fixture
@@ -31,6 +33,8 @@ from vibecheck.executor import http_program as programs
 from vibecheck.executor.http_executor import HttpExecutor
 from vibecheck.executor.playwright_api import PlaywrightClient
 from vibecheck.keys.canonical import content_hash
+from vibecheck.nodes import validate_b3_artifact
+from vibecheck.runs.artifacts import PinnedSeedManifest
 from vibecheck.sandbox import tool_container as tools
 from vibecheck.sandbox.tool_container import ToolContainers, ToolEnded, ToolSession, ToolStarted
 from vibecheck.scope_proxy import job_proxy
@@ -86,10 +90,11 @@ def test_the_artifact_of_a_tool_job_is_its_requests():
 
 def test_which_testcase_is_a_program():
     assert programs.declared(case()) and programs.declared(by_tool(case()))
+    # playwright:api has this one form (#346): what has no requests, a script of old, is judged as a program too, and refused
     script = by_tool(case(inside("tool_binding", params={"spec": "tests/idor.spec.ts"})))
-    assert not programs.declared(script) and not programs.declared({"tool_binding": {"adapter": "zap:baseline", "params": {"requests": []}}})
-    assert not programs.declared({}) and not programs.declared({"tool_binding": {"adapter": "playwright:api", "params": None}})
-    assert programs.declared(by_tool(case(inside("tool_binding", params={"requests": 5}))))      # it says it is one: judged as one
+    assert programs.declared(script) and programs.declared({"tool_binding": {"adapter": "playwright:api", "params": None}})
+    assert programs.declared(by_tool(case(inside("tool_binding", params={"requests": 5}))))
+    assert not programs.declared({}) and not programs.declared({"tool_binding": {"adapter": "zap:baseline", "params": {"requests": []}}})
 
 
 def test_b3_reads_the_program_of_a_tool_job():
@@ -97,16 +102,41 @@ def test_b3_reads_the_program_of_a_tool_job():
     assert b3(by_tool(case()), roe).violations == ()
     seen = b3(by_tool(case(params("requests.2.path", "/api/users/inv-b"))), roe)
     assert not seen.ok and "would refuse it (allowlist)" in "; ".join(seen.violations)
-    # the other form of playwright:api (a script) is no program: B3 says of it what it said before, and no executor runs it
+    # a script, the form playwright:api had before, does not pass B3 (#346): it went on to G4 and no executor ran it
     script = by_tool(case(inside("tool_binding", params={"spec": "tests/idor.spec.ts"})))
-    assert not any("program" in v or "Scope Proxy would refuse" in v for v in b3(script, roe).violations)
+    seen = b3(script, roe)
+    assert not seen.ok and "requests: Field required" in "; ".join(seen.violations)
     assert "requests: Field required" in "; ".join(programs.problems(script, ROE, SEEDS, http_tests.READS))
+
+
+@pytest.mark.parametrize("name, level", [("idor", "S0"), ("bola-list", "S0")])
+def test_the_main_examples_are_programs_that_pass_b3(name, level):
+    """#346: TC-012-01 and TC-033-01 were scripts (params without requests): they passed B3 and no executor ran them."""
+    docs = ROOT / "docs"
+    roe, seeds, registry = (yaml.safe_load((docs / "examples" / f).read_text(encoding="utf-8")) for f in ("roe.yaml", "seed-manifest.yaml", "tools.yaml"))
+    tc, inventory = (json.loads((docs / "schemas" / "examples" / f).read_text(encoding="utf-8")) for f in (f"testcase.{name}.example.json", "inventory.example.json"))
+    b3_says = functools.partial(validate_b3_artifact, roe=roe, tools=registry, manifest=PinnedSeedManifest.unverified_for_test(seeds), inventory=inventory)
+    assert tc["tool_binding"]["adapter"] == "playwright:api" and programs.declared(tc) and programs.state_query(tc) is None
+    seen = b3_says(testcase=tc)                                   # the inventory: the list of invoices is a read that was shown
+    assert seen.ok and seen.violations == () and seen.safety_class == level
+    del tc["tool_binding"]["params"]["requests"]                  # what it was before: refused now
+    refused = b3_says(testcase=tc)
+    assert not refused.ok and "requests: Field required" in "; ".join(refused.violations)
+
+
+def test_no_example_is_a_script():
+    found = [p for d in ("docs/schemas/examples", "examples/invoices-app") for p in sorted((ROOT / d).glob("testcase*.json"))]
+    tools_jobs = [p.name for p in found if json.loads(p.read_text(encoding="utf-8"))["tool_binding"]["adapter"] == "playwright:api"]
+    assert {"testcase.idor.example.json", "testcase.bola-list.example.json"} <= set(tools_jobs)
+    for p in found:
+        tc = json.loads(p.read_text(encoding="utf-8"))
+        assert not programs.declared(tc) or tc["tool_binding"]["params"]["requests"], p.name
 
 
 @pytest.mark.parametrize("change, rehash, says", [
     (None, True, None), (params("test.request", "own_invoice"), False, "content hash"), (inside("tool_binding", kind="BUILTIN_CHECK"), True, "GENERATED_SCRIPT"),
     (params("requests.0.path", "/api/users/1"), True, "['own_invoice']"), (inside("tool_binding", params={"requests": 5}), True, "no requests"),
-    (inside("tool_binding", params={"spec": "x"}), False, None),
+    (inside("tool_binding", params={"spec": "x"}), True, "no requests"),
 ], ids=["as_it_is", "another_hash", "another_kind", "not_allowed", "no_requests", "a_script"])
 def test_the_reference_validator_reads_the_program_of_a_tool_job(change, rehash, says):
     sys.path.insert(0, str(ROOT / "tools"))
