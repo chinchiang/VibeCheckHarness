@@ -69,8 +69,10 @@ def test_the_example_can_be_run():
 def test_a_testcase_without_such_a_condition_names_no_query():
     plain = json.loads((APP_DIR / "testcase.cross-tenant-write.json").read_text(encoding="utf-8"))
     assert programs.state_query(plain) is None
-    script = json.loads((ROOT / "docs/schemas/examples/testcase.idor.example.json").read_text(encoding="utf-8"))
-    assert script["oracle"]["oracle_query_id"] == QUERY and programs.state_query(script) is None      # no program of this kind
+    tool = json.loads((ROOT / "docs/schemas/examples/testcase.idor.example.json").read_text(encoding="utf-8"))
+    assert tool["tool_binding"]["adapter"] == "playwright:api" and programs.state_query(tool) == QUERY     # the main example (#346)
+    other = {**plain, "tool_binding": {**plain["tool_binding"], "adapter": "zap:baseline"}, "oracle": {**plain["oracle"], "oracle_query_id": QUERY}}
+    assert programs.state_query(other) is None                                                               # no program of this kind
 
 
 def no_state(tc, p):

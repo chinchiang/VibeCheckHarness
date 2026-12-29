@@ -6,6 +6,17 @@
 
 
 
+## 執行期：`playwright:api` 的腳本寫法在 B3 就拒絕（2026-12-29，#346 第二階段）
+
+- **問題**：`playwright:api` 只做宣告式（第一階段的決定），但 `params` 沒有 `requests` 的舊寫法仍通過 B3 與參考驗證器、進到 G4 讓人簽核，執行時才被略過。主範例的兩個測試案例就是這種寫法。
+- **變更**：
+  - `executor/http_program.py` 的 `declared()`：adapter 是 `playwright:api` 就當宣告式檢查，不再看有沒有 `requests`。B3 因此回報 `requests: Field required` 等問題；參考驗證器回報 `E-TC-TOOL`（no requests）。
+  - 主範例改寫成宣告式：TC-033-01（列表，`STATUS_AND_BODY`）與 TC-012-01（`STATUS_AND_BODY`＋`STATE_DIFF`，用 #349 的 `state` 條件）。兩者都通過 B3 的全部檢查（含 Scope Proxy 的規則）。雜湊、簽章、稽核鏈與四個變體由 `tools/sign_examples.py`、`tools/build_variants.py` 重新產生。
+  - 移除離線的 `PlaywrightApiAdapter`（它產生 `npx playwright test` 指令，沒有任何執行路徑使用）；`default_b4_registry()` 不再有 `playwright:api`。
+  - docs/04 §4.2 與 §6.1 的範例、docs/08 §11.7、`docs/schemas/README.md` 的 `E-TC-TOOL`。
+- **TC-012-01 與原本不同的地方**：宣告式一個測試案例只有一個測試請求。原本的敘述是「對 B 的發票送 GET、PUT、DELETE 三個請求」；現在測試請求是 `tenantA_user` 的 DELETE，正對照 CTL-02 是 `tenantB_user` 修改自己的發票（證明查詢看得到變化）。跨租戶的 GET 不再由這個測試案例涵蓋，`request_allowlist` 由四列變三列，範例結果的 `request_count` 由 5 變 3、`fail_oracles` 多了 `STATE_DIFF`。報告的覆蓋率數字沒有變。
+- **沒有改**：裁決規則（`rule_version` 不變）；selftest 的固定資料（只有 B5 讀得到的欄位，不經過 B3）。
+
 ## 執行期：宣告式請求可以用資料庫狀態判定（2026-12-29，#349）
 
 - **問題**：`http:request` 與 `playwright:api` 的 oracle 只能是 `STATUS_AND_BODY`。目標回 403 卻照樣寫入、或回 200 卻什麼都沒做，只看回應分不出來；需要 `STATE_DIFF` 的測試（IDOR 的寫入、mass assignment、稽核紀錄）無法執行。

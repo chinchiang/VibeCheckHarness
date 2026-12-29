@@ -124,6 +124,9 @@ class Target:
     def not_ours(self):
         return self.foreign
 
+    def oracle(self):                       # what the oracle query of the testcase answers (#349): the row, as a hash
+        return f"hash-{self.row}"
+
     def setup_seeds(self):
         self._step("setup")
         self.row = "seed"

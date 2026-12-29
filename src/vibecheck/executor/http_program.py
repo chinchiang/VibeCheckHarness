@@ -259,11 +259,10 @@ def parser_rewrites(path: str) -> bool:
 
 
 def declared(testcase: Mapping[str, Any]) -> bool:
-    """The testcase is a program of this kind, so `problems` has a say before G4. An http:request testcase always is; a
-    playwright:api one is when its params list requests (its other form, a script, is run by no executor)."""
+    """The testcase is a program of this kind, so `problems` has a say before G4. A playwright:api testcase has this one form
+    (decided 2026-12-29, #346): one without requests, a script of old, is refused like any program that has none."""
     binding = testcase.get("tool_binding") or {}
-    params = binding.get("params")
-    return binding.get("adapter") == ADAPTER or (binding.get("adapter") == TOOL_ADAPTER and isinstance(params, Mapping) and "requests" in params)
+    return binding.get("adapter") in ADAPTERS
 
 
 def problems(testcase: Mapping[str, Any], roe: Mapping[str, Any], manifest: dict[str, Any] | None,

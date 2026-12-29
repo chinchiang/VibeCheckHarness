@@ -22,17 +22,17 @@
     {
       "kind": "test_plan",
       "ref": "GR-G4-0001",
-      "sha256": "sha256:f53c1e10dd5352549a1e0ce165b81ff3baf35dd47575600abd5df1bd2c07516b"
+      "sha256": "sha256:c1a88b48ca547528e5d5342dc81a071b600bd20dd7c2513ce0a709933b57cdf6"
     },
     {
       "kind": "testresult",
       "ref": "R-TC-012-01-1",
-      "sha256": "sha256:039104c7ca1abbc6d31825f8dd7789d1a8fe5ca2b96684a95da58bf0a14731dd"
+      "sha256": "sha256:ff628d7ace66ffdead6b0e32bf17fa39f250b47195060a352b91052286948be6"
     },
     {
       "kind": "testresult",
       "ref": "R-TC-033-01-1",
-      "sha256": "sha256:0b7d131baad7fa6e3eb9d1bf1b248e747fcbc508f1bae4d1f64b98cdc659ef67"
+      "sha256": "sha256:3263f9c05cd9b8cdbb6aa186ebb92302bd499761cb3ef57bf744de36c2fdbb33"
     },
     {
       "kind": "testresult",
@@ -62,7 +62,7 @@
     {
       "kind": "verdict",
       "ref": "V-005-2",
-      "sha256": "sha256:7d231edb9555b5fee0a0511833a44a009651597cc217a53c94d4f1bdba9b932f"
+      "sha256": "sha256:0db7922dba619efeeba3542ee4fb7651ca13c4fbe1d76441d06fec94fdc85292"
     },
     {
       "kind": "verdict",
@@ -77,7 +77,7 @@
     {
       "kind": "verdict",
       "ref": "V-201-1",
-      "sha256": "sha256:fc45684cafa7c48de32462a179051b546f733a3becd578e3943ad3416b009abb"
+      "sha256": "sha256:d639a1e3c8cfd92d778a283ae8819f6d75c18edee9e07dcdb314a19c5d1acea2"
     },
     {
       "kind": "verdict",
@@ -132,7 +132,7 @@
     {
       "kind": "gate_record",
       "ref": "GR-G4-0001",
-      "sha256": "sha256:73755bf3693a7f6699c2be4329d905ee05965becd6430d86bfaffdaacb88b6ad"
+      "sha256": "sha256:733d3d5ebdb0c03f8a152b22d2cf1a84e67120d2bda12ca254ad34871a90364c"
     },
     {
       "kind": "gate_record",
@@ -142,7 +142,7 @@
     {
       "kind": "audit_log",
       "ref": "docs/schemas/examples/audit-event.run-2026-09-23-001.example.jsonl",
-      "sha256": "sha256:a8c9dd2e1d6822722497ff605203e7a6f380da31c0b371d2da562a5228a25b10"
+      "sha256": "sha256:84fdcaa47bdc6f879084b8e15d50c034d9abff336de3ae0d80d3e856f10ddcc8"
     },
     {
       "kind": "followup_draft",

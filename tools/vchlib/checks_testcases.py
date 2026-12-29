@@ -35,8 +35,8 @@ def tool_binding_rules(R: Report, tc: dict, w: str):
         R.check((tb.get("params") or {}).get("safe_mode") is True, "E-TC-TOOL", w,
                 "zap:baseline needs params.safe_mode true (zap-api-scan.py -S); without it the scan is active (zap:active, S2)")
     params = tb.get("params") or {}
-    # playwright:api (#318) runs the same program in a tool container when its params list requests
-    if adapter == "http:request" or (adapter == "playwright:api" and isinstance(params, dict) and "requests" in params):
+    # playwright:api (#318) runs the same program in a tool container, and has no other form (#346): no script is run
+    if adapter in ("http:request", "playwright:api"):
         R.check(tb.get("kind") == "GENERATED_SCRIPT", "E-TC-TOOL", w, f"{adapter} is a GENERATED_SCRIPT, not {tb.get('kind')}")
         R.check(tc.get("artifact_sha256") == content_hash(params), "E-TC-TOOL", w,
                 f"{adapter}: artifact_sha256 must be the content hash of tool_binding.params")

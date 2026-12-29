@@ -108,12 +108,12 @@
   "threat_model_ref": "sha256:348c5e807e303deae7615d3f08d1042ce3f91424cd7fe7e6687eb17f10c3535c",
   "b1_diff_dispositions_ref": null,
   "g3_round": 0,
-  "testplan_ref": "sha256:fedf098de9d6e878229462390a339cf3b8bb6df486033b161949b48e9e7779ba",
+  "testplan_ref": "sha256:a79590c7b3a0f0018bc13231058629dae93542f11bdc5bae3fc2ed919d701afd",
   "testcase_ids": [
     "TC-012-01"
   ],
   "artifact_hashes": {
-    "TC-012-01": "sha256:dee7ee0db171662f9a282407e4ed6ea22925e6ad555142a6e7a8c6eff7ce6ae5"
+    "TC-012-01": "sha256:ca89a32de5be64673c51a9e4564bb67c130751b0e589815f1856e0cc8534e49b"
   },
   "g4_round": 1,
   "approved_testcase_ids": [],
@@ -172,7 +172,7 @@
       "gate_record_id": "GR-G4-0002",
       "outcome": "EXPIRED",
       "round": 1,
-      "subject_hash": "sha256:fedf098de9d6e878229462390a339cf3b8bb6df486033b161949b48e9e7779ba",
+      "subject_hash": "sha256:a79590c7b3a0f0018bc13231058629dae93542f11bdc5bae3fc2ed919d701afd",
       "job_id": null,
       "opened_at": "2026-10-07T10:30:00+08:00",
       "decided_at": "2026-10-10T10:30:00+08:00"
@@ -237,11 +237,11 @@
     },
     {
       "seq": 25,
-      "line_sha256": "sha256:8039d7291082fe81e1b40f3668b2ffe11b4bb194dff3fe8d1a874fb4ee84f0ef"
+      "line_sha256": "sha256:221f94d2023fac9d0b92baa3687faaaa5b4a1571b045ee88084eee09fdbdb48d"
     },
     {
       "seq": 27,
-      "line_sha256": "sha256:7f9d2852f2c45b00787fba248b5dacc0de58610d52c497b09d0153a4a71d2591"
+      "line_sha256": "sha256:39cfe6aced69fc9e2c688ce2b66cd361a38b023c0bfe17eacac942bb7f0523a0"
     }
   ],
   "errors": [],

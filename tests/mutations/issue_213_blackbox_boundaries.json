@@ -86,13 +86,6 @@
    "k": "rate_limit_of_the_testcase"
   },
   {
-   "name": "#213 A9: the playwright job carries no rate limit",
-   "file": "src/vibecheck/adapters/blackbox.py",
-   "old": "            \"rate_limit\": job_rate_limit(testcase),\n",
-   "new": "",
-   "k": "rate_limit_of_the_testcase"
-  },
-  {
    "name": "#213 A9: the ZAP plan carries another request cap",
    "file": "src/vibecheck/adapters/blackbox.py",
    "old": "\"vibecheck_max_requests\": str(rate[\"max_requests\"]),",

@@ -13,7 +13,7 @@
    "file": "src/vibecheck/adapters/blackbox.py",
    "old": "        if not tpl_path or not _SHA256_RE.match(tpl_sha):\n            raise PolicyDenied(",
    "new": "        if False:\n            raise PolicyDenied(",
-   "k": "all_four_blackbox_adapters_render_and_parse"
+   "k": "all_three_blackbox_adapters_render_and_parse"
   },
   {
    "name": "§11.10: apispec drafter omits security requirement on auth_required endpoint",

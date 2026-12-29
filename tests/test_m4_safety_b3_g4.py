@@ -234,7 +234,7 @@ def test_b3_derive_validate_artifacts_and_g4_gate_blocks_s3() -> None:
         testcase_id="TC-012-01",
         threat={"threat_id": "T-012", "review": {"status": "ACCEPTED"}},
         target_ids=["tgt-app"],
-        adapter="playwright:api",
+        adapter="nuclei:signed_templates",       # a skeleton has no program yet: playwright:api is judged as one (#346)
         request_allowlist=[{"target_id": "tgt-app", "method": "GET", "path": "/api/invoices/{seed:tenant_a_invoice}"}],
         rate_limit={"requests_per_second": 2.0, "max_requests": 10},
     )

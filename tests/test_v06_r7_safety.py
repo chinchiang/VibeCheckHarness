@@ -53,7 +53,7 @@ def test_reading_a_seed_is_not_a_write(b):
     """A GET of the seed's own resource reads it; the side effects of writing it do not raise the read."""
     doc(b, "seed-manifest.yaml").data["seeds"]["tenant_b_invoice"].update(side_effects="external", contained=False)
     tc = copy.deepcopy(doc(b, IDOR).data)
-    tc["request_allowlist"] = [r for r in tc["request_allowlist"] if r["method"] == "GET" and "{seed:tenant_b_invoice}" in r["path"]]
+    tc["request_allowlist"] = [dict(r, method="GET") for r in tc["request_allowlist"] if r["method"] == "PUT" and "{seed:tenant_b_invoice}" in r["path"]]
     assert tc["request_allowlist"]
     lv, trace = level(b, tc)
     assert lv == "S1" and not any("side effects" in t for t in trace)      # S1 is the proposal floor, not the seed

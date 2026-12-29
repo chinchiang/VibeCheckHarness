@@ -1974,7 +1974,7 @@ class SeedService(Protocol):
     - **送出的就是核准的**：工具的 URL 解析器會改寫部分路徑（把 `" < > ` { }` 寫成 `%XX`、把 `\` 當成 `/`、解開 `.` 與 `..` 區段，含寫成 `%2e` 的）；`http:request` 則照原樣送出。所以 `playwright:api` 的測試案例含這種路徑時，在核准前（B3、`problem`）就被拒絕；讀取 build id 與健康檢查的路徑、目標的 `base_url`（要寫成 `http://localhost:<埠>` 或 `http://127.0.0.1:<埠>`，埠是 80 時不寫）也一樣。驅動程式送出前再比對一次解析後的 URL，不同就什麼都不送，job 以 `ToolEnded` 結束。
     - 容器中途結束、逾時不回應或回了讀不懂的內容 → `ToolEnded`，job 沒有完成（不是目標的回應）；容器被移除，不重啟重送。
     - 未做：run 紀錄沒有記下映像 digest 與套件版本（它們由產品版本決定：釘在 `sandbox/tool_container.py`）；腳本形式的 `playwright:api`（自訂 assert）沒有執行器。（追蹤：#345）
-    - `playwright:api` 只有宣告式一種形式（決定：2026-12-29，#346）：不執行產生的腳本。宣告式還表達不了的 oracle（回應標頭、多步驟流程、比較兩個回應；資料庫狀態已由 #349 補上）在 [04 §4.3](04-threat-to-testcase.md#43-binding-表) 的對照表逐列註明，並各有 Issue（#348–#351）。
+    - `playwright:api` 只有宣告式一種形式（決定：2026-12-29，#346）：不執行產生的腳本。宣告式還表達不了的 oracle（回應標頭、多步驟流程、比較兩個回應；資料庫狀態已由 #349 補上）在 [04 §4.3](04-threat-to-testcase.md#43-binding-表) 的對照表逐列註明，並各有 Issue（#348–#351）。第二階段起，`params` 沒有 `requests` 的 `playwright:api` 測試案例在 B3 與參考驗證器（`E-TC-TOOL`）就被拒絕，不再進到 G4；主範例 TC-012-01、TC-033-01 已改寫成宣告式，離線的 `PlaywrightApiAdapter`（產生 `npx playwright test` 指令）已移除。
   - 限制：入口目錄的保護是檔案權限，同一個使用者的其他程式進得去（它們本來也讀得到帶權杖 job 的權杖）；轉送程式與工具在同一個容器，工具可以弄壞它，但只會失去通往自己 job 的路；容器執行環境是引擎預設的 `runc`，沒有 gVisor；只支援 Linux。
 - B1 的 `ScopeProxyHttpServer` 不再自動跟隨轉址；越界的 `Location` 回 403 並記錄（N-17）。它也不使用環境變數指定的代理（`HTTP_PROXY`）。
 

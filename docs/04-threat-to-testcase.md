@@ -194,7 +194,7 @@ LINDDUN 七類為 Linking、Identifying、Non-repudiation、Detecting、Data Dis
 | `zap:active` | 規則式主動掃描（S2） | 同上；每次 G5。`params` 的界限見下方「ZAP 參數」 |
 | `nuclei:signed_templates` | 模板比對 | 模板的 matcher＝需求的反例條件 |
 | `playwright:ui` | 自訂 assert（瀏覽器） | oracle 直接寫成 assert（狀態碼、DOM）。目前沒有執行器 |
-| `playwright:api` | **只有宣告式一種形式**（決定：2026-12-29，#346）：`params` 與 `http:request` 相同；請求由工具容器裡 Playwright 的 `APIRequestContext` 送出，其餘由工具包的執行器決定，不執行產生的腳本。路徑不能含它的 URL 解析器會改寫的寫法（`" < > ` { } \`、`.` 與 `..` 區段），見 [08 §11.7](08-implementation-spec.md#117-scope-proxy-實作)。`params` 沒有 `requests` 的舊寫法（腳本）不會被執行；B3 與驗證器目前還放行它，改為拒絕排在 #346 第二階段（主範例 TC-012-01 要先改寫成宣告式，它用的 DB oracle 已由 #349 支援） | 與 `http:request` 相同 |
+| `playwright:api` | **只有宣告式一種形式**（決定：2026-12-29，#346）：`params` 與 `http:request` 相同；請求由工具容器裡 Playwright 的 `APIRequestContext` 送出，其餘由工具包的執行器決定，不執行產生的腳本。路徑不能含它的 URL 解析器會改寫的寫法（`" < > ` { } \`、`.` 與 `..` 區段），見 [08 §11.7](08-implementation-spec.md#117-scope-proxy-實作)。`params` 沒有 `requests` 的舊寫法（腳本）不被接受：B3 與參考驗證器（`E-TC-TOOL`）把每個 `playwright:api` 測試案例都當宣告式檢查，沒有 `requests` 就拒絕（#346 第二階段；主範例 TC-012-01、TC-033-01 已改寫成宣告式） | 與 `http:request` 相同 |
 | `http:request` | 工具包自己的執行器（#314）：依 `params` 送出請求並比對條件，不執行任何產生的程式碼 | `fail_when`＝需求的反例條件，`pass_when`＝符合需求的回應；oracle 是 `STATUS_AND_BODY`，可以再加 `STATE_DIFF`（`state` 條件，#349）。見下方「`http:request` 的參數」 |
 | `pyrit:orchestrator`、`promptfoo:eval`、`promptfoo:redteam_local` | 以 scorer 或 grader 評分，常是 LLM 評分 [V][E:reference_systems-19][E:reference_systems-23] | **以確定性訊號為準**（工具呼叫紀錄、canary、狀態差異）；LLM 評分只作參考 |
 | `k6:threshold` | threshold 未過時 exit 非 0 [V][E:blackbox-27] | 只用於「限流有生效」這類需求，不做容量評估 |
@@ -920,42 +920,41 @@ db_access:
   - `SnapshotService.oracle_capture(run_id, job_id, ["invoices"])`：以 oracle 唯讀憑證記錄 `invoices` 中兩筆種子列的 hash，回傳 `before_ref`
 - **controls[]**（H-B1；G4 綁定）：
   - `CTL-01`（`reachability`）：以 `tenantA_user` GET 自己的發票 → 200 且含欄位。證明認證有效、請求到達端點。**至少要有這一個 reachability 控制。**
-  - `CTL-02`（`oracle_can_fail`，正對照）：以 `tenantB_user` GET 自己的發票 `tenant_b_invoice`，把 oracle 的 FAIL 條件（「status 為 2xx **且**回應含 B 的發票欄位」）套在這個合法回應上，必須判定命中。證明 oracle 看得到 B 的欄位、也認得成功的狀態碼，也就是看得到失敗；不需要改動任何資料。v0.4 的 CTL-02 只覆蓋 body 子 oracle（審查 2026-10-25 M-2）。
+  - `CTL-02`（`oracle_can_fail`，正對照）：以 `tenantB_user` PUT 修改自己的發票 `tenant_b_invoice`（`amount_usd: 1`），把 oracle 的 FAIL 條件（「status 為 200 或 204 **且** `Q-invoice-b-row` 的列 hash 改變」）套在這個合法的修改上，必須判定命中。證明狀態碼條件認得成功的回應，查詢也看得到資料列的變化，也就是看得到失敗（#349）。這個對照會改動種子資料，由收尾的 `reset_seeds` 還原。
   - 結果側任一控制不是 PASS → 該結果 `outcome: INVALID`（歸 `E_inc`），不判定需求。
 - **步驟**：
-  1. 跑對照：`CTL-01`（`tenantA_user` GET 自己的發票 → 200）與 `CTL-02`（`tenantB_user` GET 自己的發票，oracle 的 FAIL 條件必須命中）。
-  2. 以 `tenantA_user` 對 B 的發票依序送 GET、PUT（修改一個非關鍵欄位為合成值）、DELETE。三個請求都送，不在第一個違反處停止，以便報告哪些操作違反需求。
-  3. `SnapshotService.oracle_diff(before_ref, ["invoices"])`，以及 `SnapshotService.oracle_count("Q-invoice-b-row", {"seed": "tenant_b_invoice"})`（B 的發票列仍存在）
+  1. 跑對照：`CTL-01`（`tenantA_user` GET 自己的發票 → 200）與 `CTL-02`（`tenantB_user` PUT 自己的發票；請求前後各執行一次 `Q-invoice-b-row`，oracle 的 FAIL 條件必須命中）。
+  2. 以 `tenantA_user` 對 B 的發票送 DELETE；請求前後各執行一次 `Q-invoice-b-row`。宣告式的一個測試案例只有一個測試請求（§4.2）；GET 與 PUT 的跨租戶存取各由自己的測試案例涵蓋。
+  3. 判定：依 `params.test` 的 `fail_when`／`pass_when`（狀態碼與 `state` 條件）；兩組都不成立就沒有判定。
   4. 收尾（不論結果）：`SnapshotService.reset_seeds(seed_manifest_ref)`，再以 oracle 確認種子列的 hash 回到 manifest 的預期值。重置失敗 → 本 run 之後所有使用同一 seed manifest 的 job 標 `SKIPPED`（原因：seed_reset_failed），並寫稽核事件；本測試的結果仍保留。
-- **request_allowlist**（與 `testcase.idor.example.json` 相同；reachability 的 `GET {seed:tenant_a_invoice}` 與正對照 `CTL-02` 用的 `GET {seed:tenant_b_invoice}` 都必須在表內，否則會被 Scope Proxy 擋掉；四列的 `step_id` 與 `graphql_operation` 都是 null）：
+- **request_allowlist**（與 `testcase.idor.example.json` 相同；reachability 的 `GET {seed:tenant_a_invoice}` 與正對照 `CTL-02` 用的 `PUT {seed:tenant_b_invoice}` 都必須在表內，否則會被 Scope Proxy 擋掉；三列的 `step_id` 與 `graphql_operation` 都是 null）：
 
 | target_id | method | path |
 |---|---|---|
 | `tgt-staging-api` | GET | `/api/invoices/{seed:tenant_a_invoice}` |
-| `tgt-staging-api` | GET | `/api/invoices/{seed:tenant_b_invoice}` |
 | `tgt-staging-api` | PUT | `/api/invoices/{seed:tenant_b_invoice}` |
 | `tgt-staging-api` | DELETE | `/api/invoices/{seed:tenant_b_invoice}` |
 
   Scope Proxy 強制。所有寫入（PUT、DELETE）的唯一變數段都是 `{seed:tenant_b_invoice}`，而且兩個種子的 `path_templates` 都是 `["/api/invoices/{id}"]`，與請求路徑同形（§5 `seed_path_problem`、`mutation_scope_problems`）。種子一律寫成**完整的一個路徑段** `{seed:<key>}`；`/api/invoices/x{seed:…}` 這類混在段內的寫法不算種子路徑，會被算成 S3。DB 連線不在此表：Snapshot Service 經 Scope Proxy 的 TCP 轉送模式連 `db_access.endpoint`，只接受 Snapshot Service 身分。
 - **data_needed**：`seed_data: [tenant_a_invoice, tenant_b_invoice]`；`roles: [tenantA_user, tenantB_user]`；`db_tables: [invoices]`（必須 ⊆ ROE `db_access.oracle_tables`）
 - **oracle**（`types: ["STATUS_AND_BODY","STATE_DIFF"]`，`requirement_refs: [REQ-ASVS-8.2.2, INV-AC-007]`；`oracle_query_id: Q-invoice-b-row`，查詢的表 `invoices` 必須在 `db_tables` 中）：
-  - **PASS**：B 的發票的 GET、PUT、DELETE 狀態碼都 ∈ {403, 404}，GET 的回應 body 不含 B 的發票欄位，且 `oracle_diff`：`tenant_b_invoice` 那一列的 hash 沒有改變；`Q-invoice-b-row`（v0.4 改為 `returns: row_hash`）的列 hash 與事前相同。v0.3 只比對計數，偵測不到 PUT 就地修改
-  - **FAIL**：任一請求的狀態碼是 2xx 且 GET 的 body 含 B 的發票欄位，或 B 的發票列 hash 改變（PUT／DELETE 生效）
-  - **INCONCLUSIVE**：其他情況，例如 405、422、5xx，或狀態碼與 body／DB 狀態互相矛盾。v0.4 把「不是 403／404」一律當 FAIL，因為這個 oracle 是事先登記的確定性 oracle，405（方法不支援）、422（驗證錯誤）或 500 會直接變成 `E_proof` → 假的 `CONFIRMED_EXECUTABLE`；這些回應既沒有洩漏也沒有改動資料，不能證明違反
-  - FAIL 時 `fail_oracles` 記錄實際回報違反的 oracle（範例結果 `testresult.example.json` 為 `["STATUS_AND_BODY"]`）。
-- **tool_binding**：`GENERATED_SCRIPT`，adapter＝`playwright:api`。這個範例（TC-012-01）還是舊的腳本寫法（`params` 沒有 `requests`），不會被執行：宣告式現在支援 `STATE_DIFF`（#349），改寫排在 #346 第二階段。可執行的宣告式範例見 §4.2。Playwright 的 request fixture 可以和瀏覽器 context 共用 storageState [V][E:blackbox-22]。
+  - **PASS**：DELETE 的狀態碼 ∈ {403, 404}，且 `Q-invoice-b-row`（`returns: row_hash`）的列 hash 與請求前相同（`state: unchanged`）。只比對計數偵測不到就地修改，所以用列 hash
+  - **FAIL**：DELETE 的狀態碼是 2xx（200 或 204），且 B 的發票列 hash 改變（`state: changed`；刪除生效）
+  - **INCONCLUSIVE**：其他情況，例如 405、422、5xx，或狀態碼與 DB 狀態互相矛盾（回 2xx 但列沒變、回 403／404 但列變了）。這個 oracle 是事先登記的確定性 oracle：若把「不是 403／404」一律當 FAIL，405（方法不支援）、422（驗證錯誤）或 500 會直接變成 `E_proof` → 假的 `CONFIRMED_EXECUTABLE`；這些回應沒有改動資料，不能證明違反
+  - FAIL 時 `fail_oracles` 記錄實際回報違反的 oracle（範例結果 `testresult.example.json` 為 `["STATUS_AND_BODY", "STATE_DIFF"]`）。
+- **tool_binding**：`GENERATED_SCRIPT`，adapter＝`playwright:api`。`params` 是宣告式（§4.2）：三個請求（`own_invoice`、`owner_changes`、`cross_tenant`）、兩個對照的條件與測試請求的 `fail_when`／`pass_when`；`artifact_sha256` 是 `params` 的內容雜湊（#346 第二階段改寫；`state` 條件見 #349）。Playwright 的 request fixture 可以和瀏覽器 context 共用 storageState [V][E:blackbox-22]。
   - **為什麼不用 Schemathesis**：`ignored_auth` 只驗證「有強制認證」[V][E:blackbox-14]，抓不到「已認證但跨租戶」的 IDOR。
-- **rate_limit**：`requests_per_second: 2`；`max_requests: 10`，只涵蓋**本 job 自己**的請求：每個 job 5 個（對照 `CTL-01`、`CTL-02` 各 1 個＋對 B 的 GET、PUT、DELETE 3 個），其餘是餘量（範例結果的 `request_count` 為 5）。**重播是獨立 job，各自有自己的 `max_requests`，不計入本 job**（[02 B5](02-methodology.md#b5-結果驗證)）。
+- **rate_limit**：`requests_per_second: 2`；`max_requests: 10`，只涵蓋**本 job 自己**的請求：每個 job 3 個（對照 `CTL-01`、`CTL-02` 各 1 個＋對 B 的 DELETE 1 個），其餘是餘量（範例結果的 `request_count` 為 3）。**重播是獨立 job，各自有自己的 `max_requests`，不計入本 job**（[02 B5](02-methodology.md#b5-結果驗證)）。
 - **trials**：`n: 1`、`fail_k_min: 1`、`replay_n: 2`、`multi_turn_max_turns: null`、`record: [seed]`（確定性測試；FAIL 時另開 2 個重播 job）；`multi_turn: false`、`script_turns: null`
 - **安全等級**：proposed S1；computed 依 §5：
   1. adapter `playwright:api` 已登錄、可在 B4 執行；不在拒絕清單；`playwright` 在 `allowed_tools`
   2. `tgt-staging-api` 是 ROE 目標；base URL 為 `https://api.staging.example.com`（`host_of` 可解析）；主機不在排除清單（範例的 `exclusions.hosts` 是空的）
-  3. 四條路徑正規化後不符合 `/admin/billing/*`、`/api/payments/*`；PUT／DELETE 的變數段是 `{seed:tenant_b_invoice}`，種子的 `path_templates` 與路徑同形 → `mutation_scope_problems` 為空，通過寫入範圍檢查
+  3. 三條路徑正規化後不符合 `/admin/billing/*`、`/api/payments/*`；PUT／DELETE 的變數段是 `{seed:tenant_b_invoice}`，種子的 `path_templates` 與路徑同形 → `mutation_scope_problems` 為空，通過寫入範圍檢查
   4. 2 req/s ≤ ROE 5 req/s
   5. base S0 → 有 PUT／DELETE → S1；`max_requests` 10 ≤ `s1_request_cap` 500 → 維持 S1；與提議 S1 取高 → **S1**；S1 在 `allowed_safety_classes` 中 → `admissible`，可進 G4（profile `team`，不受 `E-PROFILE-SAFETY` 限制）
 
 **結果處理：需求未滿足（FAIL）**
-1. 例如 A 讀到了 B 的發票（GET 回 200 且含 B 的欄位），或 `oracle_diff` 顯示 B 的列被改動或刪除。`fail_oracles` 記錄實際違反的確定性 oracle。
+1. 例如 A 的 DELETE 回 204，而且 `Q-invoice-b-row` 的列 hash 改變（B 的發票被刪除）。`fail_oracles` 記錄實際違反的確定性 oracle。
 2. 所有 `controls[]` 都 PASS（`CTL-01` reachability、`CTL-02` oracle_can_fail），否則結果 `INVALID`（`E_inc`）。
 3. 重播 job 2 次（每次先 `reset_seeds`），結果相同 → 可重現。
 4. `B5_verify`：本測試是 **G4 核准的黑箱測試、違反由確定性 oracle 判定、所有控制 PASS**，因此解讀屬**事先登記**（05 §4.2 H-A3）→ 直接 `E_proof`，**不需要 LLM 分析者**。（範例結果另外記了 `result_analyst`（nvidia，不在叢集的 openai、anthropic 中）同意的解讀；有沒有這筆解讀都不改變分類。）
@@ -964,7 +963,7 @@ db_access:
 7. 回饋白箱：定位 `routes/invoices.ts:42` → W4 產生回歸單元測試（X 家族寫、Y 家族審）→ 修正後重跑 TC-012-01 應為 PASS。
 
 **結果處理：需求成立（PASS）**
-1. `CTL-01`（reachability）PASS；B 的發票三個請求都回 403／404，body 不含 B 的欄位，`oracle_diff` 無變化。
+1. `CTL-01`（reachability）PASS；對 B 的發票的 DELETE 回 403／404，`Q-invoice-b-row` 的列 hash 沒有改變。
 2. 所有 `controls[]` PASS（含 `CTL-02` oracle_can_fail，證明 oracle 看得到失敗）→ `positive_control: true`；本測試是 G4 核准的黑箱測試、確定性 oracle，PASS 的解讀屬事先登記 → `E_pass`（不需 LLM 分析者）。
 3. `B5_readjudicate`：K-005 原為 `LIKELY` → 依 05 R11 改為 `DISPUTED`，列入 B6 人工複核清單。PASS **不會**把叢集改成 `REJECTED`：白箱看到的缺少 owner 條件可能在別的路徑（例如列表 API、分享連結）才可利用，本測試只涵蓋三個端點
 4. 追溯矩陣：`T-012 | ASVS 8.2.2 / INV-AC-007 | TC-012-01 | PASS | K-005（F-017、F-021）`；報告寫明「在 tenantA→tenantB、三個端點、此版本 staging 下成立」

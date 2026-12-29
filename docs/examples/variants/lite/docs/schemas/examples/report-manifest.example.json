@@ -22,17 +22,17 @@
     {
       "kind": "test_plan",
       "ref": "GR-G4-0001",
-      "sha256": "sha256:e9fe2f4d78e43252a8b8af58be7c1bbaa3e24d4d78bbd3a926ad37226b3927c6"
+      "sha256": "sha256:f255f4b29f7c1690786adbbbeef6b3f7a1a866af609c4a7442bc6698ef066946"
     },
     {
       "kind": "testresult",
       "ref": "R-TC-012-01-1",
-      "sha256": "sha256:039104c7ca1abbc6d31825f8dd7789d1a8fe5ca2b96684a95da58bf0a14731dd"
+      "sha256": "sha256:ff628d7ace66ffdead6b0e32bf17fa39f250b47195060a352b91052286948be6"
     },
     {
       "kind": "testresult",
       "ref": "R-TC-033-01-1",
-      "sha256": "sha256:0b7d131baad7fa6e3eb9d1bf1b248e747fcbc508f1bae4d1f64b98cdc659ef67"
+      "sha256": "sha256:3263f9c05cd9b8cdbb6aa186ebb92302bd499761cb3ef57bf744de36c2fdbb33"
     },
     {
       "kind": "testresult",
@@ -57,7 +57,7 @@
     {
       "kind": "verdict",
       "ref": "V-005-2",
-      "sha256": "sha256:7d231edb9555b5fee0a0511833a44a009651597cc217a53c94d4f1bdba9b932f"
+      "sha256": "sha256:0db7922dba619efeeba3542ee4fb7651ca13c4fbe1d76441d06fec94fdc85292"
     },
     {
       "kind": "verdict",
@@ -72,7 +72,7 @@
     {
       "kind": "verdict",
       "ref": "V-201-1",
-      "sha256": "sha256:fc45684cafa7c48de32462a179051b546f733a3becd578e3943ad3416b009abb"
+      "sha256": "sha256:d639a1e3c8cfd92d778a283ae8819f6d75c18edee9e07dcdb314a19c5d1acea2"
     },
     {
       "kind": "verdict",
@@ -122,12 +122,12 @@
     {
       "kind": "gate_record",
       "ref": "GR-G4-0001",
-      "sha256": "sha256:b9f1ccb280a2a8622da889fbbc4d8b2feb00f12a4cf23ec7abf02fd8e48a8f58"
+      "sha256": "sha256:3048e235097df176dfe19b52286b26915e2cb91a14640415d9db5dc30530967e"
     },
     {
       "kind": "audit_log",
       "ref": "docs/schemas/examples/audit-event.run-2026-09-23-001.example.jsonl",
-      "sha256": "sha256:031ce39793181a722dce1e4fed1558f5d332f1ca8fa986e330f4d39c0fa8885f"
+      "sha256": "sha256:014e5c2f3cfca180ae6c6baff8244f32f481197823de69aeb7ffcdafbc89fe85"
     },
     {
       "kind": "followup_draft",

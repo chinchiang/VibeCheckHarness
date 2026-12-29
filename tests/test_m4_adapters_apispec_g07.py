@@ -10,7 +10,6 @@ import pytest
 
 from vibecheck.adapters import (
     NucleiSignedAdapter,
-    PlaywrightApiAdapter,
     RenderedJob,
     SchemathesisAdapter,
     ZapAfAdapter,
@@ -35,7 +34,6 @@ def test_default_b4_registry_and_k6_legal_gate_exclusion() -> None:
     reg = default_b4_registry()
     assert reg.registered_ids() == (
         "nuclei:signed_templates",
-        "playwright:api",
         "schemathesis:openapi",
         "zap:automation",
     )
@@ -44,7 +42,7 @@ def test_default_b4_registry_and_k6_legal_gate_exclusion() -> None:
         reg.register(_DummyK6Adapter())
 
 
-def test_all_four_blackbox_adapters_render_and_parse() -> None:
+def test_all_three_blackbox_adapters_render_and_parse() -> None:
     tc = {
         "testcase_id": "TC-012-01",
         "request_allowlist": [{"target_id": "tgt-app", "method": "GET", "path": "/api/invoices/1"}],
@@ -74,12 +72,8 @@ def test_all_four_blackbox_adapters_render_and_parse() -> None:
     zap_findings = zap.parse(json.dumps({"alerts": [{"pluginid": "10038", "method": "GET", "path": "/api/invoices/1", "cweid": "639", "name": "IDOR"}]}))
     assert len(zap_findings) == 1 and zap_findings[0].cwe_ids == ("CWE-639",)
 
-    # 3. Playwright API
-    pw = PlaywrightApiAdapter()
-    pw_job = pw.render(tc, base_url="http://localhost:8080", proxy_url=proxy)
-    assert pw_job.env["HTTP_PROXY"] == proxy
-    pw_findings = pw.parse(json.dumps({"assertions": [{"oracle_id": "O-1", "method": "GET", "path": "/api/invoices/1", "outcome": "FAIL", "cwe_ids": ["CWE-639"], "detail": "cross-tenant leak"}]}))
-    assert len(pw_findings) == 1 and pw_findings[0].status == "FAIL"
+    # 3. playwright:api renders no command (#346): it has the declared form only, run by executor.playwright_api
+    assert "playwright:api" not in default_b4_registry().registered_ids()
 
     # 4. Nuclei signed templates
     nuc = NucleiSignedAdapter()

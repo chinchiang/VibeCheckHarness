@@ -2,38 +2,38 @@
  "tests": "tests/test_issue_318_playwright_api.py",
  "mutations": [
   {
-   "name": "#318: a script of playwright is judged as a program",
+   "name": "#346: a script of playwright:api is no program",
    "file": "src/vibecheck/executor/http_program.py",
-   "old": " and isinstance(params, Mapping) and \"requests\" in params)",
-   "new": ")",
+   "old": "    return binding.get(\"adapter\") in ADAPTERS",
+   "new": "    return binding.get(\"adapter\") == ADAPTER or (binding.get(\"adapter\") == TOOL_ADAPTER and \"requests\" in (binding.get(\"params\") or {}))",
    "k": "which_testcase_is_a_program or b3_reads_the_program_of_a_tool"
   },
   {
    "name": "#318: a tool job is no program before G4",
    "file": "src/vibecheck/executor/http_program.py",
-   "old": "    return binding.get(\"adapter\") == ADAPTER or (",
-   "new": "    return binding.get(\"adapter\") == ADAPTER or False and (",
+   "old": "    return binding.get(\"adapter\") in ADAPTERS",
+   "new": "    return binding.get(\"adapter\") == ADAPTER",
    "k": "which_testcase_is_a_program or b3_reads_the_program_of_a_tool"
   },
   {
    "name": "#318: any adapter with requests is a program",
    "file": "src/vibecheck/executor/http_program.py",
-   "old": "(binding.get(\"adapter\") == TOOL_ADAPTER and isinstance",
-   "new": "(binding.get(\"adapter\") != ADAPTER and isinstance",
+   "old": "    return binding.get(\"adapter\") in ADAPTERS",
+   "new": "    return binding.get(\"adapter\") in ADAPTERS or \"requests\" in (binding.get(\"params\") or {})",
    "k": "which_testcase_is_a_program"
   },
   {
    "name": "#318: the validator does not read a tool job",
    "file": "tools/vchlib/checks_testcases.py",
-   "old": "    if adapter == \"http:request\" or (adapter == \"playwright:api\" and isinstance(params, dict) and \"requests\" in params):",
+   "old": "    if adapter in (\"http:request\", \"playwright:api\"):",
    "new": "    if adapter == \"http:request\":",
    "k": "reference_validator_reads_the_program_of_a_tool"
   },
   {
-   "name": "#318: the validator reads a script as a program",
+   "name": "#346: the validator lets a script of playwright:api pass",
    "file": "tools/vchlib/checks_testcases.py",
-   "old": " and isinstance(params, dict) and \"requests\" in params):",
-   "new": "):",
+   "old": "    if adapter in (\"http:request\", \"playwright:api\"):",
+   "new": "    if adapter == \"http:request\" or (adapter == \"playwright:api\" and \"requests\" in params):",
    "k": "reference_validator_reads_the_program_of_a_tool"
   },
   {

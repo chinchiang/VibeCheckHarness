@@ -153,54 +153,6 @@ class ZapAfAdapter:
         return out
 
 
-class PlaywrightApiAdapter:
-    """Offline render/parse adapter for `playwright:api`."""
-
-    adapter_id = "playwright:api"
-
-    def render(
-        self,
-        testcase: dict[str, Any],
-        *,
-        base_url: str,
-        proxy_url: str | None = None,
-    ) -> RenderedJob:
-        script_spec = {
-            "testcase_id": str(testcase.get("testcase_id", "tc")),
-            "base_url": base_url,
-            "proxy_url": proxy_url,
-            "requests": list(testcase.get("request_allowlist") or []),
-            "rate_limit": job_rate_limit(testcase),
-        }
-        cfg = json.dumps(script_spec, sort_keys=True, indent=2)
-        cmd = ("npx", "playwright", "test", "--reporter=json", "pw-api-spec.json")
-        env = {"HTTPS_PROXY": proxy_url, "HTTP_PROXY": proxy_url} if proxy_url else {}
-        return RenderedJob(
-            adapter_id=self.adapter_id,
-            command=cmd,
-            config_text=cfg,
-            config_sha256=_sha256_text(cfg),
-            env=env,
-        )
-
-    def parse(self, raw_output: str) -> list[ParsedFinding]:
-        doc = json.loads(raw_output)
-        out: list[ParsedFinding] = []
-        for spec in doc.get("assertions") or []:
-            out.append(
-                ParsedFinding(
-                    adapter_id=self.adapter_id,
-                    rule_id=str(spec.get("oracle_id", "playwright.oracle")),
-                    method=str(spec.get("method", "GET")).upper(),
-                    path=str(spec.get("path", "/")),
-                    status="FAIL" if spec.get("outcome") == "FAIL" else "PASS",
-                    cwe_ids=tuple(str(c).upper() for c in (spec.get("cwe_ids") or [])),
-                    evidence_summary=str(spec.get("detail", "")),
-                )
-            )
-        return out
-
-
 class NucleiSignedAdapter:
     """Offline render/parse adapter for `nuclei:signed_templates` (requires pinned sha256 template, never `-code`)."""
 
@@ -263,10 +215,10 @@ class NucleiSignedAdapter:
 
 
 def default_b4_registry() -> AdapterRegistry:
-    """Build the default M4 B4 adapter registry (explicitly excludes AGPL legal-gated `k6:threshold`)."""
+    """Build the default M4 B4 adapter registry (explicitly excludes AGPL legal-gated `k6:threshold`). `playwright:api` is
+    not in it (#346): it has the declared form only, which executor.playwright_api runs; no command is rendered for it."""
     reg = AdapterRegistry()
     reg.register(SchemathesisAdapter())
     reg.register(ZapAfAdapter())
-    reg.register(PlaywrightApiAdapter())
     reg.register(NucleiSignedAdapter())
     return reg

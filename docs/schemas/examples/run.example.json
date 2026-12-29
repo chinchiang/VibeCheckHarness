@@ -230,7 +230,7 @@
   "threat_model_ref": "sha256:599b2fb0f02afdc8b1ba549a5f86d335f47af6d6e3203f1ba8c7e20faa8d9441",
   "b1_diff_dispositions_ref": "sha256:5647a710ee3efacde3402733bd5692419bcf526667623df8c2954368d00087f4",
   "g3_round": 1,
-  "testplan_ref": "sha256:f53c1e10dd5352549a1e0ce165b81ff3baf35dd47575600abd5df1bd2c07516b",
+  "testplan_ref": "sha256:c1a88b48ca547528e5d5342dc81a071b600bd20dd7c2513ce0a709933b57cdf6",
   "testcase_ids": [
     "TC-012-01",
     "TC-027-01",
@@ -238,10 +238,10 @@
     "TC-033-01"
   ],
   "artifact_hashes": {
-    "TC-012-01": "sha256:dee7ee0db171662f9a282407e4ed6ea22925e6ad555142a6e7a8c6eff7ce6ae5",
+    "TC-012-01": "sha256:ca89a32de5be64673c51a9e4564bb67c130751b0e589815f1856e0cc8534e49b",
     "TC-027-01": "sha256:fbe6e550967fc3a252721e2678f3e37dab8f6d2c5ee554447994cd45a7f110a5",
     "TC-031-01": "sha256:b5b935fce8bfc12afeb53983554a79230d64950806e590a75221f2cf4beb5910",
-    "TC-033-01": "sha256:ab9ba10827b7688ae811738f9ab52134632aeeff40be7cfe1be91913b6e10853"
+    "TC-033-01": "sha256:22430d4c04721e3b6107d1dde6a5da5256935c554ff26cb98884e4347eb95301"
   },
   "g4_round": 1,
   "approved_testcase_ids": [
@@ -261,7 +261,7 @@
       "g5_record_id": null,
       "snapshot_ref": null,
       "restore_verified": false,
-      "result_ref": "sha256:039104c7ca1abbc6d31825f8dd7789d1a8fe5ca2b96684a95da58bf0a14731dd",
+      "result_ref": "sha256:ff628d7ace66ffdead6b0e32bf17fa39f250b47195060a352b91052286948be6",
       "skip_reason": null
     },
     "job-list-001": {
@@ -273,7 +273,7 @@
       "g5_record_id": null,
       "snapshot_ref": null,
       "restore_verified": false,
-      "result_ref": "sha256:0b7d131baad7fa6e3eb9d1bf1b248e747fcbc508f1bae4d1f64b98cdc659ef67",
+      "result_ref": "sha256:3263f9c05cd9b8cdbb6aa186ebb92302bd499761cb3ef57bf744de36c2fdbb33",
       "skip_reason": null
     },
     "job-llm-001": {
@@ -311,8 +311,8 @@
   "kill_switch": false,
   "testresults": [
     "sha256:65be0681f6bd3b7d11809c7a1a01f404843ce70d9ce8661049006e7f7ddd469e",
-    "sha256:039104c7ca1abbc6d31825f8dd7789d1a8fe5ca2b96684a95da58bf0a14731dd",
-    "sha256:0b7d131baad7fa6e3eb9d1bf1b248e747fcbc508f1bae4d1f64b98cdc659ef67",
+    "sha256:ff628d7ace66ffdead6b0e32bf17fa39f250b47195060a352b91052286948be6",
+    "sha256:3263f9c05cd9b8cdbb6aa186ebb92302bd499761cb3ef57bf744de36c2fdbb33",
     "sha256:dc7b079e86b798589d4973a2a6a7a5cc32acb82bbc738a45f8b3021c3af6646f",
     "sha256:48980b0f50de005482630907cde316e8caee37193b3accb04bf1c4bcf5a7562d"
   ],
@@ -320,7 +320,7 @@
   "followup_drafts": [
     "FD-001"
   ],
-  "report_manifest_ref": "sha256:3e567d96bd495e30e3dc5c87f3f230bde23ddccf3493b2a3a092e6e1eed61138",
+  "report_manifest_ref": "sha256:38ed93f43a39d871a9d371ea88b1caae2f41a8b9bd03c9372e9f6dffad9b86c9",
   "gate_records": [
     {
       "gate": "G0a",
@@ -387,7 +387,7 @@
       "gate_record_id": "GR-G4-0001",
       "outcome": "APPROVED",
       "round": 1,
-      "subject_hash": "sha256:f53c1e10dd5352549a1e0ce165b81ff3baf35dd47575600abd5df1bd2c07516b",
+      "subject_hash": "sha256:c1a88b48ca547528e5d5342dc81a071b600bd20dd7c2513ce0a709933b57cdf6",
       "job_id": null,
       "opened_at": "2026-10-02T12:00:00+08:00",
       "decided_at": "2026-10-03T11:00:00+08:00"
@@ -476,19 +476,19 @@
     },
     {
       "seq": 48,
-      "line_sha256": "sha256:2373e12b4e6f8d838c7dcad286bfa700bf51b2b013767eb234bd5b5c4cb3f3ea"
+      "line_sha256": "sha256:eefaa82c2e50fe581ada865d51b79ce6cbbe0170ff7e5596e5fe22cf3bbe42e3"
     },
     {
       "seq": 58,
-      "line_sha256": "sha256:bf9cd97b43d24c354fe1c6beba5f9c31cd87bea40b785e60918911140c75134c"
+      "line_sha256": "sha256:5dbed97373ae47cd080994abc2f622f767241db40c6a6be1b78ffb2c8a912682"
     },
     {
       "seq": 63,
-      "line_sha256": "sha256:6776965c9d3a6e7d058fc18b6bad5ab815877c097f775ea5985153f8510db25f"
+      "line_sha256": "sha256:58c599ab00a33c2e19b260238f8625618c758168647f946ca0e564c60eeb362c"
     },
     {
       "seq": 72,
-      "line_sha256": "sha256:22d1b76f817bcdc1ed8dfb4cc0d3745c66cac953de18601b5be9edd923e5f866"
+      "line_sha256": "sha256:567903dbf0af232a592090016217ca105c89186321b263697439c76cd0209c73"
     }
   ],
   "errors": [],
