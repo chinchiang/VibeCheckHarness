@@ -273,7 +273,7 @@ def problems(testcase: Mapping[str, Any], roe: Mapping[str, Any], manifest: dict
     try:
         spec = _spec(testcase)
         out += _structure(spec, testcase) + _setup(spec, testcase, manifest) + _roles(spec, testcase, roe)
-        out += _state(spec, testcase, roe, manifest)
+        out += _state(spec, testcase, roe, manifest, proven_reads)
         if out:
             return out
         draft = Draft(testcase, manifest)
@@ -371,7 +371,8 @@ def state_query(testcase: Mapping[str, Any]) -> str | None:
     return testcase["oracle"]["oracle_query_id"] if any(map(watches_state, judged)) else None
 
 
-def _state(spec: ProgramSpec, tc: Mapping[str, Any], roe: Mapping[str, Any], manifest: Mapping[str, Any] | None) -> list[str]:
+def _state(spec: ProgramSpec, tc: Mapping[str, Any], roe: Mapping[str, Any], manifest: dict[str, Any] | None,
+           proven_reads: set[tuple[str, str]] | None) -> list[str]:
     """What is wrong with the conditions on the state of the database and the query that tells it (#349). The query is one of
     the seed manifest, so who signed the ROE signed it, and the testcase names its hash, so G4 approved that text."""
     oracle, out = tc["oracle"], []
@@ -391,6 +392,14 @@ def _state(spec: ProgramSpec, tc: Mapping[str, Any], roe: Mapping[str, Any], man
         out.append(f"oracle.oracle_query_sha256 is not the sql_sha256 of {named} in the seed manifest")
     if query["table"] not in tc["data_needed"]["db_tables"] or query["table"] not in (access.get("oracle_tables") or []):
         out.append(f"{named} reads the table {query['table']}, which must be in data_needed.db_tables and in db_access.oracle_tables of the ROE")
+    gql = safety.graphql_paths(dict(roe))
+    if not any(safety.is_mutation(e, gql, manifest, proven_reads) for e in tc["request_allowlist"]):
+        # run execute-job asks the database for a job that writes only: one that is approved and never run helps nobody
+        out.append("a condition on the state is for a testcase that writes: every request of the request_allowlist is a read")
+    if tc["trials"]["n"] > 1 and not (manifest or {}).get("reseed_per_trial"):
+        # the second trial writes what the first one wrote: the row stays as it is, which reads like a write that was refused
+        out.append(f"a condition on the state with {tc['trials']['n']} trials needs reseed_per_trial in the seed manifest: without it "
+                   "a trial would see what the one before it wrote")
     seeds = (manifest or {}).get("seeds") or {}
     missing = sorted(p[len("seed:"):] for p in query["params"] if p.startswith("seed:") and p[len("seed:"):] not in seeds)
     if missing:

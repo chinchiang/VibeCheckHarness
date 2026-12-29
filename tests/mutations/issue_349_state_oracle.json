@@ -224,6 +224,27 @@
    "old": "            _command(self._rows_sql(), trusted=self._trusted())\n        except ValueError as error:",
    "new": "            _command(self._rows_sql(), trusted=self._trusted())\n            self._it.get('oracle_query') and self._oracle_sql()\n        except ValueError as error:",
    "k": "not_the_signed_one"
+  },
+  {
+   "name": "#349 review: a testcase that only reads may look at the state",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    if not any(safety.is_mutation(e, gql, manifest, proven_reads) for e in tc[\"request_allowlist\"]):\n        # run execute-job",
+   "new": "    if False:\n        # run execute-job",
+   "k": "does_not_write_is_refused"
+  },
+  {
+   "name": "#349 review: many trials write the same and the seeds stay",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    if tc[\"trials\"][\"n\"] > 1 and not (manifest or {}).get(\"reseed_per_trial\"):",
+   "new": "    if False:",
+   "k": "seeds_put_back_between"
+  },
+  {
+   "name": "#349 review: one trial needs the seeds put back too",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    if tc[\"trials\"][\"n\"] > 1 and not",
+   "new": "    if tc[\"trials\"][\"n\"] > 0 and not",
+   "k": "seeds_put_back_between"
   }
  ]
 }

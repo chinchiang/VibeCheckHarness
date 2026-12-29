@@ -216,7 +216,8 @@ LINDDUN 七類為 Linking、Identifying、Non-repudiation、Detecting、Data Dis
   - 執行器在這個請求前後各查一次，只拿到結果的 hash（[03 §7.6](03-system-architecture.md#76-db-快照種子資料與-oracle-唯讀存取)）；結果與紀錄只寫「changed／unchanged」。事前查不到就不送出請求；事後查不到，或兩組條件都不成立（例如回 200 但資料列沒變、回 403 但資料列變了），這次試驗沒有判定。
   - FAIL 時 `fail_oracles` 是 `fail_when` 用到的 oracle：有 `state` 條件就是 `STATUS_AND_BODY` 與 `STATE_DIFF`。
   - 正對照（`oracle_can_fail`）的條件與 `fail_when` 相同，所以它同時證明這個查詢看得到變化。前後比較只看這一個請求，對照留下的變化不影響之後的試驗；但測試請求要寫入與對照不同的值，否則目標照做了資料列也不會變。
-  - 限制：只有會寫入的 job（S1、S2）可以用，資料庫是本機直連的 PostgreSQL（[08 §2.3](08-implementation-spec.md)）；一個測試案例一個查詢。兩次查詢之間若有其他寫入者改了同一列，會被看成 changed：FAIL 由獨立的重播 job 再確認。目標在回應之後才寫入資料庫的，這個條件看不到，要標 `MANUAL`。
+  - 試驗超過一次（`trials.n > 1`）時，seed manifest 必須設 `reseed_per_trial`：否則第二次試驗寫入的值與第一次相同，資料列不會變，看起來像被拒絕。
+  - 限制：只有會寫入的 job（S1、S2）可以用（`request_allowlist` 全是讀取時 B3 拒絕），資料庫是本機直連的 PostgreSQL（[08 §2.3](08-implementation-spec.md)）；一個測試案例一個查詢。兩次查詢之間若有其他寫入者改了同一列，會被看成 changed：FAIL 由獨立的重播 job 再確認。目標在回應之後才寫入資料庫的，這個條件看不到，要標 `MANUAL`。
   - 範例：[`testcase.cross-tenant-write-state.json`](../examples/invoices-app/testcase.cross-tenant-write-state.json)。
 - `{seed:key}` 與 `{created:step_id}` 可以用在路徑，或作為標頭、query、body 與條件的整個值。
 - GraphQL 請求（#315 第二部分）是一般的 POST：`body` 為 `{"query": …, "variables": …, "operationName": …}`，只能有這三個鍵。`query` 的文字要與白名單項目的 `graphql_document_sha256` 逐位元組相同（UTF-8 的 sha256）；物件 ID 一律放在 `variables`，值寫 `{seed:}` 或 `{created:}`，並列在該項目的 `object_refs`。範例：`examples/invoices-app/testcase.cross-tenant-graphql.json`。

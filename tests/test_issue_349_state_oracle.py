@@ -18,8 +18,8 @@ from pgtest import APP_DIR, postgres  # noqa: F401 -- a fixture (db)
 from test_issue_303_execute_job import problems, result
 from test_issue_310_job_proxy import PYTHON
 from test_issue_312_ownership import Site, says
-from test_issue_314_http_executor import JOB_ID, Job, command, cross_tenant, vulnerable
-from test_issue_314_http_program import ROE, ROOT, SEEDS, TOOLS
+from test_issue_314_http_executor import JOB_ID, Job, command, vulnerable
+from test_issue_314_http_program import READS, ROE, ROOT, SEEDS, TOOLS
 from test_issue_314_local_postgres import manifest_of, raised, roe_of, why_not
 from test_issue_314_writing_job import ERRORS, SEEDED, Rows, twin
 
@@ -125,6 +125,33 @@ def test_what_is_refused_before_it_is_approved(name):
     assert why in said(change), said(change)
 
 
+def test_a_testcase_that_does_not_write_is_refused_before_it_is_approved():
+    """Review of #349: B3 let it pass, G4 could approve it, and run execute-job refused it every time."""
+    def reads(change):
+        tc = copy.deepcopy(READ)
+        tc.update(watched(writes=False))
+        if change:
+            change(tc)
+        return "; ".join(programs.problems(tc, ROE, seeds(), READS))
+    assert "is for a testcase that writes: every request of the request_allowlist is a read" in reads(None)
+    assert "is for a testcase that writes" not in reads(lambda tc: tc.update(watched()))
+    assert "is for a testcase that writes" not in said()
+
+
+def many(n):
+    return lambda tc, p: (tc["trials"].update(n=n), tc["rate_limit"].update(max_requests=n + 2))
+
+
+def test_trials_that_write_the_same_need_the_seeds_put_back_between_them():
+    """Review of #349: the second trial of a write found the row as the first one left it, so a target that wrote every time
+    had one FAIL and then no verdict, which is an ERROR when fail_k_min is more than 1."""
+    once = seeds(lambda doc: doc.update(reseed_per_trial=False))
+    assert seeds()["reseed_per_trial"] is True and said(many(3)) == ""
+    assert "with 3 trials needs reseed_per_trial in the seed manifest" in said(many(3), manifest=once)
+    assert "needs reseed_per_trial" in said(many(2), manifest=seeds(lambda doc: doc.pop("reseed_per_trial")))
+    assert said(manifest=once) == ""                             # one trial sees what nobody wrote before it
+
+
 def test_the_state_is_no_body():
     assert said(head) == ""
 
@@ -185,12 +212,18 @@ READ = json.loads((APP_DIR / "testcase.cross-tenant-read.json").read_text(encodi
 CHANGED_200 = [{"status_in": [200]}, {"state": "changed"}]
 
 
-def watched():
-    """The read of the examples, judged by the state as well: what tool_binding, oracle and data_needed are then."""
-    binding = copy.deepcopy(READ["tool_binding"])
+def watched(writes=True):
+    """The requests of the read of the examples, judged by the state as well: what tool_binding, oracle, data_needed and the
+    request_allowlist are then. `writes`: the two requests for the invoice of tenant-b are a PATCH, as a job that asks the
+    database has to write."""
+    binding, allowed = copy.deepcopy(READ["tool_binding"]), copy.deepcopy(READ["request_allowlist"])
+    if writes:
+        for request in binding["params"]["requests"][1:]:       # a write names its object by a seed
+            request.update(method="PATCH", path="/api/invoices/{seed:tenant_b_invoice}", body={"amount_usd": 2})
+        allowed.append({**allowed[0], "method": "PATCH", "path": "/api/invoices/{seed:tenant_b_invoice}"})
     binding["params"]["controls"][1]["conditions"] = binding["params"]["test"]["fail_when"] = CHANGED_200
     binding["params"]["test"]["pass_when"] = [{"status_in": [403, 404]}, {"state": "unchanged"}]
-    return {"tool_binding": binding, "artifact_sha256": content_hash(binding["params"]),
+    return {"tool_binding": binding, "artifact_sha256": content_hash(binding["params"]), "request_allowlist": allowed,
             "oracle": {**READ["oracle"], "types": ["STATUS_AND_BODY", "STATE_DIFF"], "oracle_query_id": QUERY,
                        "oracle_query_sha256": STATE["oracle"]["oracle_query_sha256"]},
             "data_needed": {**READ["data_needed"], "db_tables": ["invoices"]}}
@@ -199,6 +232,12 @@ def watched():
 @pytest.fixture(name="site")
 def a_site():
     site = Site(vulnerable)
+
+    class Written(site.RequestHandlerClass):
+        def do_PATCH(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            self.do_GET()
+    site.RequestHandlerClass = Written
     yield site
     site.shutdown()
     site.server_close()
@@ -228,7 +267,7 @@ def ended(job):
 
 
 def job_of(tmp_path, site, answers, **options):
-    job = Job(tmp_path, site, seeds={"seeds": SEEDS["seeds"], "oracle_queries": seeds()["oracle_queries"]}, **options, **watched())
+    job = Job(tmp_path, site, seeds={"seeds": SEEDS["seeds"], "oracle_queries": seeds()["oracle_queries"], "reseed_per_trial": True}, **options, **watched())
     job.roe["db_access"] = {"oracle_tables": ["invoices"]}
     told = Told(job, answers)
     job.step = dataclasses.replace(job.step, state_of=told)
@@ -250,7 +289,7 @@ OUTCOMES = {
 def test_the_outcome_follows_the_state_too(tmp_path, site, name):
     answer, states, outcome, k = OUTCOMES[name]
     if answer is not None:
-        site.answer = cross_tenant(answer)
+        site.answer = lambda handler: (answer if handler.command == "PATCH" and handler.headers["X-Tenant"] == "tenant-a" else vulnerable)(handler)
     job, told = job_of(tmp_path, site, "ab" + states)
     seen = job.run()
     assert (seen.outcome, seen.k, dict(seen.controls)) == (outcome, k, {"CTL-01": "PASS", "CTL-02": "PASS"}), seen
@@ -459,9 +498,18 @@ def test_an_answer_that_says_done_for_a_row_that_stayed_is_no_verdict(tmp_path, 
     assert "Q-invoice-b-row unchanged" in tr["oracle_observations"][2] and db.rows() == SEEDED
 
 
-def test_a_job_that_does_not_write_does_not_ask(tmp_path, monkeypatch, capfd, db):
+def test_a_job_that_does_not_write_is_refused_by_b3(tmp_path, monkeypatch, db):
     read = copy.deepcopy(READ)
-    read.update(watched())
+    read.update(watched(writes=False))
+    kind, why = raised(app_of, tmp_path, monkeypatch, db, testcase=read)
+    assert kind is ValueError and "B3 refuses" in why and "is for a testcase that writes" in why
+
+
+def test_a_job_that_does_not_write_does_not_ask(tmp_path, monkeypatch, capfd, db):
+    """The second line: what B3 would have refused is not asked for either, should it get as far as its job."""
+    read = copy.deepcopy(READ)
+    read.update(watched(writes=False))
+    monkeypatch.setattr(programs, "problems", lambda *_: [])
     run, app = app_of(tmp_path, monkeypatch, db, testcase=read)
     assert command(run, monkeypatch) == 3
     app.stop()
