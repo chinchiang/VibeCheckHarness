@@ -18,8 +18,8 @@
   {
    "name": "the websocket binding is not a candidate",
    "file": "docs/04-threat-to-testcase.md",
-   "old": "| GENERATED_SCRIPT `playwright:api`（websocket）候選 [H]；Scope Proxy 的 ws／sse 支援排在 M4 |",
-   "new": "| GENERATED_SCRIPT `playwright:ws`；Scope Proxy 的 ws／sse 支援排在 M4 |",
+   "old": "| GENERATED_SCRIPT `playwright:api`（websocket）候選 [H]；Scope Proxy 的 ws／sse 支援排在 M4〔宣告式：不支援：WebSocket／SSE〕 |",
+   "new": "| GENERATED_SCRIPT `playwright:ws`；Scope Proxy 的 ws／sse 支援排在 M4〔宣告式：不支援：WebSocket／SSE〕 |",
    "k": "registered_or_marked or scope_proxy_allows"
   },
   {
@@ -123,8 +123,8 @@
   {
    "name": "probe: bound to schemathesis",
    "file": "docs/04-threat-to-testcase.md",
-   "old": "| GENERATED_SCRIPT `playwright:api`（固定的請求清單；不用 `schemathesis:*`，它只跑 GET／HEAD 且會產生大量輸入） |",
-   "new": "| GENERATED_SCRIPT `schemathesis:hook` |",
+   "old": "| GENERATED_SCRIPT `playwright:api`（固定的請求清單；不用 `schemathesis:*`，它只跑 GET／HEAD 且會產生大量輸入）〔宣告式：可〕 |",
+   "new": "| GENERATED_SCRIPT `schemathesis:hook`〔宣告式：可〕 |",
    "k": "injection_probe"
   },
   {
