@@ -20,6 +20,10 @@ Build id: with `INVOICES_BUILD_ID` set, every answer has it in `x-build-sha` (RO
 `testcase.cross-tenant-read.json` is an `http:request` testcase (`docs/04 §4.2`) for `vibecheck run execute-job`: FAIL on the
 vulnerable app, PASS on the fixed one. The tenant is the `X-Tenant` header, a simplification of this example and not a sign-in.
 
+`testcase.cross-tenant-read-playwright.json` is the same testcase with the adapter `playwright:api`: the same requests, sent by
+Playwright in a tool container without a network (`docs/08 §11.7`; `tests/test_issue_318_playwright_api.py`). It needs Linux,
+Docker, the pinned image and `VIBECHECK_PLAYWRIGHT_CORE_TGZ`.
+
 `testcase.cross-tenant-read-roles.json` is the same read, sent as two test roles of the ROE (`docs/08 §11.8`): the app is started
 with `tokens={token: {"user_id": ..., "tenant": ...}}`, answers `GET /api/me`, and takes the tenant from `Authorization: Bearer`.
 The tokens are in the secret store of Z3, and `vibecheck run session-check` asks the whoami of each role before the job
@@ -29,6 +33,12 @@ The tokens are in the secret store of Z3, and `vibecheck run session-check` asks
 PostgreSQL (`schema.sql`) that the app uses: `InvoicesTwinServer(rows=...)`, as in `tests/test_issue_314_writing_job.py`; the
 command below keeps them in memory. `seeds.sql` puts the two seeds back and `seed-count.sql` is the verify query: put both in
 the folder of `VIBECHECK_Z3_SQL_DIR` under their hash, and the hashes in the seed manifest (`docs/08 §2.3`).
+
+`testcase.cross-tenant-write-state.json` is that write judged by the row itself too (`state` conditions, `docs/04 §4.2`, #349):
+a FAIL is a 200 after which the row of tenant-b is another one, a PASS a 403 or 404 after which it is the same. An app that
+answers 200 and changes nothing, or 403 and changes the row, gets no verdict. `invoice-row.sql` is its oracle query
+(`Q-invoice-b-row` of the seed manifest): put it in the folder of `VIBECHECK_Z3_SQL_DIR` under its hash
+(`tests/test_issue_349_state_oracle.py`).
 
 `testcase.cross-tenant-write-s2.json` is the same as an S2 job, for an app that also writes what `seeds.sql` does not put back:
 the whole database is put back. It needs `db_access.snapshot_method: logical_dump` and the app's role in

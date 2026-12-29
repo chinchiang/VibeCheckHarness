@@ -1,0 +1,369 @@
+{
+ "tests": "tests/test_issue_318_playwright_api.py",
+ "mutations": [
+  {
+   "name": "#318: a script of playwright is judged as a program",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": " and isinstance(params, Mapping) and \"requests\" in params)",
+   "new": ")",
+   "k": "which_testcase_is_a_program or b3_reads_the_program_of_a_tool"
+  },
+  {
+   "name": "#318: a tool job is no program before G4",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    return binding.get(\"adapter\") == ADAPTER or (",
+   "new": "    return binding.get(\"adapter\") == ADAPTER or False and (",
+   "k": "which_testcase_is_a_program or b3_reads_the_program_of_a_tool"
+  },
+  {
+   "name": "#318: any adapter with requests is a program",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "(binding.get(\"adapter\") == TOOL_ADAPTER and isinstance",
+   "new": "(binding.get(\"adapter\") != ADAPTER and isinstance",
+   "k": "which_testcase_is_a_program"
+  },
+  {
+   "name": "#318: the validator does not read a tool job",
+   "file": "tools/vchlib/checks_testcases.py",
+   "old": "    if adapter == \"http:request\" or (adapter == \"playwright:api\" and isinstance(params, dict) and \"requests\" in params):",
+   "new": "    if adapter == \"http:request\":",
+   "k": "reference_validator_reads_the_program_of_a_tool"
+  },
+  {
+   "name": "#318: the validator reads a script as a program",
+   "file": "tools/vchlib/checks_testcases.py",
+   "old": " and isinstance(params, dict) and \"requests\" in params):",
+   "new": "):",
+   "k": "reference_validator_reads_the_program_of_a_tool"
+  },
+  {
+   "name": "#318: B3 does not read a tool job",
+   "file": "src/vibecheck/nodes/b3_artifacts.py",
+   "old": "    if http_program.declared(testcase):",
+   "new": "    if (testcase.get(\"tool_binding\") or {}).get(\"adapter\") == http_program.ADAPTER:",
+   "k": "b3_reads_the_program_of_a_tool"
+  },
+  {
+   "name": "#318: the tool follows redirects",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "maxRedirects: 0, ",
+   "new": "maxRedirects: 5, ",
+   "k": "follows_nothing or issue_314_http_executor::test_the_outcome_follows_the_conditions"
+  },
+  {
+   "name": "#318: the tool asks for a compressed answer",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "headers: { ...r.headers, 'accept-encoding': 'identity' },",
+   "new": "headers: { ...r.headers },",
+   "k": "follows_nothing or sent_by_playwright_in_its_container"
+  },
+  {
+   "name": "#318: the tool keeps a context between requests",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "      api = await request.newContext();\n",
+   "new": "      api = globalThis.kept = globalThis.kept || await request.newContext();\n      api.dispose = async () => {};\n",
+   "k": "sent_by_playwright_in_its_container"
+  },
+  {
+   "name": "#318: the whole answer is said whatever its length",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "body.subarray(0, r.limit + 1).toString('base64')",
+   "new": "body.toString('base64')",
+   "k": "follows_nothing"
+  },
+  {
+   "name": "#318: an answer longer than the limit is taken",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": " or len(got) > limit + 1 or took < 0:",
+   "new": " or took < 0:",
+   "k": "says_what_cannot_be_read"
+  },
+  {
+   "name": "#318: an answer one byte longer than the limit ends the tool",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": " or len(got) > limit + 1 or took < 0:",
+   "new": " or len(got) > limit or took < 0:",
+   "k": "one_byte_longer"
+  },
+  {
+   "name": "#318: any status is one",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "            if type(status) is not int or not 100 <= status <= 599 or",
+   "new": "            if type(status) is not int or",
+   "k": "says_what_cannot_be_read"
+  },
+  {
+   "name": "#318: a body that is not base64 is read",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "base64.b64decode(answer[\"body\"], validate=True)",
+   "new": "base64.b64decode(answer[\"body\"])",
+   "k": "says_what_cannot_be_read"
+  },
+  {
+   "name": "#318: a tool that says nonsense goes on",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "        except (ValueError, KeyError, TypeError) as error:\n            self._tool.close()\n",
+   "new": "        except (ValueError, KeyError, TypeError) as error:\n",
+   "k": "says_what_cannot_be_read or would_have_sent_another_url_ends_the_job"
+  },
+  {
+   "name": "#318: a timeout of the tool is any failure",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "                if answer[\"error\"] == \"timeout\":",
+   "new": "                if False:",
+   "k": "without_an_answer_is_the_targets"
+  },
+  {
+   "name": "#318: the tool gets no time beyond the limit",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "seconds + SLACK_SECONDS)",
+   "new": "seconds)",
+   "k": "one_line_and_its_answer"
+  },
+  {
+   "name": "#318: the time of an answer is in milliseconds",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "took = float(answer[\"ms\"]) / 1000",
+   "new": "took = float(answer[\"ms\"])",
+   "k": "one_line_and_its_answer"
+  },
+  {
+   "name": "#318: the rate does not count from the answer of a tool",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "        finally:\n            self._answered()\n",
+   "new": "        finally:\n            pass\n",
+   "k": "one_line_and_its_answer or ended_is_no_answer or closer_than_the_rate"
+  },
+  {
+   "name": "#318: a target by any name",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "        if (host := urlsplit(base).hostname) not in HOSTS:",
+   "new": "        if (host := urlsplit(base).hostname) not in HOSTS and False:",
+   "k": "cannot_name or keeps_a_tool_job"
+  },
+  {
+   "name": "#318: two targets on one port",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "    if len(set(ports)) != len(ports):",
+   "new": "    if False:",
+   "k": "two_targets_on_one_port_are_one"
+  },
+  {
+   "name": "#318: the package is not checked before a job",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "        tools.checked(package, file)\n",
+   "new": "",
+   "k": "keeps_a_tool_job or checked_before_a_job"
+  },
+  {
+   "name": "#318: the engine is not asked before a job",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "    return \"; \".join(said + ([why] if why else [])) or None",
+   "new": "    return \"; \".join(said) or None",
+   "k": "keeps_a_tool_job"
+  },
+  {
+   "name": "#318: an http job asks for a container",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if _by_tool(testcase) and (why := playwright_api.problem(targets, self._containers)) is not None:",
+   "new": "        if (why := playwright_api.problem(targets, self._containers)) is not None:",
+   "k": "http_job_asks_for_no_container"
+  },
+  {
+   "name": "#318: a tool job is not asked whether it can run",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if _by_tool(testcase) and (why := playwright_api.problem(targets, self._containers)) is not None:",
+   "new": "        if False and (why := playwright_api.problem(targets, self._containers)) is not None:",
+   "k": "http_job_asks_for_no_container"
+  },
+  {
+   "name": "#318: a tool job is sent by the executor's own client",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if not by_tool:\n            end = proxies.open_job",
+   "new": "        if True:\n            end = proxies.open_job",
+   "k": "sent_by_playwright_in_its_container"
+  },
+  {
+   "name": "#318: the reads of a tool job are sent by another client",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        with self.ex._reads(reads, step, self.permit, by_tool=self.by_tool) as self.reads:",
+   "new": "        with self.ex._reads(reads, step, self.permit) as self.reads:",
+   "k": "nothing_is_left_of_a_job or from_g0b_to_its_result_by_playwright"
+  },
+  {
+   "name": "#318: a container that does not start leaves its proxy",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "            except BaseException:\n                proxies.close_job(step.run_id, job)\n                raise",
+   "new": "            except BaseException:\n                raise",
+   "k": "does_not_start_leaves_no_proxy"
+  },
+  {
+   "name": "#318: the rate of the ROE does not count from the answer",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        self._free = max(self._free, self._clock() + self._gap)\n",
+   "new": "        pass\n",
+   "k": "closer_than_the_rate"
+  },
+  {
+   "name": "#318: the rate of the testcase does not count from the answer",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "            self.next = max(self.next, now + self.slower * self.interval)\n",
+   "new": "            pass\n",
+   "k": "closer_than_the_rate"
+  },
+  {
+   "name": "#318: a line that is too long is an answer",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "            if len(kept) > max_line or any(len(line) > max_line for line in whole):\n                break\n",
+   "new": "",
+   "k": "without_an_answer_is_over"
+  },
+  {
+   "name": "#318: half a line may be of any length",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "            if len(kept) > max_line or any(",
+   "new": "            if any(",
+   "k": "does_not_end_is_not_waited_for"
+  },
+  {
+   "name": "#318: a line of the longest length is too long",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "any(len(line) > max_line for line in whole)",
+   "new": "any(len(line) >= max_line for line in whole)",
+   "k": "longest_length"
+  },
+  {
+   "name": "#318: a session that gave no answer goes on",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "                pass\n            self.close()\n        raise ToolEnded(\"the tool container gave no answer\")",
+   "new": "                pass\n        raise ToolEnded(\"the tool container gave no answer\")",
+   "k": "without_an_answer_is_over"
+  },
+  {
+   "name": "#318: a closed session keeps its files",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "                    pipe.close()\n        shutil.rmtree(self._files_dir, ignore_errors=True)",
+   "new": "                    pipe.close()",
+   "k": "until_it_is_closed or without_an_answer_is_over"
+  },
+  {
+   "name": "#318: a closed session keeps its container",
+   "file": "src/vibecheck/sandbox/tool_container.py",
+   "old": "        self._over = True\n        self._kill()\n",
+   "new": "        self._over = True\n",
+   "k": "until_it_is_closed or without_an_answer_is_over"
+  },
+  {
+   "name": "#318: a path the tool rewrites is approved",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        if testcase[\"tool_binding\"][\"adapter\"] == TOOL_ADAPTER and parser_rewrites(request.path):",
+   "new": "        if False:",
+   "k": "refused_before_it_is_approved"
+  },
+  {
+   "name": "#318: an http job may not have what a tool rewrites",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        if testcase[\"tool_binding\"][\"adapter\"] == TOOL_ADAPTER and parser_rewrites(request.path):",
+   "new": "        if parser_rewrites(request.path):",
+   "k": "refused_before_it_is_approved"
+  },
+  {
+   "name": "#318: a parser rewrites no character of a path",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    if any(c in place for c in '\"<>`{}\\\\#') or any",
+   "new": "    if any",
+   "k": "url_parser_would_rewrite or rewrites_what_is_said"
+  },
+  {
+   "name": "#318: a parser rewrites no character of a query",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": " or any(c in query for c in \"\\\"<>'#\") or any(",
+   "new": " or any(",
+   "k": "url_parser_would_rewrite or rewrites_what_is_said"
+  },
+  {
+   "name": "#318: a parser leaves what is not printable ASCII",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": " or any(not \"!\" <= c <= \"~\" for c in path):",
+   "new": ":",
+   "k": "url_parser_would_rewrite"
+  },
+  {
+   "name": "#318: a parser leaves the segments of dots",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    return any(segment.lower().replace(\"%2e\", \".\") in (\".\", \"..\") for segment in place.split(\"/\"))",
+   "new": "    return False",
+   "k": "url_parser_would_rewrite or rewrites_what_is_said"
+  },
+  {
+   "name": "#318: %2E is no dot",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "segment.lower().replace(\"%2e\", \".\")",
+   "new": "segment.replace(\"%2e\", \".\")",
+   "k": "url_parser_would_rewrite or rewrites_what_is_said"
+  },
+  {
+   "name": "#318: the dots of a query are segments",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "for segment in place.split(\"/\"))",
+   "new": "for segment in path.replace(\"?\", \"/\").replace(\"=\", \"/\").replace(\"&\", \"/\").split(\"/\"))",
+   "k": "url_parser_would_rewrite"
+  },
+  {
+   "name": "#318: a read the tool rewrites is sent",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "for tid, path in reads if _SENDABLE.fullmatch(path) and programs.parser_rewrites(path)]",
+   "new": "for tid, path in reads if False]",
+   "k": "read_the_tool_would_rewrite"
+  },
+  {
+   "name": "#318: an http job may not read what a tool rewrites",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if _by_tool(testcase):\n            said += [f\"{tid}: {path!r} is read for the build id or the health",
+   "new": "        if True:\n            said += [f\"{tid}: {path!r} is read for the build id or the health",
+   "k": "read_the_tool_would_rewrite"
+  },
+  {
+   "name": "#318: a base_url of any form",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "        elif not _BASE.fullmatch(base.rstrip(\"/\")):",
+   "new": "        elif False:",
+   "k": "base_url_the_tool_would_rewrite"
+  },
+  {
+   "name": "#318: a base_url with the port 80",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "(:(?!80$)[1-9][0-9]{0,4})?",
+   "new": "(:[1-9][0-9]{0,4})?",
+   "k": "base_url_the_tool_would_rewrite"
+  },
+  {
+   "name": "#318: no base_url may have a port that begins with 80",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "(:(?!80$)[1-9]",
+   "new": "(:(?!80)[1-9]",
+   "k": "base_url_the_tool_leaves"
+  },
+  {
+   "name": "#318: the driver sends whatever its parser makes of a URL",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "      if (new URL(r.url).href !== r.url) throw new Error('another URL');",
+   "new": "      ;",
+   "k": "sends_nothing_rather_than_another_url"
+  },
+  {
+   "name": "#318: a tool that sent nothing gave no answer of the target",
+   "file": "src/vibecheck/executor/playwright_api.py",
+   "old": "                if answer[\"error\"] == \"rewritten\":   ",
+   "new": "                if False:   ",
+   "k": "would_have_sent_another_url_ends_the_job"
+  },
+  {
+   "name": "#318: a request that is late for its window is a request that was not sent",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        except NotSent:\n            self._refuse_late()               # the window ended while the request was on its way: the proxy says expired\n            raise\n",
+   "new": "",
+   "k": "after_the_window_is_the_end_of_the_window"
+  }
+ ]
+}

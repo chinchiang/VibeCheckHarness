@@ -85,8 +85,14 @@ def refusal(lines: list[dict[str, Any]]) -> str | None:
 class JobClient:
     """The requests of one job, one after another. `log`: the request log of its proxy."""
 
-    def __init__(self, end: Endpoint, log: Path) -> None:
+    def __init__(self, end: Endpoint | None, log: Path) -> None:
         self._end, self._log, self._read = end, log, 0
+
+    def _fetch(self, method: str, url: str, *, seconds: float, limit: int, headers: Iterable[tuple[str, str]],
+               body: bytes | None) -> Answer:
+        """How a request gets to the proxy: here by a connection of our own. OSError when there is no answer."""
+        assert self._end is not None
+        return fetch(self._end, method, url, seconds=seconds, limit=limit, headers=headers, body=body)
 
     def _new_lines(self) -> list[dict[str, Any]]:
         with self._log.open("rb") as f:
@@ -100,7 +106,7 @@ class JobClient:
         """What the target answered. NotSent, AnswerRefused; OSError when the target gave no answer that can be used."""
         answer: Answer | OSError
         try:
-            answer = fetch(self._end, method, url, seconds=seconds, limit=limit, headers=headers, body=body)
+            answer = self._fetch(method, url, seconds=seconds, limit=limit, headers=headers, body=body)
         except OSError as error:
             answer = error
         lines = self._new_lines()

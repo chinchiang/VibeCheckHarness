@@ -22,7 +22,7 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
@@ -33,10 +33,12 @@ from ..runs.artifacts import seed_manifest_doc
 from ..runs.execute_job import JobObservation, JobStep
 from ..runs.sessions import ApiTokenSessions, role_of
 from ..runs.target_checks import CannotCheck
+from ..sandbox.tool_container import ToolContainers, ToolUnavailable
 from ..scope_proxy.client import Answer, AnswerRefused, JobClient, NotSent, read_entry
 from ..scope_proxy.job_proxy import JobProxies, ProxyNotStarted, local_address
 from ..scope_proxy.job_rules import created_from
 from . import http_program as programs
+from . import playwright_api
 from .dispatch import SendPermit
 from .ledger import StaleLease
 from .stop_conditions import StopConditionConfig, StopConditionMonitor, StopDecision, p95
@@ -46,6 +48,10 @@ ANSWER_LIMIT = 10 * 2 ** 20                  # what the proxy lets through too
 BASELINE_READS = 5
 _SENDABLE = re.compile(r"/[!-\"$-~]*")
 _NAP = 1.0                                   # how long a stop, or the end of the lease, may go unnoticed while nothing is sent
+
+
+def _by_tool(testcase: Mapping[str, Any]) -> bool:
+    return bool(testcase["tool_binding"]["adapter"] == programs.TOOL_ADAPTER)
 
 
 def _build_path(target: dict[str, Any]) -> str | None:
@@ -74,14 +80,17 @@ class HttpExecutor:
     """Executor. `python`: the one that has mitmproxy. `sessions`: what signs a request in as a test role; None when the
     secret store is not there."""
 
-    def __init__(self, python: str, *, sessions: ApiTokenSessions | None = None, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
+    def __init__(self, python: str, *, sessions: ApiTokenSessions | None = None, containers: ToolContainers | None = None, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
                  now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
         self._python, self._clock, self._sleep, self._now, self._sessions = python, clock, sleep, now, sessions
-        self._free = clock()                  # when the ROE's rate allows the next request
+        self._containers = containers
+        self._free, self._gap = clock(), 0.0  # when the ROE's rate allows the next request; the time between the last two
 
     def problem(self, job: dict[str, Any], testcase: dict[str, Any], targets: list[dict[str, Any]], step: JobStep) -> str | None:
         manifest = seed_manifest_doc(step.manifest)
         said = programs.problems(testcase, step.roe, manifest, step.proven_reads)
+        if _by_tool(testcase) and (why := playwright_api.problem(targets, self._containers)) is not None:
+            said.append(why)
         if not said and (gone := programs.reset_takes_the_setup_away(testcase, step.roe, manifest, step.proven_reads)):
             said.append(gone)
         reads = [(t["id"], path) for t in targets if (path := _build_path(t)) is not None]
@@ -103,6 +112,9 @@ class HttpExecutor:
                  for tid, path in reads if any(safety.path_may_match(path.partition("?")[0], pattern) for pattern in excluded)]
         said += [f"{tid}: {path!r} is read for the build id or the health of the target, and cannot be sent: ASCII without a space or #"
                  for tid, path in reads if not _SENDABLE.fullmatch(path)]
+        if _by_tool(testcase):
+            said += [f"{tid}: {path!r} is read for the build id or the health of the target, and {programs.TOOL_ADAPTER} would send another path"
+                     for tid, path in reads if _SENDABLE.fullmatch(path) and programs.parser_rewrites(path)]
         return "; ".join(said) or None
 
     def _role_problems(self, testcase: dict[str, Any], step: JobStep) -> list[str]:
@@ -149,35 +161,64 @@ class HttpExecutor:
         self._sent(step)
 
     def _sent(self, step: JobStep, slower: int = 1) -> None:
-        self._free = self._clock() + slower / step.roe["rate_limits"]["per_host_rps"]
+        self._gap = slower / step.roe["rate_limits"]["per_host_rps"]
+        self._free = self._clock() + self._gap
+
+    def _tool_answered(self) -> None:
+        """A request a tool sent got to the target some time before now, later than it was handed over: the next one is
+        counted from now, so that the target sees no two closer than the rate allows."""
+        self._free = max(self._free, self._clock() + self._gap)
+
+    @contextmanager
+    def _client(self, proxies: JobProxies, step: JobStep, job: str, testcase: Mapping[str, Any], permit: SendPermit,
+                seeds: Mapping[str, Any] | None, proven: set[tuple[str, str]] | None, by_tool: bool) -> Iterator[JobClient]:
+        """What sends the requests of `testcase` through a proxy of its own, opened here. Once this has yielded, the caller
+        closes that proxy (close_job), inside the block; when it raises instead, no proxy is left open."""
+        given: dict[str, Any] = {"expires_at": step.deadline, "permit": permit, "seed_manifest": seeds, "proven_reads": proven}
+        if not by_tool:
+            end = proxies.open_job(step.run_id, job, testcase, step.roe, **given)
+            yield JobClient(end, proxies.request_log(step.run_id, job))
+            return
+        entry = proxies.open_tool_job(step.run_id, job, testcase, step.roe, **given)
+        with ExitStack() as stack:
+            try:
+                tool = stack.enter_context(playwright_api.session(entry, job, ANSWER_LIMIT, self._containers))
+            except BaseException:
+                proxies.close_job(step.run_id, job)
+                raise
+            yield playwright_api.PlaywrightClient(tool, proxies.request_log(step.run_id, job), self._tool_answered)
 
     @contextmanager
     def _reads(self, reads: Sequence[tuple[str, str]], step: JobStep, permit: SendPermit,
-               ids: Mapping[str, str] | None = None) -> Iterator[JobClient]:
+               ids: Mapping[str, str] | None = None, by_tool: bool = False) -> Iterator[JobClient]:
         """A proxy that lets out these reads and nothing else. CannotCheck when it is not the target that keeps us from them.
-        `ids`: what the {seed:key} segments of the paths stand for; the request log has the hash of such a segment."""
+        `ids`: what the {seed:key} segments of the paths stand for; the request log has the hash of such a segment.
+        `by_tool`: the reads are sent as the requests of a playwright:api job are, so that they take as long."""
         proxies, job = JobProxies(step.log_dir, python=self._python), permit.lease.job_id
         entries = [read_entry(tid, path) for tid, path in dict.fromkeys((tid, path.partition("?")[0]) for tid, path in reads)]
         seeds = {"seeds": {key: {"id": found} for key, found in ids.items()}} if ids else None
+        opening = self._client(proxies, step, job, {"request_allowlist": entries, "rate_limit": {"max_requests": 10 ** 6}}, permit, seeds,
+                               {("GET", safety.path_shape(entry["path"]) or "") for entry in entries}, by_tool)
         try:
-            end = proxies.open_job(step.run_id, job, {"request_allowlist": entries, "rate_limit": {"max_requests": 10 ** 6}}, step.roe,
-                                   expires_at=step.deadline, permit=permit, seed_manifest=seeds,
-                                   proven_reads={("GET", safety.path_shape(entry["path"]) or "") for entry in entries})
+            client = opening.__enter__()
         except StaleLease:
             raise
         except SandboxInfraError as error:
-            if isinstance(error, ProxyNotStarted):
+            if isinstance(error, (ProxyNotStarted, ToolUnavailable)):
                 raise CannotCheck(str(error)) from error
             raise                             # the target cannot be resolved, or nothing answers there
         except Exception as error:
             raise CannotCheck(str(error)) from error
         try:
-            yield JobClient(end, proxies.request_log(step.run_id, job))
+            yield client
         except NotSent as error:
             permit.check()
             raise CannotCheck(str(error)) from error
         finally:
-            proxies.close_job(step.run_id, job)
+            try:
+                proxies.close_job(step.run_id, job)
+            finally:
+                opening.__exit__(None, None, None)
 
 
 def _read(client: JobClient, target: dict[str, Any], path: str, headers: Sequence[tuple[str, str]] = ()) -> Answer:
@@ -201,8 +242,11 @@ class _Run:
     def __init__(self, executor: HttpExecutor, job: dict[str, Any], testcase: dict[str, Any], targets: list[dict[str, Any]],
                  step: JobStep, permit: SendPermit) -> None:
         self.ex, self.job_id, self.testcase, self.targets, self.step, self.permit = executor, job["job_id"], testcase, targets, step, permit
-        self.manifest = seed_manifest_doc(step.manifest)
+        self.manifest, self.by_tool = seed_manifest_doc(step.manifest), _by_tool(testcase)
         self.draft = programs.Draft(testcase, self.manifest)
+        self.query = programs.state_query(testcase)
+        if self.query is not None and step.state_of is None:
+            raise ValueError(f"its conditions are on the state of the database ({self.query}), and nothing here can ask it")
         self.config = StopConditionConfig.of(step.stop_defaults, step.roe.get("stop_conditions") or {})
         self.monitor = StopConditionMonitor(self.config)
         if step.stop_state is not None:
@@ -226,7 +270,7 @@ class _Run:
         reads += [] if self.health is None else [(self.health[0]["id"], self.health[1])]
         if not reads:
             return self._job()
-        with self.ex._reads(reads, step, self.permit) as self.reads:
+        with self.ex._reads(reads, step, self.permit, by_tool=self.by_tool) as self.reads:
             self.monitor.baselines_ms = {t["id"]: self._baseline(self.reads, t, asked) for t, asked in baseline}
             return self._job()
 
@@ -264,19 +308,18 @@ class _Run:
                 late.append((target, templates, [self.draft.request(r.id, created) for r in spec]))
         if not late or len(set(ids)) != len(programs.seed_ids(self.manifest)) + len(created):
             return
-        with self.ex._reads([(t["id"], path) for t, templates, _ in late for path in templates], self.step, self.permit, ids) as reads:
+        with self.ex._reads([(t["id"], path) for t, templates, _ in late for path in templates], self.step, self.permit, ids, self.by_tool) as reads:
             for target, _, asked in late:
                 self.monitor.baselines_ms[target["id"]] = self._baseline(reads, target, asked)
 
     def _job(self) -> JobObservation:
         step, proxies = self.step, JobProxies(self.step.log_dir, python=self.ex._python)
-        end = proxies.open_job(step.run_id, self.job_id, self.testcase, step.roe, expires_at=step.deadline, permit=self.permit,
-                               seed_manifest=seed_manifest_doc(step.manifest), proven_reads=step.proven_reads)
-        try:
-            self.client = JobClient(end, proxies.request_log(step.run_id, self.job_id))
-            outcome, controls, k, decided = self._requests()
-        finally:
-            traffic = proxies.close_job(step.run_id, self.job_id)
+        with self.ex._client(proxies, step, self.job_id, self.testcase, self.permit, seed_manifest_doc(step.manifest),
+                             step.proven_reads, self.by_tool) as self.client:
+            try:
+                outcome, controls, k, decided = self._requests()
+            finally:
+                traffic = proxies.close_job(step.run_id, self.job_id)
         stop = next((s for s in self.stops if s.scope == "run"), self.stops[0] if self.stops else None)
         if traffic.stopped_early:
             if stop is None or stop.scope != "run":
@@ -285,10 +328,15 @@ class _Run:
         return JobObservation(
             outcome=outcome, controls=controls, k=k, n_effective=decided, observations=tuple(self.said) or ("no request was sent",),
             request_count=traffic.sent, request_log_sha256=traffic.request_log_sha256,
-            fail_oracles=(programs.ORACLE,) if outcome == "FAIL" else (),
+            fail_oracles=self._fail_oracles() if outcome == "FAIL" else (),
             stop_reason="; ".join(dict.fromkeys(f"{s.condition}: {s.reason}" for s in self.stops)) or None,
             stop=None if stop is None else {"condition": stop.condition, "scope": stop.scope, "target_id": stop.target_id, "detail": stop.reason},
             stop_state=self.monitor.state(self.ex._clock(), self.ex._now().timestamp()))
+
+    def _fail_oracles(self) -> tuple[str, ...]:
+        """The oracles whose conditions fail_when has: all of them held in a trial that failed."""
+        on_state = programs.watches_state(self.draft.spec.test.fail_when)
+        return (programs.ORACLE, programs.STATE_ORACLE) if on_state else (programs.ORACLE,)
 
     def _requests(self) -> tuple[str, dict[str, str], int, int]:
         """(outcome, controls, failed trials, trials with a verdict). Nothing is tested after a control that did not pass, and
@@ -303,7 +351,8 @@ class _Run:
             program = self.draft.program(created)
             self._baseline_of_the_made(created)
             for control in program.controls:
-                held = self._holds(control.conditions, self._exchange(control.control_id, control.request))
+                answer, changed = self._watched(control.control_id, control.request, control.conditions)
+                held = self._holds(control.conditions, answer, changed)
                 controls[control.control_id] = "ERROR" if held is None else "PASS" if held else "FAIL"
                 self.said[-1] += f" -> {controls[control.control_id]}"
                 if not held:
@@ -314,8 +363,8 @@ class _Run:
                 if self.step.reseed is not None and not self.draft.setup:
                     self._refuse_late()
                     self.step.reseed()
-                answer = self._exchange(f"trial {len(verdicts) + 1}", program.test)
-                fails, passes = self._holds(program.fail_when, answer), self._holds(program.pass_when, answer)
+                answer, changed = self._watched(f"trial {len(verdicts) + 1}", program.test, program.fail_when, program.pass_when)
+                fails, passes = self._holds(program.fail_when, answer, changed), self._holds(program.pass_when, answer, changed)
                 verdicts.append(None if fails is None or fails == passes else fails)
                 self.said[-1] += {True: " -> FAIL", False: " -> PASS", None: " -> no verdict"}[verdicts[-1]]
         k, decided = verdicts.count(True), len(verdicts) - verdicts.count(None)
@@ -343,11 +392,38 @@ class _Run:
         return created
 
     @staticmethod
-    def _holds(conditions: Sequence[programs.Condition], answer: Answer | None) -> bool | None:
+    def _holds(conditions: Sequence[programs.Condition], answer: Answer | None, changed: bool | None = None) -> bool | None:
         """None: there is no answer, or it cannot be judged."""
         try:
-            return None if answer is None else programs.holds(conditions, _judged(answer))
+            return None if answer is None else programs.holds(conditions, _judged(answer), changed)
         except programs.NotReadable:
+            return None
+
+    def _watched(self, name: str, request: programs.Request, *judged_by: Sequence[programs.Condition]) -> tuple[Answer | None, bool | None]:
+        """(the answer, whether the oracle query answers another thing after the request than before it). The second is None
+        when no condition is on it, or it could not be told; the request is not sent when it cannot be told beforehand, as
+        nothing could be said of what it did. `said` has a line either way, and never what the query answered."""
+        if not any(map(programs.watches_state, judged_by)):
+            return self._exchange(name, request), None
+        before = self._state(name, request)
+        if before is None:
+            return None, None
+        answer = self._exchange(name, request)
+        after = None if answer is None else self._state(name, request)
+        if after is None:
+            return answer, None
+        self.said[-1] += f"; {self.query} {'changed' if after != before else 'unchanged'}"
+        return answer, after != before
+
+    def _state(self, name: str, request: programs.Request) -> str | None:
+        """What the oracle query answers now, as a hash; None, and a line in `said`, when it could not be asked."""
+        assert self.step.state_of is not None
+        self.permit.check()
+        self._refuse_late()
+        try:
+            return self.step.state_of()
+        except Exception as error:  # noqa: BLE001 -- whatever kept the database from answering: the request has no verdict
+            self.said.append(f"{name} ({request.id}): {self.query} could not be asked ({type(error).__name__})")
             return None
 
     # -- one request
@@ -364,6 +440,9 @@ class _Run:
                                       body=request.body, seconds=ANSWER_SECONDS, limit=ANSWER_LIMIT)
             status = answer.status
             self.said.append(f"{name} ({request.id}): status {status}")
+        except NotSent:
+            self._refuse_late()               # the window ended while the request was on its way: the proxy says expired
+            raise
         except AnswerRefused as refused:
             self.said.append(f"{name} ({request.id}): {refused}")
             self._judge(self.monitor.record_blocked_request(job_id=self.job_id))
@@ -371,6 +450,8 @@ class _Run:
             failed = True
             self.said.append(f"{name} ({request.id}): no answer ({type(error).__name__})")
         now = self.ex._clock()
+        if self.by_tool:                      # as _tool_answered, for the rate of the testcase
+            self.next = max(self.next, now + self.slower * self.interval)
         self._judge(self.monitor.record_http_response(
             job_id=self.job_id, target_id=request.target_id, status_code=status, conn_error=failed, now_s=now,
             latency_ms=1000 * (answer.seconds if answer is not None else now - started),

@@ -95,15 +95,15 @@
   {
    "name": "#314: the proxies stay",
    "file": "src/vibecheck/executor/http_executor.py",
-   "old": "        finally:\n            traffic = proxies.close_job",
-   "new": "        except ValueError:\n            raise\n        else:\n            traffic = proxies.close_job",
+   "old": "            finally:\n                traffic = proxies.close_job",
+   "new": "            except ValueError:\n                raise\n            else:\n                traffic = proxies.close_job",
    "k": "no_proxy_is_left"
   },
   {
    "name": "#314: the reads keep their proxy",
    "file": "src/vibecheck/executor/http_executor.py",
-   "old": "        finally:\n            proxies.close_job(step.run_id, job)",
-   "new": "        except ZeroDivisionError:\n            pass",
+   "old": "            try:\n                proxies.close_job(step.run_id, job)\n            finally:\n                opening.__exit__(None, None, None)",
+   "new": "            opening.__exit__(None, None, None)",
    "k": "no_proxy_is_left"
   },
   {
@@ -270,7 +270,7 @@
   {
    "name": "#314: a proxy that does not start is the target's",
    "file": "src/vibecheck/executor/http_executor.py",
-   "old": "            if isinstance(error, ProxyNotStarted):\n                raise CannotCheck(str(error)) from error\n",
+   "old": "            if isinstance(error, (ProxyNotStarted, ToolUnavailable)):\n                raise CannotCheck(str(error)) from error\n",
    "new": "",
    "k": "whose_fault or skips_nothing"
   },

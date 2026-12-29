@@ -3,11 +3,17 @@
 
 Every job gets a process of its own that knows only this job, so the token of one job is worth nothing at the proxy of
 another; it asks for the job's lease and the stop file before every request (#311). MVP-1: local targets over plain http.
-The rate is the executor's (executor.http_executor, #314). Not here yet: GraphQL (#315)."""
+The rate is the executor's (executor.http_executor, #314).
+
+A tool in a container (#318) cannot show a token: Playwright asks a proxy for a tunnel even to a target over plain http,
+and that is refused. Its job gets an entry instead (open_tool_job): the proxy runs in a network namespace of its own and
+listens there without a token, and only the sockets of a directory of this user lead to it. The container has no network
+at all and that directory (sandbox.tool_container)."""
 
 from __future__ import annotations
 
 import base64
+import dataclasses
 import hashlib
 import ipaddress
 import json
@@ -15,8 +21,11 @@ import os
 import re
 import secrets
 import select
+import shutil
 import socket
+import socketserver
 import subprocess
+import sys
 import tempfile
 import threading
 from collections.abc import Callable, Mapping
@@ -126,6 +135,15 @@ class Endpoint:
 
 
 @dataclass(frozen=True)
+class ToolEntry:
+    """Where the tool container of a job sends its requests. `directory` is all the container gets of the network: one
+    socket for each target, named after the port the target has (`<port>.sock`). Who gets into the directory is the job."""
+
+    directory: Path
+    ports: tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class JobTraffic:
     """What a closed job did. `stopped_early`: the proxy had ended by itself or its log is broken, so requests
     may have failed for that alone and `refused` may be too low."""
@@ -142,6 +160,86 @@ class _Running:
     process: subprocess.Popen[str]
     log: Path
     messages: IO[str]
+    sockets: _Sockets | None = None
+
+
+def _own_network() -> list[str]:
+    """The command that starts a program in a network namespace of its own. As root, or else in a user namespace."""
+    if sys.platform != "linux":
+        raise ProxyNotStarted("the entry of a tool container needs the network namespaces of Linux")
+    unshare = shutil.which("unshare")
+    if unshare is None:
+        raise ProxyNotStarted("the entry of a tool container needs unshare(1)")
+    return [unshare, "--net"] if os.geteuid() == 0 else [unshare, "--user", "--map-root-user", "--net"]
+
+
+def _pipe(a: socket.socket, b: socket.socket) -> None:
+    def copy(source: socket.socket, sink: socket.socket) -> None:
+        with suppress(OSError):
+            while data := source.recv(65536):
+                sink.sendall(data)
+        with suppress(OSError):
+            sink.shutdown(socket.SHUT_WR)
+
+    back = threading.Thread(target=copy, args=(b, a), daemon=True)
+    back.start()
+    copy(a, b)
+    back.join()
+
+
+class _Sockets:
+    """The directory of an entry. `in/`: what the tool container gets. `out/`: where the proxy, which has no network of its
+    own, leaves for the targets; this process connects to the pinned address of each."""
+
+    base: Path
+    paths: dict[str, dict[str, str]]
+    servers: list[socketserver.BaseServer]
+
+    def __init__(self, targets: tuple[Target, ...]) -> None:
+        if sys.platform == "win32":
+            raise ProxyNotStarted("the entry of a tool container needs the network namespaces of Linux")
+        if len({t.port for t in targets}) != len(targets):
+            raise ScopeViolation("two targets of a job on one port: a tool container tells them apart by the port alone")
+        self.base = Path(tempfile.mkdtemp(prefix="vch-entry-"))            # 0700; short: the path of a socket has 107 bytes
+        self.servers = []
+        (self.base / "in").mkdir(mode=0o700)
+        (self.base / "out").mkdir(mode=0o700)
+        self.paths = {"in": {t.target_id: str(self.base / "in" / f"{t.port}.sock") for t in targets},
+                      "out": {t.target_id: str(self.base / "out" / f"{t.port}.sock") for t in targets}}
+        try:
+            for t in targets:
+                self.servers.append(self._leads_to(self.paths["out"][t.target_id], (t.ip, t.port)))
+        except BaseException:
+            self.close()
+            raise
+
+    @staticmethod
+    def _leads_to(path: str, address: tuple[str, int]) -> socketserver.BaseServer:
+        if sys.platform == "win32":
+            raise ProxyNotStarted("the entry of a tool container needs the network namespaces of Linux")
+
+        class Handler(socketserver.BaseRequestHandler):
+            def handle(self) -> None:
+                try:
+                    far = socket.create_connection(address, 5)
+                except OSError:
+                    return                                              # the proxy sees the connection end: no answer
+                with far:
+                    far.settimeout(None)
+                    _pipe(self.request, far)
+
+        server: socketserver.BaseServer = type("Server", (socketserver.ThreadingMixIn, socketserver.UnixStreamServer),
+                                               {"daemon_threads": True})(path, Handler)
+        os.chmod(path, 0o600)
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        return server
+
+    def close(self) -> None:
+        for server in self.servers:
+            server.shutdown()
+            server.server_close()
+        self.servers.clear()
+        shutil.rmtree(self.base, ignore_errors=True)
 
 
 class JobProxies:
@@ -160,6 +258,24 @@ class JobProxies:
                  permit: SendPermit, seed_manifest: dict[str, Any] | None = None, proven_reads: set[tuple[str, str]] | None = None) -> Endpoint:
         """`testcase` is an approved one: what may be approved at all is not decided here. SendRefused when `permit`, which
         the proxy asks before every request, already lets nothing out."""
+        token = secrets.token_hex(32)
+        port = self._open(run_id, job_id, testcase, roe, expires_at, permit, seed_manifest, proven_reads,
+                          hashlib.sha256(token.encode()).hexdigest(), "token")["port"]
+        return Endpoint(f"http://127.0.0.1:{port}", job_id, token)
+
+    def open_tool_job(self, run_id: str, job_id: str, testcase: Mapping[str, Any], roe: Mapping[str, Any], *, expires_at: str,
+                      permit: SendPermit, seed_manifest: dict[str, Any] | None = None,
+                      proven_reads: set[tuple[str, str]] | None = None) -> ToolEntry:
+        """As open_job, for a tool that runs in a container (#318). ProxyNotStarted where no network namespace can be made:
+        the job is not run then, and never with a listener that other programs of this host reach."""
+        self._open(run_id, job_id, testcase, roe, expires_at, permit, seed_manifest, proven_reads, "", "socket")
+        with self._lock:
+            sockets = self._jobs[(run_id, job_id)].sockets
+        assert sockets is not None
+        return ToolEntry(sockets.base / "in", tuple(sorted(int(Path(p).stem) for p in sockets.paths["in"].values())))
+
+    def _open(self, run_id: str, job_id: str, testcase: Mapping[str, Any], roe: Mapping[str, Any], expires_at: str, permit: SendPermit,
+              seed_manifest: dict[str, Any] | None, proven_reads: set[tuple[str, str]] | None, token_sha256: str, entry: str) -> dict[str, Any]:
         if not self._python:
             raise ConfigInvalid(f"{PYTHON_ENV} does not name the Python that has requirements-mitmproxy.txt")
         if not _ID.fullmatch(run_id) or not _ID.fullmatch(job_id):
@@ -168,9 +284,8 @@ class JobProxies:
             raise ScopeViolation(f"the lease is not the one of {run_id}/{job_id}")
         permit.check()
         DispatchJournal(Path(permit.ledger))                    # the ledger exists; its journal may not
-        token = secrets.token_hex(32)
-        scope = scope_of(run_id, job_id, testcase, roe, seed_manifest, proven_reads, expires_at,
-                         hashlib.sha256(token.encode()).hexdigest(), permit, self._resolver)
+        scope = dataclasses.replace(scope_of(run_id, job_id, testcase, roe, seed_manifest, proven_reads, expires_at,
+                                             token_sha256, permit, self._resolver), entry=entry)
         key, mark = (run_id, job_id), object()
         with self._lock:
             if run_id in self._killed:
@@ -180,7 +295,7 @@ class JobProxies:
             self._opening[key] = mark
         running = None
         try:
-            running, port = self._start(scope)                  # without the lock: closing the other jobs must not wait for it
+            running, told = self._start(scope)                  # without the lock: closing the other jobs must not wait for it
         finally:
             with self._lock:
                 wanted = self._opening.get(key) is mark
@@ -192,9 +307,9 @@ class JobProxies:
             _tell_to_end(running)
             _wait(running)
             raise SandboxInfraError(f"{run_id}/{job_id} was closed while its proxy was starting")
-        return Endpoint(f"http://127.0.0.1:{port}", job_id, token)
+        return told
 
-    def _start(self, scope: JobScope) -> tuple[_Running, int]:
+    def _start(self, scope: JobScope) -> tuple[_Running, dict[str, Any]]:
         self._log_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         log = self._log_dir / f"{scope.run_id}.{scope.job_id}.{secrets.token_hex(4)}.jsonl"
         opened = {"event": "opened", "run_id": scope.run_id, "job_id": scope.job_id, "expires_at": scope.expires_at,
@@ -205,22 +320,38 @@ class JobProxies:
         messages = tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace")
         # nothing of our environment: it may hold credentials, and a proxy setting would send requests elsewhere
         environment = {k: os.environ[k] for k in ("SYSTEMROOT", "LD_LIBRARY_PATH") if k in os.environ}
+        sockets, given = None, {"scope": scope.to_dict(), "log": str(log.resolve())}
         try:
-            process = subprocess.Popen([self._python, "-I", "-c", _PROGRAM, str(Path(__file__).resolve().parents[2])], env=environment,
+            command = [self._python, "-I", "-c", _PROGRAM, str(Path(__file__).resolve().parents[2])]
+            if scope.entry == "socket":
+                command = [*_own_network(), *command]
+                sockets = _Sockets(scope.targets)
+                given["sockets"] = sockets.paths
+            process = subprocess.Popen(command, env=environment,
                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=messages, text=True, cwd=self._log_dir)
         except OSError as exc:
             messages.close()
+            if sockets is not None:
+                sockets.close()
             raise ProxyNotStarted(f"the Scope Proxy did not start: {exc}") from exc
-        running = _Running(process, log, messages)
+        except BaseException:
+            messages.close()
+            raise
+        running = _Running(process, log, messages, sockets)
         assert process.stdin is not None and process.stdout is not None
         try:
-            process.stdin.write(json.dumps({"scope": scope.to_dict(), "log": str(log.resolve())}) + "\n")
+            process.stdin.write(json.dumps(given) + "\n")
             process.stdin.flush()
             ready, _, _ = select.select([process.stdout], [], [], START_SECONDS)
-            return running, int(json.loads(process.stdout.readline() if ready else "")["port"])
+            told = json.loads(process.stdout.readline() if ready else "")
+            if ("sockets" if sockets is not None else "port") not in told:
+                raise KeyError("the proxy did not say where it listens")
+            return running, told
         except BaseException as exc:
             process.kill()
             process.wait()
+            if sockets is not None:
+                sockets.close()
             messages.seek(0)
             told = messages.read()[-500:]
             with suppress(OSError):         # what was not read by a program that ended at once
@@ -291,6 +422,8 @@ def _wait(running: _Running) -> bool:
     assert process.stdout is not None
     process.stdout.close()
     running.messages.close()
+    if running.sockets is not None:
+        running.sockets.close()
     return early
 
 

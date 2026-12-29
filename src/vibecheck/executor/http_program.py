@@ -2,6 +2,9 @@
 """The program of an `http:request` testcase: the requests of a job and how their answers are judged (docs/08 section 2.3,
 #314).
 
+A condition may be on the state of the database (#349): whether the answer of the oracle query that the testcase names
+is another one after the request than before it. The program says no more than that; who asks the database is not here.
+
 It is data in tool_binding.params, so the G4 that approves the testcase approves every request and every condition; no
 code of a testcase is ever run. B3 reads it (nodes.validate_b3_artifact), and the executor again before it touches the
 target. Each request is also put to the rules of the Scope Proxy itself, so what the proxy would refuse is found here.
@@ -34,7 +37,10 @@ from .dispatch import SendPermit
 from .ledger import JobLease
 
 ADAPTER = "http:request"
+TOOL_ADAPTER = "playwright:api"            # the same program, sent by a tool in a container (#318)
+ADAPTERS = (ADAPTER, TOOL_ADAPTER)
 ORACLE = "STATUS_AND_BODY"
+STATE_ORACLE = "STATE_DIFF"                 # what the approved query of the testcase answers, before and after a request (#349)
 _HEADER = re.compile(r"[A-Za-z][A-Za-z0-9-]*")
 _HEADER_VALUE = re.compile(r"[!-~]([ -~]*[!-~])?")
 # A credential comes from the Session Provider (#313), never from a testcase that people and models read.
@@ -54,12 +60,14 @@ class JsonEquals(_Model):
 
 
 class Condition(_Model):
-    """Exactly one of the four."""
+    """Exactly one of the five. `state`: what the oracle query of the testcase answers is another thing after the request than
+    before it, or the same (#349)."""
 
     status_in: Annotated[list[Annotated[int, Field(ge=200, le=599)]], Field(min_length=1)] | None = None
     body_contains: Annotated[str, Field(min_length=1)] | None = None
     body_lacks: Annotated[str, Field(min_length=1)] | None = None
     json_equals: JsonEquals | None = None
+    state: Literal["changed", "unchanged"] | None = None
 
 
 Conditions = Annotated[list[Condition], Field(min_length=1)]
@@ -240,13 +248,32 @@ def load(testcase: Mapping[str, Any], manifest: Mapping[str, Any] | None, create
     return Draft(testcase, manifest).program(created or {})
 
 
+def parser_rewrites(path: str) -> bool:
+    """A URL parser (WHATWG, as Node.js 22 has it) would send another path, with its query, than this one: it writes some
+    characters as %XX, takes \\ for /, and resolves the segments . and .. (also written %2e). The tool of a playwright:api
+    job has such a parser; the client of http:request sends a path as it is."""
+    place, _, query = path.partition("?")
+    if any(c in place for c in '"<>`{}\\#') or any(c in query for c in "\"<>'#") or any(not "!" <= c <= "~" for c in path):
+        return True
+    return any(segment.lower().replace("%2e", ".") in (".", "..") for segment in place.split("/"))
+
+
+def declared(testcase: Mapping[str, Any]) -> bool:
+    """The testcase is a program of this kind, so `problems` has a say before G4. An http:request testcase always is; a
+    playwright:api one is when its params list requests (its other form, a script, is run by no executor)."""
+    binding = testcase.get("tool_binding") or {}
+    params = binding.get("params")
+    return binding.get("adapter") == ADAPTER or (binding.get("adapter") == TOOL_ADAPTER and isinstance(params, Mapping) and "requests" in params)
+
+
 def problems(testcase: Mapping[str, Any], roe: Mapping[str, Any], manifest: dict[str, Any] | None,
              proven_reads: set[tuple[str, str]] | None) -> list[str]:
-    """Why the testcase cannot be run as an http:request job; [] when it can."""
+    """Why the testcase cannot be run as an http:request or playwright:api job; [] when it can."""
     out = _not_supported(testcase)
     try:
         spec = _spec(testcase)
         out += _structure(spec, testcase) + _setup(spec, testcase, manifest) + _roles(spec, testcase, roe)
+        out += _state(spec, testcase, roe, manifest, proven_reads)
         if out:
             return out
         draft = Draft(testcase, manifest)
@@ -257,6 +284,9 @@ def problems(testcase: Mapping[str, Any], roe: Mapping[str, Any], manifest: dict
     except ValueError as error:
         return [*out, str(error)]
     for request in requests:
+        if testcase["tool_binding"]["adapter"] == TOOL_ADAPTER and parser_rewrites(request.path):
+            out.append(f"request {request.id}: {TOOL_ADAPTER} would send another path than {request.path!r}: its URL parser rewrites "
+                       "\" < > ` { } \\ and the segments . and ..")
         rule = _proxy_refuses(request, testcase, roe, manifest, proven_reads, standing)
         if rule is not None:
             out.append(f"request {request.id}: the Scope Proxy would refuse it ({rule})")
@@ -266,10 +296,10 @@ def problems(testcase: Mapping[str, Any], roe: Mapping[str, Any], manifest: dict
 def _not_supported(tc: Mapping[str, Any]) -> list[str]:
     binding, oracle = tc["tool_binding"], tc["oracle"]
     said = [
-        (binding["adapter"] != ADAPTER, f"no executor runs {binding['adapter']}: only {ADAPTER}"),
-        (binding["kind"] != "GENERATED_SCRIPT", f"{ADAPTER} is a GENERATED_SCRIPT, not {binding['kind']}"),
+        (binding["adapter"] not in ADAPTERS, f"no executor runs {binding['adapter']}: only {' and '.join(ADAPTERS)}"),
+        (binding["kind"] != "GENERATED_SCRIPT", f"{binding['adapter']} is a GENERATED_SCRIPT, not {binding['kind']}"),
         (tc["artifact_sha256"] != content_hash(binding["params"]), "artifact_sha256 is not the hash of tool_binding.params"),
-        (oracle["types"] != [ORACLE] or oracle["oracle_query_id"] is not None, f"the oracle must be {ORACLE} alone"),
+        (set(oracle["types"]) not in ({ORACLE}, {ORACLE, STATE_ORACLE}), f"the oracle must be {ORACLE}, alone or with {STATE_ORACLE}"),
         (bool(tc["multi_turn"]), "multi_turn needs the relay"),
         (any(e.get("server_action") for e in tc["request_allowlist"]), "request_allowlist: Server Actions are not supported yet"),
     ]
@@ -298,14 +328,16 @@ def _structure(spec: ProgramSpec, tc: Mapping[str, Any]) -> list[str]:
         + [("test.fail_when", spec.test.request, spec.test.fail_when), ("test.pass_when", spec.test.request, spec.test.pass_when)]
     for name, request, conditions in judged:
         if any(len(c.model_dump(exclude_none=True)) != 1 for c in conditions):
-            out.append(f"{name}: a condition has exactly one of status_in, body_contains, body_lacks and json_equals")
+            out.append(f"{name}: a condition has exactly one of status_in, body_contains, body_lacks, json_equals and state")
+        if len({c.state for c in conditions if c.state is not None}) > 1:
+            out.append(f"{name}: the state cannot be both changed and unchanged")
         statuses = [s for c in conditions for s in c.status_in or []]
         if not statuses:                      # an error page has none of what is looked for either
             out.append(f"{name}: no condition on the status")
         wrong = sorted({s for s in statuses if s == 429 or s >= 500} - expected)
         if wrong:
             out.append(f"{name}: the statuses {wrong} are not in expected_error_statuses")
-        if request in by_id and by_id[request].method == "HEAD" and any(c.status_in is None for c in conditions):
+        if request in by_id and by_id[request].method == "HEAD" and any(c.status_in is None and c.state is None for c in conditions):
             out.append(f"{name}: the answer to a HEAD has no body to judge")
     for r in spec.requests:
         # the proxy drops some without a word: the target would not get the request that is judged
@@ -320,6 +352,58 @@ def _structure(spec: ProgramSpec, tc: Mapping[str, Any]) -> list[str]:
     if needed > limit:
         first = f"{len(spec.setup)} of the setup, " if spec.setup else ""
         out.append(f"the job sends {needed} requests ({first}{len(spec.controls)} controls, {tc['trials']['n']} trials), max_requests is {limit}")
+    return out
+
+
+def watches_state(conditions: Sequence[Condition]) -> bool:
+    return any(c.state is not None for c in conditions)
+
+
+def state_query(testcase: Mapping[str, Any]) -> str | None:
+    """The id of the oracle query that a declared testcase has conditions on, or None."""
+    if not declared(testcase):
+        return None
+    try:
+        spec = _spec(testcase)
+    except ValueError:
+        return None
+    judged = [spec.test.fail_when, spec.test.pass_when, *(c.conditions for c in spec.controls)]
+    return testcase["oracle"]["oracle_query_id"] if any(map(watches_state, judged)) else None
+
+
+def _state(spec: ProgramSpec, tc: Mapping[str, Any], roe: Mapping[str, Any], manifest: dict[str, Any] | None,
+           proven_reads: set[tuple[str, str]] | None) -> list[str]:
+    """What is wrong with the conditions on the state of the database and the query that tells it (#349). The query is one of
+    the seed manifest, so who signed the ROE signed it, and the testcase names its hash, so G4 approved that text."""
+    oracle, out = tc["oracle"], []
+    of_test = watches_state(spec.test.fail_when) or watches_state(spec.test.pass_when)
+    anywhere = of_test or any(watches_state(c.conditions) for c in spec.controls)
+    named, typed = oracle["oracle_query_id"], STATE_ORACLE in oracle["types"]
+    if not (of_test == typed == (named is not None)) or anywhere != of_test:
+        return [f"a condition on the state in test.fail_when or test.pass_when, {STATE_ORACLE} in oracle.types and an "
+                "oracle.oracle_query_id go together: all three, or none and no such condition in a control either"]
+    if named is None:
+        return []
+    query = ((manifest or {}).get("oracle_queries") or {}).get(named)
+    access = roe.get("db_access") or {}
+    if query is None:
+        return [f"oracle.oracle_query_id {named} is none of the oracle_queries of the seed manifest"]
+    if oracle["oracle_query_sha256"] != query["sql_sha256"]:
+        out.append(f"oracle.oracle_query_sha256 is not the sql_sha256 of {named} in the seed manifest")
+    if query["table"] not in tc["data_needed"]["db_tables"] or query["table"] not in (access.get("oracle_tables") or []):
+        out.append(f"{named} reads the table {query['table']}, which must be in data_needed.db_tables and in db_access.oracle_tables of the ROE")
+    gql = safety.graphql_paths(dict(roe))
+    if not any(safety.is_mutation(e, gql, manifest, proven_reads) for e in tc["request_allowlist"]):
+        # run execute-job asks the database for a job that writes only: one that is approved and never run helps nobody
+        out.append("a condition on the state is for a testcase that writes: every request of the request_allowlist is a read")
+    if tc["trials"]["n"] > 1 and not (manifest or {}).get("reseed_per_trial"):
+        # the second trial writes what the first one wrote: the row stays as it is, which reads like a write that was refused
+        out.append(f"a condition on the state with {tc['trials']['n']} trials needs reseed_per_trial in the seed manifest: without it "
+                   "a trial would see what the one before it wrote")
+    seeds = (manifest or {}).get("seeds") or {}
+    missing = sorted(p[len("seed:"):] for p in query["params"] if p.startswith("seed:") and p[len("seed:"):] not in seeds)
+    if missing:
+        out.append(f"{named} names the seeds {missing}, which are not in the seed manifest")
     return out
 
 
@@ -440,11 +524,16 @@ class Judged:
     encoding: str = ""
 
 
-def holds(conditions: Sequence[Condition], answer: Judged) -> bool:
-    """Every condition holds. NotReadable when the status fits and the body cannot be judged."""
+def holds(conditions: Sequence[Condition], answer: Judged, changed: bool | None = None) -> bool:
+    """Every condition holds. NotReadable when the status fits and the body cannot be judged, or the state of the database
+    was not told (`changed` is None) and a condition is on it."""
     if any(c.status_in is not None and answer.status not in c.status_in for c in conditions):
         return False
-    return all(_holds(c, answer) for c in conditions if c.status_in is None)
+    if changed is None and watches_state(conditions):
+        raise NotReadable("the state of the database is not known")
+    if any(c.state is not None and (c.state == "changed") != changed for c in conditions):
+        return False
+    return all(_holds(c, answer) for c in conditions if c.status_in is None and c.state is None)
 
 
 def _holds(c: Condition, answer: Judged) -> bool:

@@ -6,6 +6,60 @@
 
 
 
+## 執行期：宣告式請求可以用資料庫狀態判定（2026-12-29，#349）
+
+- **問題**：`http:request` 與 `playwright:api` 的 oracle 只能是 `STATUS_AND_BODY`。目標回 403 卻照樣寫入、或回 200 卻什麼都沒做，只看回應分不出來；需要 `STATE_DIFF` 的測試（IDOR 的寫入、mass assignment、稽核紀錄）無法執行。
+- **決定**（使用者，2026-12-29）：新增第五種條件 `state: changed|unchanged`，而不是固定規則「沒變才算通過」——這樣能表達「稽核表必須多一列」，正對照也能證明查詢看得到變化。
+- **變更**：
+  - `executor/http_program.py`：`state` 條件與它的檢查（與 `STATE_DIFF`、`oracle_query_id` 三者一致；查詢在 seed manifest、hash 相符、表在 `db_tables` 與 `oracle_tables`）。B3 與參考驗證器（`E-TC-TOOL`）同樣檢查。
+  - `executor/http_executor.py`：在有 `state` 條件的請求前後各問一次；事前問不到就不送出，問不到或兩組條件都不成立就沒有判定。`fail_oracles` 會含 `STATE_DIFF`。
+  - `snapshot/local_postgres.py`：`oracle()` 以唯讀帳號、唯讀交易執行已簽署的查詢，只回傳結果的 hash。拒絕以超級使用者執行。
+  - `runs/execute_job.py`：`JobStep.state_of`、`TargetState.oracle`；不寫入的 job 用到 `state` 條件時拒絕。
+  - 範例：`examples/invoices-app/testcase.cross-tenant-write-state.json` 與 `invoice-row.sql`。
+  - docs/04 §4.2 與威脅對照表（原本標「缺②」的列）、docs/08 §2.3。
+- **資安審查後修正**：oracle 查詢的 SQL 檔是否相符，只在 job 開始前檢查，不在還原前檢查。原本中斷的 job 若 SQL 檔不見或被改過，目標會還原不了；還原用不到這個查詢。
+- **程式碼審查後修正**（兩項都已在範例應用程式上重現）：
+  - 多次試驗（`trials.n > 1`）時，第二次起的同一個寫入會讓資料列「沒變」，變成沒有判定；`fail_k_min` 大於 1 時，有漏洞的目標得到 ERROR。現在 B3 要求這種測試案例的 seed manifest 設 `reseed_per_trial`，否則拒絕。
+  - 不寫入的測試案例帶 `state` 條件時，B3 原本放行，`run execute-job` 卻每次都拒絕。現在 B3 就拒絕。
+- **與計畫不同**：計畫寫「唯讀的 job 用到 DB oracle 時也檢查所有權」；實作改為直接拒絕這種 job，只支援會寫入的 job，沿用它們既有的所有權、租約與搜尋路徑檢查，不另開一條檢查較少的路徑。
+- **限制**：只支援本機直連的 PostgreSQL；一個測試案例一個查詢；兩次查詢之間的其他寫入者會造成誤判（靠重播確認）；回應之後才寫入的目標看不到。
+- **未做**：主範例 TC-012-01 還沒改寫成宣告式（#346 第二階段）。
+
+## 文件：`playwright:api` 只做宣告式（2026-12-29，#346 第一階段）
+
+- **問題**：docs/04 把 `playwright:api` 寫成「自訂 assert」的腳本，威脅對照表有 47 列綁它；能執行的卻只有宣告式（#318）。
+- **決定**（使用者，2026-12-29）：維持宣告式，不執行產生的腳本。
+- **變更**（只改文件，行為不變）：
+  - docs/04 §4.1、§4.2、§8：`playwright:api` 只有宣告式一種形式；腳本的說法移除。
+  - 威脅對照表綁 `playwright:api` 的 47 列逐列加上〔宣告式：…〕：17 列現在就能表達，其餘註明缺哪一項能力或為什麼不支援。這是對照格式所做的判斷，不是執行結果。
+  - 缺的四項能力各開一個 Issue：回應標頭的條件（#348）、以資料庫狀態判定（#349）、多步驟流程（#350）、比較兩個回應（#351）。
+- **未做**：B3 與驗證器還放行沒有 `requests` 的 `playwright:api`（執行時略過）。改為拒絕是第二階段：主範例 TC-012-01 用 `STATE_DIFF`，要先改寫成宣告式（寫這一段時宣告式還不支援它；#349 已補上）。
+
+## 執行期：執行器可執行 `playwright:api`（2026-12-28，#318 第二部分）
+
+- **問題**：沒有執行器能執行 `playwright:api`，測試案例只能用 `http:request`。
+- **決定**（使用者，2026-12-28）：沿用宣告式步驟——`playwright:api` 用與 `http:request` 相同的 `tool_binding.params`，只把送出請求交給容器裡的 Playwright；腳本與自訂 assert 的形式不做。
+- **新增**：`executor.playwright_api`（驅動程式、`PlaywrightClient`、環境檢查）；`ToolContainers.open` 與 `ToolSession`（一行一行對話的容器）；`http_program.declared`；範例 `examples/invoices-app/testcase.cross-tenant-read-playwright.json`。
+- **行為**：
+  - 速率、停止條件、判定與 `http:request` 是同一份程式；`playwright:api` 的速率從上一個請求得到回應時起算。
+  - `params` 列有 `requests` 的 `playwright:api` 測試案例，B3 與參考驗證器依 `http:request` 的規則檢查（`artifact_sha256` 必須是 `params` 的 hash）；沒有 `requests` 的（腳本形式）照舊，但沒有執行器會執行它。
+  - 環境不符（不是 Linux、沒有容器引擎或命名空間、映像或套件檔不在、目標不是以 `localhost`／`127.0.0.1` 指名）時 job 被略過，不改用 `http:request`。
+  - 容器中途結束或回了讀不懂的內容，job 沒有完成，不重送。
+- **修正**：`unpack` 解開的是核對過 sha512 的那份內容，不再重新讀檔。
+- **審查後修正**（2026-12-28）：Playwright 的 URL 解析器會改寫部分路徑（例如把 `"` 寫成 `%22`），送出的就不是 G4 核准的路徑，代理會把它擋下。現在這種路徑在核准前就被拒絕（`http_program.parser_rewrites`；`http:request` 不受影響），讀取用的路徑與 `base_url` 也檢查；驅動程式送出前再比對一次，不同就不送。
+- **修正**：請求到達代理時測試時段剛好結束（代理回 `expired`），job 現在回報「測試時段已結束」，與在等待中結束時相同；兩種 adapter 都適用。
+- **未做**：run 紀錄沒有記下映像 digest 與套件版本。
+
+## 執行期：工具容器與 job 的免權杖入口（2026-12-28，#318 第一部分）
+
+- **問題**：黑箱工具沒有地方執行。工具容器強制 `--network=none`，連自己 job 的 Scope Proxy 都連不到；Playwright 對明文 HTTP 的目標也向代理要求 `CONNECT`，所以現有的「一般代理加權杖」接不上。原型關卡的 SP-08 沒有在容器上跑過。
+- **決定**（使用者，2026-12-28）：代理放進自己的網路命名空間，job 的入口不開在主機上；映像用 `node:22-slim`，另外提供釘住的 `playwright-core`（官方 Playwright 映像只有瀏覽器，沒有函式庫）。
+- **新增**：`JobProxies.open_tool_job` 與 `ToolEntry`（每個目標一個 Unix socket，反向代理模式，不要求權杖）；`sandbox.tool_container`（`ToolContainers`、`ToolSpec`、`tool_command`、釘住的 `NODE` 與 `PLAYWRIGHT_CORE`）；`JobScope.entry`。
+- **行為**：容器沒有網路，只拿到自己 job 的入口；容器裡的轉送程式讓工具照常請求 `http://localhost:<埠>`。入口套用與其他 job 相同的規則。做不到（不是 Linux、沒有命名空間、沒有引擎、映像不在本機、套件檔不符）就不執行，不改用主機上的埠。
+- **驗證**：SP-02（做法二）與 SP-08 在產品程式上通過，含有網路的對照組；CI 新增 `tool-container` 工作。
+- **當時尚未做**：把 `playwright:api` 接上執行器（見上一節）。
+- **環境**：使用工具容器需要 Docker、`unshare`，以及環境變數 `VIBECHECK_PLAYWRIGHT_CORE_TGZ`（`playwright-core` 1.63.0 的 npm 套件檔）。
+
 ## 驗證器與執行期：GraphQL 路徑比對不分大小寫（2026-12-28，#339）
 
 - **問題**：ROE 宣告 `/graphql` 時，白名單裡沒有 `graphql_operation` 的 `POST /GraphQL` 被驗證器與 job 的 Scope Proxy 當成普通 JSON 寫入，GraphQL 的規則完全不套用；路由不分大小寫的伺服器會把它送到 GraphQL 端點，任意 mutation 都能送出。路徑完全相同的一般項目，驗證器也不擋（只有代理在執行期拒絕）。

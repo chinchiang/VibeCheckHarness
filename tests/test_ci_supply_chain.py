@@ -102,6 +102,29 @@ def test_mitmproxy_has_its_own_environment_and_its_job_cannot_skip(lh):
         assert any("--require-hashes -r requirements-mitmproxy.txt" in c and "VIBECHECK_SCOPE_PROXY_PYTHON=" in c for c in steps)
 
 
+def test_the_tool_container_is_fetched_by_its_pins_and_its_job_cannot_skip():
+    """Issue #318: CI fetches the image and the package a tool container reads by the digests the code pins, checks the
+    package before a test sees it, and the job that runs the container fails where it cannot."""
+    from vibecheck.sandbox.tool_container import NODE, PLAYWRIGHT_CORE, PLAYWRIGHT_CORE_ENV
+    jobs = workflow("validate.yml")["jobs"]
+    job = jobs["tool-container"]
+    assert job["env"]["VCH_REQUIRE_TOOL_CONTAINER"] == "1" and job["env"]["VCH_REQUIRE_SCOPE_PROXY"] == "1"
+    assert job["runs-on"] == "ubuntu-latest" and "if" not in job and "continue-on-error" not in job
+    for tests in ("tests/test_issue_318_tool_container.py", "tests/test_issue_318_playwright_api.py"):
+        assert any("pytest" in str(s.get("run")) and tests in s["run"] for s in job["steps"]), tests
+    package = f"https://registry.npmjs.org/{PLAYWRIGHT_CORE.name}/-/{PLAYWRIGHT_CORE.name}-{PLAYWRIGHT_CORE.version}.tgz"
+    for job in (job, jobs["mutations"], *workflow("mutations.yml")["jobs"].values()):
+        fetch = [str(s.get("run", "")) for s in job["steps"] if "docker pull" in str(s.get("run", ""))]
+        assert len(fetch) == 1 and not any(s.get("continue-on-error") for s in job["steps"])
+        lines = fetch[0].splitlines()
+        assert f"docker pull {NODE.reference}" in lines and sum("docker pull" in line for line in lines) == 1
+        assert any(package in line and "curl --fail" in line for line in lines)
+        assert any(line.startswith(f'echo "{PLAYWRIGHT_CORE.sha512}  ') and line.endswith("| sha512sum --check") for line in lines)
+        assert any(f"{PLAYWRIGHT_CORE_ENV}=" in line and "GITHUB_ENV" in line for line in lines)
+        assert lines.index(next(line for line in lines if "sha512sum" in line)) < lines.index(next(line for line in lines if "GITHUB_ENV" in line))
+        assert any("--require-hashes -r requirements-mitmproxy.txt" in str(s.get("run", "")) for s in job["steps"])
+
+
 def test_a_pin_without_a_hash_is_reported(lh):
     assert lh.problems("a==1.0\nb==2.0 \\\n    --hash=sha256:" + "0" * 64 + "\n") == ["a==1.0: no --hash line"]
     assert lh.problems("# only a comment\n") == ["no pinned requirement"]

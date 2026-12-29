@@ -6,7 +6,8 @@
 
 The seeds are made before a job that writes (before its snapshot), and reset after it (after its restore).
 
-What touches the target is behind two interfaces. Executor runs `http:request` jobs (executor.http_executor, #314).
+What touches the target is behind two interfaces. Executor runs `http:request` jobs, and `playwright:api` ones in a tool
+container (executor.http_executor, #314, #318).
 TargetState puts back the seeds of a local PostgreSQL (snapshot.local_postgres, #314), and the whole of it for an S2 job
 (snapshot.logical_dump, #317).
 
@@ -53,7 +54,7 @@ from .. import policy, timeutil
 from ..audit import AnchorCountersigner, AuditConflict, AuditWriter, PendingEvent
 from ..audit.trust import VerifiedLog, verified_log
 from ..errors import BuildMismatch, PolicyDenied
-from ..executor import ScopeLease, SendPermit, SignedJobLedger, SignedRestoreScopes, StaleLease
+from ..executor import ScopeLease, SendPermit, SignedJobLedger, SignedRestoreScopes, StaleLease, http_program
 from ..executor.restore_scope import ScopedDriver, not_alone, renewed, resource_of
 from ..keys import jsonstrict, yamlstrict
 from ..keys.canonical import approval_hash, content_hash, result_pin_hash, signing_payload
@@ -110,7 +111,9 @@ class JobStep:
     read besides the endpoints of the seed manifest. `stop_defaults`: toolkit.yaml stop_condition_defaults, which the ROE
     overrides. `log_dir`: where the request logs stay. `verified`: the targets whose ownership the current batch has shown;
     nothing is sent to another one. `stop_state`: JobObservation.stop_state of the job before this one. `reseed`: puts the
-    seeds back before each trial, or raises; None when the seed manifest does not want that, or the job does not write."""
+    seeds back before each trial, or raises; None when the seed manifest does not want that, or the job does not write.
+    `state_of`: what the oracle query of the testcase answers now, as a hash and never its rows, or raises; None when no
+    condition of the testcase is on the state of the database (#349)."""
 
     run_id: str
     roe: dict[str, Any]
@@ -122,6 +125,7 @@ class JobStep:
     verified: frozenset[str]
     stop_state: Mapping[str, Any] | None = None
     reseed: Callable[[], None] | None = None
+    state_of: Callable[[], str] | None = None
 
     @property
     def health_interval_seconds(self) -> float:
@@ -179,6 +183,10 @@ class TargetState(ScopedDriver, Protocol):
     def reset_seeds(self, fingerprint: str | None) -> None:
         """Put the seeds back; an exception when they are not what setup_seeds said (None: it was not asked)."""
 
+    def oracle(self) -> str:
+        """What the oracle query of the job's testcase answers now (database_of: oracle_query), as a hash: a count or the rows
+        themselves never leave Z3 (docs/03 section 7.6). Only read from; an exception when it cannot be asked."""
+
 
 class TargetNotRestored(Exception):
     """The target is still changed: its restore failed and that could not be logged, or it may not be restored now."""
@@ -209,26 +217,30 @@ def configured_target_state() -> LocalDatabase | None:
     return LocalDatabase(SecretStore(Path(store)), Path(sql_dir), Path(snapshots) if snapshots else None) if store and sql_dir else None
 
 
-def database_of(roe: dict[str, Any], seeds: dict[str, Any] | None) -> dict[str, Any]:
+def database_of(roe: dict[str, Any], seeds: dict[str, Any] | None, oracle_query: str | None = None) -> dict[str, Any]:
     """What a TargetState needs of the ROE and the seed manifest. It holds references, no credential, and is kept in the
     progress file: a job that stopped half way is put back as it was begun, whatever these files say by then."""
     access, manifest = roe.get("db_access") or {}, seeds or {}
     reset, queries = manifest.get("reset") or {}, manifest.get("oracle_queries") or {}
     rows = {key: {"table": seed["table"], "id": seed["id"]} for key, seed in (manifest.get("seeds") or {}).items()}
-    query = queries.get(reset.get("verify_query_id"))
+    query, asked = queries.get(reset.get("verify_query_id")), queries.get(oracle_query)
+    if oracle_query is not None and asked is None:
+        raise ValueError(f"the oracle query {oracle_query} is none of the seed manifest")
     target: dict[str, Any] = next((t for t in roe.get("targets") or [] if t["id"] == access.get("target_id")), {})
 
     def given(param: str) -> str:
         kind, _, name = param.partition(":")
         if kind == "seed" and name not in rows:
-            raise ValueError(f"the verify query of the seed manifest names the seed {name}, which is not in it")
+            raise ValueError(f"a query of the seed manifest names the seed {name}, which is not in it")
         return rows[name]["id"] if kind == "seed" else name
 
     return {"db_access": {k: access.get(k) for k in ("target_id", "endpoint", "snapshot_credential_ref", "oracle_readonly_credential_ref",
                                                      "oracle_tables", "snapshot_method", "application_roles")},
             "ownership_proof": target.get("ownership_proof"),
             "excluded_hosts": list((roe.get("exclusions") or {}).get("hosts") or ()), "reset": dict(reset), "seeds": rows,
-            "verify_query": None if query is None else {"sql_sha256": query["sql_sha256"], "params": [given(p) for p in query["params"]]}}
+            "verify_query": None if query is None else {"sql_sha256": query["sql_sha256"], "params": [given(p) for p in query["params"]]},
+            **({} if asked is None else {"oracle_query": {"id": oracle_query, "sql_sha256": asked["sql_sha256"], "returns": asked["returns"],
+                                                         "params": [given(p) for p in asked["params"]]}})}
 
 
 def progress_path(out: Path) -> Path:
@@ -610,7 +622,11 @@ def _ready(root: Path, writer: AuditWriter, record: dict[str, Any], job: dict[st
     reset_restores = writes and ((seeds or {}).get("reset") or {}).get("method") == "snapshot_restore"
     # any job that writes to the database, or a restore of another run would undo its writes, and keep half of them
     needs_scope = skip is None and (s2 or writes)
-    database = database_of(roe, seeds) if needs_scope else None
+    watched = http_program.state_query(tc)
+    if watched is not None and not writes:
+        raise ValueError(f"job {jid} is not run: its conditions are on the state of the database ({watched}), which is asked for "
+                         "jobs that write only: theirs is the database whose ownership and seeds are checked before it is read")
+    database = database_of(roe, seeds, watched) if needs_scope else None
     if database is not None:
         if state is None:
             raise ValueError(f"job {jid} is not run: " + (
@@ -1197,6 +1213,8 @@ def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState | None,
 
         if ready.reseeds:
             under = replace(under, reseed=reseed)
+        if (ready.database or {}).get("oracle_query") is not None:
+            under = replace(under, state_of=database.oracle)
     if it.job["safety_class"] == "S2":                  # after its seeds, which are there again when it is restored
         assert it.scope is not None and state is not None
         shared = not_alone(state, it.scope.resource)    # they may have started since the checks

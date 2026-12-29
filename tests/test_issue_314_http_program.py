@@ -72,11 +72,13 @@ def entry(**fields):
 
 
 REFUSED = {
-    "adapter": (inside("tool_binding", adapter="playwright:api"), "no executor runs playwright:api"),
+    "adapter": (inside("tool_binding", adapter="zap:baseline"), "no executor runs zap:baseline"),
     "kind": (inside("tool_binding", kind="BUILTIN_CHECK"), "not BUILTIN_CHECK"),
-    "oracle": (inside("oracle", types=["CANARY"]), "must be STATUS_AND_BODY alone"),
-    "two_oracles": (inside("oracle", types=["STATUS_AND_BODY", "STATE_DIFF"]), "must be STATUS_AND_BODY alone"),
-    "db_oracle": (inside("oracle", oracle_query_id="Q-u2-order"), "must be STATUS_AND_BODY alone"),
+    "oracle": (inside("oracle", types=["CANARY"]), "must be STATUS_AND_BODY, alone or with STATE_DIFF"),
+    "two_oracles": (inside("oracle", types=["STATUS_AND_BODY", "CANARY"]), "must be STATUS_AND_BODY, alone or with STATE_DIFF"),
+    # the state of the database is an oracle of a condition on it, and of nothing else (#349)
+    "state_oracle": (inside("oracle", types=["STATUS_AND_BODY", "STATE_DIFF"]), "go together"),
+    "db_oracle": (inside("oracle", oracle_query_id="Q-u2-order"), "go together"),
     "roles": (inside("data_needed", roles=["tenantA_user"]), "no request is sent as them"),
     "multi_turn": (field(multi_turn=True), "relay"),
     "graphql": (entry(graphql_operation="query"), "the Scope Proxy would refuse it (graphql)"),

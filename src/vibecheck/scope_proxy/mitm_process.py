@@ -6,6 +6,10 @@ job_proxy starts it. It builds its own Master with the few addons it needs: noth
 no file to reload while it runs. It reads its job from stdin, prints its port, and ends when stdin closes, so it does not
 outlive the process that opened the job.
 
+The entry of a tool container (#318, section 11.7: one listener for each job): job_proxy starts this process in a network
+namespace of its own. There it listens for each target of the job, as a reverse proxy that asks for no token, and nothing
+but a Unix socket of the job's directory leads to that listener. What it sends to a target leaves through a socket too.
+
 mitmproxy logs an exception of a hook and lets the request go on, so every hook here refuses instead. It also answers some
 requests itself without calling any hook (no Host, a line it cannot parse): a connection therefore carries one request, and
 one that ends without a decision is logged as a refusal."""
@@ -17,6 +21,8 @@ import contextlib
 import functools
 import hashlib
 import json
+import os
+import socket
 import sys
 import threading
 from collections.abc import Callable
@@ -53,10 +59,11 @@ def _fail_closed(hook: Callable[[Any, http.HTTPFlow], None]) -> Callable[[Any, h
 
 
 class Gate:
-    def __init__(self, scope: JobScope, log: RequestLog, server: proxyserver.Proxyserver) -> None:
+    def __init__(self, scope: JobScope, log: RequestLog, server: proxyserver.Proxyserver, listeners: dict[int, Any] | None = None) -> None:
         self.gate = JobGate(scope)
         self.server = server
         self.log = log
+        self.listeners = listeners                          # the entry of a tool container: the port it came in by -> the target
         self.addresses = {(t.ip, t.port) for t in scope.targets}
         self.undecided: set[str] = set()                    # connections without a line in the log so far
         self.writes: dict[str, str] = {}                    # connection -> its write that has no answer yet
@@ -105,7 +112,14 @@ class Gate:
         r = flow.request
         if flow.error:                                      # mitmproxy refuses it itself, right after this call
             raise Refused("unreadable")
-        flow.metadata["asked"] = self.gate.check_head(r.method, r.scheme, r.host, r.port, r.path, _headers(r))
+        if self.listeners is None:
+            flow.metadata["asked"] = self.gate.check_head(r.method, r.scheme, r.host, r.port, r.path, _headers(r))
+            return
+        to = self.listeners[flow.client_conn.sockname[1]]
+        # a request line that names a place of its own: a reverse proxy sends it to the target whatever it says
+        if r.authority or (r.scheme, r.host, r.port) != ("http", to.ip, to.port):
+            raise Refused("host")
+        flow.metadata["asked"] = self.gate.check_head(r.method, "http", to.host, to.port, r.path, _headers(r))
 
     @_fail_closed
     def request(self, flow: http.HTTPFlow) -> None:
@@ -163,18 +177,91 @@ class Gate:
             self.log_refusal(flow, "unreadable")
 
 
+def _loopback_up() -> None:
+    """A new network namespace has a loopback device that is down."""
+    if sys.platform == "win32":
+        raise SystemExit("the entry of a tool container needs the network namespaces of Linux")
+    import fcntl
+    import struct
+    with socket.socket() as s:
+        fcntl.ioctl(s, 0x8914, struct.pack("16sh", b"lo", 0x41))                 # SIOCSIFFLAGS: IFF_UP | IFF_RUNNING
+
+
+async def _join(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, connect: Callable[[], Any]) -> None:
+    """Both ways between a connection and the one `connect` opens, until both ends are done."""
+    try:
+        far_reader, far_writer = await connect()
+    except OSError:
+        writer.close()
+        return
+
+    async def copy(source: asyncio.StreamReader, sink: asyncio.StreamWriter) -> None:
+        while data := await source.read(65536):
+            sink.write(data)
+            await sink.drain()
+        if sink.can_write_eof():
+            sink.write_eof()
+
+    try:
+        await asyncio.gather(copy(reader, far_writer), copy(far_reader, writer))
+    except (OSError, RuntimeError):
+        pass
+    finally:
+        for end in (writer, far_writer):
+            end.close()
+
+
+async def _bridges(listeners: dict[int, Any], sockets: dict[str, dict[str, str]]) -> list[Any]:
+    if sys.platform == "win32":
+        raise SystemExit("the entry of a tool container needs the network namespaces of Linux")
+    out = []
+    for port, t in listeners.items():
+        # out: the address of the target in this namespace leads to the socket behind which job_proxy connects to it
+        leave = functools.partial(asyncio.open_unix_connection, sockets["out"][t.target_id])
+        out.append(await asyncio.start_server(functools.partial(_join, connect=leave), t.ip, t.port))
+        # in: the socket of the tool container leads to the listener of this target
+        enter = functools.partial(asyncio.open_connection, "127.0.0.1", port)
+        path = sockets["in"][t.target_id]
+        out.append(await asyncio.start_unix_server(functools.partial(_join, connect=enter), path))
+        os.chmod(path, 0o600)
+    return out
+
+
+def _first_free(taken: set[int]) -> int:
+    port = 20000
+    while port in taken:
+        port += 1
+    taken.add(port)
+    return port
+
+
 async def serve(given: dict[str, Any]) -> None:
     log = RequestLog(Path(given["log"]))
-    master = Master(options.Options(mode=["regular@127.0.0.1:0"], http2=False, http3=False, websocket=False, rawtcp=False))
+    scope, sockets, listeners = JobScope.from_dict(given["scope"]), given.get("sockets"), None
+    if (scope.entry == "socket") != (sockets is not None):
+        raise SystemExit("the entry of the job and the sockets it was given do not go together")
+    modes = ["regular@127.0.0.1:0"]
+    if sockets is not None:
+        _loopback_up()
+        taken = {t.port for t in scope.targets}
+        listeners = {_first_free(taken): t for t in scope.targets}
+        modes = [f"reverse:http://{'[' + t.ip + ']' if ':' in t.ip else t.ip}:{t.port}@127.0.0.1:{port}" for port, t in listeners.items()]
+    master = Master(options.Options(mode=modes, http2=False, http3=False, websocket=False, rawtcp=False))
     server = proxyserver.Proxyserver()
-    gate = Gate(JobScope.from_dict(given["scope"]), log, server)
+    gate = Gate(scope, log, server, listeners)
     master.addons.add(core.Core(), server, next_layer.NextLayer(), gate)
-    master.options.update(connection_strategy="lazy", body_size_limit=BODY_LIMIT, validate_inbound_headers=True)
+    master.options.update(connection_strategy="lazy", body_size_limit=BODY_LIMIT, validate_inbound_headers=True,
+                          keep_host_header=True)            # a reverse proxy would write the address of the target into Host
+    bridges: list[Any] = []
 
     async def tell() -> None:
-        while not server.listen_addrs():
+        while len(server.listen_addrs()) < len(modes):
             await asyncio.sleep(0.01)
-        print(json.dumps({"port": server.listen_addrs()[0][1]}), flush=True)
+        if listeners is None:
+            print(json.dumps({"port": server.listen_addrs()[0][1]}), flush=True)
+            return
+        bridges.extend(await _bridges(listeners, sockets or {}))
+        print(json.dumps({"sockets": sorted((sockets or {})["in"])}), flush=True)
 
     def until_closed() -> None:
         sys.stdin.read()

@@ -1,0 +1,250 @@
+{
+ "tests": "tests/test_issue_349_state_oracle.py",
+ "mutations": [
+  {
+   "name": "#349: a state that is not known is taken for unchanged",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    if changed is None and watches_state(conditions):\n",
+   "new": "    if False and watches_state(conditions):\n",
+   "k": "state_that_is_not_known"
+  },
+  {
+   "name": "#349: the condition on the state is read the other way round",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "if any(c.state is not None and (c.state == \"changed\") != changed for c in conditions):",
+   "new": "if any(c.state is not None and (c.state == \"changed\") == changed for c in conditions):",
+   "k": "holds_with_the_others"
+  },
+  {
+   "name": "#349: a state that is not the one asked for is let through",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "        return False\n    return all(_holds",
+   "new": "        pass\n    return all(_holds",
+   "k": "holds_with_the_others"
+  },
+  {
+   "name": "#349: a control alone may look at the state",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": " or anywhere != of_test:",
+   "new": ":",
+   "k": "what_is_refused"
+  },
+  {
+   "name": "#349: a condition on the state needs no query",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "if not (of_test == typed == (named is not None))",
+   "new": "if not (of_test == typed)",
+   "k": "what_is_refused"
+  },
+  {
+   "name": "#349: a query is named and no condition looks at it",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "if not (of_test == typed == (named is not None))",
+   "new": "if not (typed == (named is not None))",
+   "k": "what_is_refused"
+  },
+  {
+   "name": "#349: the text of the query need not be the signed one",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    if oracle[\"oracle_query_sha256\"] != query[\"sql_sha256\"]:",
+   "new": "    if False:",
+   "k": "what_is_refused or b3_reads_it"
+  },
+  {
+   "name": "#349: the table need not be one the testcase names",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "if query[\"table\"] not in tc[\"data_needed\"][\"db_tables\"] or query[\"table\"]",
+   "new": "if query[\"table\"]",
+   "k": "what_is_refused"
+  },
+  {
+   "name": "#349: the table need not be one the ROE lets the oracle read",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": " or query[\"table\"] not in (access.get(\"oracle_tables\") or []):",
+   "new": ":",
+   "k": "roe_and_the_seed_manifest"
+  },
+  {
+   "name": "#349: a seed nobody has is given to the query",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    if missing:\n        out.append(f\"{named} names the seeds",
+   "new": "    if False:\n        out.append(f\"{named} names the seeds",
+   "k": "roe_and_the_seed_manifest"
+  },
+  {
+   "name": "#349: the state alone is an oracle",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "not in ({ORACLE}, {ORACLE, STATE_ORACLE})",
+   "new": "not in ({ORACLE}, {ORACLE, STATE_ORACLE}, {STATE_ORACLE})",
+   "k": "what_is_refused"
+  },
+  {
+   "name": "#349: changed and unchanged at once",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "if len({c.state for c in conditions if c.state is not None}) > 1:",
+   "new": "if len({c.state for c in conditions if c.state is not None}) > 2:",
+   "k": "what_is_refused"
+  },
+  {
+   "name": "#349: a FAIL by the state is told as one by the answer alone",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "return (programs.ORACLE, programs.STATE_ORACLE) if on_state else (programs.ORACLE,)",
+   "new": "return (programs.ORACLE,)",
+   "k": "outcome_follows_the_state_too"
+  },
+  {
+   "name": "#349: a request is sent when the state before it is not known",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if before is None:\n            return None, None",
+   "new": "        if False:\n            return None, None",
+   "k": "cannot_be_asked"
+  },
+  {
+   "name": "#349: the same state is a changed one",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        return answer, after != before",
+   "new": "        return answer, after == before",
+   "k": "outcome_follows_the_state_too"
+  },
+  {
+   "name": "#349: what is said of the state is the other way round",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "{'changed' if after != before else 'unchanged'}",
+   "new": "{'unchanged' if after != before else 'changed'}",
+   "k": "outcome_follows_the_state_too"
+  },
+  {
+   "name": "#349: the database is asked around every request",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if not any(map(programs.watches_state, judged_by)):",
+   "new": "        if False:",
+   "k": "outcome_follows_the_state_too"
+  },
+  {
+   "name": "#349: the database is asked for a job that was stopped",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        self.permit.check()\n        self._refuse_late()\n        try:\n            return self.step.state_of()",
+   "new": "        self._refuse_late()\n        try:\n            return self.step.state_of()",
+   "k": "stopped_run_asks_nothing"
+  },
+  {
+   "name": "#349: the database is asked after the window",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        self.permit.check()\n        self._refuse_late()\n        try:\n            return self.step.state_of()",
+   "new": "        self.permit.check()\n        try:\n            return self.step.state_of()",
+   "k": "not_asked_after_the_window"
+  },
+  {
+   "name": "#349: a job runs with nobody to ask",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if self.query is not None and step.state_of is None:",
+   "new": "        if False:",
+   "k": "nobody_to_ask"
+  },
+  {
+   "name": "#349: why the database did not answer is told",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "could not be asked ({type(error).__name__})",
+   "new": "could not be asked ({error})",
+   "k": "cannot_be_asked"
+  },
+  {
+   "name": "#349: a count may be anything",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "if query[\"returns\"] == \"count\" and not re.fullmatch",
+   "new": "if False and not re.fullmatch",
+   "k": "count_is_one_number"
+  },
+  {
+   "name": "#349: the oracle query may write",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "self._oracle_sql(), read_only=True, trusted=self._trusted())",
+   "new": "self._oracle_sql(), read_only=False, trusted=self._trusted())",
+   "k": "not_one_read"
+  },
+  {
+   "name": "#349: a superuser runs the query of a testcase",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "self._it.get(\"oracle_query\") is not None and is_superuser(oracle):",
+   "new": "self._it.get(\"oracle_query\") is not None and False:",
+   "k": "superuser_does_not_ask"
+  },
+  {
+   "name": "#349: a query that changed since it was signed is found when it is run",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "                if self._it.get(\"oracle_query\") is not None:\n                    # for a start",
+   "new": "                if False:\n                    # for a start",
+   "k": "not_the_signed_one"
+  },
+  {
+   "name": "#349: what the query answers leaves Z3",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "did not answer one number\")\n        return \"sha256:\" + hashlib.sha256(answer.encode()).hexdigest()",
+   "new": "did not answer one number\")\n        return answer",
+   "k": "hash_of_a_row"
+  },
+  {
+   "name": "#349: a job that does not write asks the database",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if watched is not None and not writes:",
+   "new": "    if False:",
+   "k": "does_not_write_does_not_ask"
+  },
+  {
+   "name": "#349: a query nobody signed is asked for",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if oracle_query is not None and asked is None:",
+   "new": "    if False:",
+   "k": "job_is_told_its_query"
+  },
+  {
+   "name": "#349: the executor is not given the database",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "            under = replace(under, state_of=database.oracle)",
+   "new": "            pass",
+   "k": "from_g0b_to_the_result"
+  },
+  {
+   "name": "#349: the job is not told its query",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "database = database_of(roe, seeds, watched) if needs_scope else None",
+   "new": "database = database_of(roe, seeds) if needs_scope else None",
+   "k": "from_g0b_to_the_result"
+  },
+  {
+   "name": "#349: the validator lets a state without a query pass",
+   "file": "tools/vchlib/checks_testcases.py",
+   "old": "R.check(watched == (\"STATE_DIFF\" in (oracle.get(\"types\") or [])) == (oracle.get(\"oracle_query_id\") is not None), \"E-TC-TOOL\", w,",
+   "new": "R.check(True, \"E-TC-TOOL\", w,",
+   "k": "reference_validator"
+  },
+  {
+   "name": "#349: a target is not put back until the file of the query is there again",
+   "file": "src/vibecheck/snapshot/local_postgres.py",
+   "old": "            _command(self._rows_sql(), trusted=self._trusted())\n        except ValueError as error:",
+   "new": "            _command(self._rows_sql(), trusted=self._trusted())\n            self._it.get('oracle_query') and self._oracle_sql()\n        except ValueError as error:",
+   "k": "not_the_signed_one"
+  },
+  {
+   "name": "#349 review: a testcase that only reads may look at the state",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    if not any(safety.is_mutation(e, gql, manifest, proven_reads) for e in tc[\"request_allowlist\"]):\n        # run execute-job",
+   "new": "    if False:\n        # run execute-job",
+   "k": "does_not_write_is_refused"
+  },
+  {
+   "name": "#349 review: many trials write the same and the seeds stay",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    if tc[\"trials\"][\"n\"] > 1 and not (manifest or {}).get(\"reseed_per_trial\"):",
+   "new": "    if False:",
+   "k": "seeds_put_back_between"
+  },
+  {
+   "name": "#349 review: one trial needs the seeds put back too",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    if tc[\"trials\"][\"n\"] > 1 and not",
+   "new": "    if tc[\"trials\"][\"n\"] > 0 and not",
+   "k": "seeds_put_back_between"
+  }
+ ]
+}

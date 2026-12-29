@@ -4,7 +4,7 @@
   {
    "name": "#310: no token is needed",
    "file": "src/vibecheck/scope_proxy/job_rules.py",
-   "old": "if not self._authenticated(headers):",
+   "old": "if self.scope.entry != \"socket\" and not self._authenticated(headers):",
    "new": "if False:",
    "k": "nothing_else_opens"
   },

@@ -11,8 +11,8 @@
   {
    "name": "#311: the permit is asked before the body has arrived",
    "file": "src/vibecheck/scope_proxy/mitm_process.py",
-   "old": "        flow.metadata[\"asked\"] = self.gate.check_head(r.method, r.scheme, r.host, r.port, r.path, _headers(r))\n",
-   "new": "        flow.metadata[\"asked\"] = self.gate.check_head(r.method, r.scheme, r.host, r.port, r.path, _headers(r))\n        self.permit(flow, flow.metadata[\"asked\"])\n        self.permit = lambda *_: None\n",
+   "old": "            flow.metadata[\"asked\"] = self.gate.check_head(r.method, r.scheme, r.host, r.port, r.path, _headers(r))\n",
+   "new": "            flow.metadata[\"asked\"] = self.gate.check_head(r.method, r.scheme, r.host, r.port, r.path, _headers(r))\n            self.permit(flow, flow.metadata[\"asked\"])\n            self.permit = lambda *_: None\n",
    "k": "while_the_body_arrives"
   },
   {

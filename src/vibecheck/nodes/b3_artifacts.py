@@ -170,7 +170,8 @@ def validate_b3_artifact(
     - Any testcase whose computed safety class is S3 or not admissible under ROE.
     - Any tool argument containing forbidden flags (TLS bypass, proxy override, etc.).
     - Any URL/host in tool_args outside ROE targets or inside ROE exclusions.hosts.
-    - An http:request testcase whose program is not one its executor and the Scope Proxy would run (#314).
+    - An http:request testcase, or a playwright:api one that lists requests, whose program is not one its executor and the
+      Scope Proxy would run (#314, #318).
     - The ROE rules that need a testcase or the W0 inventory (#236; roe_rules): a test role it uses without a whoami
       check (E-ROE-WHOAMI); a class above S0 on a shared-platform target without a technical_proof, judged on the class
       computed here (E-ROE-PLATFORM); and, when `inventory` is given, a W0 endpoint that writes and that the seed
@@ -195,7 +196,7 @@ def validate_b3_artifact(
     if inventory is not None:
         violations += seed_side_effect_problems(inventory, seed_manifest_doc(manifest) or {})
 
-    if (testcase.get("tool_binding") or {}).get("adapter") == http_program.ADAPTER:
+    if http_program.declared(testcase):
         violations += http_program.problems(testcase, roe, seed_manifest_doc(manifest), reads)
 
     allowed_hosts = _roe_allowed_hosts(roe)

@@ -4,7 +4,7 @@
   {
    "name": "#314: any adapter",
    "file": "src/vibecheck/executor/http_program.py",
-   "old": "binding[\"adapter\"] != ADAPTER,",
+   "old": "binding[\"adapter\"] not in ADAPTERS,",
    "new": "False,",
    "k": "cannot_be_run_is_refused"
   },
@@ -25,15 +25,15 @@
   {
    "name": "#314: an oracle nobody applies",
    "file": "src/vibecheck/executor/http_program.py",
-   "old": "oracle[\"types\"] != [ORACLE] or",
-   "new": "ORACLE not in oracle[\"types\"] or",
+   "old": "set(oracle[\"types\"]) not in ({ORACLE}, {ORACLE, STATE_ORACLE}),",
+   "new": "ORACLE not in oracle[\"types\"],",
    "k": "cannot_be_run_is_refused"
   },
   {
    "name": "#314: a query of the database nobody makes",
    "file": "src/vibecheck/executor/http_program.py",
-   "old": " or oracle[\"oracle_query_id\"] is not None,",
-   "new": ",",
+   "old": "if not (of_test == typed == (named is not None))",
+   "new": "if not (of_test == typed)",
    "k": "cannot_be_run_is_refused"
   },
   {
@@ -270,8 +270,8 @@
   {
    "name": "#314: the body is read whatever the status",
    "file": "src/vibecheck/executor/http_program.py",
-   "old": "        return False\n    return all(_holds",
-   "new": "        pass\n    return all(_holds",
+   "old": "answer.status not in c.status_in for c in conditions):\n        return False\n",
+   "new": "answer.status not in c.status_in for c in conditions):\n        pass\n",
    "k": "does_not_fit or body_and_the_status"
   },
   {
