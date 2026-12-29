@@ -24,7 +24,8 @@ def tool_binding_rules(R: Report, tc: dict, w: str):
     - zap:baseline runs zap-api-scan.py, which scans actively unless -S is given: params.safe_mode must be true
       (the adapter renders -S; B3_validate_artifacts rejects an artefact without it);
     - http:request (#314) runs the requests of tool_binding.params and no code: artifact_sha256 is the hash of params, so
-      what G4 approved is what runs, and each request is one the request_allowlist names."""
+      what G4 approved is what runs, and each request is one the request_allowlist names. A condition on the state of the
+      database (#349) needs the oracle query that tells it, and STATE_DIFF among the oracle types."""
     tb = tc.get("tool_binding") or {}
     adapter = tb.get("adapter") or ""
     if adapter.startswith("schemathesis:"):
@@ -44,6 +45,15 @@ def tool_binding_rules(R: Report, tc: dict, w: str):
         R.check(bool(requests), "E-TC-TOOL", w, f"{adapter}: tool_binding.params has no requests")
         other = [r.get("id") for r in requests if not any(_names(e, r) for e in tc.get("request_allowlist") or [])]
         R.check(not other, "E-TC-TOOL", w, f"{adapter}: the requests {other} are not in the request_allowlist")
+        # a condition on the state of the database (#349) is judged by the oracle query, and by nothing else
+        test = params.get("test")
+        sets = [test.get(k) for k in ("fail_when", "pass_when")] if isinstance(test, dict) else []
+        judged = [c for conditions in sets if isinstance(conditions, list) for c in conditions]
+        watched = any(isinstance(c, dict) and c.get("state") is not None for c in judged)
+        oracle = tc.get("oracle") or {}
+        R.check(watched == ("STATE_DIFF" in (oracle.get("types") or [])) == (oracle.get("oracle_query_id") is not None), "E-TC-TOOL", w,
+                f"{adapter}: a condition on the state in test.fail_when or test.pass_when, STATE_DIFF in oracle.types and an "
+                "oracle.oracle_query_id go together")
 
 
 def _names(entry: dict, request: dict) -> bool:

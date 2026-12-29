@@ -677,6 +677,13 @@ class AnchorCountersigner(Protocol):
         - 腳本以 `psql -c` 整份交給伺服器，前面固定加上一段 SQL，所以其中的 psql 指令（`\!`）不會執行；除非腳本自己提交，否則是同一個交易。憑證只經環境變數傳遞，不在命令列。錯誤只留 SQLSTATE。每個敘述最多 30 秒，整份最多 60 秒；逾時就結束該連線在伺服器上的工作。SQL 超過本機單一指令的長度上限（Linux 131,071 位元組；Windows 整行 32,766 字元）時，在碰資料庫之前拒絕。
         - 進度檔記下資料庫、種子與腳本的 hash（只有參照，沒有憑證），中斷後依此復原，不受之後改過的 ROE 或 manifest 影響。
         - 限制：腳本的結果要固定（例如不能寫入目前時間）；最大 100 KB（Windows 約 32 KB）；內容在執行期間會出現在本機的行程列表，所以只能放合成資料。不含種子 ID 的列若有改變，只有 `verify_query_id` 查得到時才會發現。逾時而沒有回應的寫入若在重置之後才生效，不會被發現。不寫入的 job 不會建立種子。
+      - **以資料庫狀態判定**（`state` 條件，#349；格式見 [04 §4.2](04-threat-to-testcase.md#42-adapter-與-oracle-語意)）：會寫入的 job 的條件可以看「這個請求前後，測試案例的 oracle 查詢結果有沒有變」。
+        - 查詢是 seed manifest `oracle_queries` 的一項（隨 ROE 簽署），測試案例以 `oracle_query_sha256` 綁定（G4 核准）；SQL 檔放在 `VIBECHECK_Z3_SQL_DIR`，檔名是它的 hash，執行前核對內容。
+        - 以 `oracle_readonly_credential_ref` 在唯讀交易裡執行，用 `PREPARE`／`EXECUTE` 帶入參數（種子的 ID 或宣告的常數）。`returns: count` 必須答一個整數。回到執行器的只有結果的 sha256；結果本身、SQL 的輸出都不進紀錄、結果與錯誤訊息（錯誤只留 SQLSTATE）。
+        - 執行器經 `JobStep.state_of` 取得這個 hash，自己不接觸憑證與 SQL。查詢前先確認 job 的租約仍有效、run 沒有被停止、測試時段未結束。
+        - 沿用會寫入的 job 的所有檢查：資料庫所有權（`db_comment`）、排他租約、搜尋路徑檢查（查詢當下再檢查一次）。另外拒絕以超級使用者當 oracle 帳號來執行測試案例的查詢。
+        - 不寫入的 job 用到 `state` 條件時拒絕：這些檢查只對會寫入的 job 做。
+        - 限制：程式不解析 SQL 來證明它只讀 `oracle_tables`；靠的是簽署與 hash 綁定、唯讀交易，以及 oracle 帳號的權限（基礎設施擁有者負責，[03 §7.6](03-system-architecture.md#76-db-快照種子資料與-oracle-唯讀存取)）。
       - **整庫快照與還原**（`snapshot.logical_dump`，#317）：S2 job 與還原演練使用，只限本地的 PostgreSQL。ROE 的 `snapshot_method` 必須是 `logical_dump`（`provider_api` 拒絕）。除了種子需要的設定，還要 `pg_dump`、`pg_restore`（主版本不低於伺服器）與 `VIBECHECK_Z3_SNAPSHOT_DIR`（§5.3）。
         - **快照**：以 `snapshot_credential_ref` 執行 `pg_dump` 自訂格式，寫成只有執行者能讀的檔案；參照是檔案的 sha256。**還原**：先核對 hash，再以單一交易執行 `pg_restore`，任何錯誤都整個退回。擴充套件（extension）本身、它所在的 schema 與它的設定資料表不還原，因為多數屬於超級使用者；這些內容若有改變，由 checksum 發現。快照帳號有預設權限（`ALTER DEFAULT PRIVILEGES`）時拒絕快照：重建的資料表會多出這些權限，應用程式可能讀到原本不能讀的資料。
         - **checksum**：整庫 SQL 傾印的 sha256，涵蓋結構、所有資料列、序列與權限。還原不會移除快照之後新增的物件，但 checksum 會不同，所以記成還原失敗。快照前後各算一次，相同才採用；不同就刪除該快照重試，最多 3 次。仍不同時不開始：job 記 `no_snapshot`，演練以結束碼 3 拒絕，不記成失敗的演練。
@@ -1966,7 +1973,7 @@ class SeedService(Protocol):
     - **送出的就是核准的**：工具的 URL 解析器會改寫部分路徑（把 `" < > ` { }` 寫成 `%XX`、把 `\` 當成 `/`、解開 `.` 與 `..` 區段，含寫成 `%2e` 的）；`http:request` 則照原樣送出。所以 `playwright:api` 的測試案例含這種路徑時，在核准前（B3、`problem`）就被拒絕；讀取 build id 與健康檢查的路徑、目標的 `base_url`（要寫成 `http://localhost:<埠>` 或 `http://127.0.0.1:<埠>`，埠是 80 時不寫）也一樣。驅動程式送出前再比對一次解析後的 URL，不同就什麼都不送，job 以 `ToolEnded` 結束。
     - 容器中途結束、逾時不回應或回了讀不懂的內容 → `ToolEnded`，job 沒有完成（不是目標的回應）；容器被移除，不重啟重送。
     - 未做：run 紀錄沒有記下映像 digest 與套件版本（它們由產品版本決定：釘在 `sandbox/tool_container.py`）；腳本形式的 `playwright:api`（自訂 assert）沒有執行器。（追蹤：#345）
-    - `playwright:api` 只有宣告式一種形式（決定：2026-12-29，#346）：不執行產生的腳本。宣告式還表達不了的 oracle（回應標頭、資料庫狀態、多步驟流程、比較兩個回應）在 [04 §4.3](04-threat-to-testcase.md#43-binding-表) 的對照表逐列註明，並各有 Issue（#348–#351）。
+    - `playwright:api` 只有宣告式一種形式（決定：2026-12-29，#346）：不執行產生的腳本。宣告式還表達不了的 oracle（回應標頭、多步驟流程、比較兩個回應；資料庫狀態已由 #349 補上）在 [04 §4.3](04-threat-to-testcase.md#43-binding-表) 的對照表逐列註明，並各有 Issue（#348–#351）。
   - 限制：入口目錄的保護是檔案權限，同一個使用者的其他程式進得去（它們本來也讀得到帶權杖 job 的權杖）；轉送程式與工具在同一個容器，工具可以弄壞它，但只會失去通往自己 job 的路；容器執行環境是引擎預設的 `runc`，沒有 gVisor；只支援 Linux。
 - B1 的 `ScopeProxyHttpServer` 不再自動跟隨轉址；越界的 `Location` 回 403 並記錄（N-17）。它也不使用環境變數指定的代理（`HTTP_PROXY`）。
 

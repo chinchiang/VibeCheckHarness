@@ -362,8 +362,11 @@ class LocalPostgresState:
         if why is None:
             try:
                 ours = self._login("snapshot_credential_ref")
-                why = unsafe_path(ours, "snapshot_credential_ref") or unsafe_path(
-                    self._login("oracle_readonly_credential_ref"), "oracle_readonly_credential_ref", [ours.user])
+                oracle = self._login("oracle_readonly_credential_ref")
+                why = unsafe_path(ours, "snapshot_credential_ref") or unsafe_path(oracle, "oracle_readonly_credential_ref", [ours.user])
+                if why is None and self._it.get("oracle_query") is not None and is_superuser(oracle):
+                    # a query of the seed manifest is run as it: one that can write is not what docs/03 section 7.6 means
+                    why = "the role of oracle_readonly_credential_ref is a superuser: the oracle query of the testcase is not run as one"
             except (ValueError, OSError) as error:
                 return str(error)
         return why
@@ -377,6 +380,8 @@ class LocalPostgresState:
             self._login("oracle_readonly_credential_ref")
             _command(self._sql(self._it["reset"]["script_sha256"]), signed=True)
             _command(self._rows_sql(), trusted=self._trusted())
+            if self._it.get("oracle_query") is not None:
+                _command(self._oracle_sql(), trusted=self._trusted())
         except ValueError as error:
             return str(error)
         return None
@@ -475,6 +480,28 @@ class LocalPostgresState:
         missing = [key for key, there in zip(seeds, said, strict=False) if there != "t"]
         if missing:
             raise ValueError(f"the reset script does not make the seeds {missing}")
+        return "sha256:" + hashlib.sha256(answer.encode()).hexdigest()
+
+    def _oracle_sql(self) -> str:
+        """The oracle query of the testcase, as one statement with its parameters. PREPARE takes one statement and no more."""
+        query = self._it["oracle_query"]
+        given = f"({', '.join(map(_text, query['params']))})" if query["params"] else ""
+        asked = self._sql(query["sql_sha256"]).strip().rstrip(";")
+        return f"PREPARE vch_oracle AS {asked}\n;\nEXECUTE vch_oracle{given};"
+
+    def oracle(self) -> str:
+        """The hash of what the oracle query answers now. What it answers stays here: a count is one number, and the rows
+        of a row_hash query are hashed as they come."""
+        query = self._it["oracle_query"]
+        try:
+            answer = run_sql(self._login("oracle_readonly_credential_ref"), self._oracle_sql(), read_only=True, trusted=self._trusted())
+        except OSError as error:
+            if UNSAFE_STATE in str(error):
+                raise ValueError("the oracle query was not run: a function of another role could have run as the role of "
+                                 "oracle_readonly_credential_ref (the job would be refused now, and says why)") from None
+            raise
+        if query["returns"] == "count" and not re.fullmatch(r"[0-9]{1,18}", answer.strip()):
+            raise ValueError(f"the oracle query {query['id']} returns a count, and did not answer one number")
         return "sha256:" + hashlib.sha256(answer.encode()).hexdigest()
 
     def setup_seeds(self) -> str:

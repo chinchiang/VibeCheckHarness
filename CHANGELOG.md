@@ -6,6 +6,21 @@
 
 
 
+## 執行期：宣告式請求可以用資料庫狀態判定（2026-12-29，#349）
+
+- **問題**：`http:request` 與 `playwright:api` 的 oracle 只能是 `STATUS_AND_BODY`。目標回 403 卻照樣寫入、或回 200 卻什麼都沒做，只看回應分不出來；需要 `STATE_DIFF` 的測試（IDOR 的寫入、mass assignment、稽核紀錄）無法執行。
+- **決定**（使用者，2026-12-29）：新增第五種條件 `state: changed|unchanged`，而不是固定規則「沒變才算通過」——這樣能表達「稽核表必須多一列」，正對照也能證明查詢看得到變化。
+- **變更**：
+  - `executor/http_program.py`：`state` 條件與它的檢查（與 `STATE_DIFF`、`oracle_query_id` 三者一致；查詢在 seed manifest、hash 相符、表在 `db_tables` 與 `oracle_tables`）。B3 與參考驗證器（`E-TC-TOOL`）同樣檢查。
+  - `executor/http_executor.py`：在有 `state` 條件的請求前後各問一次；事前問不到就不送出，問不到或兩組條件都不成立就沒有判定。`fail_oracles` 會含 `STATE_DIFF`。
+  - `snapshot/local_postgres.py`：`oracle()` 以唯讀帳號、唯讀交易執行已簽署的查詢，只回傳結果的 hash。拒絕以超級使用者執行。
+  - `runs/execute_job.py`：`JobStep.state_of`、`TargetState.oracle`；不寫入的 job 用到 `state` 條件時拒絕。
+  - 範例：`examples/invoices-app/testcase.cross-tenant-write-state.json` 與 `invoice-row.sql`。
+  - docs/04 §4.2 與威脅對照表（原本標「缺②」的列）、docs/08 §2.3。
+- **與計畫不同**：計畫寫「唯讀的 job 用到 DB oracle 時也檢查所有權」；實作改為直接拒絕這種 job，只支援會寫入的 job，沿用它們既有的所有權、租約與搜尋路徑檢查，不另開一條檢查較少的路徑。
+- **限制**：只支援本機直連的 PostgreSQL；一個測試案例一個查詢；兩次查詢之間的其他寫入者會造成誤判（靠重播確認）；回應之後才寫入的目標看不到。
+- **未做**：主範例 TC-012-01 還沒改寫成宣告式（#346 第二階段）。
+
 ## 文件：`playwright:api` 只做宣告式（2026-12-29，#346 第一階段）
 
 - **問題**：docs/04 把 `playwright:api` 寫成「自訂 assert」的腳本，威脅對照表有 47 列綁它；能執行的卻只有宣告式（#318）。
@@ -14,7 +29,7 @@
   - docs/04 §4.1、§4.2、§8：`playwright:api` 只有宣告式一種形式；腳本的說法移除。
   - 威脅對照表綁 `playwright:api` 的 47 列逐列加上〔宣告式：…〕：17 列現在就能表達，其餘註明缺哪一項能力或為什麼不支援。這是對照格式所做的判斷，不是執行結果。
   - 缺的四項能力各開一個 Issue：回應標頭的條件（#348）、以資料庫狀態判定（#349）、多步驟流程（#350）、比較兩個回應（#351）。
-- **未做**：B3 與驗證器還放行沒有 `requests` 的 `playwright:api`（執行時略過）。改為拒絕是第二階段，要等 #349：主範例 TC-012-01 用 `STATE_DIFF`，現在無法改寫成宣告式。
+- **未做**：B3 與驗證器還放行沒有 `requests` 的 `playwright:api`（執行時略過）。改為拒絕是第二階段：主範例 TC-012-01 用 `STATE_DIFF`，要先改寫成宣告式（寫這一段時宣告式還不支援它；#349 已補上）。
 
 ## 執行期：執行器可執行 `playwright:api`（2026-12-28，#318 第二部分）
 

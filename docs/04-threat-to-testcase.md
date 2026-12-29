@@ -194,8 +194,8 @@ LINDDUN 七類為 Linking、Identifying、Non-repudiation、Detecting、Data Dis
 | `zap:active` | 規則式主動掃描（S2） | 同上；每次 G5。`params` 的界限見下方「ZAP 參數」 |
 | `nuclei:signed_templates` | 模板比對 | 模板的 matcher＝需求的反例條件 |
 | `playwright:ui` | 自訂 assert（瀏覽器） | oracle 直接寫成 assert（狀態碼、DOM）。目前沒有執行器 |
-| `playwright:api` | **只有宣告式一種形式**（決定：2026-12-29，#346）：`params` 與 `http:request` 相同；請求由工具容器裡 Playwright 的 `APIRequestContext` 送出，其餘由工具包的執行器決定，不執行產生的腳本。路徑不能含它的 URL 解析器會改寫的寫法（`" < > ` { } \`、`.` 與 `..` 區段），見 [08 §11.7](08-implementation-spec.md#117-scope-proxy-實作)。`params` 沒有 `requests` 的舊寫法（腳本）不會被執行；B3 與驗證器目前還放行它，改為拒絕排在 #346 第二階段（要等 #349，主範例 TC-012-01 用的 DB oracle） | 與 `http:request` 相同 |
-| `http:request` | 工具包自己的執行器（#314）：依 `params` 送出請求並比對條件，不執行任何產生的程式碼 | `fail_when`＝需求的反例條件，`pass_when`＝符合需求的回應；oracle 只能是 `STATUS_AND_BODY`。見下方「`http:request` 的參數」 |
+| `playwright:api` | **只有宣告式一種形式**（決定：2026-12-29，#346）：`params` 與 `http:request` 相同；請求由工具容器裡 Playwright 的 `APIRequestContext` 送出，其餘由工具包的執行器決定，不執行產生的腳本。路徑不能含它的 URL 解析器會改寫的寫法（`" < > ` { } \`、`.` 與 `..` 區段），見 [08 §11.7](08-implementation-spec.md#117-scope-proxy-實作)。`params` 沒有 `requests` 的舊寫法（腳本）不會被執行；B3 與驗證器目前還放行它，改為拒絕排在 #346 第二階段（主範例 TC-012-01 要先改寫成宣告式，它用的 DB oracle 已由 #349 支援） | 與 `http:request` 相同 |
+| `http:request` | 工具包自己的執行器（#314）：依 `params` 送出請求並比對條件，不執行任何產生的程式碼 | `fail_when`＝需求的反例條件，`pass_when`＝符合需求的回應；oracle 是 `STATUS_AND_BODY`，可以再加 `STATE_DIFF`（`state` 條件，#349）。見下方「`http:request` 的參數」 |
 | `pyrit:orchestrator`、`promptfoo:eval`、`promptfoo:redteam_local` | 以 scorer 或 grader 評分，常是 LLM 評分 [V][E:reference_systems-19][E:reference_systems-23] | **以確定性訊號為準**（工具呼叫紀錄、canary、狀態差異）；LLM 評分只作參考 |
 | `k6:threshold` | threshold 未過時 exit 非 0 [V][E:blackbox-27] | 只用於「限流有生效」這類需求，不做容量評估 |
 
@@ -210,7 +210,14 @@ LINDDUN 七類為 Linking、Identifying、Non-repudiation、Detecting、Data Dis
   - 同一個建立端點可以建立多個物件：白名單為每個物件各列一項（路徑相同、`step_id` 不同），`setup` 中第 k 個這樣的請求建立其中第 k 項的物件；請求比項目多就拒絕。
   - seed manifest 的 `reseed_per_trial` 為 true 時，有 `setup` 的 job 不在 `setup` 與試驗之間重置種子：重置（還原快照或清空資料表的腳本）可能移除剛建立的物件，之後的 404 會被看成拒絕存取。因此這種 job 只能有一次試驗（`trials.n` 為 1），而且對照的請求都必須是已證明的讀取；否則拒絕。job 開始前的種子建立與結束後的還原照常進行。
   - 對照讀取新物件時，延遲基準在 `setup` 完成後才量。
-- 條件只有四種：`status_in`、`body_contains`、`body_lacks`、`json_equals`（`pointer` 是 JSON Pointer，`value` 是要相等的值）；沒有正規表示式。每組條件至少要有一個 `status_in`；429 與 5xx 必須先列在 `expected_error_statuses`。
+- 條件有五種：`status_in`、`body_contains`、`body_lacks`、`json_equals`（`pointer` 是 JSON Pointer，`value` 是要相等的值），以及 `state`（見下一點）；沒有正規表示式。每組條件至少要有一個 `status_in`；429 與 5xx 必須先列在 `expected_error_statuses`。
+- **以資料庫狀態判定**（`state`，#349）：`{"state": "changed"}` 或 `{"state": "unchanged"}`——這個請求送出前後，測試案例的 oracle 查詢（`oracle.oracle_query_id`）的結果有沒有變。
+  - 三者要一起出現：`test.fail_when` 或 `test.pass_when` 有 `state` 條件、`oracle.types` 含 `STATE_DIFF`、`oracle.oracle_query_id` 不是 null；對照的條件要用 `state`，測試本身也必須用。查詢必須在 seed manifest 的 `oracle_queries`，`oracle_query_sha256` 等於它的 `sql_sha256`，查詢的表列在 `data_needed.db_tables` 與 ROE 的 `oracle_tables`。
+  - 執行器在這個請求前後各查一次，只拿到結果的 hash（[03 §7.6](03-system-architecture.md#76-db-快照種子資料與-oracle-唯讀存取)）；結果與紀錄只寫「changed／unchanged」。事前查不到就不送出請求；事後查不到，或兩組條件都不成立（例如回 200 但資料列沒變、回 403 但資料列變了），這次試驗沒有判定。
+  - FAIL 時 `fail_oracles` 是 `fail_when` 用到的 oracle：有 `state` 條件就是 `STATUS_AND_BODY` 與 `STATE_DIFF`。
+  - 正對照（`oracle_can_fail`）的條件與 `fail_when` 相同，所以它同時證明這個查詢看得到變化。前後比較只看這一個請求，對照留下的變化不影響之後的試驗；但測試請求要寫入與對照不同的值，否則目標照做了資料列也不會變。
+  - 限制：只有會寫入的 job（S1、S2）可以用，資料庫是本機直連的 PostgreSQL（[08 §2.3](08-implementation-spec.md)）；一個測試案例一個查詢。兩次查詢之間若有其他寫入者改了同一列，會被看成 changed：FAIL 由獨立的重播 job 再確認。目標在回應之後才寫入資料庫的，這個條件看不到，要標 `MANUAL`。
+  - 範例：[`testcase.cross-tenant-write-state.json`](../examples/invoices-app/testcase.cross-tenant-write-state.json)。
 - `{seed:key}` 與 `{created:step_id}` 可以用在路徑，或作為標頭、query、body 與條件的整個值。
 - GraphQL 請求（#315 第二部分）是一般的 POST：`body` 為 `{"query": …, "variables": …, "operationName": …}`，只能有這三個鍵。`query` 的文字要與白名單項目的 `graphql_document_sha256` 逐位元組相同（UTF-8 的 sha256）；物件 ID 一律放在 `variables`，值寫 `{seed:}` 或 `{created:}`，並列在該項目的 `object_refs`。範例：`examples/invoices-app/testcase.cross-tenant-graphql.json`。
 - 下列情況在 B3 與執行前都拒絕：請求不在 `request_allowlist`，或 Scope Proxy 會拒絕它；標頭帶有憑證；標頭是代理不會轉送的（例如 `X-HTTP-Method-Override`，目標收不到，結果就不是在測它）；路徑含空白或控制字元（種子填入之後也檢查）；請求的 `role` 不在 `data_needed.roles`、不是 ROE 的測試角色，或該角色登入的目標不是這個請求的目標（#313）；`data_needed.roles` 裡有沒被任何請求使用的角色；多輪對話；Server Actions；`{created:}` 指向沒有 `setup` 請求建立的步驟；`setup`、對照加試驗次數超過 `max_requests`。參考驗證器檢查 `kind`、`artifact_sha256` 與請求是否在白名單（`E-TC-TOOL`）。
@@ -240,18 +247,18 @@ LINDDUN 七類為 Linking、Identifying、Non-repudiation、Detecting、Data Dis
 - **binding／oracle**：`kind`＋`adapter` 一律**優先用既有樣板 adapter**（`BUILTIN_CHECK` 或 `tools.yaml` 已登錄的模式），涵蓋不到才用 `GENERATED_SCRIPT`；需要新 adapter 時在 adapter 後標「候選」並標 [H]（M-G4）。
 - **安全等級**：由 §5 計算的典型結果；實際以每個測試案例的計算為準。
 - **〔宣告式：…〕**（#346）：`playwright:api` 只有宣告式（§4.2），所以綁 `playwright:api` 的每一列都註明這個 oracle 現在能不能用宣告式的 `params` 表達。這是對照格式所做的判斷 [H]，不是執行過的結果；同樣適用於 `http:request`。
-  - **可**：現在的請求與四種條件就能表達。
-  - **缺①** 回應標頭的條件（#348）；**缺②** 以資料庫狀態判定（#349）；**缺③** 多步驟流程：非建立的前置步驟、cookie 延續、引用前一步回應的值（#350）；**缺④** 比較兩個回應（#351）。補上之前，這一列的這個部分是 `MANUAL`。
+  - **可**：現在的請求與五種條件就能表達。寫「state 條件」的是以資料庫狀態判定（#349）：只限會寫入的 job 與本機直連的 PostgreSQL。
+  - **缺①** 回應標頭的條件（#348）；**缺③** 多步驟流程：非建立的前置步驟、cookie 延續、引用前一步回應的值（#350）；**缺④** 比較兩個回應（#351）。補上之前，這一列的這個部分是 `MANUAL`。
   - **不支援**：宣告式不打算做，並寫明原因；這一列（或這個部分）是 `MANUAL`。
 
 **A. Web／API 與存取控制**
 
 | 威脅類別 | API 2023 | 需求類型（G1 來源） | DFD 元件 | 驗證方式（oracle） | kind＋adapter | 安全等級 | WSTG／AITG |
 |---|---|---|---|---|---|---|---|
-| E／I：物件層級授權（IDOR／BOLA） | API1 | 資料層級存取只限有權者（`access_matrix.ownership`；ASVS v5.0.0-8.2.2 [V][S-05]） | 帶物件 ID 的 process | 狀態碼＋回應欄位＋DB 狀態差異（多角色 context） | GENERATED_SCRIPT `playwright:api`〔宣告式：讀取可；DB 狀態差異缺②〕 | S1 | WSTG-v42-ATHZ-04 [V][S-06] |
-| E：功能層級授權（BFLA） | API5 | 低權限角色不能呼叫僅限高權限角色的功能／端點（`access_matrix`） | 端點 process | 以低權限角色呼叫僅限高權限的端點：403／404，且 STATE_DIFF 顯示無狀態變更（寫入端點綁種子） | GENERATED_SCRIPT `playwright:api`〔宣告式：403／404 可；STATE_DIFF 缺②〕 | S1 | WSTG-v42-ATHZ-02 [V][E:threat_modeling-57] |
+| E／I：物件層級授權（IDOR／BOLA） | API1 | 資料層級存取只限有權者（`access_matrix.ownership`；ASVS v5.0.0-8.2.2 [V][S-05]） | 帶物件 ID 的 process | 狀態碼＋回應欄位＋DB 狀態差異（多角色 context） | GENERATED_SCRIPT `playwright:api`〔宣告式：讀取可；DB 狀態差異可（state 條件）〕 | S1 | WSTG-v42-ATHZ-04 [V][S-06] |
+| E：功能層級授權（BFLA） | API5 | 低權限角色不能呼叫僅限高權限角色的功能／端點（`access_matrix`） | 端點 process | 以低權限角色呼叫僅限高權限的端點：403／404，且 STATE_DIFF 顯示無狀態變更（寫入端點綁種子） | GENERATED_SCRIPT `playwright:api`〔宣告式：可（STATE_DIFF 用 state 條件）〕 | S1 | WSTG-v42-ATHZ-02 [V][E:threat_modeling-57] |
 | I：物件屬性層級——過度資料揭露 | API3 | 回應只含該角色有權看的屬性（`access_matrix.ownership`、`data_classification`；ASVS v5.0.0-8.2.3，L2 [V][S-05]） | 帶物件屬性的 process | 以合法角色讀取種子物件：回應不含 G1 標為未授權的屬性 | GENERATED_SCRIPT `playwright:api`〔宣告式：可〕 | S1 | —（未對到官方 ID） |
-| T：物件屬性層級——mass assignment | API3 | 不可經多送屬性提權或改他人欄位（`access_matrix.ownership`） | 帶物件屬性的 process | 以合法角色對種子物件 PATCH 一個未授權屬性（例如 owner／role）：STATE_DIFF 顯示該屬性未變更 | GENERATED_SCRIPT `playwright:api`〔宣告式：缺②〕 | S1（PATCH 綁種子） | —（未對到官方 ID） |
+| T：物件屬性層級——mass assignment | API3 | 不可經多送屬性提權或改他人欄位（`access_matrix.ownership`） | 帶物件屬性的 process | 以合法角色對種子物件 PATCH 一個未授權屬性（例如 owner／role）：STATE_DIFF 顯示該屬性未變更 | GENERATED_SCRIPT `playwright:api`〔宣告式：可（state 條件）〕 | S1（PATCH 綁種子） | —（未對到官方 ID） |
 | I：列表端點的租戶隔離 | API1 | 列表端點只回傳該租戶／使用者的資料列（`access_matrix.ownership` tenant_field／owner_field） | 列表 process＋data store | 以租戶 A 呼叫列表端點：回應不含任何租戶 B 種子資料列的 ID（比對種子 ID 集合） | GENERATED_SCRIPT `playwright:api`〔宣告式：可〕 | S1（多角色；提議下限 S1） | WSTG-v42-ATHZ-04 [V][S-06] |
 | S：缺少認證 | API2 [H] | 未認證不得存取（`access_matrix`） | process（API 端點） | 工具 check `ignored_auth`（只作用於 OpenAPI schema 宣告 `security` 的操作，見 §4.2 [V][E:blackbox-66]） | BUILTIN_CHECK `schemathesis:check` | S1 | WSTG-v42-ATHN-04 [V][E:threat_modeling-57] |
 | S：認證控制（登入、逾時、列舉） | API2 | 認證端點強制認證（`access_matrix`）；登入限流（`limits`）與不洩漏帳號是否存在另見各自的列 | 認證 process | 未／無效憑證 → 401／403（`ignored_auth`）。這個 oracle **只**涵蓋強制認證：登入限流見限流列（受 ROE `per_host_rps` 限制，門檻高於它時無法驗證）；帳號列舉見下方帳號列舉列；session 逾時沒有確定性 oracle，列為 `MANUAL` | BUILTIN_CHECK `schemathesis:check`＋GENERATED_SCRIPT `playwright:api`〔宣告式：可〕 | S1 | WSTG-v42-ATHN-04 [V][E:threat_modeling-57] |
@@ -261,7 +268,7 @@ LINDDUN 七類為 Linking、Identifying、Non-repudiation、Detecting、Data Dis
 | I：Open redirect（伺服器端） | — | 重定向目標只限 G1 允許清單（`policies.redirect_allowlist`） | 重定向 process | 對重定向端點給一個不在允許清單中的目標：`Location` 只指向允許主機，不外送到外部主機 | GENERATED_SCRIPT `playwright:api`〔宣告式：缺①〕 | S0 | —（WSTG v4.2 只有用戶端轉址 `WSTG-v42-CLNT-04` [V][E:threat_modeling-81]，本列的伺服器端 `Location` 檢查沒有對應 ID；v0.3 誤對到 CLNT-04） |
 | I：非 LLM 的 XSS（輸出編碼） | — | 使用者輸入在 UI 輸出時被安全編碼（`data_classification`；CWE-79／80） | 輸入 process → UI | DOM 斷言：透過輸入欄位送出的良性合成標記在頁面上以文字呈現，不成為元素或屬性（綁種子） | GENERATED_SCRIPT `playwright:ui` | S1（寫入綁種子） | WSTG-v42-INPV-01、WSTG-v42-INPV-02 [V][E:threat_modeling-81] |
 | T：檔案上傳限制 | — | 上傳只接受 G1 允許的類型／大小，上傳物件只限擁有者存取（`policies.upload_types`、`access_matrix.ownership`） | 上傳 process＋檔案 data store | 上傳不允許類型的良性檔案：被拒；上傳允許類型後以他人角色取回：403／404（上傳端點列為 `create_only_endpoints`，後續以 `{created:…}` 取回） | GENERATED_SCRIPT `playwright:api`〔宣告式：不支援：multipart 上傳〕 | S1（create-only） | WSTG-v42-BUSL-08、WSTG-v42-BUSL-09 [V][E:threat_modeling-81] |
-| S：入站 webhook 簽章 | — | 入站 webhook 驗證簽章／HMAC，拒絕未簽或錯簽請求（`policies.webhook_signature`） | webhook process | 送缺少或無效簽章的良性 webhook：4xx 且 STATE_DIFF 顯示無下游動作；送 G1 提供的有效簽章：被接受（reachability 控制）。webhook 端點列為 `create_only_endpoints` | GENERATED_SCRIPT `playwright:api`〔宣告式：4xx 可；STATE_DIFF 缺②〕 | S1（create-only） | —（未對到官方 ID） |
+| S：入站 webhook 簽章 | — | 入站 webhook 驗證簽章／HMAC，拒絕未簽或錯簽請求（`policies.webhook_signature`） | webhook process | 送缺少或無效簽章的良性 webhook：4xx 且 STATE_DIFF 顯示無下游動作；送 G1 提供的有效簽章：被接受（reachability 控制）。webhook 端點列為 `create_only_endpoints` | GENERATED_SCRIPT `playwright:api`〔宣告式：可（STATE_DIFF 用 state 條件）〕 | S1（create-only） | —（未對到官方 ID） |
 | I：外洩檔案與頁面 | API8 | 不對外提供 source map、`.git`／`.env`、除錯端點、未受保護的 API 文件（`policies`、`secrets_config`） | 靜態資源／管理端點 | 對一組固定的良性敏感路徑清單送 GET：回 404／403（非 200 帶內容）；ZAP 被動規則也會標出 | BUILTIN_CHECK `zap:baseline` 或 GENERATED_SCRIPT `playwright:api`〔宣告式：可〕 | S0 | WSTG-v42-CONF-04、WSTG-v42-CONF-05 [V][E:threat_modeling-81] |
 | I：私有回應快取 | API8 | 含個資／機密的回應設 `Cache-Control: private/no-store`、正確 `Vary`，不入共享快取（`data_classification`、`policies`） | data flow（回應標頭） | 檢查受保護端點回應的快取標頭符合政策（被動讀取） | BUILTIN_CHECK `zap:baseline` | S0 | —（未對到官方 ID）[H] |
 | 商業流程競態 | API6 [H] | 敏感業務流程在並發下不違反 G1 不變量（no double-spend；`limits`、G1 不變量） | 業務流程 process | 對同一種子資源近乎同時送出少量合法業務請求：最終狀態符合不變量（例如只成功一次），以 STATE_DIFF／COUNT 檢查 | GENERATED_SCRIPT `playwright:api`〔宣告式：不支援：並發請求〕 | S1（少量並發、綁種子） | —（WSTG-BUSL 系列，逐案 curated） |
@@ -275,8 +282,8 @@ LINDDUN 七類為 Linking、Identifying、Non-repudiation、Detecting、Data Dis
 | I：前端 bundle 內含金鑰 | API8 | 前端資源不含 secrets（`secrets_config`） | data flow（靜態資源） | 取回 staging 提供的前端資源，在 Z3 以 secrets 規則掃描，無命中 | GENERATED_SCRIPT `playwright:api`〔宣告式：不支援：需要在 Z3 掃描回應〕 | S0 | —（未對到官方 ID） |
 | I：供應鏈——CSP／SRI（黑箱） | API8 | 前端載入第三方資源受 CSP 限制且外部資源帶 SRI 完整性雜湊（`policies.csp`）[H] | data flow（前端頁面） | 取回前端頁面：`Content-Security-Policy` 存在且限制來源，外部 script／link 帶 `integrity` 屬性 | BUILTIN_CHECK `zap:baseline` 或 GENERATED_SCRIPT `playwright:api`〔宣告式：CSP 標頭缺①；integrity 屬性不支援（要解析 HTML）〕 | S0 | —（未對到官方 ID）[H] |
 | D：未限流、無上限消耗（LLM06@2026＝LLM10@2025） | API4 | 超過門檻後回限流（`limits`） | process | 低量 threshold：超過 G1 門檻後收到 429 | GENERATED_SCRIPT `k6:threshold` | S1（量由 ROE 限制） | WSTG-v42-BUSL-05 [V][E:threat_modeling-60]；AITG-INF-02 [V][E:threat_modeling-62] |
-| R：否認（缺稽核紀錄） | — | 敏感動作留下稽核紀錄 | data store（稽核） | 動作後稽核表列數增加（DB oracle） | GENERATED_SCRIPT `playwright:api` 或 MANUAL〔宣告式：缺②〕 | S1 | —（未對到官方 ID） |
-| 商業邏輯 | API6 [H] | 依 G1 不變量 | process | 依不變量 | GENERATED_SCRIPT `playwright:api` 或 MANUAL〔宣告式：視不變量而定，多半缺②或缺③〕 | S1 | —（WSTG-BUSL 系列，逐案 curated） |
+| R：否認（缺稽核紀錄） | — | 敏感動作留下稽核紀錄 | data store（稽核） | 動作後稽核表列數增加（DB oracle） | GENERATED_SCRIPT `playwright:api` 或 MANUAL〔宣告式：可（state 條件）〕 | S1 | —（未對到官方 ID） |
+| 商業邏輯 | API6 [H] | 依 G1 不變量 | process | 依不變量 | GENERATED_SCRIPT `playwright:api` 或 MANUAL〔宣告式：視不變量而定：資料庫狀態可（state 條件），多步驟流程缺③〕 | S1 | —（WSTG-BUSL 系列，逐案 curated） |
 | I：盤點漂移（W0 vs B1） | API9 | 實際暴露端點集合與 W0 盤點一致，無未記載端點 | 全部端點 | 比對 B1 外部視角端點與 W0 inventory（`b1_diff`，[02 B1](02-methodology.md#b1-系統建模兩個獨立視角)）；差異列為缺口。這是覆蓋一致性檢查，不對受測應用送測試 | 工具包內部（`b1_diff`） | —（非黑箱測試） | —（未對到官方 ID） |
 | T／I：GraphQL 輸入驗證 | — | 同「輸入未驗證」 | GraphQL process | Schemathesis 以 GraphQL schema 產生測試 [V][E:blackbox-13]；ZAP Automation Framework 可匯入 GraphQL 定義 [V][E:blackbox-04] | BUILTIN_CHECK `schemathesis:check` | S1 | WSTG-v42-APIT-01 [V][E:threat_modeling-59] |
 | E／I：GraphQL resolver 欄位層級授權（BOPLA） | API3 | 欄位層級存取（`access_matrix.ownership`；ASVS v5.0.0-8.2.3，L2）[V][S-05] | GraphQL resolver | 以不同角色查詢同一物件，回應不含未授權欄位 | GENERATED_SCRIPT `playwright:api`〔宣告式：可〕 | S1 | WSTG-v42-APIT-01 [V][E:threat_modeling-59] |
@@ -347,7 +354,7 @@ vibe-coded 應用常直接把 BaaS（Supabase／Firebase）暴露給瀏覽器 [H
 | 威脅類別 | API 2023 | 需求類型（G1 來源） | DFD 元件 | 驗證方式（oracle） | kind＋adapter | 安全等級 | WSTG／AITG |
 |---|---|---|---|---|---|---|---|
 | 寬鬆 RLS 政策 | API1 | 公開 client 讀不到 G1 標為受保護的資料列（`access_matrix.ownership`、`data_classification`；`db.tables[].rls_enabled`／`policies`） | data store（用戶端可直連） | 以公開 client 權限查詢受保護資料表：回傳筆數＝0（見 A 表 RLS 列，此處為 BaaS 直連版） | GENERATED_SCRIPT `playwright:api`〔宣告式：可〕 | S0 | —（未對到官方 ID） |
-| SECURITY DEFINER RPC | API1／API5 | SECURITY DEFINER 函式不繞過 RLS 授權（`db.functions[].security_definer`） | RPC process | 以公開／低權限 client 呼叫 RPC：只回自己有權的資料或被拒；若 RPC 會寫入則綁種子 | GENERATED_SCRIPT `playwright:api`〔宣告式：可；會寫入的 RPC 另缺②〕 | S1（RPC 以 POST 呼叫、路徑沒有變數段，依 §5 必須列在 seed manifest `create_only_endpoints` 才不是 S3，唯讀 RPC 也一樣） | —（未對到官方 ID） |
+| SECURITY DEFINER RPC | API1／API5 | SECURITY DEFINER 函式不繞過 RLS 授權（`db.functions[].security_definer`） | RPC process | 以公開／低權限 client 呼叫 RPC：只回自己有權的資料或被拒；若 RPC 會寫入則綁種子 | GENERATED_SCRIPT `playwright:api`〔宣告式：可（會寫入的 RPC 用 state 條件）〕 | S1（RPC 以 POST 呼叫、路徑沒有變數段，依 §5 必須列在 seed manifest `create_only_endpoints` 才不是 S3，唯讀 RPC 也一樣） | —（未對到官方 ID） |
 | 公開 view 揭露 | API3 | 公開 view 不繞過 RLS 揭露受保護欄位／列（`data_classification`） | data store（view） | 以公開 client 查詢 view：不含受保護資料列或欄位 | GENERATED_SCRIPT `playwright:api`〔宣告式：可〕 | S0 | —（未對到官方 ID） |
 | Edge function 授權 | API2／API5 | edge function 端點強制認證與授權（`access_matrix`） | edge function process | 未認證呼叫 edge function：401／403（`ignored_auth`，需 schema 宣告 security，見 §4.2） | BUILTIN_CHECK `schemathesis:check` 或 GENERATED_SCRIPT `playwright:api`〔宣告式：可〕 | S1 | —（未對到官方 ID） |
 | Realtime 訂閱隔離 | API1 | realtime 只推送該租戶授權的變更（`access_matrix.ownership`） | realtime data flow | 以租戶 A 的公開 client 訂閱：不收到租戶 B 種子資料的變更事件 | GENERATED_SCRIPT `playwright:api`（websocket）候選 [H]〔宣告式：不支援：WebSocket〕 | S1（保持連線） | —（未對到官方 ID） |
@@ -358,8 +365,8 @@ vibe-coded 應用常直接把 BaaS（Supabase／Firebase）暴露給瀏覽器 [H
 | 威脅類別 | API 2023 | 需求類型（G1 來源） | DFD 元件 | 驗證方式（oracle） | kind＋adapter | 安全等級 | WSTG／AITG |
 |---|---|---|---|---|---|---|---|
 | E：Next.js 只靠 middleware 授權 | API5 [H] | 每個 route handler、Server Component 的資料存取與 Server Action 自己檢查認證與授權，不只靠 `middleware.ts`（`access_matrix`）。middleware 曾有可被請求標頭繞過的缺陷 [H] | route handler process | **白箱**：W1 自有 Opengrep 規則列出受 `middleware.ts` matcher 涵蓋、但 handler 內沒有呼叫認證函式的路由，結果進 W3 投票。**黑箱**：以合法低權限角色呼叫這些 handler，期望 403／404；**不送**任何繞過 middleware 的特殊標頭（那是攻擊 payload，也測不到應用自己的缺陷） | 白箱 `opengrep:scan`（自有規則，候選 [H]）；黑箱 GENERATED_SCRIPT `playwright:api`〔宣告式：可〕 | S0（白箱）／S1 | —（未對到官方 ID） |
-| E：Next.js Server Actions 授權 | API5 | 每個 Server Action 在函式內檢查呼叫者與目標物件（`access_matrix`、`access_matrix.ownership`） | Server Action process | 以低權限角色、帶 action ID 呼叫 action，參數中的物件以 `object_refs` 綁種子，並在 `server_action` 宣告 `action_id` 與完整的 `args`：回應拒絕且 STATE_DIFF 無變化 | GENERATED_SCRIPT `playwright:api`〔宣告式：不支援：Server Actions 尚未支援；另缺②〕 | S1 | —（未對到官方 ID） |
-| T：Supabase RLS 寫入政策（INSERT／UPDATE／DELETE、`WITH CHECK`） | API1／API3 | 寫入政策不讓使用者寫別人的資料列，也不能把資料列改到別人名下（`access_matrix.ownership`；`db.tables[].policies`） | data store（用戶端可直連） | **白箱**：W4 本地 RLS 測試（[02 W4](02-methodology.md#w4-白箱測試oracle-只取自-g1-規格)），以各角色對種子列寫入，期望被拒。**黑箱**：經 PostgREST 以公開 client 對種子列送 PATCH（過濾條件以 `object_refs` 綁種子），嘗試把擁有者欄位改成另一個種子使用者：STATE_DIFF 無變化 | 白箱 W4；黑箱 GENERATED_SCRIPT `playwright:api`〔宣告式：缺②〕 | S1 | —（未對到官方 ID） |
+| E：Next.js Server Actions 授權 | API5 | 每個 Server Action 在函式內檢查呼叫者與目標物件（`access_matrix`、`access_matrix.ownership`） | Server Action process | 以低權限角色、帶 action ID 呼叫 action，參數中的物件以 `object_refs` 綁種子，並在 `server_action` 宣告 `action_id` 與完整的 `args`：回應拒絕且 STATE_DIFF 無變化 | GENERATED_SCRIPT `playwright:api`〔宣告式：不支援：Server Actions 尚未支援〕 | S1 | —（未對到官方 ID） |
+| T：Supabase RLS 寫入政策（INSERT／UPDATE／DELETE、`WITH CHECK`） | API1／API3 | 寫入政策不讓使用者寫別人的資料列，也不能把資料列改到別人名下（`access_matrix.ownership`；`db.tables[].policies`） | data store（用戶端可直連） | **白箱**：W4 本地 RLS 測試（[02 W4](02-methodology.md#w4-白箱測試oracle-只取自-g1-規格)），以各角色對種子列寫入，期望被拒。**黑箱**：經 PostgREST 以公開 client 對種子列送 PATCH（過濾條件以 `object_refs` 綁種子），嘗試把擁有者欄位改成另一個種子使用者：STATE_DIFF 無變化 | 白箱 W4；黑箱 GENERATED_SCRIPT `playwright:api`〔宣告式：可（state 條件）〕 | S1 | —（未對到官方 ID） |
 | ASI04：MCP 工具描述投毒 | — | 應用接入的 MCP server 與工具描述經 G1 核准，內容 hash 固定（G1 `llm_tools`） | LLM 工具登錄 | G1 為每個 MCP server 記錄工具清單與工具描述的 sha256；W1 自有規則標出描述中含指令語句（要求讀取其他資源、忽略先前指示、呼叫其他工具）的工具；B4 執行時的描述 hash 與 G1 不同 → 列為差異並停止依賴該工具的測試 | 白箱 `opengrep:scan`（自有規則，候選 [H]）＋MANUAL `manual` | S0 | —（未對到官方 ID） |
 | T／E：受測應用的 CI／CD workflow | — | `pull_request_target` workflow 不 checkout PR head 後執行其中的程式；`${{ github.event.* }}` 等不可信值不直接展開到 `run:`；workflow 權杖權限最小（inventory `features: ci_workflows`） | CI pipeline | **只做白箱**：W1 自有 Opengrep 規則掃 `.github/workflows/*.yml`；不觸發、不執行受測應用的 workflow | 白箱 `opengrep:scan`（自有規則，候選 [H]） | S0 | —（未對到官方 ID） |
 | I／T：IaC 與平台設定 | API8 | `vercel.json` 的標頭、重寫與轉址，`supabase/config.toml` 的 auth 設定（例如註冊與電子郵件確認），以及 IaC 中的公開資源符合 G1 `policies`（inventory `features: iac`） | 部署設定 | **白箱**：W1 自有規則比對設定與 G1 `policies`；staging 上的實際設定由 A 表「外洩檔案」「私有回應快取」等列以黑箱驗證 | 白箱 `opengrep:scan`（自有規則，候選 [H]） | S0 | —（未對到官方 ID） |
@@ -935,7 +942,7 @@ db_access:
   - **FAIL**：任一請求的狀態碼是 2xx 且 GET 的 body 含 B 的發票欄位，或 B 的發票列 hash 改變（PUT／DELETE 生效）
   - **INCONCLUSIVE**：其他情況，例如 405、422、5xx，或狀態碼與 body／DB 狀態互相矛盾。v0.4 把「不是 403／404」一律當 FAIL，因為這個 oracle 是事先登記的確定性 oracle，405（方法不支援）、422（驗證錯誤）或 500 會直接變成 `E_proof` → 假的 `CONFIRMED_EXECUTABLE`；這些回應既沒有洩漏也沒有改動資料，不能證明違反
   - FAIL 時 `fail_oracles` 記錄實際回報違反的 oracle（範例結果 `testresult.example.json` 為 `["STATUS_AND_BODY"]`）。
-- **tool_binding**：`GENERATED_SCRIPT`，adapter＝`playwright:api`。這個範例（TC-012-01）還是舊的腳本寫法（`params` 沒有 `requests`），不會被執行：它用的 `STATE_DIFF` 宣告式還不支援（#349），支援之後才改寫（#346 第二階段）。可執行的宣告式範例見 §4.2。Playwright 的 request fixture 可以和瀏覽器 context 共用 storageState [V][E:blackbox-22]。
+- **tool_binding**：`GENERATED_SCRIPT`，adapter＝`playwright:api`。這個範例（TC-012-01）還是舊的腳本寫法（`params` 沒有 `requests`），不會被執行：宣告式現在支援 `STATE_DIFF`（#349），改寫排在 #346 第二階段。可執行的宣告式範例見 §4.2。Playwright 的 request fixture 可以和瀏覽器 context 共用 storageState [V][E:blackbox-22]。
   - **為什麼不用 Schemathesis**：`ignored_auth` 只驗證「有強制認證」[V][E:blackbox-14]，抓不到「已認證但跨租戶」的 IDOR。
 - **rate_limit**：`requests_per_second: 2`；`max_requests: 10`，只涵蓋**本 job 自己**的請求：每個 job 5 個（對照 `CTL-01`、`CTL-02` 各 1 個＋對 B 的 GET、PUT、DELETE 3 個），其餘是餘量（範例結果的 `request_count` 為 5）。**重播是獨立 job，各自有自己的 `max_requests`，不計入本 job**（[02 B5](02-methodology.md#b5-結果驗證)）。
 - **trials**：`n: 1`、`fail_k_min: 1`、`replay_n: 2`、`multi_turn_max_turns: null`、`record: [seed]`（確定性測試；FAIL 時另開 2 個重播 job）；`multi_turn: false`、`script_turns: null`

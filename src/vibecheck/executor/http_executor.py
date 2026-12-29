@@ -244,6 +244,9 @@ class _Run:
         self.ex, self.job_id, self.testcase, self.targets, self.step, self.permit = executor, job["job_id"], testcase, targets, step, permit
         self.manifest, self.by_tool = seed_manifest_doc(step.manifest), _by_tool(testcase)
         self.draft = programs.Draft(testcase, self.manifest)
+        self.query = programs.state_query(testcase)
+        if self.query is not None and step.state_of is None:
+            raise ValueError(f"its conditions are on the state of the database ({self.query}), and nothing here can ask it")
         self.config = StopConditionConfig.of(step.stop_defaults, step.roe.get("stop_conditions") or {})
         self.monitor = StopConditionMonitor(self.config)
         if step.stop_state is not None:
@@ -325,10 +328,15 @@ class _Run:
         return JobObservation(
             outcome=outcome, controls=controls, k=k, n_effective=decided, observations=tuple(self.said) or ("no request was sent",),
             request_count=traffic.sent, request_log_sha256=traffic.request_log_sha256,
-            fail_oracles=(programs.ORACLE,) if outcome == "FAIL" else (),
+            fail_oracles=self._fail_oracles() if outcome == "FAIL" else (),
             stop_reason="; ".join(dict.fromkeys(f"{s.condition}: {s.reason}" for s in self.stops)) or None,
             stop=None if stop is None else {"condition": stop.condition, "scope": stop.scope, "target_id": stop.target_id, "detail": stop.reason},
             stop_state=self.monitor.state(self.ex._clock(), self.ex._now().timestamp()))
+
+    def _fail_oracles(self) -> tuple[str, ...]:
+        """The oracles whose conditions fail_when has: all of them held in a trial that failed."""
+        on_state = programs.watches_state(self.draft.spec.test.fail_when)
+        return (programs.ORACLE, programs.STATE_ORACLE) if on_state else (programs.ORACLE,)
 
     def _requests(self) -> tuple[str, dict[str, str], int, int]:
         """(outcome, controls, failed trials, trials with a verdict). Nothing is tested after a control that did not pass, and
@@ -343,7 +351,8 @@ class _Run:
             program = self.draft.program(created)
             self._baseline_of_the_made(created)
             for control in program.controls:
-                held = self._holds(control.conditions, self._exchange(control.control_id, control.request))
+                answer, changed = self._watched(control.control_id, control.request, control.conditions)
+                held = self._holds(control.conditions, answer, changed)
                 controls[control.control_id] = "ERROR" if held is None else "PASS" if held else "FAIL"
                 self.said[-1] += f" -> {controls[control.control_id]}"
                 if not held:
@@ -354,8 +363,8 @@ class _Run:
                 if self.step.reseed is not None and not self.draft.setup:
                     self._refuse_late()
                     self.step.reseed()
-                answer = self._exchange(f"trial {len(verdicts) + 1}", program.test)
-                fails, passes = self._holds(program.fail_when, answer), self._holds(program.pass_when, answer)
+                answer, changed = self._watched(f"trial {len(verdicts) + 1}", program.test, program.fail_when, program.pass_when)
+                fails, passes = self._holds(program.fail_when, answer, changed), self._holds(program.pass_when, answer, changed)
                 verdicts.append(None if fails is None or fails == passes else fails)
                 self.said[-1] += {True: " -> FAIL", False: " -> PASS", None: " -> no verdict"}[verdicts[-1]]
         k, decided = verdicts.count(True), len(verdicts) - verdicts.count(None)
@@ -383,11 +392,38 @@ class _Run:
         return created
 
     @staticmethod
-    def _holds(conditions: Sequence[programs.Condition], answer: Answer | None) -> bool | None:
+    def _holds(conditions: Sequence[programs.Condition], answer: Answer | None, changed: bool | None = None) -> bool | None:
         """None: there is no answer, or it cannot be judged."""
         try:
-            return None if answer is None else programs.holds(conditions, _judged(answer))
+            return None if answer is None else programs.holds(conditions, _judged(answer), changed)
         except programs.NotReadable:
+            return None
+
+    def _watched(self, name: str, request: programs.Request, *judged_by: Sequence[programs.Condition]) -> tuple[Answer | None, bool | None]:
+        """(the answer, whether the oracle query answers another thing after the request than before it). The second is None
+        when no condition is on it, or it could not be told; the request is not sent when it cannot be told beforehand, as
+        nothing could be said of what it did. `said` has a line either way, and never what the query answered."""
+        if not any(map(programs.watches_state, judged_by)):
+            return self._exchange(name, request), None
+        before = self._state(name, request)
+        if before is None:
+            return None, None
+        answer = self._exchange(name, request)
+        after = None if answer is None else self._state(name, request)
+        if after is None:
+            return answer, None
+        self.said[-1] += f"; {self.query} {'changed' if after != before else 'unchanged'}"
+        return answer, after != before
+
+    def _state(self, name: str, request: programs.Request) -> str | None:
+        """What the oracle query answers now, as a hash; None, and a line in `said`, when it could not be asked."""
+        assert self.step.state_of is not None
+        self.permit.check()
+        self._refuse_late()
+        try:
+            return self.step.state_of()
+        except Exception as error:  # noqa: BLE001 -- whatever kept the database from answering: the request has no verdict
+            self.said.append(f"{name} ({request.id}): {self.query} could not be asked ({type(error).__name__})")
             return None
 
     # -- one request

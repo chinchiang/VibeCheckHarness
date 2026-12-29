@@ -34,6 +34,12 @@ PostgreSQL (`schema.sql`) that the app uses: `InvoicesTwinServer(rows=...)`, as 
 command below keeps them in memory. `seeds.sql` puts the two seeds back and `seed-count.sql` is the verify query: put both in
 the folder of `VIBECHECK_Z3_SQL_DIR` under their hash, and the hashes in the seed manifest (`docs/08 §2.3`).
 
+`testcase.cross-tenant-write-state.json` is that write judged by the row itself too (`state` conditions, `docs/04 §4.2`, #349):
+a FAIL is a 200 after which the row of tenant-b is another one, a PASS a 403 or 404 after which it is the same. An app that
+answers 200 and changes nothing, or 403 and changes the row, gets no verdict. `invoice-row.sql` is its oracle query
+(`Q-invoice-b-row` of the seed manifest): put it in the folder of `VIBECHECK_Z3_SQL_DIR` under its hash
+(`tests/test_issue_349_state_oracle.py`).
+
 `testcase.cross-tenant-write-s2.json` is the same as an S2 job, for an app that also writes what `seeds.sql` does not put back:
 the whole database is put back. It needs `db_access.snapshot_method: logical_dump` and the app's role in
 `db_access.application_roles` of the ROE, a `run restore-drill` and a G5 (`tests/test_issue_317_snapshots.py`).
