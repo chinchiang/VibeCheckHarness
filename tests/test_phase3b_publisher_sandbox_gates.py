@@ -140,8 +140,8 @@ def test_gate_approve_cli_supports_g5_dual_approval_and_rejects_single_approver(
     root, audit_path = run.root, run.log
     # the G4 the G5 names (E-G5-G4, #250): erin, who claims the run so that she may approve its G4 (E-G4-INITIATOR);
     # the G5 is then approved by people who did not approve that G4: heidi and frank
-    claim_run(run.writer, run.record, person_id="erin", role="security_reviewer", key=key("erin"), at=AT,
-              countersigner=z3(root), allow_test_keys=True)
+    claim_run(run.writer, run.record, person_id="erin", role="security_reviewer", key=key("erin"), at=G3_AT,
+              countersigner=z3(root), allow_test_keys=True)             # before the G3: the claim is written (#357)
     place(root)                         # the testcase G4 approves and the S2 job planned on it, which the G5 decides (#295)
     decide_gate(root, run.writer, run.record, gate="G3", items=items_of("G3"),      # its threat, accepted (E-RUN-G3)
                 approvers=[Approver("erin", "security_reviewer", key("erin")), Approver("frank", "app_owner", key("frank"))],

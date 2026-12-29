@@ -11,7 +11,7 @@
   {
    "name": "a claim is not anchored",
    "file": "src/vibecheck/runs/claim.py",
-   "old": "    note_anchor(record, writer.anchor_after([claim], ts=at, node=\"claim_run\", zone=\"Z1\", reason=\"initiator_claim\",\n                                            countersigner=countersigner))\n",
+   "old": "    note_anchor(record, writer.anchor_after([claim], ts=at, node=\"claim_run\", zone=\"Z1\", reason=\"initiator_claim\",\n                                            countersigner=countersigner, anchor_id=f\"initiator_claim:{person_id}\"))\n",
    "new": "    [writer.append(e.event_type, ts=e.ts, actor=e.actor, node=e.node, zone=e.zone, idempotency_key=e.idempotency_key, payload=e.payload, payload_refs=e.payload_refs, signer_key=e.signer_key) for e in [claim]]\n",
    "k": "claims"
   },
@@ -56,6 +56,13 @@
    "old": "\"sha256\": invariants_approval_hash(doc)}",
    "new": "\"sha256\": approval_hash(doc)}",
    "k": "g1_approves"
+  },
+  {
+   "name": "every claim of a run has the key of the first one's anchor (#357)",
+   "file": "src/vibecheck/runs/claim.py",
+   "old": ", anchor_id=f\"initiator_claim:{person_id}\"))",
+   "new": "))",
+   "k": "each_person"
   }
  ]
 }

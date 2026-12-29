@@ -12,6 +12,7 @@ invariants to G1.
 
 import json
 
+import pytest
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
 from test_audit_log import Z3_KEY, bundle_copy, errors_of, z3
@@ -98,6 +99,22 @@ def test_a_person_claims_the_run(tmp_path):
     claim = next(e for e in events if e["event_type"] == "initiator_claim")
     assert claim["actor"] == {"kind": "human", "id": "alice"} and (claim["signature"] or {}).get("signer") == "alice"
     assert run.record["initiators"] == ["alice"]
+    assert errors_of(run.root) == []
+
+
+def test_each_person_who_claims_the_run_has_their_own_signed_claim_in_the_log(tmp_path):
+    """Before #357: the second claim and its anchor had the key of the first anchor, so nothing was written, and the
+    run record named an initiator the log knew nothing of (E-RUN-CLAIM)."""
+    run = Run(bundle_copy(tmp_path))
+    for who, role in (("alice", "test_lead"), ("erin", "security_reviewer"), ("erin", "security_reviewer")):
+        claim_run(run.writer, run.record, person_id=who, role=role, key=key(who), at=T0, countersigner=run.z3(),
+                  allow_test_keys=True)
+    events = run.save()
+
+    claims = [(e["actor"]["id"], (e["signature"] or {}).get("signer"), events[i + 1]["event_type"])
+              for i, e in enumerate(events) if e["event_type"] == "initiator_claim"]
+    assert claims == [("alice", "alice", "audit_anchor"), ("erin", "erin", "audit_anchor")]
+    assert run.record["initiators"] == ["alice", "erin"] and len(events) == 6      # run_created and its anchor, two claims and theirs
     assert errors_of(run.root) == []
 
 
@@ -234,7 +251,10 @@ def test_the_whole_flow_run_again_writes_nothing_new(tmp_path, monkeypatch):
     log, record = first.log.read_bytes(), json.loads(json.dumps(first.record))
     assert semantic_errors(root) == []
 
-    again = run_to_g1(root, monkeypatch)
+    try:
+        again = run_to_g1(root, monkeypatch)
+    except Exception as error:      # a crash must not read as "the mutation was caught by an assertion"
+        pytest.fail(f"running the flow again raised {error!r}")
     assert again.log.read_bytes() == log
     assert again.record == record
     assert semantic_errors(root) == []

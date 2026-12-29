@@ -37,7 +37,9 @@ def claim_run(writer: AuditWriter, record: dict[str, Any], *, person_id: str, ro
     rid = record["run_id"]
     claim = PendingEvent("initiator_claim", at, {"kind": "human", "id": person_id}, "claim_run", "Z1",
                          f"{rid}:claim_run:claim:{person_id}", {"person_id": person_id, "role": role}, signer_key=key)
+    # the anchor is this person's: with one key for every claim of the run, the second claim found "its" anchor in the
+    # log and was not written, and the record named an initiator the log did not have (#357)
     note_anchor(record, writer.anchor_after([claim], ts=at, node="claim_run", zone="Z1", reason="initiator_claim",
-                                            countersigner=countersigner))
+                                            countersigner=countersigner, anchor_id=f"initiator_claim:{person_id}"))
     if person_id not in record["initiators"]:
         record["initiators"].append(person_id)

@@ -6,6 +6,19 @@
 
 
 
+## 執行期：第二位認領者的認領沒有寫進稽核紀錄；不走捷徑的端到端測試（2026-12-30，#357）
+
+- **問題**：
+  - `runs/claim.py` 的 `claim_run` 替每一筆認領寫的錨點（audit_anchor）用同一個冪等鍵（idempotency key）。第二個人認領時，寫入程式在紀錄裡找到「同一個」錨點，就當成已經寫過：**簽署的 `initiator_claim` 沒有寫入**，run 紀錄的 `initiators` 卻多了這個人。參考驗證器會報 `E-RUN-CLAIM`；G4 的核准者要是發起人之一，這個人就能在沒有簽署認領的情況下核准。`vibecheck run claim` 走同一段程式。
+  - 這個缺陷一直被測試的「捷徑」蓋住：B4 的測試把 `E-RUN-CLAIM` 與「inventory 沒經過 W0 就釘住」（`E-AUDIT-ARTIFACT`）兩個訊息排除在比對之外，另外一個（inventory 的 commit 與 run 不同，`E-RUN-COMMIT`）因為只看這個 run 的檔案而沒被看到。沒有任何一個測試讓 run 不靠手動放入的東西走完整條鏈。
+- **變更**：
+  - `claim_run`：每個人的認領有自己的錨點（鍵含 `person_id`）。同一個人重複認領仍然不會寫第二次。
+  - 新測試 `tests/test_issue_357_whole_run.py`：範例應用程式（有漏洞版 FAIL、修正版 PASS）上的一個 run，依序 `run_init`、認領、G0a、W0（`record_w0`）、G1、第二位認領（`vibecheck run claim`）、G0b、G3、所有權檢查（`run ownership-check`）、G4、`run plan-job`、`run execute-job`（真正的 Scope Proxy 與執行器）。結束後參考驗證器對**整個 bundle** 只剩兩個訊息：`E-CLUSTER-ORIGIN` 與 `E-TRACE`，都在講這個結果還沒有叢集——那是 B5 的工作（#358）。
+  - `tests/test_issue_303_execute_job.py` 的 `SHORTCUTS` 拿掉 `E-RUN-CLAIM`（認領現在真的寫入了）。
+  - CI 的 `scope-proxy` 工作加跑新測試。
+- **仍然不是真的**（寫在測試裡）：W0 的掃描本身沒有執行——W0 的抽取器不支援範例應用程式這種 Python 專案，所以 inventory 的內容取自範例，只是改成這個 run 與它的 commit，再由 `record_w0` 記錄。威脅與測試案例是放進 bundle 的檔案（B1–B3 沒有 run 層級的指令）。關卡由函式決定，不是 `vibecheck gate` 指令。只涵蓋一個 S0 的 job。
+- **既有的紀錄**：升級前寫下的第一筆認領，錨點用的是舊的鍵。對那樣的 run 重新執行同一個人的認領，會多寫一個不含新事件的錨點；不影響驗證。
+
 ## 執行期：`playwright:api` 的腳本寫法在 B3 就拒絕（2026-12-29，#346 第二階段）
 
 - **問題**：`playwright:api` 只做宣告式（第一階段的決定），但 `params` 沒有 `requests` 的舊寫法仍通過 B3 與參考驗證器、進到 G4 讓人簽核，執行時才被略過。主範例的兩個測試案例就是這種寫法。
