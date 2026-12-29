@@ -44,7 +44,7 @@
     "value": true,
     "evidence_ref": "sha256:a5447905a77d65e8bd14456c6fe4940fe14f0c244c1c942b1b6cbfcddbc95574"
   },
-  "artifact_sha256": "sha256:7fbf6c7d9d6ef696366c5be21f4dad1cdd2998fb52da2436fc4f5628695fcfee",
+  "artifact_sha256": "sha256:57b83e6fa3887b77c27ebe00258ba16eaa03ab4e9e42c8ab307cadb6670f9da1",
   "observed_build_id": "7d3e1a0c4b2e",
   "request_log_sha256": "sha256:3c9e1a7b5d2f4e6a8c0b1d3f5e7a9c2b4d6f8e0a1c3b5d7f9e2a4c6b8d0f1e3a",
   "interpreted_by": {

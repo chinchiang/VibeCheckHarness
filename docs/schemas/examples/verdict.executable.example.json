@@ -10,7 +10,7 @@
   "independent_sources": 2,
   "executable_proof": {
     "testcase_id": "TC-012-01",
-    "result_ref": "sha256:ff628d7ace66ffdead6b0e32bf17fa39f250b47195060a352b91052286948be6",
+    "result_ref": "sha256:d00ec6058131a83a4b2b831bf512933769790380b1d0e89ed57af5720ee5ea1c",
     "trials": null,
     "interpretation_confirmed_by": {
       "agent_id": "result_analyst",
@@ -21,10 +21,10 @@
     "class": "E_proof",
     "results": [
       {
-        "result_ref": "sha256:ff628d7ace66ffdead6b0e32bf17fa39f250b47195060a352b91052286948be6",
+        "result_ref": "sha256:d00ec6058131a83a4b2b831bf512933769790380b1d0e89ed57af5720ee5ea1c",
         "class": "E_proof",
         "positive_control": true,
-        "reason": "FAIL，重播 2 次相同；確定性 oracle（STATUS_AND_BODY、STATE_DIFF），G4 預先登記解讀"
+        "reason": "FAIL，重播 2 次相同；確定性 oracle（STATUS_AND_BODY），G4 預先登記解讀"
       }
     ]
   },

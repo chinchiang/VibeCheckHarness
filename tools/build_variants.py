@@ -383,7 +383,7 @@ def v_regression(b: Bundle, keys) -> None:
     frun.update({"status": "RUNNING", "status_reason": None, "current_node": "B6", "resume_deadline": None,
                  "approved_testcase_ids": ["TC-012-01"], "executed_jobs": ["job-idor-002"], "testresults": ["R-TC-012-01-2"],
                  "verdicts": ["V-301-1", "V-301-2"]})
-    frun["jobs"] = {"job-idor-002": {"job_id": "job-idor-002", "testcase_id": "TC-012-01", "safety_class": "S1",
+    frun["jobs"] = {"job-idor-002": {"job_id": "job-idor-002", "testcase_id": "TC-012-01", "safety_class": "S0",
                                      "target_id": "tgt-staging-api", "status": "EXECUTED", "g5_record_id": None, "snapshot_ref": None,
                                      "restore_verified": False, "result_ref": None, "skip_reason": None}}
     ck = doc(b, "checkpoint-metadata.followup.example.json").data

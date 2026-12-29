@@ -20,6 +20,7 @@ from vchlib import checks_roe, crypto, derive, jsonstrict, safety, verdict, yaml
 from vchlib.bundle import reload_json
 from vchlib.checks import run_all
 from vchlib.context import Ctx
+from writing_case import put_in
 
 AUDIT = "audit-event.run-2026-09-23-001.example.jsonl"
 
@@ -182,7 +183,7 @@ def test_fail_below_fail_k_min(b):
 
 
 def test_schemathesis_only_reads(b):
-    tc = doc(b, "testcase.idor.example.json").data
+    tc = put_in(doc(b, "testcase.idor.example.json").data)                 # TC-012-01 as a test that writes
     tc["tool_binding"]["adapter"] = "schemathesis:check"
     assert any("GET / HEAD" in i.msg for i in errors(b, "E-TC-TOOL"))
 

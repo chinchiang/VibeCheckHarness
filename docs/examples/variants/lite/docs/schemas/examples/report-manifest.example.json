@@ -22,12 +22,12 @@
     {
       "kind": "test_plan",
       "ref": "GR-G4-0001",
-      "sha256": "sha256:f255f4b29f7c1690786adbbbeef6b3f7a1a866af609c4a7442bc6698ef066946"
+      "sha256": "sha256:88936b77072ba383d11ad39ef12840961363e6dd61ae2390400941ec5ea2cf21"
     },
     {
       "kind": "testresult",
       "ref": "R-TC-012-01-1",
-      "sha256": "sha256:ff628d7ace66ffdead6b0e32bf17fa39f250b47195060a352b91052286948be6"
+      "sha256": "sha256:d00ec6058131a83a4b2b831bf512933769790380b1d0e89ed57af5720ee5ea1c"
     },
     {
       "kind": "testresult",
@@ -57,7 +57,7 @@
     {
       "kind": "verdict",
       "ref": "V-005-2",
-      "sha256": "sha256:0db7922dba619efeeba3542ee4fb7651ca13c4fbe1d76441d06fec94fdc85292"
+      "sha256": "sha256:105d0c5fed8175a9ce0f1803a8ca6b7451d5bb489aeac0f5dfb0c1e7852147a2"
     },
     {
       "kind": "verdict",
@@ -122,12 +122,12 @@
     {
       "kind": "gate_record",
       "ref": "GR-G4-0001",
-      "sha256": "sha256:3048e235097df176dfe19b52286b26915e2cb91a14640415d9db5dc30530967e"
+      "sha256": "sha256:f030fbee7f2f7ee085ca3b63f57d5edcda20b98699162bde4bba6ada71146caf"
     },
     {
       "kind": "audit_log",
       "ref": "docs/schemas/examples/audit-event.run-2026-09-23-001.example.jsonl",
-      "sha256": "sha256:014e5c2f3cfca180ae6c6baff8244f32f481197823de69aeb7ffcdafbc89fe85"
+      "sha256": "sha256:9aa8ad7f925d7cfbd4cd4aab55e4229bf8eefa4e7435c253900aaccc514b76d5"
     },
     {
       "kind": "followup_draft",
@@ -162,11 +162,11 @@
     "results_total": 4,
     "results_invalid": 0,
     "control_pass_rate": 1.0,
-    "planned_access_matrix_coverage": 0.5714,
-    "executed_access_matrix_coverage": 0.5714,
+    "planned_access_matrix_coverage": 0.4286,
+    "executed_access_matrix_coverage": 0.4286,
     "endpoint_slice_coverage": 0.8571,
-    "planned_endpoint_test_coverage": 0.8571,
-    "executed_endpoint_test_coverage": 0.8571
+    "planned_endpoint_test_coverage": 0.5714,
+    "executed_endpoint_test_coverage": 0.5714
   },
   "build_unverified_targets": [],
   "absent_fingerprints": [],

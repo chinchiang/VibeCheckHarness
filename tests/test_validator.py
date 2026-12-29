@@ -11,6 +11,7 @@ from vchlib.bundle import reload_yaml
 from vchlib.canonical import jcs
 from vchlib.checks import run_all
 from vchlib.checks_integrity import JCS_VECTORS
+from writing_case import put_in
 
 G1, G2, G4, G5 = ("gate-record.g1.example.json", "gate-record.g2.example.json",
                   "gate-record.g4.example.json", "gate-record.g5.example.json")
@@ -226,7 +227,7 @@ def test_s3_testcase_rejected(b):
 
 
 def test_delete_on_non_seed_is_s3(b):
-    reqs = doc(b, TC_IDOR).data["request_allowlist"]
+    reqs = put_in(doc(b, TC_IDOR).data)["request_allowlist"]
     next(r for r in reqs if r["method"] == "DELETE")["path"] = "/api/invoices/{id}"
     assert "E-TC-ADMISSIBLE" in codes(b)
 

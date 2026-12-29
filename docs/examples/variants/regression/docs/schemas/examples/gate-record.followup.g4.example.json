@@ -6,7 +6,7 @@
   "round": 1,
   "artifact": {
     "kind": "test_plan",
-    "sha256": "sha256:a79590c7b3a0f0018bc13231058629dae93542f11bdc5bae3fc2ed919d701afd"
+    "sha256": "sha256:25e47606511cb53b10ba0581ea07dc4b142af0f2a5de36e9195cfe17f6af3c16"
   },
   "job_id": null,
   "g4_gate_record_id": null,
@@ -22,7 +22,7 @@
   "decisions": [
     {
       "item_id": "TC-012-01",
-      "item_sha256": "sha256:ca89a32de5be64673c51a9e4564bb67c130751b0e589815f1856e0cc8534e49b",
+      "item_sha256": "sha256:1129805ac95a9c0a86bcf57048edf79813808122580be177a3792225620b62fd",
       "decision": "accept",
       "risk_override": null,
       "note": "回歸：重跑來源的可執行證明",
@@ -38,7 +38,7 @@
       "signer": "erin",
       "key_fingerprint": "ed25519:SHA256:hom1eqFPOT4E9nvMUkOtnuG7ELvShEC5fHB1ZavQl84",
       "alg": "ed25519",
-      "value": "1amXp5KUdccOuW7ykhUiAQacILu65ZqOtnmuoOQDSwWt0vVKlr/XSIAPK4U/Ig7rFY9ns7hlqzaQmYN8S8VhCg=="
+      "value": "uWewCLb5EgH0nPgM211hzGBrYyTmx8EzyGErwVMDDgYhsxCnjJAN2h30W0MSuYBatqjAJ87q0oIOnmHEk8cKDQ=="
     }
   ]
 }

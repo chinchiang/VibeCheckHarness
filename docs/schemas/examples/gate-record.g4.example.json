@@ -6,7 +6,7 @@
   "round": 1,
   "artifact": {
     "kind": "test_plan",
-    "sha256": "sha256:c1a88b48ca547528e5d5342dc81a071b600bd20dd7c2513ce0a709933b57cdf6"
+    "sha256": "sha256:53d31c315e9e4c8b2174534652de7aeee3e7cdf1b293a47434e1a635bb13f1b1"
   },
   "job_id": null,
   "g4_gate_record_id": null,
@@ -22,7 +22,7 @@
   "decisions": [
     {
       "item_id": "TC-012-01",
-      "item_sha256": "sha256:ca89a32de5be64673c51a9e4564bb67c130751b0e589815f1856e0cc8534e49b",
+      "item_sha256": "sha256:1129805ac95a9c0a86bcf57048edf79813808122580be177a3792225620b62fd",
       "decision": "accept",
       "risk_override": null,
       "note": null,
@@ -62,7 +62,7 @@
       "signer": "erin",
       "key_fingerprint": "ed25519:SHA256:hom1eqFPOT4E9nvMUkOtnuG7ELvShEC5fHB1ZavQl84",
       "alg": "ed25519",
-      "value": "3JmpanSgCUq5Yhfz+DWEwChmA8o+95uSME58BIwRxqpMtDXicMQtX9h+ha0xg9r4wom4zmYX/AOLpT67QFPhBw=="
+      "value": "+jEtwdgoOO/nczJYPqZkC/szGbV6KErkbyagSckICxW3MyXqPr5Gj7X+ZXoKfHpsulGmkc4PwGzSqDWiahD+Bg=="
     }
   ]
 }

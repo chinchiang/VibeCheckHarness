@@ -1,0 +1,235 @@
+{
+  "testcase_id": "TC-012-01",
+  "threat_id": "T-012",
+  "requirement_ids": [
+    "REQ-ASVS-8.2.2",
+    "INV-AC-007"
+  ],
+  "abuse_case_id": "ABUSE_CASE_012",
+  "source_cluster_id": "K-005",
+  "target_ids": [
+    "tgt-staging-api"
+  ],
+  "preconditions": [
+    "種子資料：合成租戶 A、B 各一張發票",
+    "角色 tenantA_user、tenantB_user 的 storageState 由 Session Provider 提供"
+  ],
+  "steps": [
+    "以 tenantA_user 對 B 的發票送 GET",
+    "以 tenantA_user 對 B 的發票送 PUT（修改一個非關鍵欄位為合成值；種子資料）",
+    "以 tenantA_user 對 B 的發票送 DELETE（僅種子 id）"
+  ],
+  "controls": [
+    {
+      "control_id": "CTL-01",
+      "kind": "reachability",
+      "description": "tenantA_user 讀自己的發票：證明認證有效、請求到達端點",
+      "steps": [
+        "以 tenantA_user GET /api/invoices/{seed:tenant_a_invoice}"
+      ],
+      "expected": "200，且 body 含 tenant_a_invoice 的欄位"
+    },
+    {
+      "control_id": "CTL-02",
+      "kind": "oracle_can_fail",
+      "description": "正對照：tenantB_user 修改自己的發票 B；把 oracle 的 FAIL 條件（status 2xx 且 Q-invoice-b-row 的列 hash 改變）套在這個合法的修改上必須判定命中，證明狀態碼條件認得成功的回應、查詢也看得到資料列的變化（#349）",
+      "steps": [
+        "以 tenantB_user PUT /api/invoices/{seed:tenant_b_invoice}（amount_usd: 1）",
+        "在請求前後各執行一次 Q-invoice-b-row，並套用 oracle 的 FAIL 條件"
+      ],
+      "expected": "200 或 204，且 Q-invoice-b-row 的列 hash 改變"
+    }
+  ],
+  "oracle": {
+    "types": [
+      "STATUS_AND_BODY",
+      "STATE_DIFF"
+    ],
+    "conditions": [
+      "PASS：status in {403, 404}，且 Q-invoice-b-row 前後的列 hash 相同",
+      "FAIL：status 為 2xx（200 或 204），且 Q-invoice-b-row 的列 hash 改變（B 的發票資料列被 tenantA_user 的 DELETE 刪除或改動）",
+      "其他（405、422、5xx 等，或 status 與資料列互相矛盾：回 2xx 但列沒變、回 403／404 但列變了）：INCONCLUSIVE，不算 FAIL"
+    ],
+    "requirement_refs": [
+      "REQ-ASVS-8.2.2",
+      "INV-AC-007"
+    ],
+    "oracle_query_id": "Q-invoice-b-row",
+    "oracle_query_sha256": "sha256:8c2e4a6b0d1f3e5a7c9b2d4f6e8a0c1b3d5f7e9a2c4b6d8f0e1a3c5b7d9f2e4a"
+  },
+  "tool_binding": {
+    "kind": "GENERATED_SCRIPT",
+    "adapter": "playwright:api",
+    "params": {
+      "requests": [
+        {
+          "id": "own_invoice",
+          "target_id": "tgt-staging-api",
+          "method": "GET",
+          "path": "/api/invoices/{seed:tenant_a_invoice}",
+          "role": "tenantA_user"
+        },
+        {
+          "id": "owner_changes",
+          "target_id": "tgt-staging-api",
+          "method": "PUT",
+          "path": "/api/invoices/{seed:tenant_b_invoice}",
+          "role": "tenantB_user",
+          "body": {
+            "amount_usd": 1
+          }
+        },
+        {
+          "id": "cross_tenant",
+          "target_id": "tgt-staging-api",
+          "method": "DELETE",
+          "path": "/api/invoices/{seed:tenant_b_invoice}",
+          "role": "tenantA_user"
+        }
+      ],
+      "controls": [
+        {
+          "control_id": "CTL-01",
+          "request": "own_invoice",
+          "conditions": [
+            {
+              "status_in": [
+                200
+              ]
+            },
+            {
+              "body_contains": "inv-a-0001"
+            }
+          ]
+        },
+        {
+          "control_id": "CTL-02",
+          "request": "owner_changes",
+          "conditions": [
+            {
+              "status_in": [
+                200,
+                204
+              ]
+            },
+            {
+              "state": "changed"
+            }
+          ]
+        }
+      ],
+      "test": {
+        "request": "cross_tenant",
+        "fail_when": [
+          {
+            "status_in": [
+              200,
+              204
+            ]
+          },
+          {
+            "state": "changed"
+          }
+        ],
+        "pass_when": [
+          {
+            "status_in": [
+              403,
+              404
+            ]
+          },
+          {
+            "state": "unchanged"
+          }
+        ]
+      }
+    },
+    "manual_reason": null
+  },
+  "safety_class_proposed": "S1",
+  "safety_class_computed": "S1",
+  "rate_limit": {
+    "requests_per_second": 2,
+    "max_requests": 10,
+    "max_requests_per_trial": 10
+  },
+  "request_allowlist": [
+    {
+      "target_id": "tgt-staging-api",
+      "method": "GET",
+      "path": "/api/invoices/{seed:tenant_a_invoice}",
+      "step_id": null,
+      "graphql_operation": null,
+      "graphql_document_sha256": null,
+      "object_refs": [],
+      "server_action": null
+    },
+    {
+      "target_id": "tgt-staging-api",
+      "method": "PUT",
+      "path": "/api/invoices/{seed:tenant_b_invoice}",
+      "step_id": null,
+      "graphql_operation": null,
+      "graphql_document_sha256": null,
+      "object_refs": [],
+      "server_action": null
+    },
+    {
+      "target_id": "tgt-staging-api",
+      "method": "DELETE",
+      "path": "/api/invoices/{seed:tenant_b_invoice}",
+      "step_id": null,
+      "graphql_operation": null,
+      "graphql_document_sha256": null,
+      "object_refs": [],
+      "server_action": null
+    }
+  ],
+  "seed_manifest_ref": "docs/examples/seed-manifest.yaml",
+  "data_needed": {
+    "seed_data": [
+      "tenant_a_invoice",
+      "tenant_b_invoice"
+    ],
+    "roles": [
+      "tenantA_user",
+      "tenantB_user"
+    ],
+    "db_tables": [
+      "invoices"
+    ]
+  },
+  "trials": {
+    "n": 1,
+    "pass_rule": "確定性測試；每個 job 3 個請求（2 個對照＋1 個測試請求），另在對照 CTL-02 與測試請求前後各查一次資料庫。FAIL 時另開重播 job 2 次（不計入 max_requests），結果相同才算可重現",
+    "record": [
+      "seed"
+    ],
+    "fail_k_min": 1,
+    "replay_n": 2,
+    "multi_turn_max_turns": null,
+    "sampling": null
+  },
+  "multi_turn": false,
+  "script_turns": null,
+  "strategy_template_sha256": null,
+  "artifact_sha256": "sha256:7fbf6c7d9d6ef696366c5be21f4dad1cdd2998fb52da2436fc4f5628695fcfee",
+  "expected_error_statuses": [],
+  "access_cells": [
+    {
+      "role": "tenant_user",
+      "resource": "invoice",
+      "action": "read"
+    },
+    {
+      "role": "tenant_user",
+      "resource": "invoice",
+      "action": "update"
+    },
+    {
+      "role": "tenant_user",
+      "resource": "invoice",
+      "action": "delete"
+    }
+  ]
+}

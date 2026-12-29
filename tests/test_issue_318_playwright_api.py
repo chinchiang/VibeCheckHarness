@@ -109,14 +109,14 @@ def test_b3_reads_the_program_of_a_tool_job():
     assert "requests: Field required" in "; ".join(programs.problems(script, ROE, SEEDS, http_tests.READS))
 
 
-@pytest.mark.parametrize("name, level, state", [("idor", "S1", "Q-invoice-b-row"), ("bola-list", "S0", None)])
-def test_the_main_examples_are_programs_that_pass_b3(name, level, state):
+@pytest.mark.parametrize("name, level", [("idor", "S0"), ("bola-list", "S0")])
+def test_the_main_examples_are_programs_that_pass_b3(name, level):
     """#346: TC-012-01 and TC-033-01 were scripts (params without requests): they passed B3 and no executor ran them."""
     docs = ROOT / "docs"
     roe, seeds, registry = (yaml.safe_load((docs / "examples" / f).read_text(encoding="utf-8")) for f in ("roe.yaml", "seed-manifest.yaml", "tools.yaml"))
     tc, inventory = (json.loads((docs / "schemas" / "examples" / f).read_text(encoding="utf-8")) for f in (f"testcase.{name}.example.json", "inventory.example.json"))
     b3_says = functools.partial(validate_b3_artifact, roe=roe, tools=registry, manifest=PinnedSeedManifest.unverified_for_test(seeds), inventory=inventory)
-    assert tc["tool_binding"]["adapter"] == "playwright:api" and programs.declared(tc) and programs.state_query(tc) == state
+    assert tc["tool_binding"]["adapter"] == "playwright:api" and programs.declared(tc) and programs.state_query(tc) is None
     seen = b3_says(testcase=tc)                                   # the inventory: the list of invoices is a read that was shown
     assert seen.ok and seen.violations == () and seen.safety_class == level
     del tc["tool_binding"]["params"]["requests"]                  # what it was before: refused now

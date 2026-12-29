@@ -22,12 +22,12 @@
     {
       "kind": "test_plan",
       "ref": "GR-G4-0001",
-      "sha256": "sha256:c1a88b48ca547528e5d5342dc81a071b600bd20dd7c2513ce0a709933b57cdf6"
+      "sha256": "sha256:53d31c315e9e4c8b2174534652de7aeee3e7cdf1b293a47434e1a635bb13f1b1"
     },
     {
       "kind": "testresult",
       "ref": "R-TC-012-01-1",
-      "sha256": "sha256:ff628d7ace66ffdead6b0e32bf17fa39f250b47195060a352b91052286948be6"
+      "sha256": "sha256:d00ec6058131a83a4b2b831bf512933769790380b1d0e89ed57af5720ee5ea1c"
     },
     {
       "kind": "testresult",
@@ -62,7 +62,7 @@
     {
       "kind": "verdict",
       "ref": "V-005-2",
-      "sha256": "sha256:0db7922dba619efeeba3542ee4fb7651ca13c4fbe1d76441d06fec94fdc85292"
+      "sha256": "sha256:105d0c5fed8175a9ce0f1803a8ca6b7451d5bb489aeac0f5dfb0c1e7852147a2"
     },
     {
       "kind": "verdict",
@@ -132,7 +132,7 @@
     {
       "kind": "gate_record",
       "ref": "GR-G4-0001",
-      "sha256": "sha256:733d3d5ebdb0c03f8a152b22d2cf1a84e67120d2bda12ca254ad34871a90364c"
+      "sha256": "sha256:05ffa8116ba9baa629ff5ebd9752211be1c9088be594caeadb6f775d63346570"
     },
     {
       "kind": "gate_record",
@@ -142,7 +142,7 @@
     {
       "kind": "audit_log",
       "ref": "docs/schemas/examples/audit-event.run-2026-09-23-001.example.jsonl",
-      "sha256": "sha256:84fdcaa47bdc6f879084b8e15d50c034d9abff336de3ae0d80d3e856f10ddcc8"
+      "sha256": "sha256:0296bd8f4761dd04f07611804bfba023fcb9f042d372d2d989c3316ae6e23bf0"
     },
     {
       "kind": "followup_draft",
@@ -172,11 +172,11 @@
     "results_total": 5,
     "results_invalid": 0,
     "control_pass_rate": 1.0,
-    "planned_access_matrix_coverage": 0.5714,
-    "executed_access_matrix_coverage": 0.5714,
+    "planned_access_matrix_coverage": 0.4286,
+    "executed_access_matrix_coverage": 0.4286,
     "endpoint_slice_coverage": 0.8571,
-    "planned_endpoint_test_coverage": 0.8571,
-    "executed_endpoint_test_coverage": 0.8571
+    "planned_endpoint_test_coverage": 0.5714,
+    "executed_endpoint_test_coverage": 0.5714
   },
   "build_unverified_targets": [],
   "absent_fingerprints": [],

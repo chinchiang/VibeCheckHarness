@@ -235,10 +235,10 @@ def test_fail_oracles_rules(b, fo, outcome):
 
 def test_report_metrics_recomputed(b):
     assert doc(b, "report-manifest.example.json").data["metrics"] == {"results_total": 5, "results_invalid": 0, "control_pass_rate": 1.0,
-                                                                    "planned_access_matrix_coverage": 0.5714,
-                                                                    "executed_access_matrix_coverage": 0.5714, "endpoint_slice_coverage": 0.8571,
-                                                                    "planned_endpoint_test_coverage": 0.8571,
-                                                                    "executed_endpoint_test_coverage": 0.8571}     # v0.5 BL-20, r7
+                                                                    "planned_access_matrix_coverage": 0.4286,
+                                                                    "executed_access_matrix_coverage": 0.4286, "endpoint_slice_coverage": 0.8571,
+                                                                    "planned_endpoint_test_coverage": 0.5714,
+                                                                    "executed_endpoint_test_coverage": 0.5714}     # v0.5 BL-20, r7; #346
     doc(b, "report-manifest.example.json").data["metrics"]["control_pass_rate"] = 0.9
     assert "E-REPORT-METRICS" in codes(b)
 

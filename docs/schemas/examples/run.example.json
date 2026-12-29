@@ -230,7 +230,7 @@
   "threat_model_ref": "sha256:599b2fb0f02afdc8b1ba549a5f86d335f47af6d6e3203f1ba8c7e20faa8d9441",
   "b1_diff_dispositions_ref": "sha256:5647a710ee3efacde3402733bd5692419bcf526667623df8c2954368d00087f4",
   "g3_round": 1,
-  "testplan_ref": "sha256:c1a88b48ca547528e5d5342dc81a071b600bd20dd7c2513ce0a709933b57cdf6",
+  "testplan_ref": "sha256:53d31c315e9e4c8b2174534652de7aeee3e7cdf1b293a47434e1a635bb13f1b1",
   "testcase_ids": [
     "TC-012-01",
     "TC-027-01",
@@ -238,7 +238,7 @@
     "TC-033-01"
   ],
   "artifact_hashes": {
-    "TC-012-01": "sha256:ca89a32de5be64673c51a9e4564bb67c130751b0e589815f1856e0cc8534e49b",
+    "TC-012-01": "sha256:1129805ac95a9c0a86bcf57048edf79813808122580be177a3792225620b62fd",
     "TC-027-01": "sha256:fbe6e550967fc3a252721e2678f3e37dab8f6d2c5ee554447994cd45a7f110a5",
     "TC-031-01": "sha256:b5b935fce8bfc12afeb53983554a79230d64950806e590a75221f2cf4beb5910",
     "TC-033-01": "sha256:22430d4c04721e3b6107d1dde6a5da5256935c554ff26cb98884e4347eb95301"
@@ -255,13 +255,13 @@
     "job-idor-001": {
       "job_id": "job-idor-001",
       "testcase_id": "TC-012-01",
-      "safety_class": "S1",
+      "safety_class": "S0",
       "target_id": "tgt-staging-api",
       "status": "EXECUTED",
       "g5_record_id": null,
       "snapshot_ref": null,
       "restore_verified": false,
-      "result_ref": "sha256:ff628d7ace66ffdead6b0e32bf17fa39f250b47195060a352b91052286948be6",
+      "result_ref": "sha256:d00ec6058131a83a4b2b831bf512933769790380b1d0e89ed57af5720ee5ea1c",
       "skip_reason": null
     },
     "job-list-001": {
@@ -311,7 +311,7 @@
   "kill_switch": false,
   "testresults": [
     "sha256:65be0681f6bd3b7d11809c7a1a01f404843ce70d9ce8661049006e7f7ddd469e",
-    "sha256:ff628d7ace66ffdead6b0e32bf17fa39f250b47195060a352b91052286948be6",
+    "sha256:d00ec6058131a83a4b2b831bf512933769790380b1d0e89ed57af5720ee5ea1c",
     "sha256:3263f9c05cd9b8cdbb6aa186ebb92302bd499761cb3ef57bf744de36c2fdbb33",
     "sha256:dc7b079e86b798589d4973a2a6a7a5cc32acb82bbc738a45f8b3021c3af6646f",
     "sha256:48980b0f50de005482630907cde316e8caee37193b3accb04bf1c4bcf5a7562d"
@@ -320,7 +320,7 @@
   "followup_drafts": [
     "FD-001"
   ],
-  "report_manifest_ref": "sha256:38ed93f43a39d871a9d371ea88b1caae2f41a8b9bd03c9372e9f6dffad9b86c9",
+  "report_manifest_ref": "sha256:9de4ce9ff4e95af0f489be2fb45d9b7411a1bfeb3c3c87a37bb061ed8dc9a8fb",
   "gate_records": [
     {
       "gate": "G0a",
@@ -387,7 +387,7 @@
       "gate_record_id": "GR-G4-0001",
       "outcome": "APPROVED",
       "round": 1,
-      "subject_hash": "sha256:c1a88b48ca547528e5d5342dc81a071b600bd20dd7c2513ce0a709933b57cdf6",
+      "subject_hash": "sha256:53d31c315e9e4c8b2174534652de7aeee3e7cdf1b293a47434e1a635bb13f1b1",
       "job_id": null,
       "opened_at": "2026-10-02T12:00:00+08:00",
       "decided_at": "2026-10-03T11:00:00+08:00"
@@ -476,19 +476,19 @@
     },
     {
       "seq": 48,
-      "line_sha256": "sha256:eefaa82c2e50fe581ada865d51b79ce6cbbe0170ff7e5596e5fe22cf3bbe42e3"
+      "line_sha256": "sha256:d81f6b6034a1c4b40c8583d2896aa8328ee168d95b610764a3a1b339a9c7c000"
     },
     {
       "seq": 58,
-      "line_sha256": "sha256:5dbed97373ae47cd080994abc2f622f767241db40c6a6be1b78ffb2c8a912682"
+      "line_sha256": "sha256:694ddd3e7f032131d3fcfd9a8a016e8e4f57b8fe2faae0cfa8dd4a0fe1ae07fe"
     },
     {
       "seq": 63,
-      "line_sha256": "sha256:58c599ab00a33c2e19b260238f8625618c758168647f946ca0e564c60eeb362c"
+      "line_sha256": "sha256:507b8d24ba98d3772e0519b605465643af256bfc1ff715bb2c7a55d7864aa8f3"
     },
     {
       "seq": 72,
-      "line_sha256": "sha256:567903dbf0af232a592090016217ca105c89186321b263697439c76cd0209c73"
+      "line_sha256": "sha256:e891ec922c1040418bc1774acffa2c37aa3e942068aee6349b384d2fc67d285b"
     }
   ],
   "errors": [],
