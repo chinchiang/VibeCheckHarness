@@ -24,6 +24,7 @@ from vibecheck.runs.b5 import _job_events
 from vibecheck.runs.execute_job import reserved_cluster_id
 
 B5_AT = t(MON, "21:50:00")
+SEVERITIES = ("high", "high", "critical")       # no inventory, signed in, anybody
 RESULT = EXAMPLES + f"testresult.{JOB_ID}.example.json"
 
 
@@ -74,6 +75,7 @@ def test_the_result_of_a_job_gets_its_cluster_and_its_verdict(tmp_path, monkeypa
 
     assert adjudicate(run, log) == 0, capfd.readouterr().err
     said = json.loads(capfd.readouterr().out)
+    assert (len(run.record["cluster_ids"]), len(run.record["verdicts"])) == (1, 1)
     cluster, verdict = made(run)
     assert codes(run) == []                                              # the whole bundle, and nothing is left to say
     assert (cluster["origin"], cluster["threat_id"], cluster["cluster_id"]) == ("black_box", "T-033", reserved_cluster_id(run.record["run_id"], "T-033"))
@@ -104,16 +106,29 @@ def rewritten(run, rel, change):
 
 def refused(run, log, capfd, why, **given):
     before = state(run)
-    assert adjudicate(run, log, **given) == 3
+    try:
+        code = adjudicate(run, log, **given)
+    except Exception as exc:        # a crash is not a refusal, and not what a mutation of these tests is noticed by
+        pytest.fail(f"{type(exc).__name__}: {exc}")
+    assert code == 3
     assert why in capfd.readouterr().err and state(run) == before
 
 
 def test_a_result_that_changed_after_its_job_is_refused(tmp_path, monkeypatch, capfd):
-    """PASS written over the FAIL the job left would have made the cluster one that a test did not reproduce."""
+    """What the oracle saw, taken out of the result afterwards: by who can write the file, and by who can write the run
+    record too. The job's end in the log is what Z3 countersigned."""
+    run, log = ran(tmp_path, monkeypatch, capfd)
+    assert result(run, JOB_ID)["oracle_observations"] != ["status 403"]
+    rewritten(run, RESULT, lambda doc: doc.update(oracle_observations=["status 403"]))
+    refused(run, log, capfd, "is not the one the job left")
+    run.record["jobs"][JOB_ID]["result_ref"] = content_hash(result(run, JOB_ID))
+    refused(run, log, capfd, "is not the one the job left")
+
+
+def test_a_fail_that_was_made_a_pass_is_refused(tmp_path, monkeypatch, capfd):
+    """It would have made the cluster one that a test did not reproduce."""
     run, log = ran(tmp_path, monkeypatch, capfd)
     rewritten(run, RESULT, lambda doc: doc.update(outcome="PASS", fail_oracles=[], trials={**doc["trials"], "k": 0}))
-    refused(run, log, capfd, "is not the one the job left")
-    # and by who can write the run record too: the job's end in the log is what Z3 countersigned
     run.record["jobs"][JOB_ID]["result_ref"] = content_hash(result(run, JOB_ID))
     refused(run, log, capfd, "is not the one the job left")
 
@@ -306,6 +321,20 @@ def test_a_fail_nobody_pre_registered_is_a_signal_and_no_proof(monkeypatch):
         (content_hash(passed[0]), "E_pass"), (content_hash(unproven[0]), "E_fail_u")]         # as given: the caller orders them
     assert verdict["rule_trace"] == ["R2:black_box cluster,no votes,independent_sources=1", "R7:->UNCORROBORATED", "R11:->UNCORROBORATED"]
     assert verdict["annotations"] == [{"kind": "test_not_reproduced", "reason": "TC-033-02: no violation was observed"}]
+
+
+def test_the_severity_of_the_cluster_is_read_from_the_inventory():
+    """docs/08 section 11.17: an endpoint anybody reaches without signing in is one level worse."""
+    from vibecheck.runs import b5
+
+    threat = json.loads((ROOT / THREAT_S0).read_text(encoding="utf-8"))
+    record = {"run_id": "run-2026-12-30-001"}
+
+    def severity(*endpoints):
+        return b5.black_box_cluster(record, threat, [CASE], inventory={"endpoints": list(endpoints)}, invariants=None)["severity"]
+    here = {"method": "GET", "path": "/api/invoices/{id}"}
+    assert (severity(), severity({**here, "auth_required": True}), severity({**here, "auth_required": False})) == SEVERITIES
+    assert severity({**here, "path": "/api/other", "auth_required": False}) == SEVERITIES[0]
 
 
 def test_a_lane_a_run_and_one_without_verifiers_have_no_degraded_diversity(monkeypatch):

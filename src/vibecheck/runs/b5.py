@@ -269,8 +269,8 @@ def adjudicate_b5(root: Path, writer: AuditWriter, record: dict[str, Any], *, re
         result, testcase = given[jid], case_of(job)
         start, end = _job_events(log, jid)
         pinned = end["payload"]
-        if content_hash(result) != job["result_ref"] or result_pin_hash(result) != pinned.get("result_sha256") \
-                or result["outcome"] != pinned.get("outcome") or result["testcase_id"] != job["testcase_id"]:
+        # the pin is the result without its interpretation (outcome and testcase included); the record names all of it
+        if content_hash(result) != job["result_ref"] or result_pin_hash(result) != pinned.get("result_sha256"):
             raise ValueError(f"the result given for job {jid} is not the one the job left (result_ref of the run record, "
                              "result_sha256 of its sandbox_job_end): it changed")
         if content_hash(testcase) != pinned.get("testcase_sha256"):

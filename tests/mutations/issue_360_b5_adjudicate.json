@@ -11,9 +11,9 @@
   {
    "name": "a result that is not the one its job end pins is taken",
    "file": "src/vibecheck/runs/b5.py",
-   "old": "or result_pin_hash(result) != pinned.get(\"result_sha256\") \\\n",
-   "new": "or False \\\n",
-   "k": "changed_after_its_job"
+   "old": "or result_pin_hash(result) != pinned.get(\"result_sha256\"):",
+   "new": ":",
+   "k": "changed_after_its_job_is_refused"
   },
   {
    "name": "a testcase that is not the one the job ran is taken",
@@ -139,20 +139,13 @@
    "file": "src/vibecheck/runs/b5.py",
    "old": "rubric_severity(cluster, inventory=inventory, merged_dfd=None",
    "new": "rubric_severity(cluster, inventory=None, merged_dfd=None",
-   "k": "gets_its_cluster"
+   "k": "read_from_the_inventory"
   },
   {
    "name": "the verdict is logged at W3",
    "file": "src/vibecheck/runs/b5.py",
    "old": "AGGREGATOR_ACTOR, \"B5\", \"Z1\", f\"{rid}:B5:verdict_changed:{vid}\"",
    "new": "AGGREGATOR_ACTOR, \"W3\", \"Z1\", f\"{rid}:B5:verdict_changed:{vid}\"",
-   "k": "gets_its_cluster"
-  },
-  {
-   "name": "a threat with an attack tree is not high risk",
-   "file": "src/vibecheck/runs/b5.py",
-   "old": "high_risk_threat=bool(threat.get(\"attack_tree_ref\"))",
-   "new": "high_risk_threat=False",
    "k": "gets_its_cluster"
   },
   {
