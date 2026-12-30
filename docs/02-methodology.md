@@ -644,7 +644,7 @@ flowchart TD
 ### B5 結果驗證
 - **輸入**：測試結果、需求 oracle、相關叢集（包括黑箱起源的叢集）。**輸出**：判定、重新裁決後的叢集（例如 `LIKELY` → `CONFIRMED_EXECUTABLE`）。
 - **確定性判定**：通過或失敗由 oracle 決定。`oracle.types` 可以有多種，報告違反的記在 `fail_oracles`；任一對照未通過 → `INVALID`（`E_inc`）。LLM 只負責解讀與撰寫說明。
-- **重播**：確認為漏洞前必須能重播（同條件再跑一次得到相同結果）。重播是新的 job，同樣受 ROE、`B4_preflight` 與（S2 時）G5 約束。
+- **重播**：確認為漏洞前必須能重播（同條件再跑一次得到相同結果）。重播在同一個執行指令內接著做，有自己的 Scope Proxy 入口與請求額度，記在同一份結果（[04 §4.4](04-threat-to-testcase.md#44-機率型測試的次數與上界)）；同樣受 ROE、時間窗、停止條件與（S2 時）已核准的 G5 與快照約束。
 - **LLM 功能類採機率規則**：固定設定跑 n 次，記錄目標模型、版本與 temperature，報告成功率與信賴區間。只有確定性 oracle（工具呼叫紀錄、canary、狀態差異）成立才算 `CONFIRMED_EXECUTABLE`；只有 LLM 評分支持時，該測試結果列為 `E_inc`（[05 §4.2](05-bias-calibration.md#42-裁決狀態與有序規則)），不提升裁決；裁決仍只看投票與其他證據（因此最高 `LIKELY`）。promptfoo 以 LLM-as-a-judge 評分 [V][E:reference_systems-23]；PyRIT 的 scorer 可以是生成式 AI [V][E:reference_systems-19]；garak 的 detector 表現不穩定 [V][E:reference_systems-22]。
 - **不需要 LLM 的證明** [H]：FAIL 來自確定性 oracle、`fail_k_min` 與重播規則成立、所有對照 PASS，而且測試案例已在 G4 核准 → `E_proof`（R1 → `CONFIRMED_EXECUTABLE`），不需要 Result Analyst（[05 §4.2](05-bias-calibration.md#42-裁決狀態與有序規則)）。理由：oracle 的解讀在執行前已由人在 G4 核准，視為事先登記。
 - **Result Analyst 池** [H]：

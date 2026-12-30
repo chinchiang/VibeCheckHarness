@@ -971,7 +971,9 @@ def test_the_example_app_from_the_drill_to_a_restored_database(tmp_path, monkeyp
         g5(run, monkeypatch)
         assert command(run, monkeypatch, JOB) == 0, (capfd.readouterr().err, run.record["gaps"])
     app.stop()
-    assert result(run, JOB)["outcome"] == outcome and app.rows.changes == (2 if mode == "vulnerable" else 1)
+    # the job and its two replays (#361), each from the snapshot: the owner's change and the other tenant's, three times
+    assert result(run, JOB)["outcome"] == outcome and app.rows.changes == (6 if mode == "vulnerable" else 1)
+    assert (result(run, JOB)["replays"], result(run, JOB)["replay_k"]) == ((2, 2) if mode == "vulnerable" else (0, 0))
     assert db.rows() == SEEDED and [r.split("|")[1] for r in db.run("SELECT * FROM agent_tool_calls").splitlines()] == ["was there"]
     job = run.record["jobs"][JOB]
     assert (job["status"], job["restore_verified"]) == ("RESTORED", True) and files(db) == []

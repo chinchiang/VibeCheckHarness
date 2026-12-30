@@ -149,8 +149,12 @@ def test_the_seeds_are_not_made_by_a_worker_that_lost_the_job(s1_run, monkeypatc
 class Trials(Target):
     """Asks for the seeds before a trial, as the executor does."""
 
+    replay = False
+
     def run(self, job, testcase, targets, step, permit):
-        self.reseed = step.reseed
+        self.reseed, self.replay_reset = step.reseed, step.replay_reset
+        if self.replay:
+            step.replay_reset()
         if step.reseed:
             step.reseed()
         if self.in_trial:
@@ -172,6 +176,17 @@ def test_not_when_the_seed_manifest_does_not_want_it(s1_run, monkeypatch):  # no
     monkeypatch.setattr(ex, "seed_manifest_doc", lambda m: {**real(m), "reseed_per_trial": False})
     done(execute(s1_run, target, S1_JOB, testcase=S1_CASE))
     assert target.reseed is None and target.calls == ORDER
+
+
+@pytest.mark.parametrize("wanted", [True, False])
+def test_a_job_that_writes_can_be_put_back_before_a_replay_whatever_the_seed_manifest_wants_between_trials(s1_run, monkeypatch, wanted):  # noqa: F811
+    """A replay begins where the job did (#361): what the job changed is not there when it is run again."""
+    real, target = ex.seed_manifest_doc, Trials()
+    target.replay = True
+    monkeypatch.setattr(ex, "seed_manifest_doc", lambda m: {**real(m), "reseed_per_trial": wanted})
+    done(execute(s1_run, target, S1_JOB, testcase=S1_CASE))
+    assert target.replay_reset is not None and (target.reseed is not None) == wanted
+    assert target.calls == ["build", "setup", "reset", *(["reset"] if wanted else []), "run", "reset"]
 
 
 @pytest.mark.parametrize("stop", ["stopped", "lost", "failed"])
@@ -352,7 +367,9 @@ def test_the_example_app_from_g0b_to_the_result_of_a_write(tmp_path, monkeypatch
     tr = result(run, JOB_ID)
     assert (tr["outcome"], tr["trials"]["k"], tr["request_count"]) == (outcome, int(mode == "vulnerable"), 3)
     assert tr["precondition_reached"]["value"] is True and tr["positive_control"]["value"] is True
-    assert app.rows.changes == (2 if mode == "vulnerable" else 1) and db.rows() == SEEDED
+    # the job and its two replays (#361): the owner's change and the other tenant's, three times
+    assert app.rows.changes == (6 if mode == "vulnerable" else 1) and db.rows() == SEEDED
+    assert (tr["replays"], tr["replay_k"]) == ((2, 2) if mode == "vulnerable" else (0, 0))
     assert run.record["jobs"][JOB_ID]["status"] == "EXECUTED" and events(run, "seed_reset_failed") == []
     assert [p for p in problems(run) if p[0].startswith(ERRORS)] == []
     assert scopes_of(run).held_by(run.record["run_id"], f"job:{JOB_ID}") == []
@@ -367,7 +384,9 @@ def test_each_trial_begins_with_the_seeds(tmp_path, monkeypatch, capfd, db):
     app.rows.set_amount = lambda key, amount: (seen.append(app.rows.get(key)["amount_usd"]), real(key, amount))
     assert command(run, monkeypatch) == 0, capfd.readouterr().err
     app.stop()
-    assert seen == [9900] * 4 and result(run, JOB_ID)["trials"]["k"] == 3 and db.rows() == SEEDED
+    tr = result(run, JOB_ID)
+    # 4 changes in the job (the owner's, and three trials), and as many in each of its two replays (#361)
+    assert seen == [9900] * 12 and (tr["trials"]["k"], tr["replays"], tr["replay_k"]) == (3, 2, 2) and db.rows() == SEEDED
 
 
 def test_what_the_app_changes_elsewhere_is_told(tmp_path, monkeypatch, capfd, db):

@@ -705,7 +705,8 @@ def test_the_example_app_from_g0b_to_its_result_by_playwright(tmp_path, monkeypa
     monkeypatch.setattr(http_tests, "local", lambda *a, **k: local(*a, **k, tc=lambda tc: (tc.clear(), tc.update(copy.deepcopy(example)))))
     shift_the_entry(monkeypatch)
     http_tests.test_the_example_app_from_g0b_to_its_result(tmp_path, monkeypatch, capfd, mode, outcome)
-    assert len(containers(started)) == 2 and names_left(started) == []      # the reads of the baseline and the health, and the job
+    # the reads of the baseline and the health, the job, and each of its two replays (#361) in a container of its own
+    assert len(containers(started)) == (4 if mode == "vulnerable" else 2) and names_left(started) == []
 
 
 def test_the_example_of_a_tool_job_is_the_example_of_the_http_job():

@@ -348,10 +348,31 @@ def _structure(spec: ProgramSpec, tc: Mapping[str, Any]) -> list[str]:
         if secret:
             out.append(f"request {r.id}: the headers {secret} carry a credential, which a testcase must not hold (#313)")
     needed, limit = len(spec.setup) + len(spec.controls) + tc["trials"]["n"], tc["rate_limit"]["max_requests"]
+    first = f"{len(spec.setup)} of the setup, " if spec.setup else ""
+    sends = f"{needed} requests ({first}{len(spec.controls)} controls, {tc['trials']['n']} trials)"
     if needed > limit:
-        first = f"{len(spec.setup)} of the setup, " if spec.setup else ""
-        out.append(f"the job sends {needed} requests ({first}{len(spec.controls)} controls, {tc['trials']['n']} trials), max_requests is {limit}")
+        out.append(f"the job sends {sends}, max_requests is {limit}")
+    elif replayed(tc) and needed > replay_requests(tc):
+        # found before the job runs: a FAIL whose replays the proxy refuses would be no evidence, for a reason nobody sees
+        out.append(f"a replay sends {sends} as the job does, rate_limit.max_requests_per_trial is {replay_requests(tc)}")
     return out
+
+
+def replayed(testcase: Mapping[str, Any]) -> bool:
+    """Whether a FAIL of the testcase is run again (docs/04 section 4.4): it says how often, and its target answers the
+    same thing twice. A sampled one is not replayed here: its replay is one trial, a record that demotes nothing; one whose
+    threat is an LLM component declares that it is sampled (E-TC-TRIALS)."""
+    trials = testcase["trials"]
+    sampled = trials.get("sampling") == "sampled" or testcase.get("multi_turn") is True or "target_model" in (trials.get("record") or [])
+    return (trials.get("replay_n") or 0) > 0 and not sampled
+
+
+def replay_requests(testcase: Mapping[str, Any]) -> int:
+    """How many requests one replay may send: what safety.request_budget counts for it, so that the S1 cap of the ROE
+    bounds what a job and its replays send together."""
+    limit = testcase["rate_limit"]
+    each = limit.get("max_requests_per_trial")
+    return each if type(each) is int and 0 < each <= limit["max_requests"] else limit["max_requests"]
 
 
 def watches_state(conditions: Sequence[Condition]) -> bool:

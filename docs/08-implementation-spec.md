@@ -667,7 +667,14 @@ class AnchorCountersigner(Protocol):
         - `health_url` 必須在 ROE 的本地目標上，而且不在排除路徑內，否則執行前拒絕。那個目標也必須在這一批通過所有權驗證；沒有驗證或驗證失敗就拒絕，什麼都不送。
         - **唯讀的證明**：S0 的等級由 G4 簽過，代表 B3 已證明白名單都是讀取；S1 只採信 ROE 所簽的 seed manifest（`read_only_endpoints`）。
         - 結果、訊息與紀錄只有請求代號、狀態碼與條件是否成立，不含回應內容。
-        - 限制：`FAIL` 沒有重播（`replays: 0`），B5 還不把它當成確定證據；兩個 run 同時測同一個目標時，速率不合併計算。
+        - **重播**（replay，#361；規則見 [04 §4.4](04-threat-to-testcase.md#44-機率型測試的次數與上界)）：確定性測試得到 `FAIL` 之後，在同一個 `run execute-job` 內重播 `trials.replay_n` 次，`replays`、`replay_k` 寫進同一份結果。
+            - 一次重播是整個 job 再跑一次：setup、對照、試驗都重跑。那一次的結果是 `FAIL` 才算重現；對照沒過、沒有判定都不算（`replay_k` 不加）。
+            - 每次重播有自己的 Scope Proxy 入口與請求紀錄。請求上限是 `rate_limit.max_requests_per_trial`，沒有宣告時是 `max_requests`（與 `safety.request_budget` 相同，所以 ROE 的 S1 上限仍是 job 加重播的上界）；不計入本 job 的 `max_requests`。白名單、期限、租約與速率都和本 job 相同。上限不夠一次重播用的測試案例，執行前就拒絕。
+            - 會寫入的 job 在每次重播前重置種子（S2 還原快照並核對），不論 seed manifest 的 `reseed_per_trial`；重置失敗時 job 沒有結果。
+            - 全有或全無：任一次重播被停止條件、時間窗或 proxy 擋下，`replays` 與 `replay_k` 都是 0（`E-RESULT-TRIALS`），第一批的 `FAIL` 保留；kill switch 或租約失效時 job 沒有結果。
+            - 結果的 `request_count` 與 `request_log_sha256` 是第一批的；每次重播的請求紀錄 hash 記在 `sandbox_job_end` 的 `payload_refs`（接在第一批之後）。觀察紀錄對每次重播只有一行結論。
+            - 不重播：`trials.sampling: sampled`、`multi_turn`、記錄 `target_model` 的測試（機率型的重播留待 LLM 執行器），以及 `replay_n: 0`。setup 建立的物件每次重播各建一次，殘留清理見 #342。
+        - 限制：兩個 run 同時測同一個目標時，速率不合併計算。
       - **種子的建立與重置**（`snapshot.local_postgres`，#314）：會寫入的 S1 與 S2 job 使用，只限本地的 PostgreSQL 14 以上，`reset.method` 必須是 `seed_script`。需要 `psql` 15 以上（更早的版本只印出最後一個查詢的結果，所以拒絕）、`VIBECHECK_Z3_SECRET_STORE` 與 `VIBECHECK_Z3_SQL_DIR`（§5.3）。
         - 憑證格式為 `postgresql://user:password@host:port/database`；主機與連接埠必須等於 ROE 的 `db_access.endpoint`。腳本以 `snapshot_credential_ref` 執行，核對以 `oracle_readonly_credential_ref` 執行（唯讀交易）；兩者必須連到同一個資料庫。`snapshot_credential_ref` 的帳號不可以是超級使用者，也只應有腳本需要的權限：擁有種子資料表的應用程式可以在表上放觸發程序（trigger），腳本寫入時會以這個帳號的權限執行；程式不檢查這一點。`exclusions.hosts` 列了 `localhost`、`127.0.0.1` 或 `::1` 任何一個，三個名稱都拒絕。
         - 資料庫目標也必須在這一批通過所有權驗證；ROE 沒有 `db_access` 就拒絕。寫入之前以現在的憑證再核對一次資料庫註解：驗證之後憑證可能改指別的資料庫。不符或查不到 → 結束碼 3，什麼都不寫。
@@ -733,7 +740,7 @@ class AnchorCountersigner(Protocol):
         - inventory：W0 釘住的那一份（`inventory_ref`）；叢集的嚴重度由它依評分表（§11.17）算出。
         - run 是 `RUNNING`、`WAITING_GATE` 或 `STOPPED`；稽核紀錄驗不過 → 結束碼 8。
       - **叢集**：ID 是 `run execute-job` 寫結果時預留的那一個（`reserved_cluster_id`）；位置取該威脅已執行的測試案例中 ID 最小者的**測試請求**（`tool_binding.params.test` 指名的那一個；對照請求常排在 `request_allowlist` 前面）；沒有宣告測試請求的測試案例（掃描工具）取第一個請求；`cwe_bucket` 取威脅 crosswalk 的第一個可對應的 CWE，沒有就是 `other`。FAIL、PASS、INVALID 的結果都記在同一個叢集上。
-      - **裁決**：每個結果的證據類別由 `nodes.b5_verify_result` 判定——G4 是否核准以 **job 開始當時**為準（`derive.g4_approved`）。裁決的每個欄位與參考驗證器重算的值相同（`tools/vchlib/verdict.py`）。沒有重播的確定性 FAIL 是 `E_inc`，不會成為 `CONFIRMED_EXECUTABLE`（重播見 #361）。
+      - **裁決**：每個結果的證據類別由 `nodes.b5_verify_result` 判定——G4 是否核准以 **job 開始當時**為準（`derive.g4_approved`）。裁決的每個欄位與參考驗證器重算的值相同（`tools/vchlib/verdict.py`）。沒有重播、或重播沒有每次都失敗的確定性 FAIL 是 `E_inc`；每次重播都失敗的是 `E_proof`，裁決為 `CONFIRMED_EXECUTABLE`，不經 LLM 分析者（#361）。
       - **寫入順序**：先寫 `cluster.<id>.example.json` 與 `verdict.<id>.example.json`，再寫 `verdict_changed`（節點 B5、Z1、`aggregator`）與它自己的錨點，最後才把 ID 記進 run 紀錄的 `cluster_ids` 與 `verdicts`。重跑不會重寫；紀錄裡有、run 紀錄沒有的裁決會補記。
       - **一個叢集只裁決一次**：裁決列出叢集的全部結果。叢集還有可能留下結果的 job（`PENDING`、`AWAITING_G5`、`SNAPSHOTTED`、`EXECUTING`）時先不裁決（結束碼 4，列出 job）；裁決之後 `run plan-job` 拒絕再登記同一個叢集的 job。
       - **限制**：白箱來源叢集的第二版裁決還沒做（那些結果會列在 `not_here`，結束碼 4；#363）；嚴重度不讀合併 DFD（黑箱 run 目前不會產生）；同一個 run 裡兩個威脅落在同一個端點與 CWE 分類時拒絕（指紋相同）；沒有 Result Analyst；run 的結束與報告見 #362。

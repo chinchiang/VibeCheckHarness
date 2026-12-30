@@ -290,7 +290,7 @@ def test_a_control_that_did_not_pass_makes_the_result_invalid(tmp_path):
 
 def test_a_fail_keeps_its_oracles(tmp_path):
     run = s2_ready(tmp_path)
-    done(execute(run, Target(outcome="FAIL", k=1, fail_oracles=("TOOL_CHECK",), replays=1, replay_k=1)))
+    done(execute(run, Target(outcome="FAIL", k=1, fail_oracles=("TOOL_CHECK",), replays=1, replay_k=1, replay_logs=(LOG,))))
     assert (result(run)["outcome"], result(run)["fail_oracles"]) == ("FAIL", ["TOOL_CHECK"]) and problems(run) == []
 
 
@@ -819,10 +819,14 @@ def test_a_skip_that_could_not_be_logged_is_logged_with_the_same_request(tmp_pat
 
 # ------------------------------------------------------------------ what goes wrong while it runs
 
+FAILED, LOG = {"outcome": "FAIL", "k": 1, "fail_oracles": ("TOOL_CHECK",)}, "sha256:" + "5" * 64     # the testcase replays once
+
 @pytest.mark.parametrize("answer", [
     {"fail": {"run": OSError("proxy gone")}}, {"request_count": 3001}, {"outcome": "SKIPPED"}, {"outcome": "INVALID"},
     {"outcome": "FAIL"}, {"k": 1}, {"outcome": "FAIL", "k": 1}, {"outcome": "FAIL", "k": 1, "fail_oracles": ("CANARY",)},
-    {"n_effective": 2}, {"replays": 2}, {"replays": 1, "replay_k": 2}, {"controls": {}}, {"controls": {"CTL-01": "PASS", "CTL-99": "FAIL"}}, {"request_log_sha256": None},
+    {"n_effective": 2}, {**FAILED, "replays": 2, "replay_k": 2, "replay_logs": (LOG, LOG)}, {**FAILED, "replays": 1, "replay_k": 2, "replay_logs": (LOG,)},
+    {"replays": 1, "replay_k": 1, "replay_logs": (LOG,)}, {**FAILED, "replays": 1, "replay_k": 1}, {**FAILED, "replays": 1, "replay_k": 1, "replay_logs": ("5" * 64,)},
+    {"controls": {}}, {"controls": {"CTL-01": "PASS", "CTL-99": "FAIL"}}, {"request_log_sha256": None},
     {"request_log_sha256": "no hash"}, {"fail_oracles": ("TOOL_CHECK",)},
 ])
 def test_an_answer_that_is_no_result_interrupts_the_job_and_the_target_is_restored(tmp_path, answer):
