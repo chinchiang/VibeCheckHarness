@@ -25,8 +25,8 @@
   {
    "name": "#295 review: a G4 of accept and needs_info is APPROVED",
    "file": "src/vibecheck/gates/decide.py",
-   "old": "    derived = \"APPROVED\" if made == {\"accept\"} else \"REJECTED\"",
-   "new": "    derived = \"APPROVED\" if \"accept\" in made else \"REJECTED\"",
+   "old": "    derived = \"APPROVED\" if made == {\"accept\"} or gate == \"G2\" else \"REJECTED\"",
+   "new": "    derived = \"APPROVED\" if \"accept\" in made or gate == \"G2\" else \"REJECTED\"",
    "k": "decides_the_outcome or some_testcases"
   },
   {
@@ -44,9 +44,9 @@
    "k": "before_anything"
   },
   {
-   "name": "#295: G3/G4/G5 take a subject",
+   "name": "#295: a G5 takes no items",
    "file": "src/vibecheck/gates/decide.py",
-   "old": "    if (subject is None) != (gate != \"G2\"):",
+   "old": "    if (items or decisions_doc is not None) and gate not in _GATE_ITEMS:",
    "new": "    if False:",
    "k": "before_anything"
   },
@@ -172,8 +172,8 @@
   {
    "name": "#295 review: needs_info is an outcome of its own",
    "file": "src/vibecheck/gates/decide.py",
-   "old": "    derived = \"APPROVED\" if made == {\"accept\"} else \"REJECTED\" if made == {\"reject\"} else \"PARTIALLY_APPROVED\"",
-   "new": "    derived = \"APPROVED\" if made == {\"accept\"} else \"REJECTED\" if made == {\"reject\"} else \"NEEDS_INFO\" if \"needs_info\" in made else \"PARTIALLY_APPROVED\"",
+   "old": "    derived = \"APPROVED\" if made == {\"accept\"} or gate == \"G2\" else \"REJECTED\" if made == {\"reject\"} else \"PARTIALLY_APPROVED\"",
+   "new": "    derived = \"APPROVED\" if made == {\"accept\"} or gate == \"G2\" else \"REJECTED\" if made == {\"reject\"} else \"NEEDS_INFO\" if \"needs_info\" in made else \"PARTIALLY_APPROVED\"",
    "k": "decides_the_outcome"
   },
   {
