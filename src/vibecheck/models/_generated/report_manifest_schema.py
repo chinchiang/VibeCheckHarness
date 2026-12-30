@@ -14,6 +14,7 @@ from . import common_schema
 
 class Kind(Enum):
     whitebox_report = 'whitebox_report'
+    blackbox_report = 'blackbox_report'
     sarif = 'sarif'
     threat_model = 'threat_model'
     test_plan = 'test_plan'

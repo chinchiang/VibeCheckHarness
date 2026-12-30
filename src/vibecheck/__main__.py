@@ -219,6 +219,27 @@ def main(argv: list[str] | None = None) -> int:
                             "verdict.<id>.example.json are written")
     adjudicate.add_argument("--allow-test-keys", action="store_true")
 
+    report = run.add_parser("report", help="B6: write the report of a black-box run (manifest, JSON with the traceability "
+                            "matrix, SARIF) and end the run with its run_end anchor (docs/02 B6; #362)")
+    report.add_argument("--root", type=Path, required=True, help="bundle repository root")
+    report.add_argument("--run", dest="run_path", type=Path, required=True, help="path to the run record JSON")
+    report.add_argument("--audit-log", type=Path, required=True)
+    report.add_argument("--z3-key", type=Path, required=True, help="PEM of the Z3 executor key: countersigns the run_end anchor")
+    report.add_argument("--anchor-state", type=Path, required=True)
+    report.add_argument("--report-id", required=True, help="the id of the report, e.g. RPT-2026-12-30-001")
+    for flag, dest, what in (("--result", "results", "a testresult a job of the run left; once for every job that left one"),
+                             ("--testcase", "testcases", "a testcase of the run; once for each"),
+                             ("--threat", "threats", "the threat of those testcases; once for each"),
+                             ("--cluster", "clusters", "a cluster `run adjudicate` wrote; once for each"),
+                             ("--verdict", "verdicts", "a verdict `run adjudicate` wrote; once for each")):
+        report.add_argument(flag, dest=dest, action="append", default=[], help=f"{what} (a path relative to --root)")
+    report.add_argument("--inventory", default=None, help="the W0 inventory the run pinned, a path relative to --root (endpoint "
+                        "coverage is read from it)")
+    report.add_argument("--out-dir", type=Path, required=True, help="where report-manifest.<run>.example.json is written")
+    report.add_argument("--report-dir", type=Path, required=True, help="where blackbox.json, blackbox.sarif and limitations.md "
+                        "are written")
+    report.add_argument("--allow-test-keys", action="store_true")
+
     own_check = run.add_parser("ownership-check", help="check the ownership of the ROE's targets and record it "
                                "(ownership_check); needs VIBECHECK_Z3_SECRET_STORE and VIBECHECK_SCOPE_PROXY_PYTHON (docs/08 section 5.3)")
     drill = run.add_parser("restore-drill", help="run the restore drill of the ROE's database and record it "
@@ -971,6 +992,46 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
             print(f"vibecheck: the results {done['not_here']} are of a white-box source cluster: its second version is not made "
                   "here yet (#363)", file=sys.stderr)
         return 4 if done["waiting"] or done["not_here"] else 0
+    elif args.command == "run" and args.action == "report":
+        import json
+        from datetime import datetime, timezone
+
+        from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
+        from .errors import IntegrityError
+        from .models import RecordInvalid
+        from .runs.b6 import publish_b6_report
+        from .runs.manifest import run_to_write, write_run
+
+        try:
+            z3_key, _ = load_key(args.z3_key, parser)
+            record = held.enter_context(run_to_write(args.run_path))
+            writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
+                                 data_class=record["data_class"])
+            try:
+                done = publish_b6_report(
+                    args.root, writer, record, report_id=args.report_id, results=args.results, testcases=args.testcases,
+                    threats=args.threats, clusters=args.clusters, verdicts=args.verdicts, inventory=args.inventory,
+                    out_dir=args.out_dir, report_dir=args.report_dir, at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    countersigner=LocalCountersigner(args.anchor_state, z3_key), allow_test_keys=args.allow_test_keys)
+            finally:                    # the record is changed only once the end of the run is in the log
+                write_run(args.run_path, record)
+        except (RecordInvalid, ValueError) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        except AuditConflict as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 7
+        except IntegrityError as exc:       # the log does not verify: nothing is taken from it
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 8
+        except (AnchorRejected, AuditUnavailable, Z3Unavailable, OSError) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 9
+        print(json.dumps(done, ensure_ascii=False))
+        return 0
     elif args.command == "run" and args.action in ("ownership-check", "restore-drill", "session-check"):
         import json
         import sqlite3

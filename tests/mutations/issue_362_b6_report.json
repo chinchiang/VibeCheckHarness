@@ -1,0 +1,383 @@
+{
+ "tests": "tests/test_issue_362_b6_report.py",
+ "mutations": [
+  {
+   "name": "a run that is not RUNNING gets a report",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    if record.get(\"status\") != \"RUNNING\":",
+   "new": "    if record.get(\"status\") in TERMINAL_STATES:",
+   "k": "only_a_running_run"
+  },
+  {
+   "name": "a run that waits at a gate ends",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    if any(g.get(\"gate_record_id\") is None for g in record.get(\"gate_records\") or []):",
+   "new": "    if False:",
+   "k": "waits_at_a_gate"
+  },
+  {
+   "name": "a run with a job that is not over ends",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    if still:",
+   "new": "    if False:",
+   "k": "job_that_is_not_over"
+  },
+  {
+   "name": "a report without some of the testcases",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    if set(cases) != set(listed):",
+   "new": "    if False:",
+   "k": "every_testcase_of_the_run"
+  },
+  {
+   "name": "a report without some of the results",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    if set(given) != set(ran):",
+   "new": "    if False:",
+   "k": "every_result_of_the_run"
+  },
+  {
+   "name": "a result that changed is reported",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if content_hash(result) != job[\"result_ref\"] or result_pin_hash(result) != pinned.get(\"result_sha256\"):",
+   "new": "        if False:",
+   "k": "result_that_changed"
+  },
+  {
+   "name": "a testcase that changed is reported",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if content_hash(testcase) != pinned.get(\"testcase_sha256\"):",
+   "new": "        if False:",
+   "k": "testcase_that_changed"
+  },
+  {
+   "name": "a threat G3 did not accept as it is",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if accepted is None or accepted[\"decision\"] != \"accept\" or accepted[\"item_sha256\"] != approval_hash(threat):",
+   "new": "        if accepted is None or accepted[\"decision\"] != \"accept\":",
+   "k": "threat_that_changed"
+  },
+  {
+   "name": "a verdict that changed is reported",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if not lines or lines[-1][\"seq\"] not in log.own or lines[-1][\"payload\"].get(\"verdict_sha256\") != content_hash(verdict):",
+   "new": "        if not lines or lines[-1][\"seq\"] not in log.own:",
+   "k": "verdict_that_changed"
+  },
+  {
+   "name": "a report without some of the verdicts",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    if set(judged) != set(record.get(\"verdicts\") or []):",
+   "new": "    if False:",
+   "k": "every_verdict_of_the_run"
+  },
+  {
+   "name": "a cluster that changed is reported",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if made != grouped[cid]:",
+   "new": "        if False:",
+   "k": "cluster_that_changed"
+  },
+  {
+   "name": "a cluster without a result of the run is reported",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if cid not in by_cluster:",
+   "new": "        if False:",
+   "k": "white_box_cluster"
+  },
+  {
+   "name": "results without a verdict are reported",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if cid not in grouped or cid not in heads:",
+   "new": "        if False:",
+   "k": "results_without_a_verdict"
+  },
+  {
+   "name": "a run that pinned an inventory is reported without it",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    if (inv is None) != (record.get(\"inventory_ref\") is None) or (inv is not None and content_hash(inv) != record[\"inventory_ref\"]):",
+   "new": "    if inv is not None and content_hash(inv) != record[\"inventory_ref\"]:",
+   "k": "inventory_is_the_one"
+  },
+  {
+   "name": "a gate record the log does not decide is listed",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    if {g[\"gate_record_id\"] for g in gate_records} != named:",
+   "new": "    if False:",
+   "k": "gate_record_the_log_does_not_decide"
+  },
+  {
+   "name": "an accepted testcase without a job ends the run",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if last is not None and last[\"decision\"] == \"accept\" and not unbound and tcid not in {job[\"testcase_id\"] for job in jobs.values()}:",
+   "new": "        if False:",
+   "k": "accepted_testcase_without_a_job"
+  },
+  {
+   "name": "the untested list is taken as the record has it",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    gaps = with_expected(record.get(\"gaps\") or [], expected)",
+   "new": "    gaps = [dict(g) for g in record.get(\"gaps\") or []]",
+   "k": "job_that_did_not_run"
+  },
+  {
+   "name": "a run with gaps is COMPLETED",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    terminal = terminal_status(gaps)",
+   "new": "    terminal = \"COMPLETED\"",
+   "k": "job_that_did_not_run"
+  },
+  {
+   "name": "a result that did not run is evidence",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    return (result.get(\"outcome\") in (\"PASS\", \"FAIL\")\n            and bool(controls)",
+   "new": "    return (result.get(\"outcome\") is not None\n            and bool(controls)",
+   "k": "no_evidence"
+  },
+  {
+   "name": "a result without controls is evidence",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "            and bool(controls) and all(y.get(\"outcome\") == \"PASS\" for y in controls)",
+   "new": "            and all(y.get(\"outcome\") == \"PASS\" for y in controls)",
+   "k": "no_evidence"
+  },
+  {
+   "name": "a result with a control that failed is evidence",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "            and bool(controls) and all(y.get(\"outcome\") == \"PASS\" for y in controls)",
+   "new": "            and bool(controls)",
+   "k": "no_evidence"
+  },
+  {
+   "name": "a result its job end says otherwise is evidence",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "            and pinned.get(\"outcome\") == result.get(\"outcome\")\n",
+   "new": "",
+   "k": "no_evidence"
+  },
+  {
+   "name": "a result of another artifact is evidence",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "\n            and pinned.get(\"artifact_sha256\") == result.get(\"artifact_sha256\"))",
+   "new": ")",
+   "k": "no_evidence"
+  },
+  {
+   "name": "a control that did not pass counts as passed",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "sum(1 for o in outs if o == \"PASS\") / len(outs)",
+   "new": "sum(1 for o in outs if o != \"FAIL\") / len(outs)",
+   "k": "test_the_figures_of_a_report"
+  },
+  {
+   "name": "every result that is no PASS is INVALID",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "sum(1 for r in results if r.get(\"outcome\") == \"INVALID\")",
+   "new": "sum(1 for r in results if r.get(\"outcome\") != \"PASS\")",
+   "k": "test_the_figures_of_a_report"
+  },
+  {
+   "name": "the executed figures count every testcase",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    ran = [t for t in testcases if t[\"testcase_id\"] in executed]",
+   "new": "    ran = list(testcases)",
+   "k": "test_the_figures_of_a_report"
+  },
+  {
+   "name": "a path is compared with its placeholder names",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        hit = {(r.get(\"method\"), path_shape(r.get(\"path\")))",
+   "new": "        hit = {(r.get(\"method\"), r.get(\"path\"))",
+   "k": "test_the_figures_of_a_report"
+  },
+  {
+   "name": "cells that are not in the matrix are covered",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "\"planned_access_matrix_coverage\": _ratio(len(_cells(testcases) & matrix), len(matrix)),",
+   "new": "\"planned_access_matrix_coverage\": _ratio(len(_cells(testcases)), len(matrix)),",
+   "k": "test_the_figures_of_a_report"
+  },
+  {
+   "name": "a verified target is named unverified",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "(targets.get(t, {}).get(\"build_identity\") or {}).get(\"method\") == \"none\"\n",
+   "new": "True\n",
+   "k": "build_nothing_identifies"
+  },
+  {
+   "name": "a tester-controlled target is named unverified",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "\n                  and targets.get(t, {}).get(\"environment\") != \"tester_controlled\")",
+   "new": ")",
+   "k": "build_nothing_identifies"
+  },
+  {
+   "name": "report_published is written as a W5 line",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "PendingEvent(\"report_published\", at, RUN_CONTROLLER, \"B6\", \"Z1\"",
+   "new": "PendingEvent(\"report_published\", at, RUN_CONTROLLER, \"W5\", \"Z1\"",
+   "k": "three_lines"
+  },
+  {
+   "name": "the manifest does not pin the log",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "\"ref\": _ref(root, writer.path, rid), \"sha256\": log.tail},",
+   "new": "\"ref\": _ref(root, writer.path, rid), \"sha256\": sha256_ref(b\"\")},",
+   "k": "three_lines"
+  },
+  {
+   "name": "a manifest nothing published stays",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        target.unlink(missing_ok=True)             # a manifest",
+   "new": "        pass             # a manifest",
+   "k": "z3_does_not_countersign"
+  },
+  {
+   "name": "Z3 is not asked about the log that was verified",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "                                     verified_tail=log.tail)",
+   "new": "                                     verified_tail=None)",
+   "k": "z3_does_not_countersign"
+  },
+  {
+   "name": "a second time goes through the log again",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if record.get(\"report_manifest_ref\") == pinned[\"report_manifest_sha256\"] and record.get(\"status\") in TERMINAL_STATES:",
+   "new": "        if False:",
+   "k": "second_time"
+  },
+  {
+   "name": "a manifest that is not the published one is taken",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if kept is None or content_hash(kept) != pinned.get(\"report_manifest_sha256\"):",
+   "new": "        if kept is None:",
+   "k": "not_the_published_one"
+  },
+  {
+   "name": "a report named again leaves the run RUNNING",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "report_manifest_ref=pinned[\"report_manifest_sha256\"], status=ended, current_node=None)",
+   "new": "report_manifest_ref=pinned[\"report_manifest_sha256\"], current_node=None)",
+   "k": "named_again"
+  },
+  {
+   "name": "the manifest lists no result",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        *[{\"kind\": \"testresult\", \"ref\": str(r[\"result_id\"]), \"sha256\": content_hash(r)} for r in all_results],\n",
+   "new": "",
+   "k": "pins_every_part"
+  },
+  {
+   "name": "the manifest lists one gate record",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "\"sha256\": content_hash(g)} for g in gate_records],",
+   "new": "\"sha256\": content_hash(g)} for g in gate_records[:1]],",
+   "k": "pins_every_part"
+  },
+  {
+   "name": "the record names the report with its old gaps",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    record.update(gaps=gaps, report_manifest_ref=manifest_sha, status=terminal, current_node=None)",
+   "new": "    record.update(report_manifest_ref=manifest_sha, status=terminal, current_node=None)",
+   "k": "job_that_did_not_run"
+  },
+  {
+   "name": "a needs_info at G4 is no gap",
+   "file": "src/vibecheck/runs/gaps.py",
+   "old": "        if decision in G4_NOT_APPROVED:",
+   "new": "        if decision == \"reject\":",
+   "k": "untested_list"
+  },
+  {
+   "name": "a run without G4 has every testcase rejected",
+   "file": "src/vibecheck/runs/gaps.py",
+   "old": "    if g4:\n",
+   "new": "    if True:\n",
+   "k": "untested_list"
+  },
+  {
+   "name": "a MANUAL testcase needs a G4 decision",
+   "file": "src/vibecheck/runs/gaps.py",
+   "old": "            if not _manual(testcases[tcid]) and tcid not in final:",
+   "new": "            if tcid not in final:",
+   "k": "untested_list"
+  },
+  {
+   "name": "an expired G4 record decides",
+   "file": "src/vibecheck/runs/gaps.py",
+   "old": "if g.get(\"gate\") == \"G4\" and g.get(\"outcome\") != \"EXPIRED\"]",
+   "new": "if g.get(\"gate\") == \"G4\"]",
+   "k": "untested_list"
+  },
+  {
+   "name": "the first G4 decision counts",
+   "file": "src/vibecheck/runs/gaps.py",
+   "old": "            final[x[\"item_id\"]] = x[\"decision\"]",
+   "new": "            final.setdefault(x[\"item_id\"], x[\"decision\"])",
+   "k": "untested_list"
+  },
+  {
+   "name": "an interrupted job is no gap",
+   "file": "src/vibecheck/runs/gaps.py",
+   "old": "        elif job.get(\"status\") in UNFINISHED_JOB_STATES:",
+   "new": "        elif job.get(\"status\") == \"STOPPED\":",
+   "k": "untested_list"
+  },
+  {
+   "name": "a skip reason without a kind of its own is an error",
+   "file": "src/vibecheck/runs/gaps.py",
+   "old": "SKIP_GAP_KIND.get(reason, reason or \"error\")",
+   "new": "SKIP_GAP_KIND.get(reason, \"error\")",
+   "k": "untested_list"
+  },
+  {
+   "name": "an ownership check that passed is a gap",
+   "file": "src/vibecheck/runs/gaps.py",
+   "old": "        if o.get(\"ok\") is False:",
+   "new": "        if True:",
+   "k": "untested_list"
+  },
+  {
+   "name": "an INVALID result is no gap",
+   "file": "src/vibecheck/runs/gaps.py",
+   "old": "UNRUN_OUTCOMES = (\"ERROR\", \"SKIPPED\", \"STOPPED\", \"INVALID\")",
+   "new": "UNRUN_OUTCOMES = (\"ERROR\", \"SKIPPED\", \"STOPPED\")",
+   "k": "untested_list"
+  },
+  {
+   "name": "every GB decision stopped a phase",
+   "file": "src/vibecheck/runs/gaps.py",
+   "old": "        if gb.get(\"gate\") == \"GB\" and (gb.get(\"gb\") or {}).get(\"choice\") == \"stop_phase\":",
+   "new": "        if gb.get(\"gate\") == \"GB\":",
+   "k": "untested_list"
+  },
+  {
+   "name": "a run with any event expired",
+   "file": "src/vibecheck/runs/gaps.py",
+   "old": "    if any(e.get(\"event_type\") == \"resume_expired\" for e in events):",
+   "new": "    if events:",
+   "k": "untested_list"
+  },
+  {
+   "name": "a MANUAL gap ends the run with gaps",
+   "file": "src/vibecheck/runs/gaps.py",
+   "old": "if any(g.get(\"kind\") != \"manual\" for g in gaps) else",
+   "new": "if gaps else",
+   "k": "only_manual_entries"
+  },
+  {
+   "name": "a gap the run has is listed twice",
+   "file": "src/vibecheck/runs/gaps.py",
+   "old": " for (kind, ref), why in sorted(expected.items()) if (kind, ref) not in have]",
+   "new": " for (kind, ref), why in sorted(expected.items())]",
+   "k": "only_manual_entries"
+  },
+  {
+   "name": "a MANUAL testcase is no gap",
+   "file": "src/vibecheck/runs/gaps.py",
+   "old": "        if _manual(testcases[tcid]):\n            out[(\"manual\", tcid)] = \"MANUAL testcase\"",
+   "new": "        if False:\n            out[(\"manual\", tcid)] = \"MANUAL testcase\"",
+   "k": "untested_list"
+  }
+ ]
+}
