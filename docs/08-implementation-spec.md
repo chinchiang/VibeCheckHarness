@@ -732,7 +732,7 @@ class AnchorCountersigner(Protocol):
         - 威脅：等於 G3 最後一次接受時的 `item_sha256`。
         - inventory：W0 釘住的那一份（`inventory_ref`）；叢集的嚴重度由它依評分表（§11.17）算出。
         - run 是 `RUNNING`、`WAITING_GATE` 或 `STOPPED`；稽核紀錄驗不過 → 結束碼 8。
-      - **叢集**：ID 是 `run execute-job` 寫結果時預留的那一個（`reserved_cluster_id`）；位置取該威脅已執行的測試案例中 ID 最小者的第一個請求；`cwe_bucket` 取威脅 crosswalk 的第一個可對應的 CWE，沒有就是 `other`。FAIL、PASS、INVALID 的結果都記在同一個叢集上。
+      - **叢集**：ID 是 `run execute-job` 寫結果時預留的那一個（`reserved_cluster_id`）；位置取該威脅已執行的測試案例中 ID 最小者的**測試請求**（`tool_binding.params.test` 指名的那一個；對照請求常排在 `request_allowlist` 前面）；沒有宣告測試請求的測試案例（掃描工具）取第一個請求；`cwe_bucket` 取威脅 crosswalk 的第一個可對應的 CWE，沒有就是 `other`。FAIL、PASS、INVALID 的結果都記在同一個叢集上。
       - **裁決**：每個結果的證據類別由 `nodes.b5_verify_result` 判定——G4 是否核准以 **job 開始當時**為準（`derive.g4_approved`）。裁決的每個欄位與參考驗證器重算的值相同（`tools/vchlib/verdict.py`）。沒有重播的確定性 FAIL 是 `E_inc`，不會成為 `CONFIRMED_EXECUTABLE`（重播見 #361）。
       - **寫入順序**：先寫 `cluster.<id>.example.json` 與 `verdict.<id>.example.json`，再寫 `verdict_changed`（節點 B5、Z1、`aggregator`）與它自己的錨點，最後才把 ID 記進 run 紀錄的 `cluster_ids` 與 `verdicts`。重跑不會重寫；紀錄裡有、run 紀錄沒有的裁決會補記。
       - **一個叢集只裁決一次**：裁決列出叢集的全部結果。叢集還有可能留下結果的 job（`PENDING`、`AWAITING_G5`、`SNAPSHOTTED`、`EXECUTING`）時先不裁決（結束碼 4，列出 job）；裁決之後 `run plan-job` 拒絕再登記同一個叢集的 job。

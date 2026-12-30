@@ -110,12 +110,27 @@ def _by_id(root: Path, paths: Sequence[str], kind: str, key: str) -> dict[str, d
 
 # ------------------------------------------------------------------ the cluster and its verdict
 
+def request_under_test(testcase: dict[str, Any]) -> dict[str, Any]:
+    """The entry of the testcase's request_allowlist that is its test request: the one `tool_binding.params.test` names
+    (a declared testcase, docs/04 section 4.2). The first entries are often the controls' requests: a user who reads
+    their own object before somebody else's. A testcase that declares no test request (a scanner) gives its first."""
+    allowed = testcase["request_allowlist"]
+    params = (testcase.get("tool_binding") or {}).get("params")
+    test = params.get("test") if isinstance(params, dict) else None
+    named = test.get("request") if isinstance(test, dict) else None
+    sent = next((r for r in (params.get("requests") or [] if isinstance(params, dict) else [])
+                 if isinstance(r, dict) and named is not None and r.get("id") == named), None)
+    if sent is None:
+        return dict(allowed[0])
+    return dict(next((r for r in allowed if all(r.get(k) == sent.get(k) for k in ("target_id", "method", "path"))), allowed[0]))
+
+
 def black_box_cluster(record: dict[str, Any], threat: dict[str, Any], testcases: Sequence[dict[str, Any]], *,
                       inventory: dict[str, Any] | None, invariants: dict[str, Any] | None) -> dict[str, Any]:
-    """The cluster of a threat without a source cluster (docs/05 section 4.1): its location is the first request of the
-    threat's first testcase that ran, its bucket the one of the first CWE the threat's crosswalk names (`other` when it
+    """The cluster of a threat without a source cluster (docs/05 section 4.1): its location is the test request of the
+    threat's first testcase that ran (request_under_test), its bucket the one of the first CWE the threat's crosswalk names (`other` when it
     names none), its severity the rubric's (docs/08 section 11.17)."""
-    first = min(testcases, key=lambda tc: str(tc["testcase_id"]))["request_allowlist"][0]
+    first = request_under_test(min(testcases, key=lambda tc: str(tc["testcase_id"])))
     cwes = [str(x["target_id"]) for x in threat.get("crosswalk") or [] if isinstance(x, dict) and x.get("target_scheme") == "cwe"]
     cluster: dict[str, Any] = {
         "cluster_id": reserved_cluster_id(record["run_id"], threat["threat_id"]),

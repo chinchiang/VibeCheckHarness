@@ -161,6 +161,20 @@
    "old": "        if verdict[\"verdict_id\"] in (record.get(\"verdicts\") or []):\n            already.append(verdict[\"verdict_id\"])\n        elif",
    "new": "        if",
    "k": "second_time"
+  },
+  {
+   "name": "the cluster is at the first request of the testcase, a control's",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "    if sent is None:\n        return dict(allowed[0])\n    return dict(next(",
+   "new": "    return dict(allowed[0])\n    return dict(next(",
+   "k": "where_the_test_request_goes"
+  },
+  {
+   "name": "the test request is any request with its method",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "for k in (\"target_id\", \"method\", \"path\"))), allowed[0]))",
+   "new": "for k in (\"target_id\", \"method\"))), allowed[0]))",
+   "k": "where_the_test_request_goes"
   }
  ]
 }

@@ -337,6 +337,32 @@ def test_the_severity_of_the_cluster_is_read_from_the_inventory():
     assert severity({**here, "path": "/api/other", "auth_required": False}) == SEVERITIES[0]
 
 
+def test_the_cluster_is_where_the_test_request_goes_not_where_a_control_does():
+    """A user reads their own invoice (the control) before they change somebody else's (the test): the cluster of the
+    threat is at the second, and so are its severity and its fingerprint."""
+    from vibecheck.runs import b5
+
+    threat = json.loads((ROOT / THREAT_S0).read_text(encoding="utf-8"))
+    write = json.loads((ROOT / "examples/invoices-app/testcase.cross-tenant-write.json").read_text(encoding="utf-8"))
+    assert [(r["method"], r["path"]) for r in write["request_allowlist"]] == [
+        ("GET", "/api/invoices/{seed:tenant_a_invoice}"), ("PATCH", "/api/invoices/{seed:tenant_b_invoice}")]
+    anybody = {"endpoints": [{"method": "PATCH", "path": "/api/invoices/{seed:tenant_b_invoice}", "auth_required": False}]}
+    cluster = b5.black_box_cluster({"run_id": "run-2026-12-30-001"}, threat, [write], inventory=anybody, invariants=None)
+    assert cluster["canonical_location"]["endpoint"] == {"target_id": APP, "method": "PATCH", "path_template": "/api/invoices/{seed:tenant_b_invoice}"}
+    assert cluster["severity"] == SEVERITIES[2]
+    # a testcase that declares no test request (a scanner), or names one that is not in its allowlist: its first
+    scanner = {**write, "tool_binding": {**write["tool_binding"], "params": {"scan_policy": "sqli"}}}
+    assert b5.request_under_test(scanner) == write["request_allowlist"][0]
+    for params in (None, {"test": {"request": "nobody"}, "requests": write["tool_binding"]["params"]["requests"]},
+                   {"test": {"request": "x"}, "requests": [{"id": "x", "target_id": APP, "method": "DELETE", "path": "/api/other"}]}):
+        assert b5.request_under_test({**write, "tool_binding": {**write["tool_binding"], "params": params}}) == write["request_allowlist"][0]
+    assert b5.request_under_test(CASE) == CASE["request_allowlist"][0]             # one request: the same as before
+    # two requests of one method: the control reads the user's own invoice, the test somebody else's
+    idor = json.loads((ROOT / EXAMPLES / "testcase.idor.example.json").read_text(encoding="utf-8"))
+    assert [r["path"] for r in idor["request_allowlist"]] == ["/api/invoices/{seed:tenant_a_invoice}", "/api/invoices/{seed:tenant_b_invoice}"]
+    assert b5.request_under_test(idor) == idor["request_allowlist"][1]
+
+
 def test_a_lane_a_run_and_one_without_verifiers_have_no_degraded_diversity(monkeypatch):
     assert verdict_of(judged_case(), monkeypatch=monkeypatch, lane_a=True)["diversity_degraded"] is False
     none = verdict_of(judged_case(), monkeypatch=monkeypatch, no_eligible_verifier=True)
