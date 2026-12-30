@@ -1,0 +1,173 @@
+{
+ "tests": "tests/test_issue_360_b5_adjudicate.py",
+ "mutations": [
+  {
+   "name": "a result that is not the one the run record names is taken",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "if content_hash(result) != job[\"result_ref\"] or result_pin_hash(result)",
+   "new": "if result_pin_hash(result)",
+   "k": "interpretation_added"
+  },
+  {
+   "name": "a result that is not the one its job end pins is taken",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "or result_pin_hash(result) != pinned.get(\"result_sha256\") \\\n",
+   "new": "or False \\\n",
+   "k": "changed_after_its_job"
+  },
+  {
+   "name": "a testcase that is not the one the job ran is taken",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "if content_hash(testcase) != pinned.get(\"testcase_sha256\"):",
+   "new": "if False:",
+   "k": "testcase_that_changed"
+  },
+  {
+   "name": "a threat that changed after G3 is taken",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": " or accepted[\"item_sha256\"] != approval_hash(modeled[tid]):",
+   "new": ":",
+   "k": "threat_that_changed"
+  },
+  {
+   "name": "a job end without an anchor of its own counts",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "if len(ends) != 1 or ends[0][\"seq\"] not in log.own or",
+   "new": "if len(ends) != 1 or",
+   "k": "anchor_of_its_own"
+  },
+  {
+   "name": "a job end written in Z1 counts",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": " or ends[0].get(\"zone\") != \"Z3\":",
+   "new": ":",
+   "k": "anchor_of_its_own"
+  },
+  {
+   "name": "G4 is read as it is now, not as it was when the job started",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "if until is not None and _when(e[\"ts\"]) > _when(until):",
+   "new": "if False:",
+   "k": "when_the_job_started"
+  },
+  {
+   "name": "a cluster does not wait for its open jobs",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        elif cid not in waiting:",
+   "new": "        else:",
+   "k": "waits_for_the_jobs"
+  },
+  {
+   "name": "a job is planned on a cluster that has its verdict",
+   "file": "src/vibecheck/runs/jobs.py",
+   "old": "    if adjudicated(record, tc) is not None:",
+   "new": "    if False:",
+   "k": "no_job_is_planned"
+  },
+  {
+   "name": "any inventory, or none, gives the severity",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "if (inv is None) != (record.get(\"inventory_ref\") is None) or (inv is not None and content_hash(inv) != record[\"inventory_ref\"]):",
+   "new": "if False:",
+   "k": "inventory_is_the_one"
+  },
+  {
+   "name": "no inventory is accepted where W0 pinned one",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "if (inv is None) != (record.get(\"inventory_ref\") is None) or (inv",
+   "new": "if (inv",
+   "k": "inventory_is_the_one"
+  },
+  {
+   "name": "an E_fail_u is not named as a signal",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "\"tool_signal\": fail_u,",
+   "new": "\"tool_signal\": [],",
+   "k": "nobody_pre_registered"
+  },
+  {
+   "name": "a run that is over is adjudicated",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "if record.get(\"status\") not in ADJUDICABLE_STATES:",
+   "new": "if False:",
+   "k": "run_that_is_over"
+  },
+  {
+   "name": "the verdict's line has no anchor of its own",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "anchor_id=f\"verdict_changed-{vid}\", countersigner",
+   "new": "anchor_id=\"b5\", countersigner",
+   "k": "gets_its_cluster"
+  },
+  {
+   "name": "a verdict the log has is written over by another",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "if logged is not None and logged[\"payload\"].get(\"verdict_sha256\") != content_hash(verdict):",
+   "new": "if False:",
+   "k": "came_after_the_verdict"
+  },
+  {
+   "name": "the proof of a confirmed cluster is not named",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "if strongest(classes) == \"E_proof\":",
+   "new": "if False:",
+   "k": "replayed_fail"
+  },
+  {
+   "name": "the record does not name the cluster and the verdict",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "            if value not in record[name]:\n                record[name].append(value)",
+   "new": "            pass",
+   "k": "gets_its_cluster"
+  },
+  {
+   "name": "results of the run may be left out",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "if set(given) != set(ran):",
+   "new": "if False:",
+   "k": "every_result"
+  },
+  {
+   "name": "a black-box verdict says its diversity is not degraded",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "diversity_degraded = not lane_a and not no_eligible_verifier  ",
+   "new": "diversity_degraded = False  ",
+   "k": "gets_its_cluster"
+  },
+  {
+   "name": "the severity of the cluster ignores the inventory",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "rubric_severity(cluster, inventory=inventory, merged_dfd=None",
+   "new": "rubric_severity(cluster, inventory=None, merged_dfd=None",
+   "k": "gets_its_cluster"
+  },
+  {
+   "name": "the verdict is logged at W3",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "AGGREGATOR_ACTOR, \"B5\", \"Z1\", f\"{rid}:B5:verdict_changed:{vid}\"",
+   "new": "AGGREGATOR_ACTOR, \"W3\", \"Z1\", f\"{rid}:B5:verdict_changed:{vid}\"",
+   "k": "gets_its_cluster"
+  },
+  {
+   "name": "a threat with an attack tree is not high risk",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "high_risk_threat=bool(threat.get(\"attack_tree_ref\"))",
+   "new": "high_risk_threat=False",
+   "k": "gets_its_cluster"
+  },
+  {
+   "name": "a lane A run has degraded diversity",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "diversity_degraded = not lane_a and not",
+   "new": "diversity_degraded = not",
+   "k": "lane_a_run"
+  },
+  {
+   "name": "a second time writes the verdict again",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        if verdict[\"verdict_id\"] in (record.get(\"verdicts\") or []):\n            already.append(verdict[\"verdict_id\"])\n        elif",
+   "new": "        if",
+   "k": "second_time"
+  }
+ ]
+}
