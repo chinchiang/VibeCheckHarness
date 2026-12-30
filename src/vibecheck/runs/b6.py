@@ -109,6 +109,18 @@ def unverified_targets(results: Sequence[dict[str, Any]], roe: dict[str, Any]) -
                   and targets.get(t, {}).get("environment") != "tester_controlled")
 
 
+def accepted_without_job(gate_records: Sequence[dict[str, Any]], testcases: dict[str, dict[str, Any]],
+                         jobs: dict[str, dict[str, Any]]) -> list[str]:
+    """The testcases a G4 of the run accepted that have no job (E-JOB-AUDIT, tools/vchlib/checks_audit.py). Every accept
+    counts, not the last decision alone: one that was rejected afterwards, before a job was planned, has no job either,
+    and the reference implementation asks one of it. An EXPIRED record decides nothing; a MANUAL testcase is carried out
+    by a person."""
+    have = {job["testcase_id"] for job in jobs.values()}
+    accepted = {x["item_id"] for g in gate_records if g.get("gate") == "G4" and g.get("outcome") != "EXPIRED"
+                for x in g.get("decisions") or [] if x.get("decision") == "accept"}
+    return sorted(t for t in accepted - have if (testcases.get(t, {}).get("tool_binding") or {}).get("kind") != "MANUAL")
+
+
 def _ref(root: Path, path: Path, run_id: str) -> str:
     try:
         return path.resolve().relative_to(root.resolve()).as_posix()
@@ -235,11 +247,8 @@ def publish_b6_report(root: Path, writer: AuditWriter, record: dict[str, Any], *
     if {g["gate_record_id"] for g in gate_records} != named:
         raise ValueError(f"the gate records of run {rid} are {sorted(named)}, the log decides "
                          f"{sorted(g['gate_record_id'] for g in gate_records)}")
-    for tcid, testcase in cases.items():
-        last = decided[tcid]
-        unbound = (testcase.get("tool_binding") or {}).get("kind") == "MANUAL"
-        if last is not None and last["decision"] == "accept" and not unbound and tcid not in {job["testcase_id"] for job in jobs.values()}:
-            raise ValueError(f"testcase {tcid} was accepted at G4 and has no job: a completed run has a job for every one (E-JOB-AUDIT)")
+    for tcid in accepted_without_job(gate_records, cases, jobs):
+        raise ValueError(f"testcase {tcid} was accepted at G4 and has no job: a completed run has a job for every one (E-JOB-AUDIT)")
 
     # ---- what the report says
     all_results = sorted(given.values(), key=lambda r: str(r["result_id"]))
@@ -332,7 +341,14 @@ def publish_b6_report(root: Path, writer: AuditWriter, record: dict[str, Any], *
         anchor = writer.anchor_after(events, ts=at, node="END", zone="Z1", reason="run_end", countersigner=countersigner,
                                      verified_tail=log.tail)
     except BaseException:
-        target.unlink(missing_ok=True)             # a manifest nothing published is no report (E-AUDIT-REPORT)
+        # A manifest nothing published is no report (E-AUDIT-REPORT). One the log has is kept, whatever stopped this
+        # step after its lines were written: it cannot be made again, and the next call names it (above).
+        try:
+            in_log = any(e["event_type"] == "report_published" and e["payload"].get("report_id") == report_id for e in writer.events())
+        except Exception:
+            in_log = True                          # a log that cannot be read says nothing: the file stays
+        if not in_log:
+            target.unlink(missing_ok=True)
         raise
     note_anchor(record, anchor)
     record.update(gaps=gaps, report_manifest_ref=manifest_sha, status=terminal, current_node=None)

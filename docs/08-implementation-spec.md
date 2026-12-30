@@ -748,7 +748,7 @@ class AnchorCountersigner(Protocol):
       - **前提，不成立就拒絕（結束碼 3），什麼都不寫**：
         - run 是 `RUNNING`，沒有待決的關卡，沒有還會留下結果的 job（`PENDING`、`AWAITING_G5`、`SNAPSHOTTED`、`EXECUTING`）。
         - 有結果的叢集都有裁決（先跑 `run adjudicate`）。
-        - G4 接受的測試案例都有 job（`E-JOB-AUDIT`）。
+        - G4 接受過的測試案例都有 job（`E-JOB-AUDIT`）：任何一份未過期的 G4 紀錄接受過就算，不只看最後一次決定；`MANUAL` 的測試案例除外。
         - run 只有黑箱叢集；有白箱叢集或白箱來源叢集上的結果的 run 還不能出報告（#363）。
       - **輸入都要對得上已簽的紀錄**：
         - 測試結果、測試案例、威脅、inventory：與 B5 裁決相同的檢查；沒有執行的測試案例以 G4 最後一次決定的 `item_sha256` 為準。
@@ -760,7 +760,7 @@ class AnchorCountersigner(Protocol):
       - **產出**：
         - `--out-dir`：`report-manifest.<run>.example.json`。`artifacts` 列出 JSON 報告（`blackbox_report`）、SARIF、G3／G4 的產物、每份結果、裁決、gate record 與稽核紀錄的 hash。
         - `--report-dir`：`blackbox.json`（含追溯矩陣：威脅 → 需求 → 測試案例 → 結果 → 裁決）、`blackbox.sarif`（SARIF 2.1.0）、`limitations.md`。
-      - **寫入順序**：先寫檔案，再把 `report_published`（節點 B6）、`run_status_changed`（節點 END）與 `run_end` 錨點一次寫進稽核紀錄（全有或全無，§11.19），最後才更新 run 紀錄（`report_manifest_ref`、狀態、`current_node: null`、`gaps`）。錨點寫不進去時刪掉剛寫的清單檔。
+      - **寫入順序**：先寫檔案，再把 `report_published`（節點 B6）、`run_status_changed`（節點 END）與 `run_end` 錨點一次寫進稽核紀錄（全有或全無，§11.19），最後才更新 run 紀錄（`report_manifest_ref`、狀態、`current_node: null`、`gaps`）。這一步失敗時，稽核紀錄裡沒有這份報告才刪掉剛寫的清單檔；三行已經寫進去的話清單檔保留（它無法重建），下一次執行補記 run 紀錄。
       - **重跑**：稽核紀錄已有報告而 run 紀錄已記下 → 什麼都不寫，回報 `already: true`；稽核紀錄有而 run 紀錄沒有（上一次在兩者之間中斷）→ 補記 run 紀錄，不再寫稽核紀錄。清單檔與 `report_published` 釘住的 hash 不同 → 拒絕。
       - **限制**：沒有人讀的敘事（Markdown／HTML、Reporter）、沒有回饋任務草稿、不與基準 run 比較（`absent_fingerprints` 為空）；`STOPPED` 的 run 要先 resume 才能出報告；`report show／export／publish` 讀的是另一種存放格式（run 目錄的 `clusters.json`／`verdicts.json`），還不能讀這份報告。
       - **每個 run 一把鎖**（`runs.manifest.run_to_write`）：`run plan-job`、`execute-job`、`adjudicate`、`report`、`ownership-check`、`restore-drill`、`claim`、`unsuspend`、`expire` 與 `gate verify`／`approve` 從讀取 run 紀錄到寫回為止都持有 `<run>.lock`；拿不到時立刻以結束碼 7 拒絕，不排隊。`run abort` 不取這把鎖，不會被執行中的 job 擋住。這是檔案鎖，只在同一台主機上有效；docs/03 §5.8 的 PostgreSQL advisory lock 用在圖的執行。

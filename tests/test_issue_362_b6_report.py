@@ -415,6 +415,19 @@ def test_an_accepted_testcase_without_a_job_does_not_end_the_run(tmp_path, monke
     refused(run, log, capfd, "was accepted at G4 and has no job", results=(), clusters=(), verdicts=())
 
 
+def test_every_accept_at_g4_asks_for_a_job_not_the_last_decision_alone():
+    """tools/vchlib/checks_audit.py (E-JOB-AUDIT): a testcase G4 accepted and then rejected, before a job was planned, has
+    no job either. A run ended like that is one the validator refuses, and a run that is over is not changed."""
+    cases = {"TC-1": {"tool_binding": {"kind": "GENERATED_SCRIPT"}}, "TC-2": {"tool_binding": {"kind": "MANUAL"}},
+             "TC-3": {"tool_binding": {"kind": "GENERATED_SCRIPT"}}, "TC-4": {"tool_binding": {"kind": "GENERATED_SCRIPT"}}}
+    rounds = [g4(("TC-1", "accept"), ("TC-2", "accept"), ("TC-3", "accept"), ("TC-4", "reject")), g4(("TC-1", "reject"))]
+    jobs = {"j3": {"testcase_id": "TC-3"}}
+    assert b6.accepted_without_job(rounds, cases, jobs) == ["TC-1"]
+    assert b6.accepted_without_job(rounds, cases, {**jobs, "j1": {"testcase_id": "TC-1"}}) == []
+    assert b6.accepted_without_job([g4(("TC-1", "accept"), outcome="EXPIRED")], cases, {}) == []
+    assert b6.accepted_without_job([{**g4(("TC-1", "accept")), "gate": "G3"}], cases, {}) == []
+
+
 # ------------------------------------------------------------------ once
 
 def test_a_second_time_writes_nothing(tmp_path, monkeypatch, capfd):
@@ -469,3 +482,25 @@ def test_a_run_end_z3_does_not_countersign_leaves_no_report(tmp_path, monkeypatc
     assert "Z3 is not there" in capfd.readouterr().err
     assert state(run)[:7] == before[:7] and codes(run) == []
     assert report(run, log) == 0 and run.record["status"] == "COMPLETED" and codes(run) == []
+
+
+def test_a_report_the_log_has_keeps_its_manifest_whatever_stopped_the_step(tmp_path, monkeypatch, capfd):
+    """The three lines are written and then the step fails (the disk, a signal): the manifest cannot be made again, so
+    it stays, and the next call finishes the step. Before, it was removed and the run could never end."""
+    from vibecheck.audit import AuditWriter
+
+    run, log = reported(tmp_path, monkeypatch, capfd)
+    write = AuditWriter.anchor_after
+
+    def cut(self, events, **kw):
+        write(self, events, **kw)
+        raise OSError("the disk is gone")
+    with monkeypatch.context() as m:
+        m.setattr(AuditWriter, "anchor_after", cut)
+        assert report(run, log) == 9
+    assert "the disk is gone" in capfd.readouterr().err
+    assert [e["event_type"] for e in run.writer.events()[-3:]] == THE_END and run.record["status"] == "RUNNING"
+    assert b6.manifest_path(run.examples, run.record["run_id"]).is_file()
+    assert report(run, log, at=t(MON, "22:10:00")) == 0, capfd.readouterr().err
+    assert run.record["status"] == "COMPLETED" and run.record["report_manifest_ref"] == content_hash(manifest_of(run))
+    assert codes(run) == []

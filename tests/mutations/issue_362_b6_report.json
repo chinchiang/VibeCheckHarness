@@ -107,13 +107,6 @@
    "k": "gate_record_the_log_does_not_decide"
   },
   {
-   "name": "an accepted testcase without a job ends the run",
-   "file": "src/vibecheck/runs/b6.py",
-   "old": "        if last is not None and last[\"decision\"] == \"accept\" and not unbound and tcid not in {job[\"testcase_id\"] for job in jobs.values()}:",
-   "new": "        if False:",
-   "k": "accepted_testcase_without_a_job"
-  },
-  {
    "name": "the untested list is taken as the record has it",
    "file": "src/vibecheck/runs/b6.py",
    "old": "    gaps = with_expected(record.get(\"gaps\") or [], expected)",
@@ -224,13 +217,6 @@
    "old": "\"ref\": _ref(root, writer.path, rid), \"sha256\": log.tail},",
    "new": "\"ref\": _ref(root, writer.path, rid), \"sha256\": sha256_ref(b\"\")},",
    "k": "three_lines"
-  },
-  {
-   "name": "a manifest nothing published stays",
-   "file": "src/vibecheck/runs/b6.py",
-   "old": "        target.unlink(missing_ok=True)             # a manifest",
-   "new": "        pass             # a manifest",
-   "k": "z3_does_not_countersign"
   },
   {
    "name": "Z3 is not asked about the log that was verified",
@@ -378,6 +364,55 @@
    "old": "        if _manual(testcases[tcid]):\n            out[(\"manual\", tcid)] = \"MANUAL testcase\"",
    "new": "        if False:\n            out[(\"manual\", tcid)] = \"MANUAL testcase\"",
    "k": "untested_list"
+  },
+  {
+   "name": "an accepted testcase without a job ends the run",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    for tcid in accepted_without_job(gate_records, cases, jobs):",
+   "new": "    for tcid in ():",
+   "k": "accepted_testcase_without_a_job"
+  },
+  {
+   "name": "only an accept nothing came after asks for a job",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    return sorted(t for t in accepted - have if",
+   "new": "    accepted -= {x[\"item_id\"] for g in gate_records for x in g.get(\"decisions\") or [] if x.get(\"decision\") != \"accept\"}\n    return sorted(t for t in accepted - have if",
+   "k": "every_accept_at_g4"
+  },
+  {
+   "name": "an expired G4 asks for a job",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "if g.get(\"gate\") == \"G4\" and g.get(\"outcome\") != \"EXPIRED\"\n                for x in",
+   "new": "if g.get(\"gate\") == \"G4\"\n                for x in",
+   "k": "every_accept_at_g4"
+  },
+  {
+   "name": "a MANUAL testcase needs a job",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    return sorted(t for t in accepted - have if (testcases.get(t, {}).get(\"tool_binding\") or {}).get(\"kind\") != \"MANUAL\")",
+   "new": "    return sorted(accepted - have)",
+   "k": "every_accept_at_g4"
+  },
+  {
+   "name": "a gate that is not G4 asks for a job",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "if g.get(\"gate\") == \"G4\" and g.get(\"outcome\") != \"EXPIRED\"\n                for x in",
+   "new": "if g.get(\"outcome\") != \"EXPIRED\"\n                for x in",
+   "k": "every_accept_at_g4"
+  },
+  {
+   "name": "a manifest nothing published stays",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if not in_log:\n            target.unlink(missing_ok=True)",
+   "new": "        if not in_log:\n            pass",
+   "k": "z3_does_not_countersign"
+  },
+  {
+   "name": "the manifest of a report the log has is removed",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "            in_log = any(e[\"event_type\"] == \"report_published\" and e[\"payload\"].get(\"report_id\") == report_id for e in writer.events())",
+   "new": "            in_log = False",
+   "k": "keeps_its_manifest"
   }
  ]
 }
