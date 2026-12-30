@@ -25,6 +25,7 @@ from typing import Any
 
 from ..aggregator import Inputs, adjudicate
 from ..audit import AnchorCountersigner, AuditWriter, PendingEvent
+from ..audit.countersign import event_line, sha256_text
 from ..audit.trust import VerifiedLog
 from ..keys.canonical import approval_hash, content_hash
 from ..models import validate_record
@@ -35,6 +36,7 @@ from .manifest import note_anchor
 from .w3 import AGGREGATOR_ACTOR
 
 SEED_STATES = ("RUNNING",)
+STEP_ANCHORS = ("g2_apply", "w5_seed_threats")           # the reasons of the anchors this step writes
 RUN_CONTROLLER = {"kind": "system", "id": "run-controller"}
 HIGH_SEVERITIES = ("critical", "high")
 UNCERTAIN_BUCKET = "other"
@@ -50,8 +52,21 @@ def needs_g2(cluster: dict[str, Any], w3: dict[str, Any]) -> bool:
     an UNCORROBORATED one at the protection floor (rubric severity critical / high, or the bucket `other`); and one no
     verifier outside its reporters could check, unless W3 rejected it."""
     status = w3["status"]
-    floor = cluster["severity"] in HIGH_SEVERITIES or cluster["cwe_bucket"] == UNCERTAIN_BUCKET
+    floor = _floor(cluster)
     return status == "DISPUTED" or (status == "UNCORROBORATED" and floor) or (status != "REJECTED" and bool(w3["no_eligible_verifier"]))
+
+
+def _floor(cluster: dict[str, Any]) -> bool:
+    """The protection floor (derive.protected_high_severity): rubric severity critical / high, or an uncertain bucket. A
+    bucket is uncertain too when the members' CWEs fall in two or more buckets (derive.bucket_uncertain): the findings
+    are not read here, so a cluster that has member findings counts as uncertain. W1's tool-only clusters have none."""
+    return (cluster["severity"] in HIGH_SEVERITIES or cluster["cwe_bucket"] == UNCERTAIN_BUCKET
+            or bool(cluster.get("member_finding_ids")))
+
+
+def g2_version_id(cluster_id: str) -> str:
+    """The id of the version that applies a G2 rejection to the cluster: the one after W3's."""
+    return f"V-{cluster_id[2:]}-2"
 
 
 def g2_version(w3: dict[str, Any], cluster: dict[str, Any], gate_record_id: str, *, lane_a: bool) -> dict[str, Any]:
@@ -60,10 +75,10 @@ def g2_version(w3: dict[str, Any], cluster: dict[str, Any], gate_record_id: str,
     cid = str(cluster["cluster_id"])
     out = adjudicate(Inputs(lane_a=lane_a, g2_rejected=True, theta_confirm=w3["theta_confirm"], theta_reject=w3["theta_reject"],
                             diversity_degraded=bool(w3["diversity_degraded"]), phase="G2", prev_status=w3["status"],
-                            high_severity=cluster["severity"] in HIGH_SEVERITIES or cluster["cwe_bucket"] == UNCERTAIN_BUCKET))
+                            high_severity=_floor(cluster)))
     if out.rules != ["R10"]:
         raise ValueError(f"the rejection of {cid} at G2 is decided by {out.rules}, not by R10: not applied here")
-    version = {**w3, "verdict_id": f"V-{cid[2:]}-2", "readjudicated_by": "G2_apply", "supersedes_verdict_id": w3["verdict_id"],
+    version = {**w3, "verdict_id": g2_version_id(cid), "readjudicated_by": "G2_apply", "supersedes_verdict_id": w3["verdict_id"],
                "g2_decision_ref": gate_record_id, "status": out.status, "status_cap": out.status_cap, "advisory": out.advisory,
                "provisional": False, "annotations": [],
                "rule_trace": [f"R10:G2 {gate_record_id} rejected {cid} and no G4-approved replayed black-box proof overrides "
@@ -150,6 +165,13 @@ def write_seed_threats(root: Path, writer: AuditWriter, record: dict[str, Any], 
             raise ValueError(f"{target} is not the seed threats the log of run {rid} pins: a run has one seed document")
         already = record.get("seed_threats_ref") == content_hash(kept)
         record["seed_threats_ref"] = content_hash(kept)
+        # a step cut before its record was saved: the versions and the anchors it put in the log are the record's too
+        for e in log.events:
+            if e["event_type"] == "verdict_changed" and e["payload"]["verdict_id"] not in record["verdicts"]:
+                record["verdicts"].append(e["payload"]["verdict_id"])
+            if e["event_type"] == "audit_anchor" and e["payload"].get("reason") in STEP_ANCHORS:
+                note_anchor(record, {"seq": e["seq"], "line_sha256": sha256_text(event_line(e))})
+        record["audit_anchors"].sort(key=lambda a: a["seq"])
         if manual is not None and not record.get("w4_manual_requirements"):
             record["w4_manual_requirements"] = [dict(m) for m in manual]
         return {"seeds": {s["seed_id"]: s["source_cluster_id"] for s in kept["seeds"]}, "rejected": [], "verdicts": [],
@@ -189,8 +211,10 @@ def write_seed_threats(root: Path, writer: AuditWriter, record: dict[str, Any], 
         if row["decision"] == "reject" and head["readjudicated_by"] == "W3_adjudicate":
             to_reject.append((cid, str(gate_record_id)))
         elif head["readjudicated_by"] != "W3_adjudicate" and head.get("g2_decision_ref") != gate_record_id:
+            # gates.decide.g2_problems refuses such a G2: every version after W3's names the latest G2 of its cluster
             raise ValueError(f"{head['verdict_id']} names the G2 record {head.get('g2_decision_ref')}, the latest G2 that decided "
-                             f"{cid} is {gate_record_id} (E-VERDICT-G2)")
+                             f"{cid} is {gate_record_id}: a rejection that was applied is not decided again, abort the run "
+                             "(E-VERDICT-G2)")
 
     # ---- W4: every approved invariant is tested there, or is named with the reason it is left to people
     if manual is not None:
@@ -221,6 +245,10 @@ def write_seed_threats(root: Path, writer: AuditWriter, record: dict[str, Any], 
     for cid in rejected:
         if cid in threat_of:
             raise ValueError(f"threat {threat_of[cid]} names the cluster {cid}, which is REJECTED: it is no seed threat")
+    unnamed = sorted(c for c in heads if c not in rejected and c not in threat_of)
+    if unnamed:
+        raise ValueError(f"no threat given names the cluster(s) {', '.join(unnamed)}: each is a seed, G3 decides the threat of "
+                         "every seed, and the seed document is pinned once, so the threats are given now (--threat; E-PIPELINE)")
     seeds: list[dict[str, Any]] = []
     for cid in sorted(c for c in heads if c not in rejected):
         head, row = heads[cid][1], (decided.get(cid) or (None, {}))[1]
@@ -240,6 +268,7 @@ def write_seed_threats(root: Path, writer: AuditWriter, record: dict[str, Any], 
         lines = [PendingEvent("verdict_changed", at, AGGREGATOR_ACTOR, "G2", "Z1", f"{rid}:G2:verdict_changed:{v['verdict_id']}",
                               {"verdict_id": v["verdict_id"], "status": v["status"], "verdict_sha256": content_hash(v)}) for v in new]
         note_anchor(record, writer.anchor_after(lines, ts=at, node="G2", zone="Z1", reason="g2_apply", countersigner=countersigner,
+                                                anchor_id="g2_apply:" + "+".join(v["verdict_id"] for v in new),
                                                 verified_tail=log.tail))
         record["verdicts"].extend(v["verdict_id"] for v in new if v["verdict_id"] not in record["verdicts"])
         log = _read_log(root, writer, record, allow_test_keys)

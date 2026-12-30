@@ -104,8 +104,19 @@ def log_args(run):
     return ["--audit-log", str(run.log), "--z3-key", str(Z3_KEY), "--anchor-state", str(z3(run.root)._path)]
 
 
-def seed(run, *, clusters=None, verdicts=None, threats=(), manual=..., at=W5_AT):
-    """`vibecheck run seed-threats` as a person types it; every cluster and verdict of the run unless named."""
+def threat_for(run, cluster_id):
+    """A threat B2 modeled from the cluster (T-9nn for K-9nn), as a file."""
+    threat = json.loads((run.root / THREAT_S0).read_text(encoding="utf-8"))
+    put(run, "threat", "T-" + cluster_id[2:], {**threat, "threat_id": "T-" + cluster_id[2:], "source_cluster_id": cluster_id,
+                                                   "attack_tree_ref": threat["attack_tree_ref"].replace(threat["threat_id"], "T-" + cluster_id[2:])})
+    return rel("threat", "T-" + cluster_id[2:])
+
+
+def seed(run, *, clusters=None, verdicts=None, threats=..., none_for=(), manual=..., at=W5_AT):
+    """`vibecheck run seed-threats` as a person types it; every cluster and verdict of the run unless named, and a threat
+    for every cluster but those of `none_for` (the ones G2 rejected) unless `threats` are given."""
+    if threats is ...:
+        threats = [threat_for(run, c) for c in run.record["cluster_ids"] if c not in none_for]
     argv = ["--root", str(run.root), *log_args(run), "--out-dir", str(run.root / EXAMPLES), "--allow-test-keys"]
     for flag, values in (("--cluster", [rel("cluster", c) for c in (run.record["cluster_ids"] if clusters is None else clusters)]),
                          ("--verdict", [rel("verdict", v) for v in (run.record["verdicts"] if verdicts is None else verdicts)]),
@@ -128,6 +139,8 @@ def state(run):
 
 def refused(run, capfd, *words, **how):
     """`run seed-threats` refuses (exit 3) with a message that has `words`, and nothing is written."""
+    if "threats" not in how:
+        how["threats"] = [threat_for(run, c) for c in run.record["cluster_ids"] if c not in how.pop("none_for", ())]
     before = state(run)
     capfd.readouterr()
     code = seed(run, **how)
@@ -141,7 +154,7 @@ def refused(run, capfd, *words, **how):
 def errors(run):
     """What the validator says of the bundle before the run's G3. The threat files B2 left (s2chain.place) are the
     examples', reviewed by the G3 of the example run until this run's G3 decides them: that is said of them until then."""
-    return [e for e in run.errors() if not (e[0] == "E-THREAT-REVIEW" and e[1] in (THREAT, THREAT_S0))]
+    return [e for e in run.errors() if not (e[0] == "E-THREAT-REVIEW" and (e[1] in (THREAT, THREAT_S0) or "threat.t-9" in e[1]))]
 
 
 def of_cluster(run, cluster_id):
@@ -235,14 +248,14 @@ def test_every_cluster_that_is_not_rejected_is_a_seed_and_the_run_goes_on(tmp_pa
     assert (got(run, "cluster", "K-901")["severity"], got(run, "cluster", "K-902")["severity"]) == ("high", "medium")
     assert not isinstance(g2(run, "K-901"), ValueError)                          # K-902 is not in the queue: no one decides it
     lines = len(run.events())
-    assert seed(run, threats=[of_cluster(run, "K-901")]) == 0, capfd.readouterr().err
+    assert seed(run, threats=[of_cluster(run, "K-901"), threat_for(run, "K-902")]) == 0, capfd.readouterr().err
     assert json.loads(capfd.readouterr().out) == {"seeds": {"ST-001": "K-901", "ST-002": "K-902"}, "rejected": [], "verdicts": [], "already": False}
     document = seeds_of(run)
     assert document["seeds"] == [
         {"seed_id": "ST-001", "source_cluster_id": "K-901", "verdict_id": "V-901-1", "cluster_status": "UNCORROBORATED", "cwe_bucket": "authz",
          "threat_id": T_SEED, "disputed_after_g2": False, "reason": "UNCORROBORATED (G2 accept)"},
         {"seed_id": "ST-002", "source_cluster_id": "K-902", "verdict_id": "V-902-1", "cluster_status": "UNCORROBORATED", "cwe_bucket": "config",
-         "threat_id": None, "disputed_after_g2": False, "reason": "UNCORROBORATED (not in the G2 queue)"}]
+         "threat_id": "T-902", "disputed_after_g2": False, "reason": "UNCORROBORATED (not in the G2 queue)"}]
     assert (document["run_id"], document["generated_at"]) == (run.record["run_id"], W5_AT)
     stored, anchor = run.events()[lines:]
     assert (stored["event_type"], stored["node"], stored["zone"], stored["payload"]) == (
@@ -258,7 +271,7 @@ def test_what_g2_rejected_gets_its_version_and_is_no_seed(tmp_path, capfd):
     run = white_run(tmp_path, HIGH, HIGH)
     assert not isinstance(g2(run, "K-901", "K-902", says={"K-902": ("reject", "the query is typed")}), ValueError)
     lines = len(run.events())
-    assert seed(run) == 0, capfd.readouterr().err
+    assert seed(run, none_for=["K-902"]) == 0, capfd.readouterr().err
     assert json.loads(capfd.readouterr().out) == {"seeds": {"ST-001": "K-901"}, "rejected": ["K-902"], "verdicts": ["V-902-2"], "already": False}
     assert (run.root / rel("verdict", "V-902-2")).is_file()
     first, version = got(run, "verdict", "V-902-1"), got(run, "verdict", "V-902-2")
@@ -289,22 +302,92 @@ def test_a_step_that_stopped_after_the_rejections_goes_on(tmp_path, capfd, monke
             raise OSError("disk full")
         real(path, text)
     monkeypatch.setattr(module, "write_text_atomic", no_seeds)
-    assert seed(run) == 9
+    assert seed(run, none_for=["K-902"]) == 9
     assert "disk full" in capfd.readouterr().err
     assert (run.record["verdicts"], run.record["seed_threats_ref"], seeds_of(run)) == (["V-901-1", "V-902-1", "V-902-2"], None, None)
     assert [e["event_type"] for e in run.events()[-2:]] == ["verdict_changed", "audit_anchor"]
     monkeypatch.setattr(module, "write_text_atomic", real)
     other = copy.deepcopy(run.record), run.log.read_bytes(), z3(run.root)._path.read_bytes()
-    assert seed(run, at=t(MON, "20:55:45")) == 0, capfd.readouterr().err
+    assert seed(run, none_for=["K-902"], at=t(MON, "20:55:45")) == 0, capfd.readouterr().err
     assert json.loads(capfd.readouterr().out) == {"seeds": {"ST-001": "K-901"}, "rejected": ["K-902"], "verdicts": [], "already": False}
     assert errors(run) == []
-    # the same, with a G2 in between that leaves the cluster to the tests
-    seeds_path(run.root / EXAMPLES, run.record["run_id"]).unlink()
-    run.record = other[0]
-    run.log.write_bytes(other[1])
-    z3(run.root)._path.write_bytes(other[2])
-    assert not isinstance(g2(run, "K-902", says={"K-902": ("needs_info", "look again")}, at=t(MON, "20:55:42"), gate_record_id="GR-G2-again"), ValueError)
-    refused(run, capfd, "V-902-2 names the G2 record GR-G2-seeds", "the latest G2 that decided K-902 is GR-G2-again", at=t(MON, "20:55:45"))
+
+    def again():
+        seeds_path(run.root / EXAMPLES, run.record["run_id"]).unlink(missing_ok=True)
+        (run.root / rel("verdict", "V-901-2")).unlink(missing_ok=True)
+        run.record = copy.deepcopy(other[0])
+        run.log.write_bytes(other[1])
+        z3(run.root)._path.write_bytes(other[2])
+    # a G2 in between on the cluster whose rejection has its version: refused, whatever it says (review of PR 367: it was
+    # decided, and the step then refused for good, the version naming a G2 that was no longer the latest)
+    again()
+    for says in (("needs_info", "look again"), ("reject", "still typed")):
+        before = state(run)
+        said = str(g2(run, "K-902", says={"K-902": says}, at=t(MON, "20:55:42"), gate_record_id="GR-G2-again"))
+        assert "the rejection of K-902 at an earlier G2 was applied (V-902-2)" in said and "abort the run" in said, said
+        assert state(run) == before
+    # and were there such a G2, the step would not go on from it
+    import vibecheck.gates.decide as gates
+    with monkeypatch.context() as patched:
+        patched.setattr(gates, "g2_problems", lambda *a: [])
+        assert not isinstance(g2(run, "K-902", says={"K-902": ("needs_info", "look again")}, at=t(MON, "20:55:42"), gate_record_id="GR-G2-again"),
+                              ValueError)
+    refused(run, capfd, "V-902-2 names the G2 record GR-G2-seeds", "the latest G2 that decided K-902 is GR-G2-again", "abort the run",
+            none_for=["K-902"], at=t(MON, "20:55:45"))
+    # a G2 in between that rejects the other cluster: its version has its own line and anchor (review of PR 367: the
+    # anchor of the first rejection was taken for it, and the line was not written)
+    again()
+    assert not isinstance(g2(run, "K-901", says={"K-901": ("reject", "typed too")}, at=t(MON, "20:55:42"), gate_record_id="GR-G2-again"), ValueError)
+    lines = len(run.events())
+    assert seed(run, none_for=["K-901", "K-902"], at=t(MON, "20:55:45")) == 0, capfd.readouterr().err
+    assert json.loads(capfd.readouterr().out) == {"seeds": {}, "rejected": ["K-901", "K-902"], "verdicts": ["V-901-2"], "already": False}
+    changed, anchor = run.events()[lines:lines + 2]
+    assert (changed["event_type"], changed["payload"].get("verdict_id"), anchor["event_type"], anchor["payload"].get("reason")) == (
+        "verdict_changed", "V-901-2", "audit_anchor", "g2_apply")
+    assert errors(run) == []
+
+
+def test_a_step_cut_before_its_record_was_saved_gets_its_versions_and_anchors_back(tmp_path, capfd):
+    """Review of PR 367: the second time only named the seeds, and the record lacked the version and two anchors."""
+    run = white_run(tmp_path, HIGH, HIGH)
+    assert not isinstance(g2(run, "K-901", "K-902", says={"K-902": ("reject", "the query is typed")}), ValueError)
+    before = copy.deepcopy(run.record)
+    assert seed(run, none_for=["K-902"]) == 0, capfd.readouterr().err
+    saved = copy.deepcopy(run.record)
+    assert len(saved["audit_anchors"]) == len(before["audit_anchors"]) + 2 and capfd.readouterr()
+    run.record = before                                                      # the log has the step, the record does not
+    lines = run.log.read_bytes()
+    assert seed(run, none_for=["K-902"], manual=None, at=t(MON, "20:55:45")) == 0, capfd.readouterr().err
+    assert json.loads(capfd.readouterr().out)["already"] is False
+    assert run.log.read_bytes() == lines
+    assert {**run.record, "w4_manual_requirements": saved["w4_manual_requirements"]} == saved
+    run.record = copy.deepcopy(before)
+    assert seed(run, none_for=["K-902"], at=t(MON, "20:55:45")) == 0, capfd.readouterr().err
+    capfd.readouterr()
+    assert run.record == saved and errors(run) == []
+    assert seed(run, none_for=["K-902"], at=t(MON, "20:55:50")) == 0 and json.loads(capfd.readouterr().out)["already"] is True
+
+
+def test_every_seed_has_its_threat_when_the_seeds_are_written(tmp_path, capfd):
+    """Review of PR 367: a seed without a threat was written, and after G3 every seed has one (E-PIPELINE); the document
+    is pinned once."""
+    run = white_run(tmp_path, MEDIUM, MEDIUM, HIGH)
+    assert not isinstance(g2(run, "K-903", says={"K-903": ("reject", "no")}), ValueError)
+    refused(run, capfd, "no threat given names the cluster(s) K-901, K-902", "the threats are given now", threats=[])
+    refused(run, capfd, "no threat given names the cluster(s) K-902", threats=[threat_for(run, "K-901")])
+    assert seed(run, none_for=["K-903"]) == 0, capfd.readouterr().err
+    assert [s["threat_id"] for s in seeds_of(run)["seeds"]] == ["T-901", "T-902"]
+
+
+def test_no_g2_once_the_seeds_are_written(tmp_path, capfd):
+    """Review of PR 367: a G2 after the seeds rejected a cluster that stayed a seed, with no version (E-VERDICT-G2)."""
+    run = white_run(tmp_path, MEDIUM)
+    assert seed(run) == 0, capfd.readouterr().err
+    before = state(run)
+    said = str(g2(run, "K-901", says={"K-901": ("reject", "no")}, at=t(MON, "20:55:45")))
+    assert "the seed threats of run run-2026-12-17-g0b are written" in said and "not decided at G2 after them" in said, said
+    assert state(run) == before
+
 
 
 def test_a_later_g2_is_the_one_that_counts(tmp_path, capfd):
@@ -335,6 +418,9 @@ def test_needs_g2_as_the_validator_routes_it():
     assert [routed("UNCORROBORATED", s) for s in ("critical", "high", "medium", "info")] == [True, True, False, False]
     assert [routed("UNCORROBORATED", bucket="other"), routed("LIKELY", "high", "other")] == [True, False]
     assert [routed(s, no_eligible=True) for s in ("LIKELY", "CONFIRMED_CORROBORATED", "UNCORROBORATED")] == [True, True, True]
+    # review of PR 367: members in two buckets are an uncertain bucket too; the findings are not read, so members count
+    members = {"severity": "low", "cwe_bucket": "config", "member_finding_ids": ["F-001"]}
+    assert [needs_g2(members, {"status": s, "no_eligible_verifier": False}) for s in ("UNCORROBORATED", "LIKELY")] == [True, False]
 
 
 def test_the_files_are_those_the_log_and_g2_pin(tmp_path, capfd):

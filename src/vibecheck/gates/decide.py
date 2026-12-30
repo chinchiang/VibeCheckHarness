@@ -117,21 +117,32 @@ def item_decisions(gate: str, gate_record_id: str, run_id: str, items: list[tupl
 def g2_problems(root: Path, writer: AuditWriter, record: dict[str, Any], decided_items: list[tuple[str, str, dict[str, Any]]],
                 decisions_doc: dict[str, Any] | None) -> list[str]:
     """Why a G2 on these clusters would be a record the validator reports (#363): a cluster that is not a white-box one
-    of the run (derive.gate_items looks it up in the run), a G2 after a later gate decided (E-GATE-ORDER), or, with
+    of the run (derive.gate_items looks it up in the run), a G2 after a later gate decided (E-GATE-ORDER) or after the
+    seed threats were written (what it rejects then stays a seed), a cluster whose rejection at an earlier G2 has its
+    version already (E-VERDICT-G2), or, with
     assurance_profile lite, a decision other than needs_info (E-GATE-OUTCOME: one person acknowledges the queue)."""
     from ..roe_rules import profile
-    from ..runs.w3 import _load                              # gates import runs: imported where it is used
+    from ..runs.seeds import g2_version_id                   # gates import runs: imported where it is used
+    from ..runs.w3 import _load
 
     rid, problems = record["run_id"], []
     for cid, _, doc in decided_items:
         if doc.get("run_id") != rid or cid not in (record.get("cluster_ids") or []) or doc.get("origin") == "black_box":
             problems.append(f"{cid} is not a white-box cluster of run {rid} (run {doc.get('run_id')}, origin {doc.get('origin')}): "
                             "G2 decides the clusters W3 adjudicated in this run")
+    applied = {(e.get("payload") or {}).get("verdict_id") for e in writer.events() if e.get("event_type") == "verdict_changed"}
+    for cid, _, _ in decided_items:
+        if g2_version_id(cid) in applied:
+            problems.append(f"the rejection of {cid} at an earlier G2 was applied ({g2_version_id(cid)}): that version names its G2 "
+                            "as the latest that decided the cluster, so it is not decided again; abort the run (E-VERDICT-G2)")
     later = sorted({str(e["payload"].get("gate")) for e in writer.events() if e.get("event_type") == "gate_decision"
                     and (e.get("payload") or {}).get("gate") in _AFTER_G2})
     if later:
         problems.append(f"G2 cannot be decided after {', '.join(later)} decided: the first decision of each gate follows "
                         "G0a, G1, G2, G0b, G3, G4, G5 (E-GATE-ORDER)")
+    if any(e.get("event_type") == "artifact_stored" and (e.get("payload") or {}).get("artifact") == "seed-threats" for e in writer.events()):
+        problems.append(f"the seed threats of run {rid} are written: they are what G2 left, and are pinned once, so a cluster "
+                        "is not decided at G2 after them (E-PIPELINE, E-VERDICT-G2)")
     if profile(_load(root, record, "engagement.yaml")) == "lite":
         said = {e["item_id"]: e["decision"] for e in (decisions_doc or {}).get("decisions") or [] if isinstance(e, dict)}
         other = sorted(cid for cid, _, _ in decided_items if said.get(cid) != "needs_info")

@@ -406,6 +406,62 @@
    "old": "    if pinned:\n",
    "new": "    if False:\n",
    "k": "one_seed_document"
+  },
+  {
+   "name": "review: a G2 after the seeds are written",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "    if any(e.get(\"event_type\") == \"artifact_stored\" and (e.get(\"payload\") or {}).get(\"artifact\") == \"seed-threats\" for e in writer.events()):",
+   "new": "    if False:",
+   "k": "no_g2_once"
+  },
+  {
+   "name": "review: a G2 on a cluster whose rejection was applied",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "        if g2_version_id(cid) in applied:",
+   "new": "        if False:",
+   "k": "stopped_after"
+  },
+  {
+   "name": "review: a seed without a threat",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "    if unnamed:\n",
+   "new": "    if False:\n",
+   "k": "has_its_threat"
+  },
+  {
+   "name": "review: a rejected cluster wants a threat",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "    unnamed = sorted(c for c in heads if c not in rejected and c not in threat_of)",
+   "new": "    unnamed = sorted(c for c in heads if c not in threat_of)",
+   "k": "has_its_threat or what_g2_rejected"
+  },
+  {
+   "name": "review: every round of rejections shares one anchor",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "                                                anchor_id=\"g2_apply:\" + \"+\".join(v[\"verdict_id\"] for v in new),\n",
+   "new": "",
+   "k": "stopped_after"
+  },
+  {
+   "name": "review: the versions are not given back to the record",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "            if e[\"event_type\"] == \"verdict_changed\" and e[\"payload\"][\"verdict_id\"] not in record[\"verdicts\"]:",
+   "new": "            if False:",
+   "k": "cut_before"
+  },
+  {
+   "name": "review: the anchors are not given back to the record",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "            if e[\"event_type\"] == \"audit_anchor\" and e[\"payload\"].get(\"reason\") in STEP_ANCHORS:",
+   "new": "            if False:",
+   "k": "cut_before"
+  },
+  {
+   "name": "review: a cluster with member findings is not at the floor",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "\n            or bool(cluster.get(\"member_finding_ids\")))",
+   "new": ")",
+   "k": "needs_g2"
   }
  ]
 }

@@ -13,10 +13,11 @@
     - G2 決定的是一個「主題檔」，`item_id` 是檔名；參考驗證器以叢集 ID 找 G2 的決定，找不到，所以高嚴重度的 `UNCORROBORATED` 叢集一律報 `E-PIPELINE`。
 - **變更**：
     - `gate approve --gate G2 --item <叢集檔>`：G2 逐項決定叢集，做法同 G3／G4；`--subject` 移除。整關一律 `APPROVED`，駁回與 `needs_info` 寫在決定檔。
-    - G2 拒絕：不是這個 run 的白箱叢集；G0b 之後；`assurance_profile: lite` 而有不是 `needs_info` 的決定。
+    - G2 拒絕：不是這個 run 的白箱叢集；G0b 之後；種子威脅寫入之後；叢集的駁回已經套用；`assurance_profile: lite` 而有不是 `needs_info` 的決定。
     - 新指令 `vibecheck run seed-threats`（`runs/seeds.py`）：先替 G2 駁回的叢集寫一版 `G2_apply` 裁決（`REJECTED`），再寫種子威脅並以 `artifact_stored`（W5）釘住；run 不結束。
     - 種子步驟的檢查：叢集與裁決要和稽核紀錄、W3 裁決與 G2 紀錄相符；該進 G2 的叢集沒有 G2 決定 → 拒絕；每條 G1 核准的不變量要附上改以人工處理的原因（`--manual`）。
-    - 中斷後重跑可以接續；種子文件只寫一次。
+    - 每個會成為種子的叢集都要有一個威脅（`--threat`）；沒有就拒絕。
+    - 中斷後重跑可以接續（run 紀錄少的裁決與錨點會補回）；種子文件只寫一次。
     - docs/08 §2.3：新增「G2 逐項決定叢集，W5 只留下種子威脅」。
 - **結果**：範例應用程式的黑箱 run 加上 W1、W3、G2 與種子威脅後，job 的結果記在白箱叢集上，參考驗證器在每一步之後都不報錯。
 - **限制**：B5 還不寫白箱來源叢集的下一版裁決，`run report` 也還拒絕這種 run（#363 後續）；不做「只列報告」的剪枝、G2 佇列上限與 W4；威脅檔要在種子步驟之前備妥。

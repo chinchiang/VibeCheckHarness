@@ -749,18 +749,18 @@ class AnchorCountersigner(Protocol):
       - **G2**：
         - 項目是叢集檔（`--item`，可重複），`item_id` 是叢集 ID，`item_sha256` 是 `approval_hash`，`artifact.sha256` 是集合摘要，與 G3／G4 相同。原本 G2 決定一個「主題檔」、`item_id` 是檔名，驗證器找不到對應的叢集（`derive.gate_items`、`verdict.g2_latest`）；`--subject` 已移除。
         - 整關結果一律 `APPROVED`；駁回或 `needs_info` 寫在決定檔（`--decisions`），沒列到的項目視為 accept。整關指定 `REJECTED` 等 → 拒絕（`E-GATE-OUTCOME`）。
-        - 拒絕（什麼都不寫，結束碼 3）：項目不是這個 run 的白箱叢集；G0b、G3、G4 或 G5 已有決定（`E-GATE-ORDER`）；`assurance_profile: lite` 而有任何一項不是 `needs_info`。
+        - 拒絕（什麼都不寫，結束碼 3）：項目不是這個 run 的白箱叢集；G0b、G3、G4 或 G5 已有決定（`E-GATE-ORDER`）；種子威脅已經寫入；叢集的駁回已經套用（已有 `G2_apply` 版裁決，它指向的必須是最後一份決定該叢集的 G2，`E-VERDICT-G2`，要改只能中止 run）；`assurance_profile: lite` 而有任何一項不是 `needs_info`。
       - **`run seed-threats` 的前提，不成立就拒絕（結束碼 3），什麼都不寫**：
         - run 是 `RUNNING`，還沒有 G3 決定；run 紀錄的 commit 與稽核紀錄的 `run_created` 相同。
         - 給的叢集與裁決正好是 run 紀錄列的全部。裁決的雜湊等於已錨定的 `verdict_changed` 釘住的 `verdict_sha256`；叢集的雜湊等於它 W3 版裁決的 `cluster_sha256`；每個叢集的各版裁決是從 W3 版開始的一條鏈。
-        - **G2 路由**（`runs.seeds.needs_g2`，與驗證器的 `E-PIPELINE` 同一條規則，依 W3 版判斷）：`DISPUTED`；rubric 嚴重度 critical／high 或 `cwe_bucket` 為 `other` 的 `UNCORROBORATED`；`no_eligible_verifier` 而 W3 不是 `REJECTED`。這些叢集沒有 G2 決定 → 拒絕。G2 決定的叢集雜湊與現在的檔案不同 → 拒絕。以最後一份未過期的 G2 為準。
+        - **G2 路由**（`runs.seeds.needs_g2`，與驗證器的 `E-PIPELINE` 同一條規則，依 W3 版判斷）：`DISPUTED`；rubric 嚴重度 critical／high 或分類不確定的 `UNCORROBORATED`（`cwe_bucket` 為 `other`，或叢集有成員 finding：這一步不讀 finding，無法排除成員落在兩個分類）；`no_eligible_verifier` 而 W3 不是 `REJECTED`。這些叢集沒有 G2 決定 → 拒絕。G2 決定的叢集雜湊與現在的檔案不同 → 拒絕。以最後一份未過期的 G2 為準。
         - **W4**：有種子威脅之後，每條 G1 核准的不變量都要有 W4 測試或列在 `w4_manual_requirements`（`E-W4-COVERAGE`）。這裡不跑 W4，所以 `--manual` 必須正好列出 G1 核准的每一條，各附原因。
-        - **威脅**（`--threat`）：每個都以 `source_cluster_id` 指向這個 run 的一個叢集；一個叢集最多一個；不能指向 `REJECTED` 的叢集。
+        - **威脅**（`--threat`）：每個都以 `source_cluster_id` 指向這個 run 的一個叢集；每個會成為種子的叢集正好一個（G3 之後每筆種子都要有威脅，而文件只釘一次）；不能指向 `REJECTED` 的叢集。
       - **套用 G2 的駁回**（[05 §4.2](05-bias-calibration.md) R10，`E-VERDICT-G2`）：被 G2 駁回而最新裁決仍是 W3 版的叢集，寫一版 `G2_apply` 裁決（`V-<n>-2`，`supersedes_verdict_id` 指向 W3 版，`g2_decision_ref` 是那份 G2 紀錄，狀態 `REJECTED`），連同 `verdict_changed`（節點 G2、`aggregator`）與錨點（`g2_apply`）。
-      - **種子威脅**：最新裁決不是 `REJECTED` 的叢集各一筆（`ST-001` 起，依叢集 ID 排序），帶最新裁決、狀態、CWE 分類與指向它的威脅（沒有就是 `null`）。寫到 `--out-dir` 的 `seed-threats.<run>.example.json`，以 `artifact_stored`（節點 W5、Z1）與錨點（`w5_seed_threats`）釘住，run 紀錄記下 `seed_threats_ref` 與 `w4_manual_requirements`；run 維持 `RUNNING`。
-      - **寫入順序與重跑**：先寫 `G2_apply` 的裁決檔與它的紀錄，再寫種子文件與它的紀錄，最後更新 run 紀錄。在兩者之間中斷 → 以 run 紀錄現有的裁決再跑一次即可；其間若有新的 G2 改了決定，`G2_apply` 版指的就不是最新的 G2 → 拒絕（`E-VERDICT-G2`）。種子文件只釘一次（`E-AUDIT-ARTIFACT`）：稽核紀錄已有 → 不再寫，回報 `already`；run 紀錄沒記下就補記；檔案與釘住的雜湊不同 → 拒絕。
+      - **種子威脅**：最新裁決不是 `REJECTED` 的叢集各一筆（`ST-001` 起，依叢集 ID 排序），帶最新裁決、狀態、CWE 分類與指向它的威脅。寫到 `--out-dir` 的 `seed-threats.<run>.example.json`，以 `artifact_stored`（節點 W5、Z1）與錨點（`w5_seed_threats`）釘住，run 紀錄記下 `seed_threats_ref` 與 `w4_manual_requirements`；run 維持 `RUNNING`。
+      - **寫入順序與重跑**：先寫 `G2_apply` 的裁決檔與它的紀錄，再寫種子文件與它的紀錄，最後更新 run 紀錄。在兩者之間中斷 → 以 run 紀錄現有的裁決再跑一次即可；其間另一份 G2 駁回了別的叢集，它的裁決有自己的紀錄與錨點（錨點以裁決 ID 命名）。種子文件只釘一次（`E-AUDIT-ARTIFACT`）：稽核紀錄已有 → 不再寫，回報 `already`；run 紀錄沒記下就補記（`seed_threats_ref`、這一步寫進紀錄的裁決 ID 與錨點）；檔案與釘住的雜湊不同 → 拒絕。
       - **之後**：`run execute-job` 把結果記在測試案例的 `source_cluster_id` 上（原有行為）。範例應用程式的 run 加上 W1、W3、G2 與種子之後走到 job 結束，參考驗證器對整包不報錯。
-      - **限制**：B5 還不寫白箱來源叢集的下一版裁決，`run report` 也還拒絕這種 run（#363 的後續部分）；不做「只列報告的叢集」的剪枝（每個非 `REJECTED` 的叢集都是種子）；不處理 G2 佇列上限（`over_cap_items`）；沒有 W4；種子寫入之後才出現的威脅連不上種子（文件只釘一次），所以威脅檔要在這一步之前備妥；W0、G1、W1、W3 目前是函式，沒有逐步 CLI。
+      - **限制**：B5 還不寫白箱來源叢集的下一版裁決，`run report` 也還拒絕這種 run（#363 的後續部分）；不做「只列報告的叢集」的剪枝（每個非 `REJECTED` 的叢集都是種子）；不處理 G2 佇列上限（`over_cap_items`）；沒有 W4；威脅檔要在這一步之前備妥（文件只釘一次）；W0、G1、W1、W3 目前是函式，沒有逐步 CLI。
     - **B6 報告與 run 的結束**（`runs.b6.publish_b6_report`，#362；CLI `run report --root --run --audit-log --z3-key --anchor-state --report-id --result … --testcase … --threat … --cluster … --verdict … [--inventory] --out-dir --report-dir`）：替黑箱 run 寫報告並結束 run（[02 B6](02-methodology.md#b6-報告)）。
       - **前提，不成立就拒絕（結束碼 3），什麼都不寫**：
         - run 是 `RUNNING`，沒有待決的關卡，沒有還會留下結果的 job（`PENDING`、`AWAITING_G5`、`SNAPSHOTTED`、`EXECUTING`）。
