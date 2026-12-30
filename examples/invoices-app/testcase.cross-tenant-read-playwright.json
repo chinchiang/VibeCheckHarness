@@ -155,7 +155,7 @@
   "rate_limit": {
     "requests_per_second": 5,
     "max_requests": 6,
-    "max_requests_per_trial": 1
+    "max_requests_per_trial": 6
   },
   "request_allowlist": [
     {

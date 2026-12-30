@@ -666,9 +666,12 @@ def test_the_example_app_from_the_command_to_the_result(tmp_path, monkeypatch, c
     tr = result(run, JOB_ID)
     assert (tr["outcome"], tr["trials"]["k"], tr["request_count"]) == (outcome, int(mode == "vulnerable"), 4)
     assert tr["precondition_reached"]["value"] is True and tr["positive_control"]["value"] is True
-    assert list(app.sessions) == ["chat-0001"] and run.record["jobs"][JOB_ID]["status"] == "EXECUTED" and problems(run) == []
+    # a replay is the whole job once more, its setup too (#361): each makes its own session
+    made = ["chat-0001", "chat-0002", "chat-0003"] if mode == "vulnerable" else ["chat-0001"]
+    assert list(app.sessions) == made and (tr["replays"], tr["replay_k"]) == ((2, 2) if mode == "vulnerable" else (0, 0))
+    assert run.record["jobs"][JOB_ID]["status"] == "EXECUTED" and problems(run) == []
     logs = [json.loads(line) for p in (run.log.parent / "request-logs").iterdir() for line in p.read_text(encoding="utf-8").splitlines()]
-    assert [e["step"] for e in logs if e["event"] == "created"] == ["open_session"]
+    assert [e["step"] for e in logs if e["event"] == "created"] == ["open_session"] * len(made)
     out = capfd.readouterr()
     everything = [out.out.encode(), out.err.encode(), *(p.read_bytes() for p in run.root.rglob("*") if p.is_file())]
     assert not any(b"chat-0001" in data for data in everything)

@@ -232,6 +232,10 @@ def _judged(answer: Answer) -> programs.Judged:
     return programs.Judged(answer.status, answer.body, answer.header("Content-Type"), answer.header("Content-Encoding"))
 
 
+class _Late(ValueError):
+    """The testing window ended before the job did."""
+
+
 class _Stopped(Exception):
     """A stop condition ended the job before this request was sent."""
 
@@ -313,25 +317,70 @@ class _Run:
                 self.monitor.baselines_ms[target["id"]] = self._baseline(reads, target, asked)
 
     def _job(self) -> JobObservation:
-        step, proxies = self.step, JobProxies(self.step.log_dir, python=self.ex._python)
-        with self.ex._client(proxies, step, self.job_id, self.testcase, self.permit, seed_manifest_doc(step.manifest),
+        proxies = JobProxies(self.step.log_dir, python=self.ex._python)
+        outcome, controls, k, decided, traffic = self._once(proxies, self.testcase)
+        early = traffic.stopped_early
+        if early:
+            if not any(s.scope == "run" for s in self.stops):
+                raise SandboxInfraError("the Scope Proxy ended by itself, so what the job saw may be its doing")
+            outcome, k, decided = "STOPPED" if outcome != "INVALID" else outcome, 0, 0
+        again: list[tuple[str, str]] = []
+        if outcome == "FAIL" and not self.stops and programs.replayed(self.testcase):
+            again = self._replays(proxies)
+        stop = next((s for s in self.stops if s.scope == "run"), self.stops[0] if self.stops else None)
+        return JobObservation(
+            outcome=outcome, controls=controls, k=k, n_effective=decided, observations=tuple(self.said) or ("no request was sent",),
+            request_count=traffic.sent, request_log_sha256=traffic.request_log_sha256,
+            fail_oracles=self._fail_oracles() if outcome == "FAIL" else (),
+            replays=len(again), replay_k=[seen for seen, _ in again].count("FAIL"), replay_logs=tuple(log for _, log in again),
+            stop_reason="; ".join(dict.fromkeys(f"{s.condition}: {s.reason}" for s in self.stops)) or None,
+            stop=None if stop is None else {"condition": stop.condition, "scope": stop.scope, "target_id": stop.target_id, "detail": stop.reason},
+            stop_state=self.monitor.state(self.ex._clock(), self.ex._now().timestamp()))
+
+    def _once(self, proxies: JobProxies, allowed: Mapping[str, Any]) -> tuple[str, dict[str, str], int, int, Any]:
+        """The requests of the job, through a proxy of their own that lets out what `allowed` says, and what it counted."""
+        step = self.step
+        with self.ex._client(proxies, step, self.job_id, allowed, self.permit, seed_manifest_doc(step.manifest),
                              step.proven_reads, self.by_tool) as self.client:
             try:
                 outcome, controls, k, decided = self._requests()
             finally:
                 traffic = proxies.close_job(step.run_id, self.job_id)
-        stop = next((s for s in self.stops if s.scope == "run"), self.stops[0] if self.stops else None)
-        if traffic.stopped_early:
-            if stop is None or stop.scope != "run":
-                raise SandboxInfraError("the Scope Proxy ended by itself, so what the job saw may be its doing")
-            outcome, k, decided = "STOPPED" if outcome != "INVALID" else outcome, 0, 0
-        return JobObservation(
-            outcome=outcome, controls=controls, k=k, n_effective=decided, observations=tuple(self.said) or ("no request was sent",),
-            request_count=traffic.sent, request_log_sha256=traffic.request_log_sha256,
-            fail_oracles=self._fail_oracles() if outcome == "FAIL" else (),
-            stop_reason="; ".join(dict.fromkeys(f"{s.condition}: {s.reason}" for s in self.stops)) or None,
-            stop=None if stop is None else {"condition": stop.condition, "scope": stop.scope, "target_id": stop.target_id, "detail": stop.reason},
-            stop_state=self.monitor.state(self.ex._clock(), self.ex._now().timestamp()))
+        return outcome, controls, k, decided, traffic
+
+    def _replays(self, proxies: JobProxies) -> list[tuple[str, str]]:
+        """(the outcome, the hash of the request log) of each replay of a job that failed (docs/04 section 4.4): the whole of
+        it once more, the setup and the controls too, as only a replay whose controls passed says anything. Each goes
+        through a proxy of its own with its own number of requests (programs.replay_requests), which the max_requests of
+        the testcase do not count; the target is put back before each, when the job writes. All of them, or none: a
+        replay that a stop condition, the end of the window or the proxy kept from its end counts for nothing, and neither
+        do those before it (E-RESULT-TRIALS). `said` has one line of each."""
+        n, said = self.testcase["trials"]["replay_n"], self.said
+        allowed = {**self.testcase, "rate_limit": {**self.testcase["rate_limit"], "max_requests": programs.replay_requests(self.testcase)}}
+        done: list[tuple[str, str]] = []
+        why = None
+        for i in range(1, n + 1):
+            self.said = []
+            try:
+                if self.step.replay_reset is not None:
+                    self._refuse_late()
+                    self.step.replay_reset()
+                outcome, _, _, _, traffic = self._once(proxies, allowed)
+            except (_Late, _Stopped, NotSent) as error:
+                # in words of ours: what the proxy says of a request it refused may name what was asked for
+                why = ("a stop condition" if isinstance(error, _Stopped) else "the testing window ended" if isinstance(error, _Late)
+                       else "the Scope Proxy refused a request")
+            else:
+                if traffic.stopped_early or self.stops or outcome == "STOPPED":
+                    why = "a stop condition" if self.stops else "the Scope Proxy ended by itself"
+            finally:
+                self.said = said
+            if why is not None:
+                self.said.append(f"replay {i} of {n} did not get to its end ({why}): no replay is counted")
+                return []
+            done.append((outcome, traffic.request_log_sha256))
+            self.said.append(f"replay {i} of {n}: {outcome}")
+        return done
 
     def _fail_oracles(self) -> tuple[str, ...]:
         """The oracles whose conditions fail_when has: all of them held in a trial that failed."""
@@ -473,7 +522,7 @@ class _Run:
         if self.stops:
             raise _Stopped
         if self.ex._now() >= datetime.fromisoformat(self.step.deadline):
-            raise ValueError(f"the testing window ended at {self.step.deadline}, before the job did")
+            raise _Late(f"the testing window ended at {self.step.deadline}, before the job did")
 
     def _turn(self) -> None:
         """Wait until the next request may go out, by the rate of the testcase and that of the ROE. A health check is made

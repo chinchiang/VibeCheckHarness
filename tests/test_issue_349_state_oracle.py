@@ -474,7 +474,10 @@ def test_the_example_app_from_g0b_to_the_result_of_a_write_judged_by_its_row(tmp
     assert tr["fail_oracles"] == (["STATUS_AND_BODY", "STATE_DIFF"] if mode == "vulnerable" else [])
     assert tr["positive_control"]["value"] is True and db.rows() == SEEDED
     said_ = [re.findall(r"Q-invoice-b-row \w+", o) for o in tr["oracle_observations"]]
-    assert said_ == [[], ["Q-invoice-b-row changed"], [f"Q-invoice-b-row {'changed' if mode == 'vulnerable' else 'unchanged'}"]]
+    assert said_[:3] == [[], ["Q-invoice-b-row changed"], [f"Q-invoice-b-row {'changed' if mode == 'vulnerable' else 'unchanged'}"]]
+    # the row is what it was before each replay (#361): it is changed again, and that is seen again
+    assert (tr["replays"], tr["replay_k"], tr["oracle_observations"][3:]) == (
+        (2, 2, ["replay 1 of 2: FAIL", "replay 2 of 2: FAIL"]) if mode == "vulnerable" else (0, 0, []))
     assert [p for p in problems(run) if p[0].startswith(ERRORS)] == []
     out = capfd.readouterr()
     assert not any("9900" in text for text in (json.dumps(tr), out.out, out.err, json.dumps(run.record)))

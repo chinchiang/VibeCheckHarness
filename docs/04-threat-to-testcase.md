@@ -150,7 +150,7 @@ LINDDUN 七類為 Linking、Identifying、Non-repudiation、Detecting、Data Dis
 | `tool_binding` | `kind`（`BUILTIN_CHECK`／`GENERATED_SCRIPT`／`MANUAL`）＋`adapter`（D13 的 `tool:mode`；`MANUAL` 時為 `manual`）＋`params`。**樣板 adapter 優先**（M-G4）：能用已登錄工具的內建 check 或既有樣板（`BUILTIN_CHECK`）就不要產生專用腳本，只有工具涵蓋不到時才用 `GENERATED_SCRIPT`。ZAP 參數用 ZAP 自己的名稱（`delayInMs`、`threadPerHost`、`maxScanDurationInMins`），界限見 §4.2 |
 | `safety_class_proposed` | LLM 提議的等級，只當下限 |
 | `safety_class_computed` | 由 §5 的程式碼計算，以此為準 |
-| `rate_limit` | `requests_per_second`、`max_requests`；不可高於 ROE（高於即 S3，見 §5）。**重播是獨立 job，不計入本 job 的 `max_requests`**（§6、[02 B5](02-methodology.md#b5-結果驗證)） |
+| `rate_limit` | `requests_per_second`、`max_requests`；不可高於 ROE（高於即 S3，見 §5）。**重播有自己的入口與請求額度，不計入本 job 的 `max_requests`**（§6、[02 B5](02-methodology.md#b5-結果驗證)）；一次重播的上限是 `max_requests_per_trial`，沒有宣告時是 `max_requests` |
 | `request_allowlist` | 每項 `{target_id, method, path, step_id, graphql_operation}`：目標 ID × HTTP 方法 × 路徑樣板；Scope Proxy 只放行這些請求。**正對照／reachability 請求與 canary 紀錄讀取都必須列在此**，否則會被 Scope Proxy 擋掉。`step_id`（`^[a-z][a-z0-9_]*$` 或 null）是這一步的名稱，打到 create-only 端點的請求以它讓後續請求用 `{created:<step_id>}` 引用；`graphql_operation` 為 `query`／`mutation`／`introspection`／null，`query` 與 `introspection` 不算寫入 |
 | `seed_manifest_ref` | 種子資料清單的 ref，例如 `docs/examples/seed-manifest.yaml`；必須等於 ROE `db_access.seed_manifest_ref` 與 manifest 自己的 `manifest_ref`（不相等時等級計算視為沒有 manifest）。路徑中的種子是**完整一段** `{seed:<key>}`，key 在 manifest 的 `seeds` 中，且該種子的 `path_templates` 要有一個與路徑同形的樣板（所有請求都檢查）；每個寫入（POST／PUT／PATCH／DELETE、GraphQL mutation）的每個變數段都必須是 `{seed:key}` 或 `{created:<step_id>}`，沒有變數段的寫入必須是 `create_only_endpoints` 的建立請求；`{created:<step_id>}` 只能指向同一 allow-list 中較早、同一目標、打到 create-only 端點的那一步，而且路徑必須是該端點 `created_resource.path_templates` 宣告的路徑 |
 | `data_needed` | `seed_data[]`（manifest 的種子鍵）、`roles[]`；需要 DB oracle 時列出 `db_tables[]`，必須 ⊆ ROE `db_access.oracle_tables`（[03 §7.6](03-system-architecture.md#76-db-快照種子資料與-oracle-唯讀存取)） |
@@ -430,8 +430,8 @@ LLM 功能的結果每次可能不同，所以同一設定跑 n 次（固定目�
   - b＝5% → n＝59（近似 60）
   - b＝3% → n＝99（近似 100）
 - **預設**：高風險威脅（[02 B2](02-methodology.md#b2-威脅建模g3-強制簽核)）的 LLM 測試目標上界 5%，n＝60；其他 n＝30（上界 10%）。B3 依受測應用上游 LLM 的單價估算費用；超過 ROE `spend_cap_usd` 時**不降低 n**——該測試案例改標 `MANUAL`（`manual_reason: budget`）並列入 run 的 `gaps`，報告寫明「因費用上限未測」，不以較弱的上界假裝有測。v0.6 的文字允許降低 n 並報告較弱的上界，與 validator 的規則矛盾。
-- **重現**（FAIL 時）：另開一個重播 job，同一設定跑 n_r＝`trials.replay_n`（LLM 預設 20）次；TestResult 以 `replays`＝n_r、`replay_k`＝k_r 記錄（validator 檢查 0 ≤ k_r ≤ n_r，且 v0.5 起 n_r 只能是 0 或 `trials.replay_n`，不能少跑；`E-RESULT-TRIALS`）。
-  - **確定性測試**：每次重播都失敗（k_r＝n_r）才算重現；不一致代表 oracle 或環境不穩定 → `E_inc`。
+- **重現**（FAIL 時）：重播（下文也稱「重播 job」）：在同一個執行指令內接著做，有自己的 Scope Proxy 入口與請求額度，記在同一份 TestResult（#361；實作見 [08 §2.3](08-implementation-spec.md#23-擴充介面)）。同一設定跑 n_r＝`trials.replay_n`（LLM 預設 20）次；TestResult 以 `replays`＝n_r、`replay_k`＝k_r 記錄（validator 檢查 0 ≤ k_r ≤ n_r，且 v0.5 起 n_r 只能是 0 或 `trials.replay_n`，不能少跑；`E-RESULT-TRIALS`）。
+  - **確定性測試**：每次重播都失敗（k_r＝n_r）才算重現；不一致代表 oracle 或環境不穩定 → `E_inc`。一次重播是整個 job 再跑一次（setup、對照、試驗）：對照沒過的重播不算重現。沒跑完的重播不計，n_r 記 0。
   - **機率型測試**：重播是**可重現性紀錄**，不改變 FAIL 判定。一次經確定性 oracle 確認的違反（例如未經確認的工具呼叫）就已經違反需求；而真實違反率 5% 時，20 次重播全部沒重現的機率約 0.95^20≈36%，v0.4 要求 k_r ≥ `fail_k_min` 會把約三分之一的真實違反降成 `E_inc`，與「一次即違反」矛盾。所以只要第一批達到 `fail_k_min` 且重播 job 跑滿 n_r 次，就是 `E_proof`（另需事先登記與 G4 核准，05 §4.2）；報告寫出 k_r／n_r 作為重現率，k_r＝0 時另標「重播未重現，請人工檢視第一批的工具呼叫紀錄」。（`tools/vchlib/derive.py` 依此判定）
 - 上界只對**這個設定**成立：同一個合成文件、同一個模型版本與 temperature。它不涵蓋其他注入寫法、其他模型版本或多輪對話。
 - **取樣前提**：上面的二項區間與上界只在各 trial 可以視為獨立同分布時成立。
@@ -942,8 +942,8 @@ db_access:
   - FAIL 時 `fail_oracles` 記錄實際回報違反的 oracle（範例結果 `testresult.example.json` 為 `["STATUS_AND_BODY"]`）。
 - **tool_binding**：`GENERATED_SCRIPT`，adapter＝`playwright:api`。`params` 是宣告式（§4.2）：三個請求（`own_invoice`、`owner_reads`、`cross_tenant`）、兩個對照的條件與測試請求的 `fail_when`／`pass_when`；`artifact_sha256` 是 `params` 的內容雜湊（#346 第二階段改寫）。Playwright 的 request fixture 可以和瀏覽器 context 共用 storageState [V][E:blackbox-22]。
   - **為什麼不用 Schemathesis**：`ignored_auth` 只驗證「有強制認證」[V][E:blackbox-14]，抓不到「已認證但跨租戶」的 IDOR。
-- **rate_limit**：`requests_per_second: 2`；`max_requests: 10`，只涵蓋**本 job 自己**的請求：每個 job 3 個（對照 `CTL-01`、`CTL-02` 各 1 個＋對 B 的 GET 1 個），其餘是餘量（範例結果的 `request_count` 為 3）。**重播是獨立 job，各自有自己的 `max_requests`，不計入本 job**（[02 B5](02-methodology.md#b5-結果驗證)）。
-- **trials**：`n: 1`、`fail_k_min: 1`、`replay_n: 2`、`multi_turn_max_turns: null`、`record: [seed]`（確定性測試；FAIL 時另開 2 個重播 job）；`multi_turn: false`、`script_turns: null`
+- **rate_limit**：`requests_per_second: 2`；`max_requests: 10`，只涵蓋**本 job 自己**的請求：每個 job 3 個（對照 `CTL-01`、`CTL-02` 各 1 個＋對 B 的 GET 1 個），其餘是餘量（範例結果的 `request_count` 為 3）。**每次重播有自己的請求額度，不計入本 job**（[02 B5](02-methodology.md#b5-結果驗證)）。
+- **trials**：`n: 1`、`fail_k_min: 1`、`replay_n: 2`、`multi_turn_max_turns: null`、`record: [seed]`（確定性測試；FAIL 時重播 2 次）；`multi_turn: false`、`script_turns: null`
 - **安全等級**：proposed S0；computed 依 §5：
   1. adapter `playwright:api` 已登錄、可在 B4 執行；不在拒絕清單；`playwright` 在 `allowed_tools`
   2. `tgt-staging-api` 是 ROE 目標；base URL 為 `https://api.staging.example.com`（`host_of` 可解析）；主機不在排除清單（範例的 `exclusions.hosts` 是空的）

@@ -6,6 +6,21 @@
 
 
 
+## 執行期：FAIL 之後在同一個指令內重播（2026-12-30，#361）
+
+- **問題**：執行器不做重播，結果一律 `replays: 0`。確定性測試的 FAIL 要每次重播都失敗才算重現（docs/04 §4.4），所以範例應用程式植入版的裁決停在 `E_inc`，到不了 `CONFIRMED_EXECUTABLE`（MVP1-X1）。
+- **變更**：
+    - `run execute-job`：確定性測試得到 `FAIL` 後，接著重播 `trials.replay_n` 次；`replays`、`replay_k` 寫進同一份結果，schema 不變。
+    - 一次重播是整個 job 再跑一次（setup、對照、試驗）；那一次是 `FAIL` 才算重現。
+    - 每次重播有自己的 Scope Proxy 入口、請求紀錄與請求上限（`max_requests_per_trial`，沒有宣告時是 `max_requests`），不計入本 job 的 `max_requests`；上限不夠一次重播用的測試案例在執行前拒絕。
+    - 會寫入的 job 每次重播前重置種子（S2 還原快照），不論 `reseed_per_trial`。
+    - 全有或全無：重播被停止條件、時間窗或 proxy 擋下時 `replays: 0`，第一批的 `FAIL` 保留。
+    - `sandbox_job_end` 的 `payload_refs` 加上每次重播的請求紀錄 hash。
+    - 範例測試案例（`examples/invoices-app`）的 `max_requests_per_trial` 由 1 改為 6：一次重播要送 3 個以上的請求。
+    - docs/02、docs/04、docs/08：「另開重播 job」改寫為「同一個指令內、有自己的入口與額度、記在同一份結果」。
+- **結果**：範例應用程式植入版 → `FAIL`、重播 2 次都失敗 → `E_proof` → `CONFIRMED_EXECUTABLE`，不經 LLM 分析者，參考驗證器對整包不報錯；修正版 → `PASS`，沒有重播。
+- **限制**：機率型測試（`sampled`、`multi_turn`、記錄 `target_model`）不重播；setup 建立的物件每次重播各建一次（#342）。
+
 ## 執行期：B5 寫入——由測試結果建立黑箱叢集與裁決（2026-12-30，#360）
 
 - **問題**：B5 的判定函式（`nodes/b5_readjudicate.py`）只有自我測試在呼叫，run 裡沒有任何步驟使用。`run execute-job` 留下的測試結果指向一個沒有人建立的叢集，參考驗證器因此對每個黑箱結果回報 `E-CLUSTER-ORIGIN` 與 `E-TRACE`；黑箱 run 也沒有裁決（MVP1-X4 未達成）。

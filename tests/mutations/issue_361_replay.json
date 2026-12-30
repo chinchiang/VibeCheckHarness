@@ -1,0 +1,166 @@
+{
+ "tests": "tests/test_issue_361_replay.py",
+ "mutations": [
+  {
+   "name": "#361: a job that failed is not run again",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if outcome == \"FAIL\" and not self.stops and programs.replayed(self.testcase):\n",
+   "new": "        if False:\n",
+   "k": "a_fail_is_run_again"
+  },
+  {
+   "name": "#361: whatever the job left is run again",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if outcome == \"FAIL\" and not self.stops and programs.replayed(self.testcase):\n",
+   "new": "        if not self.stops and programs.replayed(self.testcase):\n",
+   "k": "only_a_fail_is_run_again"
+  },
+  {
+   "name": "#361: a FAIL is run again whatever the testcase says of it",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        if outcome == \"FAIL\" and not self.stops and programs.replayed(self.testcase):\n",
+   "new": "        if outcome == \"FAIL\" and not self.stops:\n",
+   "k": "not_deterministic_or_names_no_replays"
+  },
+  {
+   "name": "#361: a replay may send what the job may",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "\"max_requests\": programs.replay_requests(self.testcase)}}",
+   "new": "\"max_requests\": self.testcase[\"rate_limit\"][\"max_requests\"]}}",
+   "k": "own_number_of_requests"
+  },
+  {
+   "name": "#361: the target is not put back before a replay",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "                    self._refuse_late()\n                    self.step.replay_reset()\n",
+   "new": "                    self._refuse_late()\n",
+   "k": "put_back_before_each_replay"
+  },
+  {
+   "name": "#361: the target is put back after the window ended",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "                    self._refuse_late()\n                    self.step.replay_reset()\n",
+   "new": "                    self.step.replay_reset()\n",
+   "k": "once_the_window_ended"
+  },
+  {
+   "name": "#361: the replays before the one that was cut are counted",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "no replay is counted\")\n                return []\n",
+   "new": "no replay is counted\")\n                return done\n",
+   "k": "stop_condition_during_a_replay"
+  },
+  {
+   "name": "#361: a replay that a stop condition cut is counted",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "                if traffic.stopped_early or self.stops or outcome == \"STOPPED\":\n",
+   "new": "                if False:\n",
+   "k": "stop_condition_during_a_replay"
+  },
+  {
+   "name": "#361: a window that ends during a replay ends the job",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "            except (_Late, _Stopped, NotSent) as error:\n",
+   "new": "            except (_Stopped, NotSent) as error:\n",
+   "k": "window_that_ends_during_a_replay"
+  },
+  {
+   "name": "#361: a request the proxy of a replay refused ends the job",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "            except (_Late, _Stopped, NotSent) as error:\n",
+   "new": "            except (_Late, _Stopped) as error:\n",
+   "k": "own_number_of_requests"
+  },
+  {
+   "name": "#361: every replay counts as a failure",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "replay_k=[seen for seen, _ in again].count(\"FAIL\")",
+   "new": "replay_k=len(again)",
+   "k": "does_not_fail or control_did_not_pass"
+  },
+  {
+   "name": "#361: the request logs of the replays are not kept",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "replay_logs=tuple(log for _, log in again)",
+   "new": "replay_logs=()",
+   "k": "every_replay_is_counted"
+  },
+  {
+   "name": "#361: the observations have every line of a replay",
+   "file": "src/vibecheck/executor/http_executor.py",
+   "old": "        for i in range(1, n + 1):\n            self.said = []\n",
+   "new": "        for i in range(1, n + 1):\n",
+   "k": "every_replay_is_counted"
+  },
+  {
+   "name": "#361: a testcase that names no replays is one that is replayed",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    return (trials.get(\"replay_n\") or 0) > 0 and not sampled\n",
+   "new": "    return not sampled\n",
+   "k": "refused_before_the_job"
+  },
+  {
+   "name": "#361: a sampled test is replayed",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    sampled = trials.get(\"sampling\") == \"sampled\" or ",
+   "new": "    sampled = ",
+   "k": "not_deterministic"
+  },
+  {
+   "name": "#361: a test that records the target model is replayed",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": " or \"target_model\" in (trials.get(\"record\") or [])\n",
+   "new": "\n",
+   "k": "not_deterministic"
+  },
+  {
+   "name": "#361: a replay may send a whole job whatever the testcase says of one",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    return each if type(each) is int and 0 < each <= limit[\"max_requests\"] else limit[\"max_requests\"]\n",
+   "new": "    return limit[\"max_requests\"]\n",
+   "k": "own_number_of_requests or refused_before_the_job"
+  },
+  {
+   "name": "#361: a testcase whose replay cannot be sent is not refused",
+   "file": "src/vibecheck/executor/http_program.py",
+   "old": "    elif replayed(tc) and needed > replay_requests(tc):\n",
+   "new": "    elif False:\n",
+   "k": "refused_before_the_job"
+  },
+  {
+   "name": "#361: the job end names the request log of the job only",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "refs=(result[\"request_log_sha256\"], *self.done.get(\"replay_logs\", ()))))",
+   "new": "refs=(result[\"request_log_sha256\"],)))",
+   "k": "job_end_pins"
+  },
+  {
+   "name": "#361: the request logs of the replays are not kept with the result",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "**({\"replay_logs\": list(seen.replay_logs)} if seen.replay_logs else {})}",
+   "new": "}",
+   "k": "job_end_pins"
+  },
+  {
+   "name": "#361: replays of a job that did not fail are taken",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if seen.replays and outcome != \"FAIL\":\n",
+   "new": "    if False:\n",
+   "k": "takes_replays_only"
+  },
+  {
+   "name": "#361: replays without their request logs are taken",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "    if len(seen.replay_logs) != seen.replays or not all(",
+   "new": "    if not all(",
+   "k": "takes_replays_only"
+  },
+  {
+   "name": "#361: a request log of a replay that is no hash is taken",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "isinstance(h, str) and _SHA256.fullmatch(h) for h in seen.replay_logs",
+   "new": "isinstance(h, str) for h in seen.replay_logs",
+   "k": "takes_replays_only"
+  }
+ ]
+}

@@ -66,8 +66,8 @@ def codes(run):
 
 
 @pytest.mark.parametrize("mode, cls, status, annotated", [
-    # a FAIL nothing replayed is no proof (#361): the cluster stays where a report of no source leaves it
-    ("vulnerable", "E_inc", "UNCORROBORATED", ["test_inconclusive"]),
+    # a FAIL that every replay failed again is the proof (#361): nobody reads it first
+    ("vulnerable", "E_proof", "CONFIRMED_EXECUTABLE", []),
     ("fixed", "E_pass", "UNCORROBORATED", ["test_not_reproduced"])])
 def test_the_result_of_a_job_gets_its_cluster_and_its_verdict(tmp_path, monkeypatch, capfd, mode, cls, status, annotated):
     run, log = ran(tmp_path, monkeypatch, capfd, mode)
@@ -82,7 +82,11 @@ def test_the_result_of_a_job_gets_its_cluster_and_its_verdict(tmp_path, monkeypa
     assert result(run, JOB_ID)["cluster_ids"] == [cluster["cluster_id"]]
     assert (verdict["readjudicated_by"], verdict["status"], verdict["test_evidence"]["class"]) == ("B5_readjudicate", status, cls)
     assert [x["result_ref"] for x in verdict["test_evidence"]["results"]] == [content_hash(result(run, JOB_ID))]
-    assert [a["kind"] for a in verdict["annotations"]] == annotated and verdict["executable_proof"] is None
+    assert [a["kind"] for a in verdict["annotations"]] == annotated
+    tr = result(run, JOB_ID)
+    assert verdict["executable_proof"] == (None if mode == "fixed" else {
+        "testcase_id": "TC-033-02", "result_ref": content_hash(tr), "trials": None, "interpretation_confirmed_by": None})
+    assert (tr["replays"], tr["replay_k"], tr["request_count"]) == ((0, 0, 3) if mode == "fixed" else (2, 2, 3))
     assert said["verdicts"] == [{"verdict_id": verdict["verdict_id"], "cluster_id": cluster["cluster_id"], "status": status, "evidence_class": cls}]
     line, anchor = run.writer.events()[-2:]
     assert (line["event_type"], line["node"], line["actor"]["id"], line["payload"]) == (

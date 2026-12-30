@@ -147,6 +147,13 @@
    "old": "                why = state.cannot_restore(self.job)",
    "new": "                why = state.refusal(self.job)",
    "k": "does_not_keep_one"
+  },
+  {
+   "name": "#361: a job that writes cannot be put back before a replay",
+   "file": "src/vibecheck/runs/execute_job.py",
+   "old": "        under = replace(under, replay_reset=reseed)\n",
+   "new": "",
+   "k": "put_back_before_a_replay"
   }
  ]
 }

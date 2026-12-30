@@ -74,10 +74,11 @@ class Job:
     """One job on a site: its testcase, its ROE and its lease."""
 
     def __init__(self, tmp_path, site, *, n=1, rps=1000, host_rps=1000, exclusions=(), stop=None, deadline=None, build=BUILD, seeds=None, verified=(APP,), state=None,
-                 **case):
+                 replays=0, reset=None, **case):
+        """`replays`: how often a FAIL is run again; 0 here, as most of these tests are of the first time (#361 has the others)."""
         self.dir, self.site, self.tc = tmp_path, site, copy.deepcopy(CASE)
-        self.tc["trials"]["n"] = n
-        self.tc["rate_limit"].update(requests_per_second=rps, max_requests=n + 2)
+        self.tc["trials"].update(n=n, replay_n=replays)
+        self.tc["rate_limit"].update(requests_per_second=rps, max_requests=n + 2, max_requests_per_trial=n + 2)
         self.tc.update(case)
         self.target = target_of(site, build_identity=build)
         self.roe = {"targets": [self.target], "exclusions": {"paths": list(exclusions), "hosts": []}, "rate_limits": {"per_host_rps": host_rps},
@@ -86,7 +87,8 @@ class Job:
         self.ledger = SqliteJobLedger(tmp_path / "ledger.sqlite", lease_seconds=600)
         self.permit = SendPermit(str(tmp_path / "ledger.sqlite"), self.ledger.claim("run-1", "job-1", "z3-executor", None), str(self.stop_file))
         self.step = ex.JobStep("run-1", self.roe, PinnedSeedManifest.unverified_for_test(seeds or {"seeds": {}}), DEFAULTS, READS,
-                               deadline or (datetime.now(UTC) + timedelta(hours=1)).isoformat(), tmp_path / "logs", frozenset(verified), state)
+                               deadline or (datetime.now(UTC) + timedelta(hours=1)).isoformat(), tmp_path / "logs", frozenset(verified), state,
+                               replay_reset=reset)
         self.executor = HttpExecutor(PYTHON)
 
     def problem(self):
@@ -806,7 +808,8 @@ def test_a_stop_condition_ends_the_jobs_of_the_run(tmp_path, monkeypatch, site, 
     shifted(monkeypatch)
 
     def many(case):
-        case["trials"]["n"], case["rate_limit"]["max_requests"] = 9, 11
+        case["trials"]["n"] = 9
+        case["rate_limit"].update(max_requests=11, max_requests_per_trial=11)
     run = local(tmp_path, site.url, tc=many, max_consecutive_5xx=3)
     done(own(run))
     approved(run, monkeypatch, JOB_ID, "job-http-002")

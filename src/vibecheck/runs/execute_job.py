@@ -81,6 +81,7 @@ ENDED_RUN_STATES = ("ABORTED", "FAILED", "COMPLETED", "COMPLETED_WITH_GAPS")
 RAN_OUTCOMES = ("PASS", "FAIL", "ERROR", "STOPPED", "INVALID")
 GAP_KIND = {"g5_rejected": "g5_skipped"}         # the other skip reasons are gap kinds of the same name
 _BUILD_ID = re.compile(r"[0-9a-f]{7,64}")
+_SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
 
 
 @dataclass(frozen=True)
@@ -88,7 +89,9 @@ class JobObservation:
     """What the executor saw of a job. The testresult is made from it here: what follows from the controls (INVALID,
     precondition_reached, positive_control) is worked out, never taken from the executor. `controls`: control id ->
     PASS / FAIL / ERROR / NOT_RUN. `stop`: the stop condition that was met (condition, scope: run or job, target_id, detail).
-    `stop_state`: what the stop conditions of the next job go on from; it is in the log, and holds nothing a target answered."""
+    `stop_state`: what the stop conditions of the next job go on from; it is in the log, and holds nothing a target answered.
+    `replays`, `replay_k`: how often the job was run again after it failed, and how often it failed again (docs/04 section
+    4.4); `replay_logs`: the hash of the request log of each. `request_count` and `request_log_sha256` are of the first time."""
 
     outcome: str
     controls: Mapping[str, str]
@@ -100,6 +103,7 @@ class JobObservation:
     fail_oracles: tuple[str, ...] = ()
     replays: int = 0
     replay_k: int = 0
+    replay_logs: tuple[str, ...] = ()
     stop_reason: str | None = None
     stop: Mapping[str, Any] | None = None
     stop_state: Mapping[str, Any] | None = None
@@ -113,7 +117,9 @@ class JobStep:
     nothing is sent to another one. `stop_state`: JobObservation.stop_state of the job before this one. `reseed`: puts the
     seeds back before each trial, or raises; None when the seed manifest does not want that, or the job does not write.
     `state_of`: what the oracle query of the testcase answers now, as a hash and never its rows, or raises; None when no
-    condition of the testcase is on the state of the database (#349)."""
+    condition of the testcase is on the state of the database (#349). `replay_reset`: puts the target back before a replay,
+    or raises: the seeds, or the snapshot of an S2 job; None when the job does not write. It does not ask what the seed
+    manifest wants between trials: a replay starts where the job did."""
 
     run_id: str
     roe: dict[str, Any]
@@ -126,6 +132,7 @@ class JobStep:
     stop_state: Mapping[str, Any] | None = None
     reseed: Callable[[], None] | None = None
     state_of: Callable[[], str] | None = None
+    replay_reset: Callable[[], None] | None = None
 
     @property
     def health_interval_seconds(self) -> float:
@@ -677,6 +684,10 @@ def testresult_of(seen: JobObservation, testcase: dict[str, Any], *, run_id: str
         raise ValueError(f"{outcome} with the oracles {list(oracles)}; {tcid} has {testcase['oracle']['types']}")
     if seen.replays not in (0, trials["replay_n"]) or not 0 <= seen.replay_k <= seen.replays:
         raise ValueError(f"{seen.replay_k} of {seen.replays} replays; {tcid} replays {trials['replay_n']} times")
+    if seen.replays and outcome != "FAIL":
+        raise ValueError(f"{outcome} with {seen.replays} replays; only a FAIL is replayed")
+    if len(seen.replay_logs) != seen.replays or not all(isinstance(h, str) and _SHA256.fullmatch(h) for h in seen.replay_logs):
+        raise ValueError(f"{seen.replays} replays, and the hashes of {len(seen.replay_logs)} request logs of them")
     if seen.request_count > limit:
         raise ValueError(f"{seen.request_count} requests, {tcid} allows {limit}")
 
@@ -972,7 +983,7 @@ class _Job:
             "outcome": result["outcome"], "testcase_sha256": self.done["testcase_sha256"],
             "artifact_sha256": result["artifact_sha256"], "result_sha256": result_pin_hash(result),
             **({"stop_state": self.done["stop_state"]} if "stop_state" in self.done else {})},
-            refs=(result["request_log_sha256"],)))
+            refs=(result["request_log_sha256"], *self.done.get("replay_logs", ()))))
         ref = content_hash(result)
         self.job.update(status="EXECUTED", result_ref=ref)
         for name, value in (("testresults", ref), ("executed_jobs", self.job["job_id"])):
@@ -1211,6 +1222,7 @@ def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState | None,
             if database.checksum() != it.done["snapshot"]["checksum"]:
                 raise ValueError("the database is not what it was before the first trial")
 
+        under = replace(under, replay_reset=reseed)
         if ready.reseeds:
             under = replace(under, reseed=reseed)
         if (ready.database or {}).get("oracle_query") is not None:
@@ -1250,7 +1262,8 @@ def _run(it: _Job, ready: _Ready, executor: Executor, state: TargetState | None,
                                build_id=build)
         now = it.clock()
         step: dict[str, Any] = {"result": result, "ended_at": now, **({"stop": {**seen.stop, "at": now}} if seen.stop else {}),
-                                **({"stop_state": seen.stop_state} if seen.stop_state is not None else {})}
+                                **({"stop_state": seen.stop_state} if seen.stop_state is not None else {}),
+                                **({"replay_logs": list(seen.replay_logs)} if seen.replay_logs else {})}
     except Exception as error:  # noqa: BLE001 -- the job did not finish, whatever was raised; the target is put back
         step = {"failed": _text(f"{type(error).__name__}: {error}")}
     it.save(**step)                                 # refused to a worker whose lease ran out (docs/03 section 5.8)
