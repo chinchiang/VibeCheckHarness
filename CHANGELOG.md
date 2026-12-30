@@ -6,6 +6,21 @@
 
 
 
+## 執行期：黑箱 run 的報告與結束（2026-12-30，#362）
+
+- **問題**：黑箱 run 沒有結束的步驟。job 跑完、裁決寫完之後 run 一直是 `RUNNING`：沒有報告清單（report manifest）、沒有 `report_published`、沒有 `run_end` 錨點，也就沒有報告裡的對照通過率（MVP1-X3）。
+- **變更**：
+    - 新指令 `vibecheck run report`（`runs/b6.py`）：寫報告清單、JSON 報告（含追溯矩陣）與 SARIF，把 `report_published`、狀態轉換與 `run_end` 錨點一次寫進稽核紀錄，再更新 run 紀錄。
+    - 未能測試清單（`run.gaps`）由 run 的紀錄推導（`runs/gaps.py`，與參考驗證器同一套規則）；少的項目由指令補上。只有 `manual` → `COMPLETED`，否則 `COMPLETED_WITH_GAPS`。
+    - 清單的 `metrics` 八項都由執行期算出：對照通過率、存取矩陣與端點測試覆蓋率（計畫／已執行）等。
+    - 輸入都要和已簽的紀錄相符：結果、測試案例、威脅、裁決、叢集、gate record、inventory；不符就拒絕，什麼都不寫。
+    - 還有未結束的 job、有結果的叢集沒有裁決、run 不是 `RUNNING` 時拒絕。
+    - 重跑不重複寫入；上一次在「稽核紀錄已寫、run 紀錄未寫」之間中斷時，補記 run 紀錄。
+    - `report-manifest.schema.json`：`artifacts[].kind` 加上 `blackbox_report`（黑箱的 JSON 報告）。
+    - docs/08 §2.3：新增「B6 報告與 run 的結束」。
+- **結果**：範例應用程式的 run 走到 `COMPLETED`：對照通過率 1.0、植入版 `CONFIRMED_EXECUTABLE` 1 個，參考驗證器對整包不報錯（植入版與修正版）。
+- **限制**：有白箱叢集的 run 還不能出報告（#363）；沒有人讀的敘事、回饋任務草稿與基準比較；`STOPPED` 的 run 要先 resume；`report show／export／publish` 還不能讀這份報告。
+
 ## 執行期：FAIL 之後在同一個指令內重播（2026-12-30，#361）
 
 - **問題**：執行器不做重播，結果一律 `replays: 0`。確定性測試的 FAIL 要每次重播都失敗才算重現（docs/04 §4.4），所以範例應用程式植入版的裁決停在 `E_inc`，到不了 `CONFIRMED_EXECUTABLE`（MVP1-X1）。

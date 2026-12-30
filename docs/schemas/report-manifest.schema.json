@@ -29,6 +29,7 @@
           "kind": {
             "enum": [
               "whitebox_report",
+              "blackbox_report",
               "sarif",
               "threat_model",
               "test_plan",
