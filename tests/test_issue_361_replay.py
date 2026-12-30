@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from test_issue_303_execute_job import out_of, result
+from test_issue_310_job_proxy import pytestmark  # noqa: F401 -- the mark skips this file without a proxy
 from test_issue_312_ownership import Site
 from test_issue_314_http_executor import CASE, FORBIDDEN, JOB_ID, Job, cross_tenant, says, vulnerable
 from test_issue_360_b5_adjudicate import ran
