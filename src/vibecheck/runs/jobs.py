@@ -67,6 +67,10 @@ def plan_job(root: Path, record: dict[str, Any], *, job_id: str, testcase: str, 
         raise ValueError(f"job {job_id} is planned already in run {rid} (E-RUN-JOB)")
     tc = approved_testcase(root, record, testcase)
     tcid = tc["testcase_id"]
+    from .b5 import adjudicated                       # b5 imports the job runner, which imports this module
+    if adjudicated(record, tc) is not None:
+        raise ValueError(f"the cluster of testcase {tcid}'s threat has its B5 verdict {adjudicated(record, tc)}: a verdict lists "
+                         "every result of its cluster, so no job is planned on it afterwards (E-RUN-JOB)")
     if target_id not in tc["target_ids"]:
         raise ValueError(f"target {target_id} is not one of testcase {tcid}'s targets {tc['target_ids']} (E-RUN-JOB)")
     config = config_path(root, config_dir_of(record))

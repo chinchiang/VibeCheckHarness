@@ -6,6 +6,17 @@
 
 
 
+## 執行期：B5 寫入——由測試結果建立黑箱叢集與裁決（2026-12-30，#360）
+
+- **問題**：B5 的判定函式（`nodes/b5_readjudicate.py`）只有自我測試在呼叫，run 裡沒有任何步驟使用。`run execute-job` 留下的測試結果指向一個沒有人建立的叢集，參考驗證器因此對每個黑箱結果回報 `E-CLUSTER-ORIGIN` 與 `E-TRACE`；黑箱 run 也沒有裁決（MVP1-X4 未達成）。
+- **變更**：
+  - 新指令 `vibecheck run adjudicate`（`runs/b5.py`）：替沒有白箱來源叢集的威脅建立 `origin: black_box` 的叢集與 B5 裁決，寫入 `verdict_changed`（節點 B5）與它自己的錨點，再記進 run 紀錄。
+  - 結果檔、測試案例、威脅與 inventory 都要和已簽的紀錄相符（`sandbox_job_end` 釘住的雜湊、G3 的核准雜湊、W0 釘住的 inventory），不符就拒絕，什麼都不寫。G4 是否核准以 job 開始當時為準。
+  - 裁決列出叢集的全部結果，所以一個叢集只裁決一次：還有未結束的 job 時先等；裁決之後 `run plan-job` 拒絕再登記同一個叢集的 job。
+  - `tests/test_issue_360_b5_adjudicate.py`：#357 的整條 run 執行新指令之後，參考驗證器對整個 bundle 沒有任何訊息（有漏洞版與修正版）。CI 的 `scope-proxy` 工作加跑。
+- **結果仍然保守**：沒有重播的確定性 FAIL 是 `E_inc`，叢集停在 `UNCORROBORATED`（註記 `test_inconclusive`），不會成為 `CONFIRMED_EXECUTABLE`。重播是 #361。
+- **限制**：白箱來源叢集的第二版裁決（#363）、run 的結束與報告（#362）、Result Analyst 都還沒做；嚴重度不讀合併 DFD；同一個 run 兩個威脅落在同一個端點與 CWE 分類時拒絕。
+
 ## 執行期：第二位認領者的認領沒有寫進稽核紀錄；不走捷徑的端到端測試（2026-12-30，#357）
 
 - **問題**：

@@ -200,6 +200,25 @@ def main(argv: list[str] | None = None) -> int:
                          "job that stopped half way (<out>.progress), without running it again")
     execute.add_argument("--allow-test-keys", action="store_true")
 
+    adjudicate = run.add_parser("adjudicate", help="B5: make the black-box cluster and the verdict of every threat whose jobs "
+                                "are over, from the results run execute-job left (docs/05 section 4; #360)")
+    adjudicate.add_argument("--root", type=Path, required=True, help="bundle repository root")
+    adjudicate.add_argument("--run", dest="run_path", type=Path, required=True, help="path to the run record JSON")
+    adjudicate.add_argument("--audit-log", type=Path, required=True)
+    adjudicate.add_argument("--z3-key", type=Path, required=True, help="PEM of the Z3 executor key: countersigns the anchors")
+    adjudicate.add_argument("--anchor-state", type=Path, required=True)
+    adjudicate.add_argument("--result", dest="results", action="append", default=[], help="a testresult a job of the run left, "
+                            "a path relative to --root; once for every job that left one")
+    adjudicate.add_argument("--testcase", dest="testcases", action="append", default=[], help="the testcase file of a job that "
+                            "ran or may still run, a path relative to --root; once for each")
+    adjudicate.add_argument("--threat", dest="threats", action="append", default=[], help="the threat file of those testcases, "
+                            "a path relative to --root; once for each")
+    adjudicate.add_argument("--inventory", default=None, help="the W0 inventory the run pinned, a path relative to --root (the "
+                            "severity of a cluster is read from it)")
+    adjudicate.add_argument("--out-dir", type=Path, required=True, help="where cluster.<id>.example.json and "
+                            "verdict.<id>.example.json are written")
+    adjudicate.add_argument("--allow-test-keys", action="store_true")
+
     own_check = run.add_parser("ownership-check", help="check the ownership of the ROE's targets and record it "
                                "(ownership_check); needs VIBECHECK_Z3_SECRET_STORE and VIBECHECK_SCOPE_PROXY_PYTHON (docs/08 section 5.3)")
     drill = run.add_parser("restore-drill", help="run the restore drill of the ROE's database and record it "
@@ -908,6 +927,50 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
             print(f"vibecheck: a stop condition ended the job ({stopped['condition']}: {stopped['detail']}): no other job of this run "
                   "runs, and it cannot go on yet (#307); abort it", file=sys.stderr)
         return 0 if job["status"] in ("EXECUTED", "RESTORED") and not reset_failed and stopped is None else 4
+    elif args.command == "run" and args.action == "adjudicate":
+        import json
+        from datetime import datetime, timezone
+
+        from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
+        from .errors import IntegrityError
+        from .models import RecordInvalid
+        from .runs.b5 import adjudicate_b5
+        from .runs.manifest import run_to_write, write_run
+
+        try:
+            z3_key, _ = load_key(args.z3_key, parser)
+            record = held.enter_context(run_to_write(args.run_path))
+            writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
+                                 data_class=record["data_class"])
+            try:
+                done = adjudicate_b5(
+                    args.root, writer, record, results=args.results, testcases=args.testcases, threats=args.threats,
+                    inventory=args.inventory, out_dir=args.out_dir, at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    countersigner=LocalCountersigner(args.anchor_state, z3_key), allow_test_keys=args.allow_test_keys)
+            finally:                    # a verdict whose line is in the log is named by the record, whatever stopped the next one
+                write_run(args.run_path, record)
+        except (RecordInvalid, ValueError) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        except AuditConflict as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 7
+        except IntegrityError as exc:       # the log does not verify: nothing is taken from it
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 8
+        except (AnchorRejected, AuditUnavailable, Z3Unavailable, OSError) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 9
+        print(json.dumps(done, ensure_ascii=False))
+        for cid, waiting in done["waiting"].items():
+            print(f"vibecheck: cluster {cid} has no verdict yet: the jobs {waiting} may still leave a result on it", file=sys.stderr)
+        if done["not_here"]:
+            print(f"vibecheck: the results {done['not_here']} are of a white-box source cluster: its second version is not made "
+                  "here yet (#363)", file=sys.stderr)
+        return 4 if done["waiting"] or done["not_here"] else 0
     elif args.command == "run" and args.action in ("ownership-check", "restore-drill", "session-check"):
         import json
         import sqlite3

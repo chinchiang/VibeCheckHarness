@@ -725,7 +725,19 @@ class AnchorCountersigner(Protocol):
         - **人工解除**（`runs.release_scope`；CLI `run release-scope --root --run --job-ledger --z3-key --resource --reason --signer`）：由金鑰登錄中有效的 `infrastructure_owner` 簽署（網域 `vibecheck/restore_scope_release/v1`；內容為資料庫、run、步驟、fencing token、理由與時間），存進帳本列；不寫稽核紀錄，因為 run 通常已是 `FAILED`。租約未到期或 run 正被別的指令使用（結束碼 7）、不是該 run 持有、金鑰登錄驗不過或角色不符（結束碼 3）時拒絕。解除之後，原 job 再執行時不還原也不重置：S2 記為還原失敗，S1 記為種子重置失敗。
         - 帳本列只能新增，每列以 Z3 金鑰簽署（網域 `vibecheck/restore_scope/v1`），領取前驗證整張表；缺列、被改動或由別的金鑰簽署 → 結束碼 8；帳本打不開、被鎖住或不是 SQLite 檔，或別的檔案讀寫失敗 → 結束碼 9。
         - 限制：只對使用同一份帳本的 run 有效（單一主機）；從表尾截掉的列與整個檔案被刪除無法發現；`other_writers` 檢查之後才連上的寫入者看不到，要靠網路或權限隔離。更換 Z3 金鑰之後舊列驗不過，要換一份新帳本，換之前先確認沒有未釋放的租約。
-      - **每個 run 一把鎖**（`runs.manifest.run_to_write`）：`run plan-job`、`execute-job`、`ownership-check`、`restore-drill`、`claim`、`unsuspend`、`expire` 與 `gate verify`／`approve` 從讀取 run 紀錄到寫回為止都持有 `<run>.lock`；拿不到時立刻以結束碼 7 拒絕，不排隊。`run abort` 不取這把鎖，不會被執行中的 job 擋住。這是檔案鎖，只在同一台主機上有效；docs/03 §5.8 的 PostgreSQL advisory lock 用在圖的執行。
+    - **B5 裁決**（`runs.b5.adjudicate_b5`，#360；CLI `run adjudicate --root --run --audit-log --z3-key --anchor-state --result … --testcase … --threat … [--inventory] --out-dir`）：替沒有白箱來源叢集的威脅建立黑箱叢集（`origin: black_box`）與 B5 裁決（[05 §4.1、§4.2](05-bias-calibration.md)）。
+      - **輸入都要對得上已簽的紀錄，否則拒絕（結束碼 3），什麼都不寫**：
+        - 測試結果：run 中每個留下結果的 job 各給一個檔案；內容雜湊等於 run 紀錄的 `result_ref`，且 `result_pin_hash` 等於稽核紀錄中該 job 的 `sandbox_job_end`（Z3 寫入、有自己的錨點）釘住的 `result_sha256`。
+        - 測試案例：雜湊等於同一個 `sandbox_job_end` 的 `testcase_sha256`（job 實際執行的那一份）。
+        - 威脅：等於 G3 最後一次接受時的 `item_sha256`。
+        - inventory：W0 釘住的那一份（`inventory_ref`）；叢集的嚴重度由它依評分表（§11.17）算出。
+        - run 是 `RUNNING`、`WAITING_GATE` 或 `STOPPED`；稽核紀錄驗不過 → 結束碼 8。
+      - **叢集**：ID 是 `run execute-job` 寫結果時預留的那一個（`reserved_cluster_id`）；位置取該威脅已執行的測試案例中 ID 最小者的**測試請求**（`tool_binding.params.test` 指名的那一個；對照請求常排在 `request_allowlist` 前面）；沒有宣告測試請求的測試案例（掃描工具）取第一個請求；`cwe_bucket` 取威脅 crosswalk 的第一個可對應的 CWE，沒有就是 `other`。FAIL、PASS、INVALID 的結果都記在同一個叢集上。
+      - **裁決**：每個結果的證據類別由 `nodes.b5_verify_result` 判定——G4 是否核准以 **job 開始當時**為準（`derive.g4_approved`）。裁決的每個欄位與參考驗證器重算的值相同（`tools/vchlib/verdict.py`）。沒有重播的確定性 FAIL 是 `E_inc`，不會成為 `CONFIRMED_EXECUTABLE`（重播見 #361）。
+      - **寫入順序**：先寫 `cluster.<id>.example.json` 與 `verdict.<id>.example.json`，再寫 `verdict_changed`（節點 B5、Z1、`aggregator`）與它自己的錨點，最後才把 ID 記進 run 紀錄的 `cluster_ids` 與 `verdicts`。重跑不會重寫；紀錄裡有、run 紀錄沒有的裁決會補記。
+      - **一個叢集只裁決一次**：裁決列出叢集的全部結果。叢集還有可能留下結果的 job（`PENDING`、`AWAITING_G5`、`SNAPSHOTTED`、`EXECUTING`）時先不裁決（結束碼 4，列出 job）；裁決之後 `run plan-job` 拒絕再登記同一個叢集的 job。
+      - **限制**：白箱來源叢集的第二版裁決還沒做（那些結果會列在 `not_here`，結束碼 4；#363）；嚴重度不讀合併 DFD（黑箱 run 目前不會產生）；同一個 run 裡兩個威脅落在同一個端點與 CWE 分類時拒絕（指紋相同）；沒有 Result Analyst；run 的結束與報告見 #362。
+      - **每個 run 一把鎖**（`runs.manifest.run_to_write`）：`run plan-job`、`execute-job`、`adjudicate`、`ownership-check`、`restore-drill`、`claim`、`unsuspend`、`expire` 與 `gate verify`／`approve` 從讀取 run 紀錄到寫回為止都持有 `<run>.lock`；拿不到時立刻以結束碼 7 拒絕，不排隊。`run abort` 不取這把鎖，不會被執行中的 job 擋住。這是檔案鎖，只在同一台主機上有效；docs/03 §5.8 的 PostgreSQL advisory lock 用在圖的執行。
       - **限制**：`INTERRUPTED` 的 S2 即使已還原，run 進入終止狀態後驗證器仍報 `E-RUN-S2`（它要求 `RESTORED` 或 `RESTORE_FAILED`，兩者都要有測試結果）。B5 填入解讀後要一併更新 `result_ref` 與 `testresults`。whoami 見 §11.8；`STOPPED` 見 #307。
 - **尚未做**：`STOPPED` 的 resume（需要 ROE 的 `test_lead`；逐步指令目前不會產生 `STOPPED`）；圖的 W 與 B 階段節點（`B0_ownership_verify` 起）；`E-SEED-SIDE-EFFECT`（#236）；GateRecord 的允許工具清單欄位。
 
