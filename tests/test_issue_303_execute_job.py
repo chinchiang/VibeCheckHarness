@@ -46,8 +46,9 @@ LOG = "sha256:" + "ab" * 32
 # what the validator says of a black-box result until B5 has made its cluster (reserved_cluster_id), and of a bundle
 # that has no example of a kind; every other code must be absent
 UNTIL_B5 = {"E-CLUSTER-ORIGIN", "E-TRACE", "E-SCHEMA-NO-EXAMPLE"}
-# said of these test runs before any job is run: the inventory is pinned without W0, and erin's claim (s2chain, verified)
-SHORTCUTS = {("E-AUDIT-ARTIFACT", "inventory.example.json"), ("E-RUN-CLAIM", "example.jsonl")}
+# said of these test runs before any job is run: their inventory is pinned without W0 (s2chain.pin_inventory). The run of
+# test_issue_357_whole_run has nothing put in by hand, and nothing is left out of what the validator says of it
+SHORTCUTS = {("E-AUDIT-ARTIFACT", "inventory.example.json")}
 REFUSED = (ValueError, IntegrityError, AnchorRejected, ArtifactBlocked, AuditConflict, Z3Unavailable, AuditUnavailable, StaleLease, OSError, ex.TargetNotRestored)
 
 

@@ -1,0 +1,26 @@
+{
+ "tests": "tests/test_issue_357_whole_run.py",
+ "mutations": [
+  {
+   "name": "the second claim of a run is not written",
+   "file": "src/vibecheck/runs/claim.py",
+   "old": ", anchor_id=f\"initiator_claim:{person_id}\"))",
+   "new": "))",
+   "k": "nothing_put_in"
+  },
+  {
+   "name": "W0 pins the redaction map as the inventory",
+   "file": "src/vibecheck/runs/w0.py",
+   "old": "{\"artifact\": \"inventory\", \"sha256\": inv_hash})",
+   "new": "{\"artifact\": \"inventory\", \"sha256\": rm_hash})",
+   "k": "nothing_put_in"
+  },
+  {
+   "name": "W0 does not say which inventory is the run's",
+   "file": "src/vibecheck/runs/w0.py",
+   "old": "    record[\"inventory_ref\"] = inv_hash\n",
+   "new": "",
+   "k": "nothing_put_in"
+  }
+ ]
+}
