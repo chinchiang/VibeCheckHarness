@@ -175,7 +175,7 @@ def test_g2_keeps_only_its_opening_when_z3_fails_and_is_decided_again(tmp_path, 
     run = Gates(tmp_path)
     run.decide("G1", ("frank", "app_owner"))
     record = copy.deepcopy(run.record)
-    common = {"gate": "G2", "subject": SUBJECT, "approvers": people(("erin", "security_reviewer")),
+    common = {"gate": "G2", "items": [SUBJECT], "approvers": people(("erin", "security_reviewer")),
               "gate_record_id": "GR-G2-gates", "opened_at": T3, "at": "2026-10-21T12:00:00+08:00", "allow_test_keys": True}
     failing(lambda: decide_gate(run.root, run.writer, run.record, countersigner=FailsAt(run.z3(), broken(), "gate_decision"),
                                 **common), *FAILED)

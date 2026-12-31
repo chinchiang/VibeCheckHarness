@@ -10,10 +10,12 @@ role, and one person in several roles (an acknowledged lite role_consolidation e
 tests/test_roe_gate_approver_check.py.
 """
 
+import json
+
 import pytest
 from s2chain import items_of, place
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from test_audit_log import Z3_KEY
+from test_audit_log import ROOT, Z3_KEY
 from test_gate_writer import INVARIANTS, T2, T3, Run, fresh_engagement, key, semantic_errors
 from test_graph_g1_g0b import Graph, outcome
 
@@ -21,7 +23,7 @@ from vibecheck import __main__ as cli
 from vibecheck.gates import Approver, decide_g1, decide_gate
 
 KEYS = Z3_KEY.parent
-SUBJECT = "docs/examples/disputed-clusters.yaml"          # what a G2 is decided on: any file of the bundle
+SUBJECT = "docs/schemas/examples/cluster.k-901.example.json"       # what a G2 decides: a cluster of the run (#363)
 AFTER_KEYS = "2028-01-05T10:00:00+08:00"                  # every key of the registry ended on 2027-12-31 or before
 FRANK, ERIN, HEIDI = ("frank", "app_owner"), ("erin", "security_reviewer"), ("heidi", "security_reviewer")
 
@@ -53,7 +55,10 @@ class Gates(Run):
         super().__init__(fresh_engagement(tmp_path))
         self.claim()
         self.g0a()
-        (self.root / SUBJECT).write_text("clusters: []\n", encoding="utf-8")
+        cluster = json.loads((ROOT / "docs/schemas/examples/cluster.k-016.example.json").read_text(encoding="utf-8"))
+        (self.root / SUBJECT).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / SUBJECT).write_text(json.dumps({**cluster, "cluster_id": "K-901", "run_id": self.record["run_id"]}), encoding="utf-8")
+        self.record["cluster_ids"].append("K-901")
         place(self.root)                      # the threat and testcase G3 / G4 decide (#295)
 
     def problems(self, gate, *specs, at=T3):
@@ -66,7 +71,7 @@ class Gates(Run):
         try:
             if gate == "G1":
                 return self.store(decide_g1(self.root, self.writer, self.record, invariants=INVARIANTS, **common))
-            what = {"subject": SUBJECT} if gate == "G2" else {"items": items_of(gate)}
+            what = {"items": [SUBJECT] if gate == "G2" else items_of(gate)}
             return self.store(decide_gate(self.root, self.writer, self.record, gate=gate, **what, **common))
         except ValueError as refused:
             return refused

@@ -200,6 +200,23 @@ def main(argv: list[str] | None = None) -> int:
                          "job that stopped half way (<out>.progress), without running it again")
     execute.add_argument("--allow-test-keys", action="store_true")
 
+    seeds = run.add_parser("seed-threats", help="W5 of a run that tests afterwards: apply what G2 rejected and write the seed "
+                           "threats, every white-box cluster that is not rejected (#363)")
+    seeds.add_argument("--root", type=Path, required=True, help="bundle repository root")
+    seeds.add_argument("--run", dest="run_path", type=Path, required=True, help="path to the run record JSON")
+    seeds.add_argument("--audit-log", type=Path, required=True)
+    seeds.add_argument("--z3-key", type=Path, required=True, help="PEM of the Z3 executor key: countersigns the anchors")
+    seeds.add_argument("--anchor-state", type=Path, required=True)
+    seeds.add_argument("--cluster", dest="clusters", action="append", default=[], help="a cluster of the run, a path relative to "
+                       "--root; once for each")
+    seeds.add_argument("--verdict", dest="verdicts", action="append", default=[], help="a verdict version of the run; once for each")
+    seeds.add_argument("--threat", dest="threats", action="append", default=[], help="a threat that names a cluster of the run "
+                       "(source_cluster_id); once for each")
+    seeds.add_argument("--manual", dest="manual", action="append", default=None, metavar="REQUIREMENT_ID=REASON",
+                       help="an approved invariant no W4 test covers, and why it is left to people; once for each")
+    seeds.add_argument("--out-dir", type=Path, required=True, help="where seed-threats.<run>.example.json and the versions that "
+                       "apply a G2 rejection are written")
+    seeds.add_argument("--allow-test-keys", action="store_true")
     adjudicate = run.add_parser("adjudicate", help="B5: make the black-box cluster and the verdict of every threat whose jobs "
                                 "are over, from the results run execute-job left (docs/05 section 4; #360)")
     adjudicate.add_argument("--root", type=Path, required=True, help="bundle repository root")
@@ -405,8 +422,8 @@ def main(argv: list[str] | None = None) -> int:
     g_open.add_argument("--at", help="ISO 8601 timestamp (default: now)")
     g_open.add_argument("--job-id", default=None, help="S2 job_id (required for G5)")
 
-    g_app = gate.add_parser("approve", help="decide G1..G5 gate record (G1 on invariants, G2 on --subject, G3 / G4 on "
-                            "each --item, G5 on its --job-id)")
+    g_app = gate.add_parser("approve", help="decide G1..G5 gate record (G1 on invariants, G2 / G3 / G4 on each --item, "
+                            "G5 on its --job-id)")
     g_app.add_argument("--gate", dest="gate_name", choices=["G1", "G2", "G3", "G4", "G5"], default="G1",
                        help="gate to decide (default: G1)")
     g_app.add_argument("--root", type=Path, required=True)
@@ -415,9 +432,9 @@ def main(argv: list[str] | None = None) -> int:
     g_app.add_argument("--z3-key", type=Path, required=True)
     g_app.add_argument("--anchor-state", type=Path, required=True)
     g_app.add_argument("--invariants", default=None, help="invariants.yaml path relative to --root (required for G1)")
-    g_app.add_argument("--subject", default=None, help="artifact path relative to --root (required for G2 only)")
     g_app.add_argument("--item", dest="items", action="append", default=[],
-                       help="threat (G3) or testcase (G4) file relative to --root, decided one by one (repeatable; #295)")
+                       help="cluster (G2), threat (G3) or testcase (G4) file relative to --root, decided one by one "
+                       "(repeatable; #295, #363)")
     g_app.add_argument("--job-id", default=None, help="S2 job_id (required for G5)")
     g_app.add_argument("--g4-gate-record-id", default=None, help="G4 GateRecord ID (required for G5)")
     g_app.add_argument("--gate-record-id", required=True)
@@ -948,6 +965,50 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
             print(f"vibecheck: a stop condition ended the job ({stopped['condition']}: {stopped['detail']}): no other job of this run "
                   "runs, and it cannot go on yet (#307); abort it", file=sys.stderr)
         return 0 if job["status"] in ("EXECUTED", "RESTORED") and not reset_failed and stopped is None else 4
+    elif args.command == "run" and args.action == "seed-threats":
+        import json
+        from datetime import datetime, timezone
+
+        from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
+        from .errors import IntegrityError
+        from .models import RecordInvalid
+        from .runs.manifest import run_to_write, write_run
+        from .runs.seeds import write_seed_threats
+
+        manual = None
+        if args.manual is not None:
+            if any("=" not in m for m in args.manual):
+                parser.error("--manual is REQUIREMENT_ID=REASON")
+            manual = [{"requirement_id": m.partition("=")[0], "reason": m.partition("=")[2]} for m in args.manual]
+        try:
+            z3_key, _ = load_key(args.z3_key, parser)
+            record = held.enter_context(run_to_write(args.run_path))
+            writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
+                                 data_class=record["data_class"])
+            try:
+                done = write_seed_threats(
+                    args.root, writer, record, clusters=args.clusters, verdicts=args.verdicts, threats=args.threats, manual=manual,
+                    out_dir=args.out_dir, at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    countersigner=LocalCountersigner(args.anchor_state, z3_key), allow_test_keys=args.allow_test_keys)
+            finally:                    # a version whose line is in the log is named by the record, whatever stopped the seeds
+                write_run(args.run_path, record)
+        except (RecordInvalid, ValueError) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 3
+        except FileNotFoundError as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 6
+        except AuditConflict as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 7
+        except IntegrityError as exc:       # the log does not verify: nothing is taken from it
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 8
+        except (AnchorRejected, AuditUnavailable, Z3Unavailable, OSError) as exc:
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 9
+        print(json.dumps(done, ensure_ascii=False))
+        return 0
     elif args.command == "run" and args.action == "adjudicate":
         import json
         from datetime import datetime, timezone
@@ -1490,13 +1551,11 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
                                          gate_record_id=args.gate_record_id, opened_at=at, at=at, countersigner=z3,
                                          allow_test_keys=args.allow_test_keys, decisions_doc=dec_doc)
                 else:
-                    if (args.gate_name == "G2") != bool(args.subject):
-                        parser.error("--subject is required when --gate=G2, and is for G2 only")
-                    if (args.gate_name in ("G3", "G4")) != bool(args.items):
-                        parser.error("--item is required when --gate is G3 or G4, and is for G3 / G4 only")
+                    if (args.gate_name in ("G2", "G3", "G4")) != bool(args.items):
+                        parser.error("--item is required when --gate is G2, G3 or G4, and is for those gates only")
                     dec_doc = yamlstrict.load(args.decisions.read_text(encoding="utf-8")) if args.decisions is not None else None
                     gate_rec = decide_gate(
-                        args.root, writer, record, gate=args.gate_name, subject=args.subject, approvers=approvers,
+                        args.root, writer, record, gate=args.gate_name, approvers=approvers,
                         gate_record_id=args.gate_record_id, opened_at=at, at=at, countersigner=z3,
                         job_id=args.job_id, g4_gate_record_id=args.g4_gate_record_id, items=args.items,
                         decisions_doc=dec_doc, allow_test_keys=args.allow_test_keys,

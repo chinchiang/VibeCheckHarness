@@ -184,12 +184,13 @@ def test_the_decisions_file_decides_the_outcome(tmp_path):
 
 
 @pytest.mark.parametrize("name, options, says", [
-    ("G4", {"items": [], "subject": None}, "G4 decides its testcases one by one"),
-    ("G4", {"items": [TESTCASE], "subject": TESTCASE}, "G4 takes no subject"),
+    ("G4", {"items": []}, "G4 decides its testcases one by one"),
+    ("G2", {"items": []}, "G2 decides its clusters one by one"),
     ("G3", {"items": [THREAT, THREAT]}, "threat T-027 is named twice"),
     ("G3", {"items": [TESTCASE]}, "threat"),                                   # a testcase is no threat
     ("G4", {"items": ["../outside.json"]}, "is not a path inside"),
-    ("G2", {"items": [TESTCASE], "subject": TESTCASE}, "G2 decides no items one by one"),
+    ("G2", {"items": [TESTCASE]}, "cluster"),                                  # a testcase is no cluster
+    ("G5", {"items": [TESTCASE], "job_id": "job-x", "g4_gate_record_id": "GR-G4-x"}, "G5 decides no items one by one"),
 ])
 def test_what_a_gate_decides_on_is_checked_before_anything_is_written(tmp_path, name, options, says):
     run = verified(tmp_path)

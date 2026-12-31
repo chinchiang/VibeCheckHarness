@@ -620,7 +620,7 @@ class AnchorCountersigner(Protocol):
     - 不符時與核准者、時間的問題一起列在同一個 `ValueError`，什麼都不寫（結束碼 3）。
     - 順帶修正：run 紀錄 `gate_records` 的 G5 項目原本一律寫 `job_id: null`，驗證器報 `E-DERIVED`；現在寫入關卡紀錄的 `job_id`。
   - **G3／G4 逐項決定，S2 job 先登記在 run 紀錄，G5 決定那個 job**（2026-12-22，#295）：
-    - **G3／G4**（`gates.decide.decide_gate` 的 `items`，CLI `gate approve --item`，可重複）：決定所列的 threat（G3）或 testcase（G4）檔（`--root` 底下的路徑，各以其 schema 驗過），每個一筆決定，`item_sha256` 是它在關卡上呈現的雜湊（`approval_hash`），關卡的 `artifact.sha256` 是這些項目的集合摘要（`set_digest`），規則同驗證器的 `derive.gate_artifact`／`item_hash`。G3／G4／G5 不再收 `--subject`（只有 G2 收）。
+    - **G3／G4**（`gates.decide.decide_gate` 的 `items`，CLI `gate approve --item`，可重複）：決定所列的 threat（G3）或 testcase（G4）檔（`--root` 底下的路徑，各以其 schema 驗過），每個一筆決定，`item_sha256` 是它在關卡上呈現的雜湊（`approval_hash`），關卡的 `artifact.sha256` 是這些項目的集合摘要（`set_digest`），規則同驗證器的 `derive.gate_artifact`／`item_hash`。G3／G4／G5 不再收 `--subject`；G2 起初仍收，#363 起也改為逐項（見下）。
       - 沒有 `--decisions` 時，整關結果只能是 `APPROVED`（每項 accept）或 `REJECTED`（每項 reject）。有決定檔時逐項依決定檔（`gates.decisions.validate_decisions`，沒列到的項目視為 accept），整關結果依驗證器的規則推出（`checks_gates`，`E-GATE-OUTCOME`）：
         - 只有 accept → `APPROVED`；
         - 只有 reject → `REJECTED`；
@@ -744,6 +744,23 @@ class AnchorCountersigner(Protocol):
       - **寫入順序**：先寫 `cluster.<id>.example.json` 與 `verdict.<id>.example.json`，再寫 `verdict_changed`（節點 B5、Z1、`aggregator`）與它自己的錨點，最後才把 ID 記進 run 紀錄的 `cluster_ids` 與 `verdicts`。重跑不會重寫；紀錄裡有、run 紀錄沒有的裁決會補記。
       - **一個叢集只裁決一次**：裁決列出叢集的全部結果。叢集還有可能留下結果的 job（`PENDING`、`AWAITING_G5`、`SNAPSHOTTED`、`EXECUTING`）時先不裁決（結束碼 4，列出 job）；裁決之後 `run plan-job` 拒絕再登記同一個叢集的 job。
       - **限制**：白箱來源叢集的第二版裁決還沒做（那些結果會列在 `not_here`，結束碼 4；#363）；嚴重度不讀合併 DFD（黑箱 run 目前不會產生）；同一個 run 裡兩個威脅落在同一個端點與 CWE 分類時拒絕（指紋相同）；沒有 Result Analyst；run 的結束與報告見 #362。
+    - **G2 逐項決定叢集，W5 只留下種子威脅**（2026-12-31，#363 第一部分；`gates.decide.decide_gate` 的 G2、`runs.seeds.write_seed_threats`；CLI `gate approve --gate G2 --item …` 與 `run seed-threats --root --run --audit-log --z3-key --anchor-state --cluster … --verdict … [--threat …] [--manual REQUIREMENT_ID=REASON …] --out-dir`）：讓同一個 run 帶著白箱叢集走到黑箱階段（[02 W3](02-methodology.md#w3-交叉驗證與裁決g2) 步驟 6–7、[02 W5](02-methodology.md#w5-白箱報告dfd種子威脅)）。
+      - **為什麼**：`publish_w5_report` 會寫報告並結束 run，只適用純白箱的 run。之後還要測試的 run 只有 B6 一份報告，W5 只留下種子威脅；黑箱計畫的 run 在 G1 之後照樣可以記錄 W1 的工具結果（`runs.w1.record_w1`）與 W3 的裁決（`runs.w3.adjudicate_w3_tool_only`）。
+      - **G2**：
+        - 項目是叢集檔（`--item`，可重複），`item_id` 是叢集 ID，`item_sha256` 是 `approval_hash`，`artifact.sha256` 是集合摘要，與 G3／G4 相同。原本 G2 決定一個「主題檔」、`item_id` 是檔名，驗證器找不到對應的叢集（`derive.gate_items`、`verdict.g2_latest`）；`--subject` 已移除。
+        - 整關結果一律 `APPROVED`；駁回或 `needs_info` 寫在決定檔（`--decisions`），沒列到的項目視為 accept。整關指定 `REJECTED` 等 → 拒絕（`E-GATE-OUTCOME`）。
+        - 拒絕（什麼都不寫，結束碼 3）：項目不是這個 run 的白箱叢集；G0b、G3、G4 或 G5 已有決定（`E-GATE-ORDER`）；種子威脅已經寫入；叢集的駁回已經套用（已有 `G2_apply` 版裁決，它指向的必須是最後一份決定該叢集的 G2，`E-VERDICT-G2`，要改只能中止 run）；`assurance_profile: lite` 而有任何一項不是 `needs_info`。
+      - **`run seed-threats` 的前提，不成立就拒絕（結束碼 3），什麼都不寫**：
+        - run 是 `RUNNING`，還沒有 G3 決定；run 紀錄的 commit 與稽核紀錄的 `run_created` 相同。
+        - 給的叢集與裁決正好是 run 紀錄列的全部。裁決的雜湊等於已錨定的 `verdict_changed` 釘住的 `verdict_sha256`；叢集的雜湊等於它 W3 版裁決的 `cluster_sha256`；每個叢集的各版裁決是從 W3 版開始的一條鏈。
+        - **G2 路由**（`runs.seeds.needs_g2`，與驗證器的 `E-PIPELINE` 同一條規則，依 W3 版判斷）：`DISPUTED`；rubric 嚴重度 critical／high 或分類不確定的 `UNCORROBORATED`（`cwe_bucket` 為 `other`，或叢集有成員 finding：這一步不讀 finding，無法排除成員落在兩個分類）；`no_eligible_verifier` 而 W3 不是 `REJECTED`。這些叢集沒有 G2 決定 → 拒絕。G2 決定的叢集雜湊與現在的檔案不同 → 拒絕。以最後一份未過期的 G2 為準。
+        - **W4**：有種子威脅之後，每條 G1 核准的不變量都要有 W4 測試或列在 `w4_manual_requirements`（`E-W4-COVERAGE`）。這裡不跑 W4，所以 `--manual` 必須正好列出 G1 核准的每一條，各附原因。
+        - **威脅**（`--threat`）：每個都以 `source_cluster_id` 指向這個 run 的一個叢集；每個會成為種子的叢集正好一個（G3 之後每筆種子都要有威脅，而文件只釘一次）；不能指向 `REJECTED` 的叢集。
+      - **套用 G2 的駁回**（[05 §4.2](05-bias-calibration.md) R10，`E-VERDICT-G2`）：被 G2 駁回而最新裁決仍是 W3 版的叢集，寫一版 `G2_apply` 裁決（`V-<n>-2`，`supersedes_verdict_id` 指向 W3 版，`g2_decision_ref` 是那份 G2 紀錄，狀態 `REJECTED`），連同 `verdict_changed`（節點 G2、`aggregator`）與錨點（`g2_apply`）。
+      - **種子威脅**：最新裁決不是 `REJECTED` 的叢集各一筆（`ST-001` 起，依叢集 ID 排序），帶最新裁決、狀態、CWE 分類與指向它的威脅。寫到 `--out-dir` 的 `seed-threats.<run>.example.json`，以 `artifact_stored`（節點 W5、Z1）與錨點（`w5_seed_threats`）釘住，run 紀錄記下 `seed_threats_ref` 與 `w4_manual_requirements`；run 維持 `RUNNING`。
+      - **寫入順序與重跑**：先寫 `G2_apply` 的裁決檔與它的紀錄，再寫種子文件與它的紀錄，最後更新 run 紀錄。在兩者之間中斷 → 以 run 紀錄現有的裁決再跑一次即可；其間另一份 G2 駁回了別的叢集，它的裁決有自己的紀錄與錨點（錨點以裁決 ID 命名）。種子文件只釘一次（`E-AUDIT-ARTIFACT`）：稽核紀錄已有 → 不再寫，回報 `already`；run 紀錄沒記下就補記（`seed_threats_ref`、這一步寫進紀錄的裁決 ID 與錨點）；檔案與釘住的雜湊不同 → 拒絕。
+      - **之後**：`run execute-job` 把結果記在測試案例的 `source_cluster_id` 上（原有行為）。範例應用程式的 run 加上 W1、W3、G2 與種子之後走到 job 結束，參考驗證器對整包不報錯。
+      - **限制**：B5 還不寫白箱來源叢集的下一版裁決，`run report` 也還拒絕這種 run（#363 的後續部分）；不做「只列報告的叢集」的剪枝（每個非 `REJECTED` 的叢集都是種子）；不處理 G2 佇列上限（`over_cap_items`）；沒有 W4；威脅檔要在這一步之前備妥（文件只釘一次）；W0、G1、W1、W3 目前是函式，沒有逐步 CLI。
     - **B6 報告與 run 的結束**（`runs.b6.publish_b6_report`，#362；CLI `run report --root --run --audit-log --z3-key --anchor-state --report-id --result … --testcase … --threat … --cluster … --verdict … [--inventory] --out-dir --report-dir`）：替黑箱 run 寫報告並結束 run（[02 B6](02-methodology.md#b6-報告)）。
       - **前提，不成立就拒絕（結束碼 3），什麼都不寫**：
         - run 是 `RUNNING`，沒有待決的關卡，沒有還會留下結果的 job（`PENDING`、`AWAITING_G5`、`SNAPSHOTTED`、`EXECUTING`）。
@@ -763,7 +780,7 @@ class AnchorCountersigner(Protocol):
       - **寫入順序**：先寫檔案，再把 `report_published`（節點 B6）、`run_status_changed`（節點 END）與 `run_end` 錨點一次寫進稽核紀錄（全有或全無，§11.19），最後才更新 run 紀錄（`report_manifest_ref`、狀態、`current_node: null`、`gaps`）。這一步失敗時，稽核紀錄裡沒有這份報告才刪掉剛寫的清單檔；三行已經寫進去的話清單檔保留（它無法重建），下一次執行補記 run 紀錄。
       - **重跑**：稽核紀錄已有報告而 run 紀錄已記下 → 什麼都不寫，回報 `already: true`；稽核紀錄有而 run 紀錄沒有（上一次在兩者之間中斷）→ 補記 run 紀錄，不再寫稽核紀錄。清單檔與 `report_published` 釘住的 hash 不同 → 拒絕。
       - **限制**：沒有人讀的敘事（Markdown／HTML、Reporter）、沒有回饋任務草稿、不與基準 run 比較（`absent_fingerprints` 為空）；`STOPPED` 的 run 要先 resume 才能出報告；`report show／export／publish` 讀的是另一種存放格式（run 目錄的 `clusters.json`／`verdicts.json`），還不能讀這份報告。
-      - **每個 run 一把鎖**（`runs.manifest.run_to_write`）：`run plan-job`、`execute-job`、`adjudicate`、`report`、`ownership-check`、`restore-drill`、`claim`、`unsuspend`、`expire` 與 `gate verify`／`approve` 從讀取 run 紀錄到寫回為止都持有 `<run>.lock`；拿不到時立刻以結束碼 7 拒絕，不排隊。`run abort` 不取這把鎖，不會被執行中的 job 擋住。這是檔案鎖，只在同一台主機上有效；docs/03 §5.8 的 PostgreSQL advisory lock 用在圖的執行。
+      - **每個 run 一把鎖**（`runs.manifest.run_to_write`）：`run plan-job`、`execute-job`、`seed-threats`、`adjudicate`、`report`、`ownership-check`、`restore-drill`、`claim`、`unsuspend`、`expire` 與 `gate verify`／`approve` 從讀取 run 紀錄到寫回為止都持有 `<run>.lock`；拿不到時立刻以結束碼 7 拒絕，不排隊。`run abort` 不取這把鎖，不會被執行中的 job 擋住。這是檔案鎖，只在同一台主機上有效；docs/03 §5.8 的 PostgreSQL advisory lock 用在圖的執行。
       - **限制**：`INTERRUPTED` 的 S2 即使已還原，run 進入終止狀態後驗證器仍報 `E-RUN-S2`（它要求 `RESTORED` 或 `RESTORE_FAILED`，兩者都要有測試結果）。B5 填入解讀後要一併更新 `result_ref` 與 `testresults`。whoami 見 §11.8；`STOPPED` 見 #307。
 - **尚未做**：`STOPPED` 的 resume（需要 ROE 的 `test_lead`；逐步指令目前不會產生 `STOPPED`）；圖的 W 與 B 階段節點（`B0_ownership_verify` 起）；`E-SEED-SIDE-EFFECT`（#236）；GateRecord 的允許工具清單欄位。
 

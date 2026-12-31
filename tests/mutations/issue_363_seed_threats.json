@@ -1,0 +1,467 @@
+{
+ "tests": "tests/test_issue_363_seed_threats.py",
+ "mutations": [
+  {
+   "name": "a G2 may be rejected as a whole",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "    if gate == \"G2\" and outcome != \"APPROVED\":",
+   "new": "    if False:",
+   "k": "not_rejected_as_a_whole"
+  },
+  {
+   "name": "a G2 with a rejection is not APPROVED",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "if made == {\"accept\"} or gate == \"G2\" else \"REJECTED\" if made == {\"reject\"}",
+   "new": "if made == {\"accept\"} else \"REJECTED\" if made == {\"reject\"}",
+   "k": "g2_decides_each"
+  },
+  {
+   "name": "G2 decides a cluster of another run",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "        if doc.get(\"run_id\") != rid or cid not in",
+   "new": "        if cid not in",
+   "k": "only_white_box"
+  },
+  {
+   "name": "G2 decides a cluster the run does not list",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "cid not in (record.get(\"cluster_ids\") or []) or doc.get(\"origin\")",
+   "new": "doc.get(\"origin\")",
+   "k": "only_white_box"
+  },
+  {
+   "name": "G2 decides a black-box cluster",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": " or doc.get(\"origin\") == \"black_box\":",
+   "new": ":",
+   "k": "only_white_box"
+  },
+  {
+   "name": "the problems of a G2 are not looked for",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "        opening = opening + g2_problems(root, writer, record, decided_items, decisions_doc)",
+   "new": "        pass",
+   "k": "only_white_box or after_g0b or lite"
+  },
+  {
+   "name": "a G2 after a later gate",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "    if later:\n",
+   "new": "    if False:\n",
+   "k": "after_g0b"
+  },
+  {
+   "name": "G0b is not after G2",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "_AFTER_G2 = (\"G0b\", \"G3\", \"G4\", \"G5\")",
+   "new": "_AFTER_G2 = (\"G3\", \"G4\", \"G5\")",
+   "k": "after_g0b"
+  },
+  {
+   "name": "a lite G2 decides",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": ") == \"lite\":",
+   "new": ") == \"none\":",
+   "k": "lite"
+  },
+  {
+   "name": "a lite G2 accepts",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "if said.get(cid) != \"needs_info\")",
+   "new": "if said.get(cid) not in (\"needs_info\", \"accept\"))",
+   "k": "lite"
+  },
+  {
+   "name": "a lite G2 without a decisions file accepts",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "for e in (decisions_doc or {}).get(\"decisions\") or [] if isinstance(e, dict)}",
+   "new": "for e in (decisions_doc or {\"decisions\": [{\"item_id\": c, \"decision\": \"needs_info\"} for c, _, _ in decided_items]}).get(\"decisions\") or [] if isinstance(e, dict)}",
+   "k": "lite"
+  },
+  {
+   "name": "a DISPUTED cluster skips G2",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "    return status == \"DISPUTED\" or (status",
+   "new": "    return (status",
+   "k": "needs_g2"
+  },
+  {
+   "name": "only critical is at the floor",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "HIGH_SEVERITIES = (\"critical\", \"high\")",
+   "new": "HIGH_SEVERITIES = (\"critical\",)",
+   "k": "needs_g2 or routing"
+  },
+  {
+   "name": "the uncertain bucket is not at the floor",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "UNCERTAIN_BUCKET = \"other\"",
+   "new": "UNCERTAIN_BUCKET = \"none\"",
+   "k": "needs_g2 or routing"
+  },
+  {
+   "name": "every cluster at the floor goes to G2",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "(status == \"UNCORROBORATED\" and floor)",
+   "new": "floor",
+   "k": "needs_g2"
+  },
+  {
+   "name": "a rejected cluster nobody could check goes to G2",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "(status != \"REJECTED\" and bool(w3[\"no_eligible_verifier\"]))",
+   "new": "bool(w3[\"no_eligible_verifier\"])",
+   "k": "needs_g2"
+  },
+  {
+   "name": "a cluster nobody could check skips G2",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": " or (status != \"REJECTED\" and bool(w3[\"no_eligible_verifier\"]))",
+   "new": "",
+   "k": "needs_g2"
+  },
+  {
+   "name": "a routed cluster is a seed without G2",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "            if needs_g2(by_cluster[cid], w3):",
+   "new": "            if False:",
+   "k": "routing"
+  },
+  {
+   "name": "seeds of a run that is not RUNNING",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "    if record.get(\"status\") not in SEED_STATES:",
+   "new": "    if False:",
+   "k": "files_are_those"
+  },
+  {
+   "name": "seeds of a record of another commit",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "    if log.events[0][\"payload\"].get(\"repo_commit\") != record[\"repo_commit\"]:",
+   "new": "    if False:",
+   "k": "files_are_those"
+  },
+  {
+   "name": "a verdict the log does not pin",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "        if (changed.get(vid) or {}).get(\"verdict_sha256\") != content_hash(verdict):",
+   "new": "        if False:",
+   "k": "files_are_those"
+  },
+  {
+   "name": "a cluster W3 did not adjudicate",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "        if w3[\"cluster_sha256\"] != content_hash(by_cluster[cid]):",
+   "new": "        if False:",
+   "k": "files_are_those"
+  },
+  {
+   "name": "not every verdict of the run",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": " or sorted(by_verdict) != sorted(record.get(\"verdicts\") or []):",
+   "new": ":",
+   "k": "files_are_those"
+  },
+  {
+   "name": "not every cluster of the run",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "    if sorted(by_cluster) != sorted(record.get(\"cluster_ids\") or []) or sorted(by_verdict)",
+   "new": "    if sorted(by_verdict)",
+   "k": "files_are_those"
+  },
+  {
+   "name": "a cluster changed after G2",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "        if row[\"item_sha256\"] != approval_hash(by_cluster[cid]):",
+   "new": "        if False:",
+   "k": "changed_after_g2"
+  },
+  {
+   "name": "the first G2 counts",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "            latest[row[\"item_id\"]] = (kept[\"gate_record_id\"], row)",
+   "new": "            latest.setdefault(row[\"item_id\"], (kept[\"gate_record_id\"], row))",
+   "k": "later_g2"
+  },
+  {
+   "name": "versions beside the chain",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "        if len(chain) != len(own) or first.get",
+   "new": "        if first.get",
+   "k": "one_chain"
+  },
+  {
+   "name": "a first version that supersedes one not there",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": " or first.get(\"supersedes_verdict_id\", \"\") is not None or first.get",
+   "new": " or first.get",
+   "k": "one_chain"
+  },
+  {
+   "name": "a chain that does not start at W3",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": " or first.get(\"readjudicated_by\") != \"W3_adjudicate\":",
+   "new": ":",
+   "k": "one_chain"
+  },
+  {
+   "name": "the latest version is the first",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "        out[cid] = (first, chain[0])",
+   "new": "        out[cid] = (first, first)",
+   "k": "one_chain"
+  },
+  {
+   "name": "a rejection is not applied",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "        if row[\"decision\"] == \"reject\" and head[\"readjudicated_by\"] == \"W3_adjudicate\":",
+   "new": "        if False:",
+   "k": "what_g2_rejected"
+  },
+  {
+   "name": "a version of another G2 than the latest",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "        elif head[\"readjudicated_by\"] != \"W3_adjudicate\" and head.get(\"g2_decision_ref\") != gate_record_id:",
+   "new": "        elif False:",
+   "k": "stopped_after"
+  },
+  {
+   "name": "the version does not name its G2",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "               \"g2_decision_ref\": gate_record_id, \"status\"",
+   "new": "               \"g2_decision_ref\": None, \"status\"",
+   "k": "what_g2_rejected"
+  },
+  {
+   "name": "the version is not G2_apply",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "\"readjudicated_by\": \"G2_apply\"",
+   "new": "\"readjudicated_by\": \"W4_readjudicate\"",
+   "k": "what_g2_rejected"
+  },
+  {
+   "name": "the version supersedes nothing",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "\"supersedes_verdict_id\": w3[\"verdict_id\"]",
+   "new": "\"supersedes_verdict_id\": None",
+   "k": "what_g2_rejected"
+  },
+  {
+   "name": "the version is the W3 status",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "\"status\": out.status, \"status_cap\"",
+   "new": "\"status\": w3[\"status\"], \"status_cap\"",
+   "k": "what_g2_rejected"
+  },
+  {
+   "name": "the version's line is W3's",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "PendingEvent(\"verdict_changed\", at, AGGREGATOR_ACTOR, \"G2\", \"Z1\"",
+   "new": "PendingEvent(\"verdict_changed\", at, AGGREGATOR_ACTOR, \"W3\", \"Z1\"",
+   "k": "what_g2_rejected"
+  },
+  {
+   "name": "the versions' anchor has another reason",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "reason=\"g2_apply\"",
+   "new": "reason=\"g2\"",
+   "k": "what_g2_rejected"
+  },
+  {
+   "name": "the record does not name the version",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "        record[\"verdicts\"].extend(v[\"verdict_id\"] for v in new if v[\"verdict_id\"] not in record[\"verdicts\"])",
+   "new": "        pass",
+   "k": "what_g2_rejected"
+  },
+  {
+   "name": "a rejected cluster is a seed",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "    for cid in sorted(c for c in heads if c not in rejected):",
+   "new": "    for cid in sorted(heads):",
+   "k": "what_g2_rejected"
+  },
+  {
+   "name": "the version is not written",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "    if new:\n        for version in new:",
+   "new": "    if new:\n        for version in []:",
+   "k": "what_g2_rejected"
+  },
+  {
+   "name": "a requirement without a reason",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "            if set(m) != {\"requirement_id\", \"reason\"} or not (isinstance(m[\"reason\"], str) and m[\"reason\"].strip()):",
+   "new": "            if False:",
+   "k": "approved_invariant"
+  },
+  {
+   "name": "the invariants left to people are not compared",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "    if named != approved:",
+   "new": "    if False:",
+   "k": "approved_invariant"
+  },
+  {
+   "name": "an invariant G1 did not accept",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "if decision == \"accept\")",
+   "new": "if decision)",
+   "k": "approved_invariant"
+  },
+  {
+   "name": "a threat of no cluster of the run",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "        if source not in by_cluster or source in threat_of:",
+   "new": "        if source in threat_of:",
+   "k": "threat_names_one"
+  },
+  {
+   "name": "two threats of a seed",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "        if source not in by_cluster or source in threat_of:",
+   "new": "        if source not in by_cluster:",
+   "k": "threat_names_one"
+  },
+  {
+   "name": "a threat of a rejected cluster",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "        if cid in threat_of:",
+   "new": "        if False:",
+   "k": "threat_names_one"
+  },
+  {
+   "name": "a seed without its threat",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "\"threat_id\": threat_of.get(cid),",
+   "new": "\"threat_id\": None,",
+   "k": "every_cluster"
+  },
+  {
+   "name": "the seeds' line is another node's",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "PendingEvent(\"artifact_stored\", at, RUN_CONTROLLER, \"W5\", \"Z1\"",
+   "new": "PendingEvent(\"artifact_stored\", at, RUN_CONTROLLER, \"W0\", \"Z1\"",
+   "k": "every_cluster"
+  },
+  {
+   "name": "the seeds' anchor has another reason",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "reason=\"w5_seed_threats\"",
+   "new": "reason=\"w5\"",
+   "k": "every_cluster"
+  },
+  {
+   "name": "the record does not name the seeds",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "    record[\"seed_threats_ref\"] = content_hash(document)",
+   "new": "    pass",
+   "k": "every_cluster"
+  },
+  {
+   "name": "the record does not keep the reasons",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "    record[\"w4_manual_requirements\"] = listed",
+   "new": "    pass",
+   "k": "every_cluster"
+  },
+  {
+   "name": "seeds after a G3",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "e[\"event_type\"] == \"gate_decision\" and e[\"payload\"].get(\"gate\") == \"G3\" and e[\"payload\"].get(\"outcome\") != \"EXPIRED\"",
+   "new": "e[\"event_type\"] == \"gate_decision\" and e[\"payload\"].get(\"gate\") == \"G9\" and e[\"payload\"].get(\"outcome\") != \"EXPIRED\"",
+   "k": "before_g3"
+  },
+  {
+   "name": "a seed file that is not the pinned one",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "        if kept is None or content_hash(kept) != pinned[0][\"payload\"].get(\"sha256\"):",
+   "new": "        if kept is None:",
+   "k": "one_seed_document"
+  },
+  {
+   "name": "a second time is never the first",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "        already = record.get(\"seed_threats_ref\") == content_hash(kept)",
+   "new": "        already = True",
+   "k": "one_seed_document"
+  },
+  {
+   "name": "the record is not given the pinned seeds",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "        record[\"seed_threats_ref\"] = content_hash(kept)",
+   "new": "        pass",
+   "k": "one_seed_document"
+  },
+  {
+   "name": "the reasons are not given again",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "        if manual is not None and not record.get(\"w4_manual_requirements\"):",
+   "new": "        if False:",
+   "k": "one_seed_document"
+  },
+  {
+   "name": "a second document is written",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "    if pinned:\n",
+   "new": "    if False:\n",
+   "k": "one_seed_document"
+  },
+  {
+   "name": "review: a G2 after the seeds are written",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "    if any(e.get(\"event_type\") == \"artifact_stored\" and (e.get(\"payload\") or {}).get(\"artifact\") == \"seed-threats\" for e in writer.events()):",
+   "new": "    if False:",
+   "k": "no_g2_once"
+  },
+  {
+   "name": "review: a G2 on a cluster whose rejection was applied",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "        if g2_version_id(cid) in applied:",
+   "new": "        if False:",
+   "k": "stopped_after"
+  },
+  {
+   "name": "review: a seed without a threat",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "    if unnamed:\n",
+   "new": "    if False:\n",
+   "k": "has_its_threat"
+  },
+  {
+   "name": "review: a rejected cluster wants a threat",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "    unnamed = sorted(c for c in heads if c not in rejected and c not in threat_of)",
+   "new": "    unnamed = sorted(c for c in heads if c not in threat_of)",
+   "k": "has_its_threat or what_g2_rejected"
+  },
+  {
+   "name": "review: every round of rejections shares one anchor",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "                                                anchor_id=\"g2_apply:\" + \"+\".join(v[\"verdict_id\"] for v in new),\n",
+   "new": "",
+   "k": "stopped_after"
+  },
+  {
+   "name": "review: the versions are not given back to the record",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "            if e[\"event_type\"] == \"verdict_changed\" and e[\"payload\"][\"verdict_id\"] not in record[\"verdicts\"]:",
+   "new": "            if False:",
+   "k": "cut_before"
+  },
+  {
+   "name": "review: the anchors are not given back to the record",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "            if e[\"event_type\"] == \"audit_anchor\" and e[\"payload\"].get(\"reason\") in STEP_ANCHORS:",
+   "new": "            if False:",
+   "k": "cut_before"
+  },
+  {
+   "name": "review: a cluster with member findings is not at the floor",
+   "file": "src/vibecheck/runs/seeds.py",
+   "old": "\n            or bool(cluster.get(\"member_finding_ids\")))",
+   "new": ")",
+   "k": "needs_g2"
+  }
+ ]
+}
