@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""B6 in a run: the report of a black-box run, and its end (issue #362; docs/02 B6).
+"""B6 in a run: the report of a run with a black-box phase, and its end (issues #362, #363; docs/02 B6).
 
 After `run execute-job` and `run adjudicate` a run has its results and its verdicts and stays RUNNING. This step ends it:
 the untested list is derived from the records of the run (runs/gaps.py), the figures the reference implementation
@@ -12,8 +12,11 @@ Nothing is taken from a file as it is: a result is the one its job left, a testc
 a threat the one G3 accepted, a verdict the one its `verdict_changed` pins, a cluster the one B5 makes of the threat, a
 gate record the one the log pins.
 
-Not here: a run with a white-box cluster or a result on one (#363), the narrative a person reads (Markdown, HTML,
-Reporter), feedback drafts, the comparison with a baseline run. limitations.md says so in every report.
+A white-box cluster of the run (#363) is reported with its latest verdict, whether a test ran on it (B5's version), no
+test did (W3's) or G2 rejected it (the version of that): it is not made again, it is the one its W3 version names.
+
+Not here: a white-box cluster reviewers found (one with member findings or votes), the narrative a person reads (Markdown, HTML, Reporter),
+feedback drafts, the comparison with a baseline run. limitations.md says so in every report.
 """
 
 from __future__ import annotations
@@ -36,8 +39,11 @@ from .execute_job import _decided, _read_log, _refuse_other_run, reserved_cluste
 from .gaps import expected_gaps, terminal_status, with_expected
 from .jobs import _doc
 from .manifest import config_dir_of, config_path, note_anchor
+from .seeds import _heads
 from .w5 import _ANCHOR_LABEL, FINAL_STATUSES, RUN_CONTROLLER, _head_verdicts, _ratio
 
+# the verdict versions that are anchored with the others of their step: (the node, the reason of the step's anchor)
+SHARED_ANCHOR = {"W3_adjudicate": ("W3", "w3_verdicts"), "G2_apply": ("G2", "g2_apply")}
 TERMINAL_STATES = ("COMPLETED", "COMPLETED_WITH_GAPS", "ABORTED", "FAILED")
 NOT_TESTED = "NOT_TESTED"
 LIMITATIONS = """# Limitations of this report
@@ -48,8 +54,28 @@ matrix, and SARIF 2.1.0.
 - It has no narrative written for a person (Markdown or HTML) and no Reporter text.
 - It has no feedback drafts (regression or follow-up runs).
 - It is not compared with a baseline run: `absent_fingerprints` is empty and no cluster has a baseline state.
-- The run has black-box clusters only: results on a white-box source cluster are not reported here.
+- A white-box cluster is reported when it is a tool-only one: one that reviewers found is not reported here.
 """
+
+
+def _cluster_of(run_id: str, testcase: dict[str, Any]) -> str:
+    """The cluster a result of the testcase is recorded on: its white-box source cluster, or the one of its threat."""
+    return str(testcase.get("source_cluster_id") or reserved_cluster_id(run_id, testcase["threat_id"]))
+
+
+def step_anchored(events: Sequence[dict[str, Any]], node: str, reason: str) -> set[int]:
+    """The seqs of the `verdict_changed` lines of `node` that its step wrote with its anchor: those right before an anchor
+    of `node` with `reason`, with nothing but such lines in between. A line some later anchor covers proves nothing
+    (audit.trust.has_own_anchor): who can write the state directory puts it in, and the next step has it countersigned."""
+    out: set[int] = set()
+    for i, anchor in enumerate(events):
+        if anchor["event_type"] != "audit_anchor" or anchor["node"] != node or anchor["payload"].get("reason") != reason:
+            continue
+        j = i - 1
+        while j >= 0 and events[j]["event_type"] == "verdict_changed" and events[j]["node"] == node:
+            out.add(int(events[j]["seq"]))
+            j -= 1
+    return out
 
 
 def manifest_path(out_dir: Path, run_id: str) -> Path:
@@ -132,7 +158,7 @@ def publish_b6_report(root: Path, writer: AuditWriter, record: dict[str, Any], *
                       countersigner: AnchorCountersigner, results: Sequence[str], testcases: Sequence[str], threats: Sequence[str],
                       clusters: Sequence[str], verdicts: Sequence[str], out_dir: Path, report_dir: Path,
                       inventory: str | None = None, allow_test_keys: bool = False) -> dict[str, Any]:
-    """Write the report of a black-box run and end the run. `results`, `testcases`, `threats`, `clusters`, `verdicts`,
+    """Write the report of a run with a black-box phase and end the run. `results`, `testcases`, `threats`, `clusters`, `verdicts`,
     `inventory`: files, as paths under `root`. The manifest goes to `out_dir` (report-manifest.<run>.example.json), the
     JSON report, the SARIF and limitations.md to `report_dir`.
 
@@ -140,7 +166,7 @@ def publish_b6_report(root: Path, writer: AuditWriter, record: dict[str, Any], *
     record named it before this call; a report the log has and the record does not is named again, and nothing is
     written to the log. Refused (ValueError), before anything is written: the run is not RUNNING, waits at a gate or has
     a job that may still leave a result; a document given is not the one the run's records pin; a cluster with results
-    has no verdict; the run has a white-box cluster (#363)."""
+    has no verdict; a white-box cluster is not the one its W3 version names, or is not a tool-only one."""
     rid = record["run_id"]
     log = _read_log(root, writer, record, allow_test_keys)
     _refuse_other_run(writer, log, record)
@@ -194,12 +220,9 @@ def publish_b6_report(root: Path, writer: AuditWriter, record: dict[str, Any], *
             raise ValueError(f"testcase {testcase['testcase_id']} is not the one job {jid} ran (testcase_sha256 of its sandbox_job_end)")
         if is_evidence(result, pinned):
             executed.add(testcase["testcase_id"])
-        by_cluster.setdefault(reserved_cluster_id(rid, testcase["threat_id"]), []).append(testcase)
+        by_cluster.setdefault(_cluster_of(rid, testcase), []).append(testcase)
     decided: dict[str, dict[str, Any] | None] = {}
     for tcid, testcase in cases.items():
-        if testcase.get("source_cluster_id") is not None:
-            raise ValueError(f"testcase {tcid} is of the white-box cluster {testcase['source_cluster_id']}: a run with a result on "
-                             "a white-box source cluster is not reported here yet (#363)")
         decided[tcid] = _last_decision(writer, log, "G4", tcid, None)
         last = decided[tcid]
         if tcid not in {job["testcase_id"] for job in ran.values()} and last is not None and last["item_sha256"] != approval_hash(testcase):
@@ -211,8 +234,6 @@ def publish_b6_report(root: Path, writer: AuditWriter, record: dict[str, Any], *
         accepted = _last_decision(writer, log, "G3", tid, None)
         if accepted is None or accepted["decision"] != "accept" or accepted["item_sha256"] != approval_hash(threat):
             raise ValueError(f"threat {tid} is not as the G3 of run {rid} accepted it")
-        if threat.get("source_cluster_id") is not None:
-            raise ValueError(f"threat {tid} is of the white-box cluster {threat['source_cluster_id']}: not reported here yet (#363)")
 
     config = config_path(root, config_dir_of(record))
     invariants, engagement, roe = (yamlstrict.load((config / name).read_text(encoding="utf-8"))
@@ -226,16 +247,35 @@ def publish_b6_report(root: Path, writer: AuditWriter, record: dict[str, Any], *
         raise ValueError(f"the verdicts given are {sorted(judged)}, those of run {rid} are {sorted(record.get('verdicts') or [])}")
     for vid, verdict in judged.items():
         lines = [e for e in log.events if e["event_type"] == "verdict_changed" and e["payload"].get("verdict_id") == vid]
-        if not lines or lines[-1]["seq"] not in log.own or lines[-1]["payload"].get("verdict_sha256") != content_hash(verdict):
-            raise ValueError(f"verdict {vid} is not the one its verdict_changed pins with an anchor of its own")
+        # B5 gives each verdict an anchor of its own; W3 and the step that applies G2 anchor theirs together
+        shared = SHARED_ANCHOR.get(verdict["readjudicated_by"])
+        believed = step_anchored(log.events, *shared) if shared else log.own
+        if not lines or lines[-1]["seq"] not in believed or lines[-1]["payload"].get("verdict_sha256") != content_hash(verdict):
+            raise ValueError(f"verdict {vid} is not the one its verdict_changed pins with an anchor of its own (W3's, and the one "
+                             "of a G2 rejection: with the anchor of their step)")
     grouped = _by_id(root, clusters, "cluster", "cluster_id")
     if set(grouped) != set(record.get("cluster_ids") or []):
         raise ValueError(f"the clusters given are {sorted(grouped)}, those of run {rid} are {sorted(record.get('cluster_ids') or [])}")
     heads = _head_verdicts(list(judged.values()))
-    for cid in sorted(set(by_cluster) | set(grouped)):
+    white = sorted(cid for cid, cluster in grouped.items() if cluster["origin"] != "black_box")
+    for tcid, testcase in cases.items():
+        source = testcase.get("source_cluster_id")
+        if source is not None and source not in white:
+            raise ValueError(f"testcase {tcid} names the source cluster {source}: no white-box cluster of run {rid} ({white})")
+    voted = sorted(cid for cid in white if grouped[cid]["origin"] != "tool_only" or grouped[cid]["member_finding_ids"])
+    if voted:
+        raise ValueError(f"the cluster(s) {', '.join(voted)} are not tool-only ones (reviewers found them, or they have member "
+                         "findings): only a tool-only white-box cluster is reported here yet (#363)")
+    for cid, (w3, latest) in _heads(white, {vid: v for vid, v in judged.items() if v["cluster_id"] in white}).items():
+        if w3["cluster_sha256"] != content_hash(grouped[cid]):         # its run_id too: W3 adjudicates the clusters of its run
+            raise ValueError(f"cluster {cid} is not the one the W3 of run {rid} adjudicated (cluster_sha256 of {w3['verdict_id']}): "
+                             "it changed")
+        if cid in by_cluster and latest["readjudicated_by"] != "B5_readjudicate":
+            raise ValueError(f"cluster {cid} has results and no verdict of them (its latest is {latest['verdict_id']}): `run "
+                             "adjudicate` comes before the report")
+    for cid in sorted((set(by_cluster) | set(grouped)) - set(white)):
         if cid not in by_cluster:
-            raise ValueError(f"cluster {cid} has no result of a job of run {rid}: a run with a white-box cluster is not reported "
-                             "here yet (#363)")
+            raise ValueError(f"cluster {cid} has no result of a job of run {rid}: a black-box cluster is made of results")
         if cid not in grouped or cid not in heads:
             raise ValueError(f"cluster {cid} has results and no verdict: `run adjudicate` comes before the report")
         made = black_box_cluster(record, modeled[by_cluster[cid][0]["threat_id"]], by_cluster[cid], inventory=inv,
@@ -265,7 +305,7 @@ def publish_b6_report(root: Path, writer: AuditWriter, record: dict[str, Any], *
     for tcid in sorted(cases):
         testcase, threat = cases[tcid], modeled[cases[tcid]["threat_id"]]
         mine = [r for r in all_results if r["testcase_id"] == tcid]
-        cid = reserved_cluster_id(rid, threat["threat_id"])
+        cid = _cluster_of(rid, testcase)
         found, head = (grouped.get(cid), heads.get(cid)) if mine else (None, None)
         gap = next((g for g in gaps if g["ref"] == tcid), None)
         if not mine and gap is None:
@@ -278,7 +318,7 @@ def publish_b6_report(root: Path, writer: AuditWriter, record: dict[str, Any], *
                 threat_id=threat["threat_id"],
                 taxonomy=", ".join(f"{x.get('scheme')}:{x.get('id')}" for x in threat.get("taxonomy") or []),
                 dfd_element_ids=tuple(str(x.get("element_id") if isinstance(x, dict) else x) for x in threat.get("dfd_elements") or []),
-                source_cluster_id=None, cluster_fingerprint=found["fingerprint"] if found else None, source_finding_ids=(),
+                source_cluster_id=testcase.get("source_cluster_id"), cluster_fingerprint=found["fingerprint"] if found else None, source_finding_ids=(),
                 requirement_id=str(requirement), requirement_source="threat", asvs_level=None, testcase_id=tcid,
                 adapter=(testcase.get("tool_binding") or {}).get("kind"), safety_class=testcase.get("safety_class_computed"),
                 g4_decision=at_g4["decision"] if at_g4 else None, result_ids=tuple(str(r["result_id"]) for r in mine),

@@ -1,0 +1,117 @@
+{
+ "tests": "tests/test_issue_363_b6_white_box.py",
+ "mutations": [
+  {
+   "name": "a result on a white-box cluster is counted on the threat's own",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    return str(testcase.get(\"source_cluster_id\") or reserved_cluster_id(run_id, testcase[\"threat_id\"]))",
+   "new": "    return str(reserved_cluster_id(run_id, testcase[\"threat_id\"]))",
+   "k": "verdict_of_the_test"
+  },
+  {
+   "name": "the row does not name the source cluster",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "source_cluster_id=testcase.get(\"source_cluster_id\"), cluster_fingerprint",
+   "new": "source_cluster_id=None, cluster_fingerprint",
+   "k": "verdict_of_the_test"
+  },
+  {
+   "name": "a white-box cluster is a black-box one",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    white = sorted(cid for cid, cluster in grouped.items() if cluster[\"origin\"] != \"black_box\")",
+   "new": "    white = sorted(cid for cid, cluster in grouped.items() if cluster[\"origin\"] == \"none\")",
+   "k": "verdict_of_the_test"
+  },
+  {
+   "name": "a source cluster that is no white-box cluster of the run",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if source is not None and source not in white:",
+   "new": "        if False:",
+   "k": "names_a_white_box"
+  },
+  {
+   "name": "a cluster with member findings",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "grouped[cid][\"origin\"] != \"tool_only\" or grouped[cid][\"member_finding_ids\"])",
+   "new": "grouped[cid][\"origin\"] != \"tool_only\")",
+   "k": "the_log_pins"
+  },
+  {
+   "name": "a cluster reviewers found",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "grouped[cid][\"origin\"] != \"tool_only\" or grouped[cid][\"member_finding_ids\"])",
+   "new": "grouped[cid][\"member_finding_ids\"])",
+   "k": "the_log_pins"
+  },
+  {
+   "name": "a cluster W3 did not adjudicate",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if w3[\"cluster_sha256\"] != content_hash(grouped[cid]):",
+   "new": "        if False:",
+   "k": "the_log_pins"
+  },
+  {
+   "name": "results on a white-box cluster without their verdict",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if cid in by_cluster and latest[\"readjudicated_by\"] != \"B5_readjudicate\":",
+   "new": "        if False:",
+   "k": "adjudicated_before"
+  },
+  {
+   "name": "a cluster nobody tested needs a B5 version",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if cid in by_cluster and latest[\"readjudicated_by\"] != \"B5_readjudicate\":",
+   "new": "        if latest[\"readjudicated_by\"] != \"B5_readjudicate\":",
+   "k": "nobody_tested or g2_rejected"
+  },
+  {
+   "name": "the versions of W3 and G2 need an anchor of their own",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        believed = step_anchored(log.events, *shared) if shared else log.own",
+   "new": "        believed = log.own",
+   "k": "verdict_of_the_test"
+  },
+  {
+   "name": "B5's version needs no anchor of its own",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        believed = step_anchored(log.events, *shared) if shared else log.own",
+   "new": "        believed = step_anchored(log.events, *shared) if shared else {e[\"seq\"] for e in log.events}",
+   "k": "anchor_of_its_own"
+  },
+  {
+   "name": "a G2 version counts under W3's anchor",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "\"G2_apply\": (\"G2\", \"g2_apply\")}",
+   "new": "\"G2_apply\": (\"W3\", \"w3_verdicts\")}",
+   "k": "g2_rejected"
+  },
+  {
+   "name": "an anchor of another node",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if anchor[\"event_type\"] != \"audit_anchor\" or anchor[\"node\"] != node or anchor[\"payload\"].get(\"reason\") != reason:",
+   "new": "        if anchor[\"event_type\"] != \"audit_anchor\" or anchor[\"payload\"].get(\"reason\") != reason:",
+   "k": "anchor_of_its_own or step_wrote"
+  },
+  {
+   "name": "an anchor with another reason",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if anchor[\"event_type\"] != \"audit_anchor\" or anchor[\"node\"] != node or anchor[\"payload\"].get(\"reason\") != reason:",
+   "new": "        if anchor[\"event_type\"] != \"audit_anchor\" or anchor[\"node\"] != node:",
+   "k": "anchor_of_its_own or step_wrote"
+  },
+  {
+   "name": "lines of another node are taken",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        while j >= 0 and events[j][\"event_type\"] == \"verdict_changed\" and events[j][\"node\"] == node:",
+   "new": "        while j >= 0 and events[j][\"event_type\"] == \"verdict_changed\":",
+   "k": "step_wrote"
+  },
+  {
+   "name": "only the line before the anchor",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "            out.add(int(events[j][\"seq\"]))\n            j -= 1",
+   "new": "            out.add(int(events[j][\"seq\"]))\n            j = -1",
+   "k": "step_wrote"
+  }
+ ]
+}

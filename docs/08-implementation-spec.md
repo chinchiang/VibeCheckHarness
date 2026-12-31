@@ -767,13 +767,16 @@ class AnchorCountersigner(Protocol):
       - **種子威脅**：最新裁決不是 `REJECTED` 的叢集各一筆（`ST-001` 起，依叢集 ID 排序），帶最新裁決、狀態、CWE 分類與指向它的威脅。寫到 `--out-dir` 的 `seed-threats.<run>.example.json`，以 `artifact_stored`（節點 W5、Z1）與錨點（`w5_seed_threats`）釘住，run 紀錄記下 `seed_threats_ref` 與 `w4_manual_requirements`；run 維持 `RUNNING`。
       - **寫入順序與重跑**：先寫 `G2_apply` 的裁決檔與它的紀錄，再寫種子文件與它的紀錄，最後更新 run 紀錄。在兩者之間中斷 → 以 run 紀錄現有的裁決再跑一次即可；其間另一份 G2 駁回了別的叢集，它的裁決有自己的紀錄與錨點（錨點以裁決 ID 命名）。種子文件只釘一次（`E-AUDIT-ARTIFACT`）：稽核紀錄已有 → 不再寫，回報 `already`；run 紀錄沒記下就補記（`seed_threats_ref`、這一步寫進紀錄的裁決 ID 與錨點）；檔案與釘住的雜湊不同 → 拒絕。
       - **之後**：`run execute-job` 把結果記在測試案例的 `source_cluster_id` 上（原有行為）。範例應用程式的 run 加上 W1、W3、G2 與種子之後走到 job 結束，參考驗證器對整包不報錯。
-      - **限制**：`run report` 還拒絕有白箱叢集的 run（#363 的後續部分）；不做「只列報告的叢集」的剪枝（每個非 `REJECTED` 的叢集都是種子）；不處理 G2 佇列上限（`over_cap_items`）；沒有 W4；威脅檔要在這一步之前備妥（文件只釘一次）；W0、G1、W1、W3 目前是函式，沒有逐步 CLI。
+      - **限制**：不做「只列報告的叢集」的剪枝（每個非 `REJECTED` 的叢集都是種子）；不處理 G2 佇列上限（`over_cap_items`）；沒有 W4；威脅檔要在這一步之前備妥（文件只釘一次）；W0、G1、W1、W3 目前是函式，沒有逐步 CLI。
     - **B6 報告與 run 的結束**（`runs.b6.publish_b6_report`，#362；CLI `run report --root --run --audit-log --z3-key --anchor-state --report-id --result … --testcase … --threat … --cluster … --verdict … [--inventory] --out-dir --report-dir`）：替黑箱 run 寫報告並結束 run（[02 B6](02-methodology.md#b6-報告)）。
       - **前提，不成立就拒絕（結束碼 3），什麼都不寫**：
         - run 是 `RUNNING`，沒有待決的關卡，沒有還會留下結果的 job（`PENDING`、`AWAITING_G5`、`SNAPSHOTTED`、`EXECUTING`）。
         - 有結果的叢集都有裁決（先跑 `run adjudicate`）。
         - G4 接受過的測試案例都有 job（`E-JOB-AUDIT`）：任何一份未過期的 G4 紀錄接受過就算，不只看最後一次決定；`MANUAL` 的測試案例除外。
-        - run 只有黑箱叢集；有白箱叢集或白箱來源叢集上的結果的 run 還不能出報告（#363）。
+        - 黑箱叢集：每個都有結果，且等於 B5 從威脅與測試案例重建的那一份。
+        - 白箱叢集（2026-12-31，#363 第三部分）：不重建，核對它是 W3 版 `cluster_sha256` 指的那一份；各版裁決是從 W3 版開始的一條鏈；有結果的叢集最新一版必須是 B5 的（否則先跑 `run adjudicate`）；測試案例的 `source_cluster_id` 必須是這個 run 的白箱叢集。只支援 tool-only 叢集（評審找到的、有成員 finding 的拒絕）。
+        - 裁決的釘點：B5 的版本要有自己的錨點；W3 與 `G2_apply` 的版本是整批共用一個錨點，要緊接在該步驟自己的錨點（`w3_verdicts`、`g2_apply`）之前，中間只有同一步驟的 `verdict_changed`。被之後別的錨點涵蓋的行不算。
+        - 沒有測試的種子叢集以 W3 的裁決列入報告，被 G2 駁回的以 `REJECTED` 列入；`verdict_counts` 取每個叢集的最新一版；追溯矩陣填 `source_cluster_id`。範例應用程式：植入版的 run 以 `COMPLETED` 結束，白箱叢集是 `CONFIRMED_EXECUTABLE`（MVP1-X1 的行為），參考驗證器不報錯。
       - **輸入都要對得上已簽的紀錄**：
         - 測試結果、測試案例、威脅、inventory：與 B5 裁決相同的檢查；沒有執行的測試案例以 G4 最後一次決定的 `item_sha256` 為準。
         - 裁決：雜湊等於它的 `verdict_changed`（有自己的錨點）釘住的 `verdict_sha256`。

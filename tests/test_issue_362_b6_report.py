@@ -385,14 +385,17 @@ def test_a_cluster_that_changed_is_not_reported(tmp_path, monkeypatch, capfd):
     refused(run, log, capfd, f"cluster {cid} is not the one B5 makes of its threat")
 
 
-def test_a_run_with_a_white_box_cluster_is_not_reported_yet(tmp_path, monkeypatch, capfd):
-    """#363: nothing adjudicates a result on a white-box source cluster, so its run has no report either."""
+def test_a_black_box_cluster_is_made_of_results(tmp_path, monkeypatch, capfd):
+    """A cluster nobody tested is a white-box one, with the verdict W3 gave it (#363: test_issue_363_b6_white_box)."""
     run, log = reported(tmp_path, monkeypatch, capfd)
     mine = docs_of(run)[0]
-    other = {**json.loads((run.root / mine[0]).read_text(encoding="utf-8")), "cluster_id": "K-000000000011", "origin": "white_box"}
-    (run.examples / "cluster.k-000000000011.example.json").write_text(json.dumps(other), encoding="utf-8")
-    run.record["cluster_ids"].append(other["cluster_id"])
-    refused(run, log, capfd, "cluster K-000000000011 has no result of a job of run", clusters=[*mine, EXAMPLES + "cluster.k-000000000011.example.json"])
+    for origin, why in (("black_box", "cluster K-000000000011 has no result of a job of run"),
+                        ("tool_only", "cluster K-000000000011 has 0 verdict version(s) that are not one chain from its W3 version")):
+        other = {**json.loads((run.root / mine[0]).read_text(encoding="utf-8")), "cluster_id": "K-000000000011", "origin": origin}
+        (run.examples / "cluster.k-000000000011.example.json").write_text(json.dumps(other), encoding="utf-8")
+        run.record["cluster_ids"].append(other["cluster_id"])
+        refused(run, log, capfd, why, clusters=[*mine, EXAMPLES + "cluster.k-000000000011.example.json"])
+        run.record["cluster_ids"].pop()
 
 
 def test_the_inventory_is_the_one_w0_pinned(tmp_path, monkeypatch, capfd):
