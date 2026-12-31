@@ -31,6 +31,11 @@ def counts(run):
 
 @pytest.mark.parametrize("mode, status, outcome", [("vulnerable", "CONFIRMED_EXECUTABLE", "FAIL"), ("fixed", "UNCORROBORATED", "PASS")])
 def test_a_white_box_finding_a_test_ran_on_is_reported_with_the_verdict_of_the_test(tmp_path, monkeypatch, capfd, mode, status, outcome):
+    mvp1_x1(tmp_path, monkeypatch, capfd, mode, status, outcome)
+
+
+def mvp1_x1(tmp_path, monkeypatch, capfd, mode, status, outcome):
+    """MVP1-X1 (docs/07): the run, from its white-box finding to its report. Returns the run."""
     run = judged(tmp_path, monkeypatch, capfd, mode)
     lines = len(run.events())
     assert report(run, log_args(run)) == 0, capfd.readouterr().err
@@ -51,6 +56,12 @@ def test_a_white_box_finding_a_test_ran_on_is_reported_with_the_verdict_of_the_t
     (found,) = json.loads((reports(run) / "blackbox.sarif").read_text(encoding="utf-8"))["runs"][0]["results"]
     assert found["properties"]["vc_status"] == status
     assert run.errors() == []
+    # MVP1-X1: no analyst read the result (G4 approved its reading), no verifier voted on it, and every control passed
+    assert (result["outcome"], result["interpreted_by"], result["interpretation"]) == (outcome, None, None)
+    assert result["controls"] and {c["outcome"] for c in result["controls"]} == {"PASS"} and result["positive_control"]["value"] is True
+    after = got(run, "verdict", "V-901-2")
+    assert (after["status"], after["readjudicated_by"], after["votes"]) == (status, "B5_readjudicate", [])
+    return run
 
 
 def test_a_seed_nobody_tested_is_reported_as_w3_left_it(tmp_path, monkeypatch, capfd):

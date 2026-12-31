@@ -203,6 +203,13 @@
    "old": "for py in (\"3.11\", \"3.12\", \"3.13\") for plat",
    "new": "for py in (\"3.11\", \"3.13\") for plat",
    "k": "every_platform_the_matrix_installs_on"
+  },
+  {
+   "name": "the run of MVP1-X1 by playwright is in no job",
+   "file": ".github/workflows/validate.yml",
+   "old": " tests/test_issue_318_playwright_api.py tests/test_issue_363_playwright_run.py\n",
+   "new": " tests/test_issue_318_playwright_api.py\n",
+   "k": "tool_container_is_fetched_by_its_pins"
   }
  ]
 }

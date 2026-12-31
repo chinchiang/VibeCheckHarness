@@ -1,0 +1,61 @@
+{
+ "tests": "tests/test_issue_363_roadmap.py",
+ "mutations": [
+  {
+   "name": "MVP1-X1 names a testcase of the examples again",
+   "file": "docs/07-roadmap.md",
+   "old": "的黑箱測試案例得到 FAIL",
+   "new": "的 TC-012-01 得到 FAIL",
+   "k": "mvp1_x1_is_a_white_box"
+  },
+  {
+   "name": "MVP1-X1 without the same run",
+   "file": "docs/07-roadmap.md",
+   "old": "；**同一個 run** 裡 `source_cluster_id`",
+   "new": "；`source_cluster_id`",
+   "k": "mvp1_x1_is_a_white_box"
+  },
+  {
+   "name": "MVP1-X1 with an analyst",
+   "file": "docs/07-roadmap.md",
+   "old": "並且**不經 LLM 分析者**就把這個叢集裁決",
+   "new": "並且把這個叢集裁決",
+   "k": "mvp1_x1_is_a_white_box"
+  },
+  {
+   "name": "MVP1-X1 without the end of the run",
+   "file": "docs/07-roadmap.md",
+   "old": "；run 出報告並 `COMPLETED`，參考驗證器不報錯",
+   "new": "",
+   "k": "mvp1_x1_is_a_white_box"
+  },
+  {
+   "name": "MVP1-X1 without the controls of the fixed app",
+   "file": "docs/07-roadmap.md",
+   "old": "同一個測試案例 PASS，所有 control 都通過，叢集",
+   "new": "同一個測試案例 PASS，叢集",
+   "k": "mvp1_x1_is_a_white_box"
+  },
+  {
+   "name": "MVP1-X1 without the test of playwright:api",
+   "file": "docs/07-roadmap.md",
+   "old": "；`playwright:api`：`tests/test_issue_363_playwright_run.py`）",
+   "new": "）",
+   "k": "mvp1_x1_is_a_white_box"
+  },
+  {
+   "name": "the test of MVP1-X1 does not look at the controls",
+   "file": "tests/test_issue_363_b6_white_box.py",
+   "old": "    assert result[\"controls\"] and {c[\"outcome\"] for c in result[\"controls\"]} == {\"PASS\"} and result[\"positive_control\"][\"value\"] is True\n",
+   "new": "",
+   "k": "tests_mvp1_x1_names"
+  },
+  {
+   "name": "the test of MVP1-X1 does not look for an analyst",
+   "file": "tests/test_issue_363_b6_white_box.py",
+   "old": "    assert (result[\"outcome\"], result[\"interpreted_by\"], result[\"interpretation\"]) == (outcome, None, None)\n",
+   "new": "",
+   "k": "tests_mvp1_x1_names"
+  }
+ ]
+}
