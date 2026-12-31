@@ -20,7 +20,7 @@
   "resume_deadline": "2026-10-10T10:30:00+08:00",
   "data_class": "C",
   "toolkit_config_ref": "sha256:143294486e4cf2129db888a3f04c565b4f2bedcbc281fd82a1aa034c4ead0a66",
-  "key_registry_ref": "sha256:20262e09507d28e6defd3022b4dc6f7e2352972271bfb322654115c66ca3c485",
+  "key_registry_ref": "sha256:00815fbf2edf7b55370eea407e50b73bab29e7001855ea983e2e84e84bbb78ba",
   "engagement_ref": "sha256:719e343335eb220a0333ecff97df79b8ee9a8c0c683a71dc21a458ce8438bf17",
   "config_refs": {
     "models": {

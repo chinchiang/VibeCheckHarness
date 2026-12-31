@@ -1,0 +1,12 @@
+{
+ "tests": "tests/test_example_keys_validity.py",
+ "mutations": [
+  {
+   "name": "the key of the Z3 executor ends a year before the others",
+   "file": "docs/examples/key-registry.yaml",
+   "old": "    fingerprint: \"ed25519:SHA256:h/t5VqgBjtTvjfNBWFT8yNazYL2YS3zYhzKfZE3OOb4\"\n    not_before: \"2026-01-01T00:00:00+08:00\"\n    not_after: \"2027-12-31T23:59:59+08:00\"\n",
+   "new": "    fingerprint: \"ed25519:SHA256:h/t5VqgBjtTvjfNBWFT8yNazYL2YS3zYhzKfZE3OOb4\"\n    not_before: \"2026-01-01T00:00:00+08:00\"\n    not_after: \"2026-12-31T23:59:59+08:00\"\n",
+   "k": "no_key_in_use_ends_before"
+  }
+ ]
+}

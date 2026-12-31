@@ -6,6 +6,12 @@
 
 
 
+## 範例：Z3 測試金鑰的有效期延到與其他金鑰相同（2026-12-31）
+
+- **問題**：範例金鑰登錄簿中 `z3-executor`（TEST ONLY）的 `not_after` 是 2026-12-31 23:59:59 +08:00，比其他金鑰早一年。以實際時間讓 Z3 簽錨點的測試（以指令走流程的那些，40 個）從那一刻起在任何 commit 上都失敗（`E-AUDIT-ANCHOR-SIG`：signature time outside key validity）。
+- **變更**：`not_after` 改為 2027-12-31 23:59:59 +08:00；範例與變體以 `tools/sign_examples.py`、`tools/build_variants.py` 重新簽署。新增 `tests/test_example_keys_validity.py`：使用中的金鑰同一天到期。
+- **限制**：這只把到期日往後移一年。以實際時間簽章的測試在 2027-12-31 之後會再失敗，需要另外處理（測試固定時鐘，或金鑰不設這麼近的到期日）。
+
 ## 路線圖：MVP1-X1 改為描述行為，並以 `playwright:api` 驗證（2026-12-31，#363 第四部分）
 
 - **問題**：MVP1-X1 指名範例檔的 TC-012-01，執行期的 run 不會產生這個測試案例；MVP1-X5 說範例 A 用 `playwright:api`，但端到端測試只用 `http:request`。
