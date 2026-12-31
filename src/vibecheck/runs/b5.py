@@ -40,7 +40,7 @@ from .atomic import write_text_atomic
 from .execute_job import _decided, _read_log, _refuse_other_run, reserved_cluster_id
 from .jobs import _doc
 from .manifest import config_dir_of, config_path, note_anchor
-from .w3 import AGGREGATOR_ACTOR, _eligible_verifiers, _load, _thresholds
+from .w3 import AGGREGATOR_ACTOR, _eligible_verifiers, _load, _thresholds, _weight
 
 ADJUDICABLE_STATES = ("RUNNING", "WAITING_GATE", "STOPPED")
 OPEN_JOB_STATES = ("PENDING", "AWAITING_G5", "SNAPSHOTTED", "EXECUTING")       # a job that may still leave a result
@@ -176,6 +176,9 @@ def black_box_cluster(record: dict[str, Any], threat: dict[str, Any], testcases:
     return cluster
 
 
+NOT_BY_VOTES = (1, 2, 3, 4, 5, 10, 14, 15, 16, 17)       # the rows whose status no vote decides (tools/vchlib/verdict.py)
+
+
 def _trace(out: Outcome, sources: int, origin: str) -> list[str]:
     """What each rule that fired left; a status or a number it states is the one the validator recomputes (BL-01)."""
     lines = []
@@ -187,12 +190,14 @@ def _trace(out: Outcome, sources: int, origin: str) -> list[str]:
 
 def b5_verdict(cluster: dict[str, Any], judged: Sequence[tuple[dict[str, Any], dict[str, Any], str, str]], *, lane_a: bool,
                llm_threat: bool, no_eligible_verifier: bool, calibration_version: int | None, theta_confirm: float | None,
-               theta_reject: float | None, before: dict[str, Any] | None = None, g2_decision_ref: str | None = None) -> dict[str, Any]:
+               theta_reject: float | None, before: dict[str, Any] | None = None, g2_decision_ref: str | None = None,
+               weightless: bool = True) -> dict[str, Any]:
     """The B5 verdict of a cluster over all of its results: the first one of a black-box cluster, or, with `before`, the
     version after `before` of a white-box tool-only cluster (`g2_decision_ref`: the latest G2 that decided it). `judged`:
     (result, its testcase, evidence class, reason) in the order the results ran. The fields are those
     tools/vchlib/verdict.py derives for the version: such a cluster has no members or votes, and a tool-only report is
-    no signal, so its only signal is a FAIL that is not proof (E_fail_u)."""
+    no signal, so its only signal is a FAIL that is not proof (E_fail_u). `weightless`: every eligible verifier of the
+    cluster's bucket weighs 0 on both sides (read for a white-box cluster only: votes never decide a black-box one)."""
     if not judged:
         raise ValueError(f"cluster {cluster['cluster_id']} has no result to adjudicate")
     classes = [cls for _, _, cls, _ in judged]
@@ -231,7 +236,10 @@ def b5_verdict(cluster: dict[str, Any], judged: Sequence[tuple[dict[str, Any], d
         "calibration_version": calibration_version,
         "theta_confirm": theta_confirm,
         "theta_reject": theta_reject,
-        "provisional": False,                  # votes never decide a black-box cluster (derived_provisional)
+        # derived_provisional: votes never decide a black-box cluster, nor a status of the rows below; any other is
+        # provisional while the bucket has no calibration, as W3's version of the cluster is
+        "provisional": cluster["origin"] != "black_box" and out.row not in NOT_BY_VOTES
+        and (calibration_version is None or theta_confirm is None or weightless),
         "score": 0.0,
         "g2_decision_ref": g2_decision_ref,
         "status": out.status,
@@ -417,7 +425,8 @@ def adjudicate_b5(root: Path, writer: AuditWriter, record: dict[str, Any], *, re
                          f"{record.get('inventory_ref')}): give that inventory, and no other")
     agents, models, engagement, calibration = (_load(root, record, name) for name in
                                                ("agents.yaml", "models.yaml", "engagement.yaml", "calibration.yaml"))
-    no_eligible = not _eligible_verifiers(agents, models, engagement, record.get("data_class"))
+    eligible = _eligible_verifiers(agents, models, engagement, record.get("data_class"))
+    no_eligible = not eligible
 
     white = white_source(root, writer, log, record, sorted(sourced), threat_by_cluster, clusters=clusters, verdicts=verdicts,
                          seed_threats=seed_threats)
@@ -434,6 +443,9 @@ def adjudicate_b5(root: Path, writer: AuditWriter, record: dict[str, Any], *, re
         theta_confirm, theta_reject = _thresholds(calibration, cluster["cwe_bucket"], record.get("calibration_version"))
         verdict = b5_verdict(cluster, judged, lane_a=record.get("run_kind") == "lane_a", no_eligible_verifier=no_eligible,
                              llm_threat=_llm_threat(threat_by_cluster[cid]), before=before, g2_decision_ref=g2_ref,
+                             weightless=all(_weight(calibration, models, record, key, cluster["cwe_bucket"],
+                                                    record.get("calibration_version"), stance) == 0.0
+                                            for key in eligible for stance in ("SUPPORT", "REFUTE")),
                              calibration_version=record.get("calibration_version"), theta_confirm=theta_confirm, theta_reject=theta_reject)
         logged = next((e for e in log.events if e["event_type"] == "verdict_changed"
                        and e["payload"].get("verdict_id") == verdict["verdict_id"]), None)

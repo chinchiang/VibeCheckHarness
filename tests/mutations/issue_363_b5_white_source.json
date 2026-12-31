@@ -224,6 +224,62 @@
    "old": "key=_number)\n        return later[-1]",
    "new": "key=_number)\n        return later[0]",
    "k": "closes_it_to_jobs"
+  },
+  {
+   "name": "a B5 version is never provisional",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        \"provisional\": cluster[\"origin\"] != \"black_box\" and out.row not in NOT_BY_VOTES\n        and (calibration_version is None or theta_confirm is None or weightless),",
+   "new": "        \"provisional\": False,",
+   "k": "provisional"
+  },
+  {
+   "name": "a black-box cluster's verdict is provisional",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "cluster[\"origin\"] != \"black_box\" and out.row not in NOT_BY_VOTES",
+   "new": "out.row not in NOT_BY_VOTES",
+   "k": "is_provisional"
+  },
+  {
+   "name": "proof is provisional",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "cluster[\"origin\"] != \"black_box\" and out.row not in NOT_BY_VOTES",
+   "new": "cluster[\"origin\"] != \"black_box\"",
+   "k": "is_provisional"
+  },
+  {
+   "name": "no calibration version is not looked at",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        and (calibration_version is None or theta_confirm is None or weightless),",
+   "new": "        and (theta_confirm is None or weightless),",
+   "k": "is_provisional"
+  },
+  {
+   "name": "no threshold is not looked at",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        and (calibration_version is None or theta_confirm is None or weightless),",
+   "new": "        and (calibration_version is None or weightless),",
+   "k": "provisional"
+  },
+  {
+   "name": "the weights are not looked at",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        and (calibration_version is None or theta_confirm is None or weightless),",
+   "new": "        and (calibration_version is None or theta_confirm is None),",
+   "k": "is_provisional"
+  },
+  {
+   "name": "row 5 is decided by votes",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "NOT_BY_VOTES = (1, 2, 3, 4, 5, 10, 14, 15, 16, 17)",
+   "new": "NOT_BY_VOTES = (1, 2, 3, 4, 10, 14, 15, 16, 17)",
+   "k": "is_provisional"
+  },
+  {
+   "name": "the verifiers of a calibrated run weigh nothing",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "record.get(\"calibration_version\"), stance) == 0.0",
+   "new": "record.get(\"calibration_version\"), stance) != 7.0",
+   "k": "next_version_from_its_test"
   }
  ]
 }

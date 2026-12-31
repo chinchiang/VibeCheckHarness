@@ -746,7 +746,7 @@ class AnchorCountersigner(Protocol):
       - **白箱來源叢集的下一版裁決**（2026-12-31，#363 第二部分；`runs.b5.white_source`；`run adjudicate` 多三個輸入 `--cluster … --verdict … --seed-threats`）：測試案例與它的威脅帶 `source_cluster_id` 時，結果記在 run 既有的白箱叢集上（種子威脅的來源叢集），B5 替它寫下一版裁決，不建立黑箱叢集。
         - **輸入**：有結果的白箱叢集各一個檔案、run 對這些叢集的每一版裁決、`run seed-threats` 寫的種子威脅。沒有結果落在白箱叢集上時，三者都不能給。
         - **核對，不成立就拒絕（結束碼 3），什麼都不寫**：種子威脅等於稽核紀錄釘住的那一份，且其中有「這個叢集 + 這個威脅」的種子（`E-TRACE-SEED`）；叢集是這個 run 的白箱叢集，雜湊等於 W3 版的 `cluster_sha256`；每一版裁決等於已錨定的 `verdict_changed` 釘住的雜湊，且是從 W3 版開始的一條鏈；測試案例與威脅指向同一個來源叢集。
-        - **新的一版**：內容與黑箱叢集的 B5 裁決相同的算法（沒有票、沒有成員，工具報告不算訊號），ID 接續最新一版（`V-<n>-<k+1>`），`supersedes_verdict_id` 指向它，`g2_decision_ref` 是最後一份決定該叢集的 G2（沒進 G2 就是 `null`，`E-VERDICT-G2`）。叢集檔不重寫。
+        - **新的一版**：內容與黑箱叢集的 B5 裁決相同的算法（沒有票、沒有成員，工具報告不算訊號），ID 接續最新一版（`V-<n>-<k+1>`），`supersedes_verdict_id` 指向它，`g2_decision_ref` 是最後一份決定該叢集的 G2（沒進 G2 就是 `null`，`E-VERDICT-G2`）。叢集檔不重寫。`provisional` 比照 W3：狀態不是由票以外的規則決定（例如沒有 `E_proof`），且 bucket 沒有校準（沒有校準版本、沒有 `theta_confirm`，或合格驗證者權重全為 0）時為 `true`（`E-VERDICT-PROVISIONAL`）；黑箱叢集一律 `false`。
         - **只支援 tool-only 叢集**：有成員 finding 或有票的叢集，下一版要保留票與分數，這裡還不做（拒絕）。
         - **一個叢集只裁決一次**同樣適用；W3 之後已有一版（B5 的，或 G2 駁回的 `G2_apply`）的白箱叢集，`run plan-job` 拒絕再登記它的 job。
         - 範例應用程式：`tool_only` 叢集 W3 是 `UNCORROBORATED`；植入版 FAIL 加重播 → `V-901-2` `CONFIRMED_EXECUTABLE`；修正版 PASS → 維持 `UNCORROBORATED`，註記 `test_not_reproduced`。參考驗證器對整包不報錯。

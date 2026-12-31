@@ -131,6 +131,37 @@ def test_a_cluster_no_g2_decided_names_none(tmp_path, monkeypatch, capfd):
     assert run.errors() == []
 
 
+def test_a_version_votes_could_have_decided_is_provisional_without_calibration(tmp_path, monkeypatch, capfd):
+    """A white-box cluster is one verifiers may vote on: where its bucket has no threshold, a version no test proved is
+    provisional, as W3's is (E-VERDICT-PROVISIONAL). A black-box cluster never is."""
+    run = ran(tmp_path, monkeypatch, capfd, "fixed", buckets=(MEDIUM,))
+    assert adjudicate(run) == 0, capfd.readouterr().err
+    w3, version = got(run, "verdict", "V-901-1"), got(run, "verdict", "V-901-2")
+    assert [(v["status"], v["theta_confirm"], v["provisional"]) for v in (w3, version)] == [("UNCORROBORATED", None, True)] * 2
+    assert run.errors() == []
+
+
+def test_when_a_b5_version_is_provisional(monkeypatch):
+    from test_issue_360_b5_adjudicate import cluster_of, judged_case, verdict_of
+
+    white = {**cluster_of(), "origin": "tool_only", "cluster_id": "K-901"}
+    before = {"verdict_id": "V-901-1", "status": "UNCORROBORATED"}
+
+    def provisional(case=("PASS", 0, "E_pass"), cluster=white, **more):
+        given = {"calibration_version": 3, "theta_confirm": 2.1, "theta_reject": -2.1, "weightless": False, **more}
+        return verdict_of(judged_case(*case), monkeypatch=monkeypatch, cluster=cluster, before=before if cluster is white else None,
+                          **given)["provisional"]
+    assert provisional() is False                                    # calibrated, and a verifier has a weight
+    assert provisional(calibration_version=None) is True
+    assert provisional(theta_confirm=None) is True
+    assert provisional(weightless=True) is True
+    assert provisional(theta_reject=None) is False                   # the threshold to reject is not what it is about
+    # a FAIL that is no proof, and one that was not replayed, are row 13 too; proof is not decided by votes
+    assert provisional(("FAIL", 2, "E_fail_u"), theta_confirm=None) is True and provisional(("FAIL", 0, "E_inc"), weightless=True) is True
+    assert provisional(("FAIL", 2, "E_proof"), calibration_version=None, theta_confirm=None, weightless=True) is False
+    assert provisional(cluster=cluster_of(), calibration_version=None, theta_confirm=None, weightless=True) is False
+
+
 def refused(run, capfd, *words, **given):
     """`run adjudicate` refuses (exit 3) with a message that has `words`, and nothing is written."""
     before = state(run)
