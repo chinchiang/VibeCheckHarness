@@ -112,6 +112,30 @@ def test_a_white_box_cluster_and_its_versions_are_those_the_log_pins(tmp_path, m
     assert report(run, log_args(run)) == 0, capfd.readouterr().err
 
 
+def test_every_verdict_the_log_has_is_one_the_report_has(tmp_path, monkeypatch, capfd):
+    """A white-box cluster nobody tested has no result that asks for its verdict: the log does. A record that lost a
+    version (the step that wrote it stopped before the record was saved) would report a rejected cluster as W3 left it,
+    or not at all, and the end of a run is not undone."""
+    run = judged(tmp_path, monkeypatch, capfd, buckets=(HIGH, HIGH, MEDIUM), rejected=["K-902"])
+    record = json.loads(json.dumps(run.record))
+    assert record["verdicts"] == ["V-901-1", "V-902-1", "V-903-1", "V-902-2", "V-901-2"]
+
+    def without(*ids):
+        for name in ("verdicts", "cluster_ids"):
+            run.record[name] = [x for x in record[name] if x not in ids]
+    without("V-902-2")                                           # the version of the G2 rejection
+    refused(run, capfd, "the log of run run-2026-12-17-g0b has the verdict(s) V-902-2", "its record does not name")
+    without("V-903-1", "K-903")                                  # a seed nobody tested, and its cluster
+    refused(run, capfd, "has the verdict(s) V-903-1", "its record does not name")
+    without("V-901-2")                                           # B5's: its results ask for it
+    refused(run, capfd, "cluster K-901 has results and no verdict of them")
+    without("K-903")                                             # the cluster alone: its verdict is of no cluster of the run
+    refused(run, capfd, "verdict V-903-1 is of cluster K-903, which is no cluster of run")
+    without()
+    assert report(run, log_args(run)) == 0, capfd.readouterr().err
+    assert counts(run) == {"CONFIRMED_EXECUTABLE": 1, "REJECTED": 1, "UNCORROBORATED": 1}
+
+
 def test_a_b5_version_has_an_anchor_of_its_own_and_the_others_the_anchor_of_their_step(tmp_path, monkeypatch, capfd):
     from vibecheck.audit.trust import VerifiedLog
     from vibecheck.runs import b6

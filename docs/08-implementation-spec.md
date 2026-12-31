@@ -776,6 +776,7 @@ class AnchorCountersigner(Protocol):
         - 黑箱叢集：每個都有結果，且等於 B5 從威脅與測試案例重建的那一份。
         - 白箱叢集（2026-12-31，#363 第三部分）：不重建，核對它是 W3 版 `cluster_sha256` 指的那一份；各版裁決是從 W3 版開始的一條鏈；有結果的叢集最新一版必須是 B5 的（否則先跑 `run adjudicate`）；測試案例的 `source_cluster_id` 必須是這個 run 的白箱叢集。只支援 tool-only 叢集（評審找到的、有成員 finding 的拒絕）。
         - 裁決的釘點：B5 的版本要有自己的錨點；W3 與 `G2_apply` 的版本是整批共用一個錨點，要緊接在該步驟自己的錨點（`w3_verdicts`、`g2_apply`）之前，中間只有同一步驟的 `verdict_changed`。被之後別的錨點涵蓋的行不算。
+        - 稽核紀錄裡 W3 或 `G2_apply` 寫下的裁決版本，run 紀錄沒有記到就拒絕（沒有測試的白箱叢集沒有結果可以要求它的裁決；漏掉一版會把被駁回的叢集報成 W3 的裁決，或整個漏報）。重跑寫下它的步驟（`run seed-threats`）會補回紀錄。裁決所屬的叢集不是這個 run 的叢集也拒絕。
         - 沒有測試的種子叢集以 W3 的裁決列入報告，被 G2 駁回的以 `REJECTED` 列入；`verdict_counts` 取每個叢集的最新一版；追溯矩陣填 `source_cluster_id`。範例應用程式：植入版的 run 以 `COMPLETED` 結束，白箱叢集是 `CONFIRMED_EXECUTABLE`（MVP1-X1 的行為），參考驗證器不報錯。
       - **輸入都要對得上已簽的紀錄**：
         - 測試結果、測試案例、威脅、inventory：與 B5 裁決相同的檢查；沒有執行的測試案例以 G4 最後一次決定的 `item_sha256` 為準。

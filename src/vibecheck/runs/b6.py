@@ -245,17 +245,21 @@ def publish_b6_report(root: Path, writer: AuditWriter, record: dict[str, Any], *
     judged = _by_id(root, verdicts, "verdict", "verdict_id")
     if set(judged) != set(record.get("verdicts") or []):
         raise ValueError(f"the verdicts given are {sorted(judged)}, those of run {rid} are {sorted(record.get('verdicts') or [])}")
+    # B5 gives each verdict an anchor of its own; W3 and the step that applies G2 anchor theirs together
+    by_step = {step: step_anchored(log.events, *anchor) for step, anchor in SHARED_ANCHOR.items()}
     for vid, verdict in judged.items():
         lines = [e for e in log.events if e["event_type"] == "verdict_changed" and e["payload"].get("verdict_id") == vid]
-        # B5 gives each verdict an anchor of its own; W3 and the step that applies G2 anchor theirs together
-        shared = SHARED_ANCHOR.get(verdict["readjudicated_by"])
-        believed = step_anchored(log.events, *shared) if shared else log.own
+        believed = by_step.get(verdict["readjudicated_by"], log.own)
         if not lines or lines[-1]["seq"] not in believed or lines[-1]["payload"].get("verdict_sha256") != content_hash(verdict):
             raise ValueError(f"verdict {vid} is not the one its verdict_changed pins with an anchor of its own (W3's, and the one "
                              "of a G2 rejection: with the anchor of their step)")
     grouped = _by_id(root, clusters, "cluster", "cluster_id")
     if set(grouped) != set(record.get("cluster_ids") or []):
         raise ValueError(f"the clusters given are {sorted(grouped)}, those of run {rid} are {sorted(record.get('cluster_ids') or [])}")
+    for vid, verdict in judged.items():
+        if verdict["cluster_id"] not in grouped:
+            raise ValueError(f"verdict {vid} is of cluster {verdict['cluster_id']}, which is no cluster of run {rid} "
+                             f"({sorted(grouped)})")
     heads = _head_verdicts(list(judged.values()))
     white = sorted(cid for cid, cluster in grouped.items() if cluster["origin"] != "black_box")
     for tcid, testcase in cases.items():
@@ -289,6 +293,14 @@ def publish_b6_report(root: Path, writer: AuditWriter, record: dict[str, Any], *
                          f"{sorted(g['gate_record_id'] for g in gate_records)}")
     for tcid in accepted_without_job(gate_records, cases, jobs):
         raise ValueError(f"testcase {tcid} was accepted at G4 and has no job: a completed run has a job for every one (E-JOB-AUDIT)")
+    # No result asks for the verdict of a white-box cluster nobody tested, or for the version of a G2 rejection: the log
+    # does. A record that lost one (its step stopped before the record was saved) is put right by that step, typed again.
+    # (B5's are asked for above: a cluster with results has its verdict.)
+    lost = sorted({str(e["payload"].get("verdict_id")) for e in log.events if e["event_type"] == "verdict_changed"
+                   and e["seq"] in by_step["W3_adjudicate"] | by_step["G2_apply"]} - set(judged))
+    if lost:
+        raise ValueError(f"the log of run {rid} has the verdict(s) {', '.join(lost)}, which its record does not name: the step "
+                         "that wrote them is typed again first (run seed-threats), and the report has every one")
 
     # ---- what the report says
     all_results = sorted(given.values(), key=lambda r: str(r["result_id"]))
