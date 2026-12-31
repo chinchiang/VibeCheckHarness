@@ -60,8 +60,8 @@
   {
    "name": "a verdict that changed is reported",
    "file": "src/vibecheck/runs/b6.py",
-   "old": "        if not lines or lines[-1][\"seq\"] not in log.own or lines[-1][\"payload\"].get(\"verdict_sha256\") != content_hash(verdict):",
-   "new": "        if not lines or lines[-1][\"seq\"] not in log.own:",
+   "old": "        if not lines or lines[-1][\"seq\"] not in believed or lines[-1][\"payload\"].get(\"verdict_sha256\") != content_hash(verdict):",
+   "new": "        if not lines or lines[-1][\"seq\"] not in believed:",
    "k": "verdict_that_changed"
   },
   {
@@ -83,7 +83,7 @@
    "file": "src/vibecheck/runs/b6.py",
    "old": "        if cid not in by_cluster:",
    "new": "        if False:",
-   "k": "white_box_cluster"
+   "k": "black_box_cluster_is_made"
   },
   {
    "name": "results without a verdict are reported",
