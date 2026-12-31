@@ -113,7 +113,7 @@ def test_the_tool_container_is_fetched_by_its_pins_and_its_job_cannot_skip():
     job = jobs["tool-container"]
     assert job["env"]["VCH_REQUIRE_TOOL_CONTAINER"] == "1" and job["env"]["VCH_REQUIRE_SCOPE_PROXY"] == "1"
     assert job["runs-on"] == "ubuntu-latest" and "if" not in job and "continue-on-error" not in job
-    for tests in ("tests/test_issue_318_tool_container.py", "tests/test_issue_318_playwright_api.py"):
+    for tests in ("tests/test_issue_318_tool_container.py", "tests/test_issue_318_playwright_api.py", "tests/test_issue_363_playwright_run.py"):
         assert any("pytest" in str(s.get("run")) and tests in s["run"] for s in job["steps"]), tests
     package = f"https://registry.npmjs.org/{PLAYWRIGHT_CORE.name}/-/{PLAYWRIGHT_CORE.name}-{PLAYWRIGHT_CORE.version}.tgz"
     for job in (job, jobs["mutations"], *workflow("mutations.yml")["jobs"].values()):

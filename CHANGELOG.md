@@ -6,6 +6,16 @@
 
 
 
+## 路線圖：MVP1-X1 改為描述行為，並以 `playwright:api` 驗證（2026-12-31，#363 第四部分）
+
+- **問題**：MVP1-X1 指名範例檔的 TC-012-01，執行期的 run 不會產生這個測試案例；MVP1-X5 說範例 A 用 `playwright:api`，但端到端測試只用 `http:request`。
+- **變更**（決定：2026-12-31）：
+    - docs/07 MVP1-X1：改寫為行為——白箱的工具發現成為種子威脅，同一個 run 的黑箱測試不經 LLM 分析者把它裁決為 `CONFIRMED_EXECUTABLE`，run 出報告並 `COMPLETED`；修正版 PASS、control 全過。列出驗證它的測試檔。
+    - 測試：端到端測試多斷言「沒有分析者、沒有票、control 全過」；新增 `tests/test_issue_363_playwright_run.py`（同一個 run，測試案例由工具容器裡的 Playwright 送出，CI 的 tool-container 工作）；`tests/test_issue_363_roadmap.py` 釘住用語。
+    - docs/08 §2.3：寫明 B1–B3 目前是放入檔案、由 G3／G4 核准，以及白箱來源的指令順序。範例應用程式的 README 同步。
+- **不變**：執行期程式沒有修改。M4-X1 仍指名 TC-012-01（較早的里程碑，另有測試）。
+- **另案**：B1–B3 的 run 層級指令、回歸 R14。
+
 ## 執行期：有白箱叢集的 run 可以出報告並結束（2026-12-31，#363 第三部分）
 
 - **問題**：`run report` 拒絕任何有白箱叢集的 run。測試證實了白箱發現之後，run 沒辦法結束，也沒有報告。
