@@ -289,14 +289,14 @@ def judged_case(outcome="FAIL", replays=2, cls="E_proof", at="21:40:00", job="jo
 
 
 def cluster_of(severity="high"):
-    return {"cluster_id": "K-123456789012", "severity": severity, "cwe_bucket": "authz"}
+    return {"cluster_id": "K-123456789012", "severity": severity, "cwe_bucket": "authz", "origin": "black_box"}
 
 
 def verdict_of(*judged, monkeypatch, **more):
     from vibecheck.runs import b5
 
     monkeypatch.setattr(b5, "validate_record", lambda kind, doc: None)        # the cluster here is the fields a verdict reads
-    return b5.b5_verdict(cluster_of(), list(judged), **{"lane_a": False, "llm_threat": False, "no_eligible_verifier": False, "calibration_version": 3,
+    return b5.b5_verdict(more.pop("cluster", None) or cluster_of(), list(judged), **{"lane_a": False, "llm_threat": False, "no_eligible_verifier": False, "calibration_version": 3,
                                                         "theta_confirm": None, "theta_reject": None, **more})
 
 

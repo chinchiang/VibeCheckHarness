@@ -1,0 +1,229 @@
+{
+ "tests": "tests/test_issue_363_b5_white_source.py",
+ "mutations": [
+  {
+   "name": "a result on a white-box cluster is on the threat's own",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        cid = source if source is not None else reserved_cluster_id(rid, threat[\"threat_id\"])",
+   "new": "        cid = reserved_cluster_id(rid, threat[\"threat_id\"])",
+   "k": "next_version_from_its_test"
+  },
+  {
+   "name": "the testcase and its threat may name two clusters",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        if threat.get(\"source_cluster_id\") != source:",
+   "new": "        if False:",
+   "k": "name_one_source"
+  },
+  {
+   "name": "the white-box clusters with a result are not looked at",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "            sourced.add(source)\n",
+   "new": "            pass\n",
+   "k": "next_version_from_its_test"
+  },
+  {
+   "name": "a cluster's open job of a sourced testcase waits on the threat's cluster",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        waiting.setdefault(testcase.get(\"source_cluster_id\") or reserved_cluster_id(rid, testcase[\"threat_id\"]), []).append(jid)",
+   "new": "        waiting.setdefault(reserved_cluster_id(rid, testcase[\"threat_id\"]), []).append(jid)",
+   "k": "waits_for_its_jobs"
+  },
+  {
+   "name": "the white-box cluster is made again",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        if cid in white:\n            cluster, before, g2_ref = white[cid]",
+   "new": "        if False:\n            cluster, before, g2_ref = white[cid]",
+   "k": "next_version_from_its_test"
+  },
+  {
+   "name": "the white-box cluster's file is written again",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "            if kind == \"cluster\" and cluster[\"cluster_id\"] in white:",
+   "new": "            if False:",
+   "k": "next_version_from_its_test"
+  },
+  {
+   "name": "the next version supersedes nothing",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        \"supersedes_verdict_id\": before[\"verdict_id\"] if before else None,",
+   "new": "        \"supersedes_verdict_id\": None,",
+   "k": "next_version"
+  },
+  {
+   "name": "the next version has the first one's id",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        \"verdict_id\": verdict_id_of(cluster[\"cluster_id\"]) if before is None else",
+   "new": "        \"verdict_id\": verdict_id_of(cluster[\"cluster_id\"]) if True else",
+   "k": "next_version"
+  },
+  {
+   "name": "the next version's number is the one before",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "{_number(before['verdict_id']) + 1}\"",
+   "new": "{_number(before['verdict_id'])}\"",
+   "k": "next_version"
+  },
+  {
+   "name": "the next version names no G2",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        \"g2_decision_ref\": g2_decision_ref,",
+   "new": "        \"g2_decision_ref\": None,",
+   "k": "next_version"
+  },
+  {
+   "name": "the G2 of the cluster is not looked up",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        out[cid] = (cluster, before, (decided.get(cid) or (None, None))[0])",
+   "new": "        out[cid] = (cluster, before, None)",
+   "k": "next_version_from_its_test"
+  },
+  {
+   "name": "the trace of a white-box cluster says black_box",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        note = f\"{origin} cluster,no votes,independent_sources={sources}\" if rule == \"R2\" else f\"->{status}\"",
+   "new": "        note = f\"black_box cluster,no votes,independent_sources={sources}\" if rule == \"R2\" else f\"->{status}\"",
+   "k": "next_version_of_a_tool_only"
+  },
+  {
+   "name": "clusters given for no result",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        if clusters or verdicts or seed_threats:",
+   "new": "        if False:",
+   "k": "given_for_the_results"
+  },
+  {
+   "name": "clusters alone are fine for no result",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        if clusters or verdicts or seed_threats:",
+   "new": "        if verdicts or seed_threats:",
+   "k": "given_for_the_results"
+  },
+  {
+   "name": "verdicts alone are fine for no result",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        if clusters or verdicts or seed_threats:",
+   "new": "        if clusters or seed_threats:",
+   "k": "given_for_the_results"
+  },
+  {
+   "name": "seed threats alone are fine for no result",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        if clusters or verdicts or seed_threats:",
+   "new": "        if clusters or verdicts:",
+   "k": "given_for_the_results"
+  },
+  {
+   "name": "seed threats that are not the pinned ones",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "    if document is None or len(pinned) != 1 or content_hash(document) != pinned[0][\"payload\"].get(\"sha256\"):",
+   "new": "    if document is None or len(pinned) != 1:",
+   "k": "the_log_pins"
+  },
+  {
+   "name": "other clusters than those with a result",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "    if sorted(by_cluster) != sorted(cluster_ids):",
+   "new": "    if False:",
+   "k": "the_log_pins"
+  },
+  {
+   "name": "not every version of the cluster",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "    if sorted(by_verdict) != named:",
+   "new": "    if False:",
+   "k": "the_log_pins"
+  },
+  {
+   "name": "a cluster with members",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "{c[\"cluster_id\"] for c in by_cluster.values() if c[\"member_finding_ids\"]}",
+   "new": "set()",
+   "k": "the_log_pins"
+  },
+  {
+   "name": "a cluster that was voted on",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "{v[\"cluster_id\"] for v in by_verdict.values() if v[\"votes\"]}",
+   "new": "set()",
+   "k": "the_log_pins"
+  },
+  {
+   "name": "a verdict the log does not pin",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        if (changed.get(vid) or {}).get(\"verdict_sha256\") != content_hash(verdict):\n            raise ValueError(f\"verdict {vid} is not the one an anchored verdict_changed of run {rid} pins: it changed\")\n    decided",
+   "new": "        if False:\n            raise ValueError(f\"verdict {vid} is not the one an anchored verdict_changed of run {rid} pins: it changed\")\n    decided",
+   "k": "the_log_pins or second_time"
+  },
+  {
+   "name": "a cluster of another run",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        if cluster[\"run_id\"] != rid or cluster[\"origin\"] == \"black_box\" or cid",
+   "new": "        if cluster[\"origin\"] == \"black_box\" or cid",
+   "k": "the_log_pins"
+  },
+  {
+   "name": "a black-box cluster as the source",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        if cluster[\"run_id\"] != rid or cluster[\"origin\"] == \"black_box\" or cid",
+   "new": "        if cluster[\"run_id\"] != rid or cid",
+   "k": "the_log_pins"
+  },
+  {
+   "name": "a cluster W3 did not adjudicate",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        if w3[\"cluster_sha256\"] != content_hash(cluster):\n            raise ValueError(f\"cluster {cid} is not the one W3 adjudicated (cluster_sha256 of {w3['verdict_id']}): it changed\")\n        # a cluster",
+   "new": "        if False:\n            raise ValueError(f\"cluster {cid} is not the one W3 adjudicated (cluster_sha256 of {w3['verdict_id']}): it changed\")\n        # a cluster",
+   "k": "the_log_pins"
+  },
+  {
+   "name": "the version comes after the B5 version",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        before = by_verdict[head[\"supersedes_verdict_id\"]] if head[\"readjudicated_by\"] == \"B5_readjudicate\" else head",
+   "new": "        before = head",
+   "k": "second_time"
+  },
+  {
+   "name": "a seed of another threat",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        if not any(s[\"source_cluster_id\"] == cid and s[\"threat_id\"] == tid for s in document[\"seeds\"]):",
+   "new": "        if not any(s[\"source_cluster_id\"] == cid for s in document[\"seeds\"]):",
+   "k": "seeds_threat"
+  },
+  {
+   "name": "a version after W3's does not close the cluster",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        return later[-1] if later else None",
+   "new": "        return None",
+   "k": "takes_none_after or g2_rejected"
+  },
+  {
+   "name": "W3's version closes the cluster",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "_is_version_of(v, source) and _number(v) > 1)",
+   "new": "_is_version_of(v, source))",
+   "k": "closes_it_to_jobs"
+  },
+  {
+   "name": "the version of another cluster closes it",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "    return head == f\"V-{cluster_id[2:]}\" and n.isdigit()",
+   "new": "    return head.startswith(f\"V-{cluster_id[2:]}\") and n.isdigit()",
+   "k": "closes_it_to_jobs"
+  },
+  {
+   "name": "an id that is no version",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "    return head == f\"V-{cluster_id[2:]}\" and n.isdigit()",
+   "new": "    return head == f\"V-{cluster_id[2:]}\"",
+   "k": "closes_it_to_jobs"
+  },
+  {
+   "name": "the latest version is the first given",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "key=_number)\n        return later[-1]",
+   "new": "key=_number)\n        return later[0]",
+   "k": "closes_it_to_jobs"
+  }
+ ]
+}

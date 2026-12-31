@@ -218,7 +218,8 @@ def main(argv: list[str] | None = None) -> int:
                        "apply a G2 rejection are written")
     seeds.add_argument("--allow-test-keys", action="store_true")
     adjudicate = run.add_parser("adjudicate", help="B5: make the black-box cluster and the verdict of every threat whose jobs "
-                                "are over, from the results run execute-job left (docs/05 section 4; #360)")
+                                "are over, and the next verdict version of a white-box cluster a test ran on, from the results "
+                                "run execute-job left (docs/05 section 4; #360, #363)")
     adjudicate.add_argument("--root", type=Path, required=True, help="bundle repository root")
     adjudicate.add_argument("--run", dest="run_path", type=Path, required=True, help="path to the run record JSON")
     adjudicate.add_argument("--audit-log", type=Path, required=True)
@@ -232,6 +233,12 @@ def main(argv: list[str] | None = None) -> int:
                             "a path relative to --root; once for each")
     adjudicate.add_argument("--inventory", default=None, help="the W0 inventory the run pinned, a path relative to --root (the "
                             "severity of a cluster is read from it)")
+    adjudicate.add_argument("--cluster", dest="clusters", action="append", default=[], help="a white-box cluster a job left a "
+                            "result on (a testcase with source_cluster_id), a path relative to --root; once for each (#363)")
+    adjudicate.add_argument("--verdict", dest="verdicts", action="append", default=[], help="a verdict version of such a cluster; "
+                            "once for every version of each")
+    adjudicate.add_argument("--seed-threats", default=None, help="the seed threats run seed-threats wrote, a path relative to "
+                            "--root (with --cluster)")
     adjudicate.add_argument("--out-dir", type=Path, required=True, help="where cluster.<id>.example.json and "
                             "verdict.<id>.example.json are written")
     adjudicate.add_argument("--allow-test-keys", action="store_true")
@@ -1028,6 +1035,7 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
                 done = adjudicate_b5(
                     args.root, writer, record, results=args.results, testcases=args.testcases, threats=args.threats,
                     inventory=args.inventory, out_dir=args.out_dir, at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    clusters=args.clusters, verdicts=args.verdicts, seed_threats=args.seed_threats,
                     countersigner=LocalCountersigner(args.anchor_state, z3_key), allow_test_keys=args.allow_test_keys)
             finally:                    # a verdict whose line is in the log is named by the record, whatever stopped the next one
                 write_run(args.run_path, record)
@@ -1049,10 +1057,7 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
         print(json.dumps(done, ensure_ascii=False))
         for cid, waiting in done["waiting"].items():
             print(f"vibecheck: cluster {cid} has no verdict yet: the jobs {waiting} may still leave a result on it", file=sys.stderr)
-        if done["not_here"]:
-            print(f"vibecheck: the results {done['not_here']} are of a white-box source cluster: its second version is not made "
-                  "here yet (#363)", file=sys.stderr)
-        return 4 if done["waiting"] or done["not_here"] else 0
+        return 4 if done["waiting"] else 0
     elif args.command == "run" and args.action == "report":
         import json
         from datetime import datetime, timezone

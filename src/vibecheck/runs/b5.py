@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """B5 in a run: the black-box cluster of a threat with no white-box source, and its verdict, from the results of the
-jobs B4 ran (issue #360; docs/05 sections 4.1 and 4.2).
+jobs B4 ran (issue #360; docs/05 sections 4.1 and 4.2); and the next verdict version of a white-box cluster a test was
+run on (issue #363).
 
 `run execute-job` leaves a testresult that names a cluster nobody made (reserved_cluster_id). This step makes it: every
 result of the threat (FAIL, PASS, INVALID alike) is recorded on one `origin: black_box` cluster, whose verdict is the
@@ -8,8 +9,12 @@ one the reference implementation recomputes from the bundle (tools/vchlib/verdic
 as it is: a result is the one the log's sandbox_job_end pins, its testcase the one the job ran, its threat the one G3
 accepted. The verdict's `verdict_changed` is written with an anchor of its own, and only then does the record name it.
 
-Not here: a second version of a white-box source cluster (#363), the replay of a FAIL (#361: without one a FAIL is
-E_inc), the end of the run and its report (#362), a Result Analyst.
+A white-box source cluster (a testcase and its threat with `source_cluster_id`) is not made here: it is the run's, a seed
+of its seed threats, and the results are recorded on it. Its next version supersedes the latest one (W3's, where no
+test ran before) and names the latest G2 that decided the cluster. Only a tool-only cluster: one with votes or member
+findings keeps them in its next version, which is not made here yet.
+
+Not here: the end of the run and its report (#362; of a run with a white-box cluster, #363), a Result Analyst.
 """
 
 from __future__ import annotations
@@ -53,10 +58,22 @@ def verdict_id_of(cluster_id: str) -> str:
 def adjudicated(record: dict[str, Any], testcase: dict[str, Any]) -> str | None:
     """The B5 verdict the run has of the cluster a result of `testcase` would be recorded on, or None. A verdict lists
     every result of its cluster, so no job is planned on the cluster after it (jobs.plan_job)."""
-    if testcase.get("source_cluster_id"):
-        return None
+    source = testcase.get("source_cluster_id")
+    if source:      # a white-box cluster: a version after W3's is the one of its tests, or of its rejection at G2
+        later = sorted((v for v in record.get("verdicts") or [] if _is_version_of(v, source) and _number(v) > 1), key=_number)
+        return later[-1] if later else None
     vid = verdict_id_of(reserved_cluster_id(record["run_id"], testcase["threat_id"]))
     return vid if vid in (record.get("verdicts") or []) else None
+
+
+def _number(verdict_id: str) -> int:
+    return int(verdict_id.rpartition("-")[2])
+
+
+def _is_version_of(verdict_id: str, cluster_id: str) -> bool:
+    """Whether the id is one of the cluster's versions, as W3, G2 and B5 name them: V-<cluster number>-<n>."""
+    head, _, n = verdict_id.rpartition("-")
+    return head == f"V-{cluster_id[2:]}" and n.isdigit()
 
 
 # ------------------------------------------------------------------ what the signed records say
@@ -159,21 +176,23 @@ def black_box_cluster(record: dict[str, Any], threat: dict[str, Any], testcases:
     return cluster
 
 
-def _trace(out: Outcome, sources: int) -> list[str]:
+def _trace(out: Outcome, sources: int, origin: str) -> list[str]:
     """What each rule that fired left; a status or a number it states is the one the validator recomputes (BL-01)."""
     lines = []
     for rule, status in zip(out.rules, trace_statuses(out), strict=True):
-        note = f"black_box cluster,no votes,independent_sources={sources}" if rule == "R2" else f"->{status}"
+        note = f"{origin} cluster,no votes,independent_sources={sources}" if rule == "R2" else f"->{status}"
         lines.append(f"{rule}:{note}")
     return lines
 
 
 def b5_verdict(cluster: dict[str, Any], judged: Sequence[tuple[dict[str, Any], dict[str, Any], str, str]], *, lane_a: bool,
                llm_threat: bool, no_eligible_verifier: bool, calibration_version: int | None, theta_confirm: float | None,
-               theta_reject: float | None) -> dict[str, Any]:
-    """The first verdict of a black-box cluster over all of its results. `judged`: (result, its testcase, evidence
-    class, reason) in the order the results ran. The fields are those tools/vchlib/verdict.py derives for the version: a
-    black-box cluster has no members, votes or tool results, so its only signal is a FAIL that is not proof (E_fail_u)."""
+               theta_reject: float | None, before: dict[str, Any] | None = None, g2_decision_ref: str | None = None) -> dict[str, Any]:
+    """The B5 verdict of a cluster over all of its results: the first one of a black-box cluster, or, with `before`, the
+    version after `before` of a white-box tool-only cluster (`g2_decision_ref`: the latest G2 that decided it). `judged`:
+    (result, its testcase, evidence class, reason) in the order the results ran. The fields are those
+    tools/vchlib/verdict.py derives for the version: such a cluster has no members or votes, and a tool-only report is
+    no signal, so its only signal is a FAIL that is not proof (E_fail_u)."""
     if not judged:
         raise ValueError(f"cluster {cluster['cluster_id']} has no result to adjudicate")
     classes = [cls for _, _, cls, _ in judged]
@@ -182,7 +201,7 @@ def b5_verdict(cluster: dict[str, Any], judged: Sequence[tuple[dict[str, Any], d
     diversity_degraded = not lane_a and not no_eligible_verifier         # no vote of any of the eligible verifiers
     out = adjudicate(Inputs(
         lane_a=lane_a, evidence=set(classes), fail_u_independent=bool(fail_u), theta_confirm=theta_confirm, theta_reject=theta_reject,
-        diversity_degraded=diversity_degraded, phase="B5",
+        diversity_degraded=diversity_degraded, phase="B5", prev_status=before["status"] if before else None,
         high_severity=cluster["severity"] in HIGH_SEVERITIES or cluster["cwe_bucket"] == UNCERTAIN_BUCKET))
     proof = None
     if strongest(classes) == "E_proof":
@@ -193,10 +212,11 @@ def b5_verdict(cluster: dict[str, Any], judged: Sequence[tuple[dict[str, Any], d
                  "interpretation_confirmed_by": result["interpreted_by"]}
     cases = ", ".join(sorted({str(result["testcase_id"]) for result, _, _, _ in judged}))
     verdict: dict[str, Any] = {
-        "verdict_id": verdict_id_of(cluster["cluster_id"]),
+        "verdict_id": verdict_id_of(cluster["cluster_id"]) if before is None else
+        f"{before['verdict_id'].rpartition('-')[0]}-{_number(before['verdict_id']) + 1}",
         "cluster_id": cluster["cluster_id"],
         "readjudicated_by": "B5_readjudicate",
-        "supersedes_verdict_id": None,
+        "supersedes_verdict_id": before["verdict_id"] if before else None,
         "votes": [],
         "missing_votes": [],
         "tool_corroboration": [],
@@ -213,7 +233,7 @@ def b5_verdict(cluster: dict[str, Any], judged: Sequence[tuple[dict[str, Any], d
         "theta_reject": theta_reject,
         "provisional": False,                  # votes never decide a black-box cluster (derived_provisional)
         "score": 0.0,
-        "g2_decision_ref": None,
+        "g2_decision_ref": g2_decision_ref,
         "status": out.status,
         "status_cap": out.status_cap,
         "advisory": out.advisory,
@@ -221,27 +241,92 @@ def b5_verdict(cluster: dict[str, Any], judged: Sequence[tuple[dict[str, Any], d
                          f"{cases}: evidence classes {sorted(set(classes), key=EVIDENCE_ORDER.index)}"} for kind in sorted(out.annotations)],
         "decided_by": "aggregator",
         "rule_version": RULE_VERSION,
-        "rule_trace": _trace(out, 1 if fail_u else 0),
+        "rule_trace": _trace(out, 1 if fail_u else 0, cluster["origin"]),
         "cluster_sha256": content_hash(cluster),
     }
     validate_record("verdict", verdict)
     return verdict
 
 
+# ------------------------------------------------------------------ a white-box cluster a test was run on
+
+def white_source(root: Path, writer: AuditWriter, log: VerifiedLog, record: dict[str, Any], cluster_ids: Sequence[str],
+                 threat_of: dict[str, dict[str, Any]], *, clusters: Sequence[str], verdicts: Sequence[str],
+                 seed_threats: str | None) -> dict[str, tuple[dict[str, Any], dict[str, Any], str | None]]:
+    """cluster id -> (the cluster, the version its B5 version comes after, the latest G2 record that decided it), for the
+    white-box clusters `cluster_ids` that got a result (#363). Nothing is taken from a file as it is. Refused:
+
+    - the seed threats are not those the log pins, or have no seed of the cluster with the threat the tests are of;
+    - a cluster that is not a white-box one of the run, or not the one its W3 version names (cluster_sha256);
+    - verdict versions that are not all of the cluster's, not those an anchored verdict_changed pins, or not one chain
+      from its W3 version;
+    - a cluster with member findings or votes: its next version keeps them, which is not done here."""
+    from .seeds import _anchored, _g2_decisions, _heads         # seeds imports this module
+
+    rid = record["run_id"]
+    if not cluster_ids:
+        if clusters or verdicts or seed_threats:
+            raise ValueError(f"no result of run {rid} is on a white-box cluster: clusters, verdicts and seed threats are given "
+                             "for those that got one")
+        return {}
+    pinned = [e for e in _anchored(log) if e["event_type"] == "artifact_stored" and e["payload"].get("artifact") == "seed-threats"]
+    document = _doc(root, seed_threats, "seed-threats") if seed_threats else None
+    if document is None or len(pinned) != 1 or content_hash(document) != pinned[0]["payload"].get("sha256"):
+        raise ValueError(f"the results on the clusters {list(cluster_ids)} are of tests of seed threats: give the seed threats the "
+                         f"log of run {rid} pins (run seed-threats), and no other")
+    by_cluster, by_verdict = _by_id(root, clusters, "cluster", "cluster_id"), _by_id(root, verdicts, "verdict", "verdict_id")
+    if sorted(by_cluster) != sorted(cluster_ids):
+        raise ValueError(f"the clusters given are {sorted(by_cluster)}, the white-box clusters that got a result are "
+                         f"{sorted(cluster_ids)}: give each, and no other")
+    named = sorted(v for v in record.get("verdicts") or [] if any(_is_version_of(v, c) for c in cluster_ids))
+    if sorted(by_verdict) != named:
+        raise ValueError(f"the verdicts given are {sorted(by_verdict)}, the versions run {rid} has of the clusters "
+                         f"{sorted(cluster_ids)} are {named}: give every version of each, and no other")
+    voted = sorted({c["cluster_id"] for c in by_cluster.values() if c["member_finding_ids"]}
+                   | {v["cluster_id"] for v in by_verdict.values() if v["votes"]})
+    if voted:
+        raise ValueError(f"the cluster(s) {', '.join(voted)} have member findings or votes: the next version keeps them, and only "
+                         "a tool-only cluster's is made here yet (#363)")
+    changed = {e["payload"].get("verdict_id"): e["payload"] for e in _anchored(log) if e["event_type"] == "verdict_changed"}
+    for vid, verdict in by_verdict.items():
+        if (changed.get(vid) or {}).get("verdict_sha256") != content_hash(verdict):
+            raise ValueError(f"verdict {vid} is not the one an anchored verdict_changed of run {rid} pins: it changed")
+    decided = _g2_decisions(writer, log)
+    out: dict[str, tuple[dict[str, Any], dict[str, Any], str | None]] = {}
+    for cid, (w3, head) in _heads(sorted(cluster_ids), by_verdict).items():
+        cluster = by_cluster[cid]
+        if cluster["run_id"] != rid or cluster["origin"] == "black_box" or cid not in (record.get("cluster_ids") or []):
+            raise ValueError(f"{cid} is not a white-box cluster of run {rid} (run {cluster['run_id']}, origin {cluster['origin']})")
+        if w3["cluster_sha256"] != content_hash(cluster):
+            raise ValueError(f"cluster {cid} is not the one W3 adjudicated (cluster_sha256 of {w3['verdict_id']}): it changed")
+        # a cluster G2 rejected has its version after W3's, and no job is planned on it (adjudicated): it is no seed either
+        before = by_verdict[head["supersedes_verdict_id"]] if head["readjudicated_by"] == "B5_readjudicate" else head
+        tid = threat_of[cid]["threat_id"]
+        if not any(s["source_cluster_id"] == cid and s["threat_id"] == tid for s in document["seeds"]):
+            raise ValueError(f"the seed threats of run {rid} have no seed of cluster {cid} with threat {tid}: a test on a "
+                             "white-box cluster is one of its seed's threat (E-TRACE-SEED)")
+        out[cid] = (cluster, before, (decided.get(cid) or (None, None))[0])
+    return out
+
+
 # ------------------------------------------------------------------ the step
 
 def adjudicate_b5(root: Path, writer: AuditWriter, record: dict[str, Any], *, results: Sequence[str], testcases: Sequence[str],
                   threats: Sequence[str], out_dir: Path, at: str, countersigner: AnchorCountersigner, inventory: str | None = None,
+                  clusters: Sequence[str] = (), verdicts: Sequence[str] = (), seed_threats: str | None = None,
                   allow_test_keys: bool = False) -> dict[str, Any]:
-    """Make the black-box cluster and the B5 verdict of every threat of the run whose jobs are over, write them to
-    `out_dir` (cluster.<id>.example.json, verdict.<id>.example.json), log each verdict with an anchor of its own, and
-    name them in `record`. `results`, `testcases`, `threats`, `inventory`: files, as paths under `root`.
+    """Make the black-box cluster and the B5 verdict of every threat of the run whose jobs are over, and the next verdict
+    version of every white-box cluster a test was run on; write them to `out_dir` (cluster.<id>.example.json,
+    verdict.<id>.example.json), log each verdict with an anchor of its own, and name them in `record`. `results`,
+    `testcases`, `threats`, `inventory`: files, as paths under `root`. `clusters`, `verdicts`, `seed_threats`: the
+    white-box clusters that got a result, every verdict version of each, and the run's seed threats (#363).
 
     Returns {"verdicts": those written now, "already": the verdict ids of clusters adjudicated before, "waiting":
-    {cluster id: the jobs that may still leave a result on it}, "not_here": the results on a white-box source cluster
-    (#363)}. Refused (ValueError), before anything is written: the run is over; a result of an executed job is not
-    given, is not the file the job left, or is not the one the log's sandbox_job_end pins; a testcase is not the one the
-    job ran; a threat is not the one G3 accepted; a cluster that has its verdict got another result."""
+    {cluster id: the jobs that may still leave a result on it}}. Refused (ValueError), before anything is written: the
+    run is over; a result of an executed job is not given, is not the file the job left, or is not the one the log's
+    sandbox_job_end pins; a testcase is not the one the job ran; a threat is not the one G3 accepted; a cluster that has
+    its verdict got another result; a white-box source cluster that is not the run's seed as the log, W3 and its
+    versions pin it (white_source)."""
     rid = record["run_id"]
     if record.get("status") not in ADJUDICABLE_STATES:
         raise ValueError(f"run {rid} is {record.get('status')}: B5 adjudicates while the run is one of {list(ADJUDICABLE_STATES)}")
@@ -279,7 +364,7 @@ def adjudicate_b5(root: Path, writer: AuditWriter, record: dict[str, Any], *, re
     # ---- every result: the file the job left, the testcase it ran, and what G4 said of it when it started
     by_cluster: dict[str, list[tuple[dict[str, Any], dict[str, Any], str, str]]] = {}
     threat_by_cluster: dict[str, dict[str, Any]] = {}
-    not_here: list[str] = []
+    sourced: set[str] = set()                                       # the white-box clusters that got a result
     for jid, job in ran.items():
         result, testcase = given[jid], case_of(job)
         start, end = _job_events(log, jid)
@@ -291,10 +376,16 @@ def adjudicate_b5(root: Path, writer: AuditWriter, record: dict[str, Any], *, re
         if content_hash(testcase) != pinned.get("testcase_sha256"):
             raise ValueError(f"testcase {testcase['testcase_id']} is not the one job {jid} ran (testcase_sha256 of its sandbox_job_end)")
         threat = threat_of(testcase)
-        if threat.get("source_cluster_id") is not None or testcase.get("source_cluster_id") is not None:
-            not_here.append(result["result_id"])           # a second version of a white-box cluster: not this step (#363)
-            continue
-        cid = reserved_cluster_id(rid, threat["threat_id"])
+        source = testcase.get("source_cluster_id")
+        if threat.get("source_cluster_id") != source:
+            raise ValueError(f"testcase {testcase['testcase_id']} names the source cluster {source}, its threat {threat['threat_id']} "
+                             f"names {threat.get('source_cluster_id')}: a result is recorded on the one cluster both name")
+        cid = source if source is not None else reserved_cluster_id(rid, threat["threat_id"])
+        if source is not None:
+            sourced.add(source)
+            if threat_by_cluster.get(source, threat)["threat_id"] != threat["threat_id"]:
+                raise ValueError(f"the results on cluster {source} are of tests of the threats {threat_by_cluster[source]['threat_id']} "
+                                 f"and {threat['threat_id']}: a seed has one threat")
         if result["cluster_ids"] != [cid]:
             raise ValueError(f"{result['result_id']} names the clusters {result['cluster_ids']}, the cluster of threat "
                              f"{threat['threat_id']} in run {rid} is {cid}")
@@ -314,8 +405,7 @@ def adjudicate_b5(root: Path, writer: AuditWriter, record: dict[str, Any], *, re
         if job.get("result_ref") or job.get("status") not in OPEN_JOB_STATES:
             continue
         testcase = case_of(job)
-        if testcase.get("source_cluster_id") is None:
-            waiting.setdefault(reserved_cluster_id(rid, testcase["threat_id"]), []).append(jid)
+        waiting.setdefault(testcase.get("source_cluster_id") or reserved_cluster_id(rid, testcase["threat_id"]), []).append(jid)
 
     config = config_path(root, config_dir_of(record))
     invariants = yamlstrict.load((config / "invariants.yaml").read_text(encoding="utf-8"))
@@ -329,15 +419,21 @@ def adjudicate_b5(root: Path, writer: AuditWriter, record: dict[str, Any], *, re
                                                ("agents.yaml", "models.yaml", "engagement.yaml", "calibration.yaml"))
     no_eligible = not _eligible_verifiers(agents, models, engagement, record.get("data_class"))
 
+    white = white_source(root, writer, log, record, sorted(sourced), threat_by_cluster, clusters=clusters, verdicts=verdicts,
+                         seed_threats=seed_threats)
     made: list[tuple[dict[str, Any], dict[str, Any]]] = []
     already: list[str] = []
     for cid in sorted(by_cluster):
         judged = sorted(by_cluster[cid], key=lambda x: (_when(x[0]["executed_at"]), str(x[0]["result_id"])))
-        cluster = black_box_cluster(record, threat_by_cluster[cid], [tc for _, tc, _, _ in judged], inventory=inv,
-                                    invariants=invariants if isinstance(invariants, dict) else None)
+        before, g2_ref = None, None
+        if cid in white:
+            cluster, before, g2_ref = white[cid]
+        else:
+            cluster = black_box_cluster(record, threat_by_cluster[cid], [tc for _, tc, _, _ in judged], inventory=inv,
+                                        invariants=invariants if isinstance(invariants, dict) else None)
         theta_confirm, theta_reject = _thresholds(calibration, cluster["cwe_bucket"], record.get("calibration_version"))
         verdict = b5_verdict(cluster, judged, lane_a=record.get("run_kind") == "lane_a", no_eligible_verifier=no_eligible,
-                             llm_threat=_llm_threat(threat_by_cluster[cid]),
+                             llm_threat=_llm_threat(threat_by_cluster[cid]), before=before, g2_decision_ref=g2_ref,
                              calibration_version=record.get("calibration_version"), theta_confirm=theta_confirm, theta_reject=theta_reject)
         logged = next((e for e in log.events if e["event_type"] == "verdict_changed"
                        and e["payload"].get("verdict_id") == verdict["verdict_id"]), None)
@@ -348,7 +444,8 @@ def adjudicate_b5(root: Path, writer: AuditWriter, record: dict[str, Any], *, re
             already.append(verdict["verdict_id"])
         elif cid not in waiting:           # one the log has and the record does not is written again: the same files, its anchor
             made.append((cluster, verdict))
-    twins = [c["cluster_id"] for c, _ in made if sum(c["fingerprint"] == other["fingerprint"] for other, _ in made) > 1]
+    new = [c for c, _ in made if c["cluster_id"] not in white]
+    twins = [c["cluster_id"] for c in new if sum(c["fingerprint"] == other["fingerprint"] for other in new) > 1]
     if twins:
         raise ValueError(f"the clusters {twins} would have one fingerprint (the same endpoint and CWE bucket): two threats of "
                          "one run on one location are not told apart yet (E-CLUSTER-BINDING)")
@@ -356,6 +453,8 @@ def adjudicate_b5(root: Path, writer: AuditWriter, record: dict[str, Any], *, re
     # ---- written: the files, then each verdict's line with its anchor, and only then the record names them (#264)
     for cluster, verdict in made:
         for kind, doc in (("cluster", cluster), ("verdict", verdict)):
+            if kind == "cluster" and cluster["cluster_id"] in white:
+                continue                                    # the run's own cluster, as W3 adjudicated it
             write_text_atomic(out_dir / f"{kind}.{doc[f'{kind}_id'].lower()}.example.json", json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
         vid = verdict["verdict_id"]
         event = PendingEvent("verdict_changed", at, AGGREGATOR_ACTOR, "B5", "Z1", f"{rid}:B5:verdict_changed:{vid}",
@@ -367,4 +466,4 @@ def adjudicate_b5(root: Path, writer: AuditWriter, record: dict[str, Any], *, re
                 record[name].append(value)
     return {"verdicts": [{"verdict_id": v["verdict_id"], "cluster_id": v["cluster_id"], "status": v["status"],
                           "evidence_class": v["test_evidence"]["class"]} for _, v in made],
-            "already": already, "waiting": {cid: jids for cid, jids in waiting.items() if cid in by_cluster}, "not_here": not_here}
+            "already": already, "waiting": {cid: jids for cid, jids in waiting.items() if cid in by_cluster}}
