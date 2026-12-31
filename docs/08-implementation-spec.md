@@ -732,7 +732,7 @@ class AnchorCountersigner(Protocol):
         - **人工解除**（`runs.release_scope`；CLI `run release-scope --root --run --job-ledger --z3-key --resource --reason --signer`）：由金鑰登錄中有效的 `infrastructure_owner` 簽署（網域 `vibecheck/restore_scope_release/v1`；內容為資料庫、run、步驟、fencing token、理由與時間），存進帳本列；不寫稽核紀錄，因為 run 通常已是 `FAILED`。租約未到期或 run 正被別的指令使用（結束碼 7）、不是該 run 持有、金鑰登錄驗不過或角色不符（結束碼 3）時拒絕。解除之後，原 job 再執行時不還原也不重置：S2 記為還原失敗，S1 記為種子重置失敗。
         - 帳本列只能新增，每列以 Z3 金鑰簽署（網域 `vibecheck/restore_scope/v1`），領取前驗證整張表；缺列、被改動或由別的金鑰簽署 → 結束碼 8；帳本打不開、被鎖住或不是 SQLite 檔，或別的檔案讀寫失敗 → 結束碼 9。
         - 限制：只對使用同一份帳本的 run 有效（單一主機）；從表尾截掉的列與整個檔案被刪除無法發現；`other_writers` 檢查之後才連上的寫入者看不到，要靠網路或權限隔離。更換 Z3 金鑰之後舊列驗不過，要換一份新帳本，換之前先確認沒有未釋放的租約。
-    - **B5 裁決**（`runs.b5.adjudicate_b5`，#360；CLI `run adjudicate --root --run --audit-log --z3-key --anchor-state --result … --testcase … --threat … [--inventory] --out-dir`）：替沒有白箱來源叢集的威脅建立黑箱叢集（`origin: black_box`）與 B5 裁決（[05 §4.1、§4.2](05-bias-calibration.md)）。
+    - **B5 裁決**（`runs.b5.adjudicate_b5`，#360；CLI `run adjudicate --root --run --audit-log --z3-key --anchor-state --result … --testcase … --threat … [--inventory] [--cluster … --verdict … --seed-threats] --out-dir`）：替沒有白箱來源叢集的威脅建立黑箱叢集（`origin: black_box`）與 B5 裁決（[05 §4.1、§4.2](05-bias-calibration.md)）。
       - **輸入都要對得上已簽的紀錄，否則拒絕（結束碼 3），什麼都不寫**：
         - 測試結果：run 中每個留下結果的 job 各給一個檔案；內容雜湊等於 run 紀錄的 `result_ref`，且 `result_pin_hash` 等於稽核紀錄中該 job 的 `sandbox_job_end`（Z3 寫入、有自己的錨點）釘住的 `result_sha256`。
         - 測試案例：雜湊等於同一個 `sandbox_job_end` 的 `testcase_sha256`（job 實際執行的那一份）。
@@ -743,7 +743,14 @@ class AnchorCountersigner(Protocol):
       - **裁決**：每個結果的證據類別由 `nodes.b5_verify_result` 判定——G4 是否核准以 **job 開始當時**為準（`derive.g4_approved`）。裁決的每個欄位與參考驗證器重算的值相同（`tools/vchlib/verdict.py`）。沒有重播、或重播沒有每次都失敗的確定性 FAIL 是 `E_inc`；每次重播都失敗的是 `E_proof`，裁決為 `CONFIRMED_EXECUTABLE`，不經 LLM 分析者（#361）。
       - **寫入順序**：先寫 `cluster.<id>.example.json` 與 `verdict.<id>.example.json`，再寫 `verdict_changed`（節點 B5、Z1、`aggregator`）與它自己的錨點，最後才把 ID 記進 run 紀錄的 `cluster_ids` 與 `verdicts`。重跑不會重寫；紀錄裡有、run 紀錄沒有的裁決會補記。
       - **一個叢集只裁決一次**：裁決列出叢集的全部結果。叢集還有可能留下結果的 job（`PENDING`、`AWAITING_G5`、`SNAPSHOTTED`、`EXECUTING`）時先不裁決（結束碼 4，列出 job）；裁決之後 `run plan-job` 拒絕再登記同一個叢集的 job。
-      - **限制**：白箱來源叢集的第二版裁決還沒做（那些結果會列在 `not_here`，結束碼 4；#363）；嚴重度不讀合併 DFD（黑箱 run 目前不會產生）；同一個 run 裡兩個威脅落在同一個端點與 CWE 分類時拒絕（指紋相同）；沒有 Result Analyst；run 的結束與報告見 #362。
+      - **白箱來源叢集的下一版裁決**（2026-12-31，#363 第二部分；`runs.b5.white_source`；`run adjudicate` 多三個輸入 `--cluster … --verdict … --seed-threats`）：測試案例與它的威脅帶 `source_cluster_id` 時，結果記在 run 既有的白箱叢集上（種子威脅的來源叢集），B5 替它寫下一版裁決，不建立黑箱叢集。
+        - **輸入**：有結果的白箱叢集各一個檔案、run 對這些叢集的每一版裁決、`run seed-threats` 寫的種子威脅。沒有結果落在白箱叢集上時，三者都不能給。
+        - **核對，不成立就拒絕（結束碼 3），什麼都不寫**：種子威脅等於稽核紀錄釘住的那一份，且其中有「這個叢集 + 這個威脅」的種子（`E-TRACE-SEED`）；叢集是這個 run 的白箱叢集，雜湊等於 W3 版的 `cluster_sha256`；每一版裁決等於已錨定的 `verdict_changed` 釘住的雜湊，且是從 W3 版開始的一條鏈；測試案例與威脅指向同一個來源叢集。
+        - **新的一版**：內容與黑箱叢集的 B5 裁決相同的算法（沒有票、沒有成員，工具報告不算訊號），ID 接續最新一版（`V-<n>-<k+1>`），`supersedes_verdict_id` 指向它，`g2_decision_ref` 是最後一份決定該叢集的 G2（沒進 G2 就是 `null`，`E-VERDICT-G2`）。叢集檔不重寫。`provisional` 比照 W3：狀態不是由票以外的規則決定（例如沒有 `E_proof`），且 bucket 沒有校準（沒有校準版本、沒有 `theta_confirm`，或合格驗證者權重全為 0）時為 `true`（`E-VERDICT-PROVISIONAL`）；黑箱叢集一律 `false`。
+        - **只支援 tool-only 叢集**：有成員 finding 或有票的叢集，下一版要保留票與分數，這裡還不做（拒絕）。
+        - **一個叢集只裁決一次**同樣適用；W3 之後已有一版（B5 的，或 G2 駁回的 `G2_apply`）的白箱叢集，`run plan-job` 拒絕再登記它的 job。
+        - 範例應用程式：`tool_only` 叢集 W3 是 `UNCORROBORATED`；植入版 FAIL 加重播 → `V-901-2` `CONFIRMED_EXECUTABLE`；修正版 PASS → 維持 `UNCORROBORATED`，註記 `test_not_reproduced`。參考驗證器對整包不報錯。
+      - **限制**：有票或有成員 finding 的白箱叢集的下一版還沒做（#363）；嚴重度不讀合併 DFD（黑箱 run 目前不會產生）；同一個 run 裡兩個威脅落在同一個端點與 CWE 分類時拒絕（指紋相同）；沒有 Result Analyst；run 的結束與報告見 #362。
     - **G2 逐項決定叢集，W5 只留下種子威脅**（2026-12-31，#363 第一部分；`gates.decide.decide_gate` 的 G2、`runs.seeds.write_seed_threats`；CLI `gate approve --gate G2 --item …` 與 `run seed-threats --root --run --audit-log --z3-key --anchor-state --cluster … --verdict … [--threat …] [--manual REQUIREMENT_ID=REASON …] --out-dir`）：讓同一個 run 帶著白箱叢集走到黑箱階段（[02 W3](02-methodology.md#w3-交叉驗證與裁決g2) 步驟 6–7、[02 W5](02-methodology.md#w5-白箱報告dfd種子威脅)）。
       - **為什麼**：`publish_w5_report` 會寫報告並結束 run，只適用純白箱的 run。之後還要測試的 run 只有 B6 一份報告，W5 只留下種子威脅；黑箱計畫的 run 在 G1 之後照樣可以記錄 W1 的工具結果（`runs.w1.record_w1`）與 W3 的裁決（`runs.w3.adjudicate_w3_tool_only`）。
       - **G2**：
@@ -760,7 +767,7 @@ class AnchorCountersigner(Protocol):
       - **種子威脅**：最新裁決不是 `REJECTED` 的叢集各一筆（`ST-001` 起，依叢集 ID 排序），帶最新裁決、狀態、CWE 分類與指向它的威脅。寫到 `--out-dir` 的 `seed-threats.<run>.example.json`，以 `artifact_stored`（節點 W5、Z1）與錨點（`w5_seed_threats`）釘住，run 紀錄記下 `seed_threats_ref` 與 `w4_manual_requirements`；run 維持 `RUNNING`。
       - **寫入順序與重跑**：先寫 `G2_apply` 的裁決檔與它的紀錄，再寫種子文件與它的紀錄，最後更新 run 紀錄。在兩者之間中斷 → 以 run 紀錄現有的裁決再跑一次即可；其間另一份 G2 駁回了別的叢集，它的裁決有自己的紀錄與錨點（錨點以裁決 ID 命名）。種子文件只釘一次（`E-AUDIT-ARTIFACT`）：稽核紀錄已有 → 不再寫，回報 `already`；run 紀錄沒記下就補記（`seed_threats_ref`、這一步寫進紀錄的裁決 ID 與錨點）；檔案與釘住的雜湊不同 → 拒絕。
       - **之後**：`run execute-job` 把結果記在測試案例的 `source_cluster_id` 上（原有行為）。範例應用程式的 run 加上 W1、W3、G2 與種子之後走到 job 結束，參考驗證器對整包不報錯。
-      - **限制**：B5 還不寫白箱來源叢集的下一版裁決，`run report` 也還拒絕這種 run（#363 的後續部分）；不做「只列報告的叢集」的剪枝（每個非 `REJECTED` 的叢集都是種子）；不處理 G2 佇列上限（`over_cap_items`）；沒有 W4；威脅檔要在這一步之前備妥（文件只釘一次）；W0、G1、W1、W3 目前是函式，沒有逐步 CLI。
+      - **限制**：`run report` 還拒絕有白箱叢集的 run（#363 的後續部分）；不做「只列報告的叢集」的剪枝（每個非 `REJECTED` 的叢集都是種子）；不處理 G2 佇列上限（`over_cap_items`）；沒有 W4；威脅檔要在這一步之前備妥（文件只釘一次）；W0、G1、W1、W3 目前是函式，沒有逐步 CLI。
     - **B6 報告與 run 的結束**（`runs.b6.publish_b6_report`，#362；CLI `run report --root --run --audit-log --z3-key --anchor-state --report-id --result … --testcase … --threat … --cluster … --verdict … [--inventory] --out-dir --report-dir`）：替黑箱 run 寫報告並結束 run（[02 B6](02-methodology.md#b6-報告)）。
       - **前提，不成立就拒絕（結束碼 3），什麼都不寫**：
         - run 是 `RUNNING`，沒有待決的關卡，沒有還會留下結果的 job（`PENDING`、`AWAITING_G5`、`SNAPSHOTTED`、`EXECUTING`）。

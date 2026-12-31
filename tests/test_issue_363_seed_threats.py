@@ -546,7 +546,7 @@ def test_the_seeds_are_written_before_g3(tmp_path, capfd, monkeypatch):
 @needs_proxy
 def test_a_job_runs_a_testcase_of_a_seeds_cluster_and_the_validator_has_nothing_to_say(tmp_path, monkeypatch, capfd):
     """W1, W3, G2 and the seeds in the run of #357, then its job on the example app: the result names the white-box
-    cluster. B5 does not write that cluster's next version yet (the next part of #363)."""
+    cluster. Its next version is B5's (test_issue_363_b5_white_source)."""
     from app import InvoicesTwinServer
 
     served = tmp_path / "served"
