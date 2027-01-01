@@ -141,6 +141,14 @@ def main(argv: list[str] | None = None) -> int:
                       help="the local countersigner's state file: it numbers the engagement's anchors and is kept between "
                            "runs (with --audit-log)")
     init.add_argument("--at", help="ISO 8601 time of run_created (with --audit-log; default: now)")
+    init.add_argument("--kind", dest="run_kind", choices=["initial", "regression"], default="initial",
+                      help="regression (#372): the run of a regression draft of a run that ended; needs --parent-run, "
+                           "--parent-audit-log, --plans-dir, --draft and --audit-log")
+    init.add_argument("--parent-run", type=Path, help="the run record of the parent run (with --kind regression)")
+    init.add_argument("--parent-audit-log", type=Path, help="the audit log of the parent run (with --kind regression)")
+    init.add_argument("--plans-dir", type=Path,
+                      help="the directory the parent's `run report` wrote its CMD-5 plan to, its --out-dir (with --kind regression)")
+    init.add_argument("--draft", help="the draft of the parent the run comes from, FD-001 (with --kind regression)")
 
     wb = run.add_parser("whitebox", help="run an end-to-end deterministic white-box run without LLMs (#130)")
     wb.add_argument("--root", type=Path, required=True, help="bundle repository root")
@@ -420,6 +428,9 @@ def main(argv: list[str] | None = None) -> int:
     g_ver.add_argument("--out", type=Path, required=True, help="output path for the gate-record JSON")
     g_ver.add_argument("--at", help="ISO 8601 timestamp (default: now)")
     g_ver.add_argument("--allow-test-keys", action="store_true")
+    g_ver.add_argument("--plans-dir", type=Path,
+                       help="G0a of a regression run (#372): the directory of the CMD-5 plan of its parent, which the run's "
+                            "log pins once G0a is VERIFIED")
 
     g_open = gate.add_parser("open", help="open G1..G5: the gate_opened event its timeout is measured from")
     g_open.add_argument("--gate", dest="gate_name", choices=["G1", "G2", "G3", "G4", "G5"], required=True)
@@ -709,14 +720,31 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
         from .keys.registry import parse_dt
         from .keys.yamlstrict import StrictYAMLError
         from .models import RecordInvalid
+        from .errors import IntegrityError
         from .runs.manifest import init_run, write_run
+        of_a_regression = (args.parent_run, args.parent_audit_log, args.plans_dir, args.draft)
+        if args.run_kind == "regression" and (any(v is None for v in of_a_regression) or args.audit_log is None):
+            parser.error("--kind regression needs --parent-run, --parent-audit-log, --plans-dir, --draft and --audit-log")
+        if args.run_kind != "regression" and any(v is not None for v in of_a_regression):
+            parser.error("--parent-run, --parent-audit-log, --plans-dir and --draft require --kind regression")
         if args.audit_log is None and any(v for v in (args.z3_key, args.anchor_state, args.allow_test_keys, args.at)):
             parser.error("--z3-key, --anchor-state, --allow-test-keys and --at require --audit-log")
         if args.at is not None and parse_dt(args.at) is None:
             parser.error(f"--at: not a valid RFC 3339 date-time with timezone offset: {args.at!r}")
         try:
-            record = init_run(args.root, run_id=args.run_id, repo_commit=args.repo_commit, trigger=args.trigger, plan=args.plan,
-                              config_dir=args.config_dir)
+            if args.run_kind == "regression":
+                from .runs.regression import regression_run
+                from .keys import jsonstrict
+                from .models import validate_record
+                parent_record = dict(jsonstrict.loads(args.parent_run.read_text(encoding="utf-8")))
+                validate_record("run", parent_record)
+                record = regression_run(
+                    args.root, run_id=args.run_id, repo_commit=args.repo_commit, trigger=args.trigger, plan=args.plan,
+                    config_dir=args.config_dir, parent=parent_record, parent_log=args.parent_audit_log,
+                    plans_dir=args.plans_dir, draft_id=args.draft, allow_test_keys=args.allow_test_keys)
+            else:
+                record = init_run(args.root, run_id=args.run_id, repo_commit=args.repo_commit, trigger=args.trigger,
+                                  plan=args.plan, config_dir=args.config_dir)
             if args.audit_log is not None:
                 if args.z3_key is None or args.anchor_state is None:
                     parser.error("--audit-log needs --z3-key and --anchor-state")
@@ -745,9 +773,12 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
                 start_audit_log(writer, record, at=at, countersigner=init_cs,
                                 allow_test_keys=args.allow_test_keys)
             write_run(args.out, record)
-        except (StrictYAMLError, RecordInvalid) as exc:
+        except (StrictYAMLError, RecordInvalid, ValueError) as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 3
+        except IntegrityError as exc:       # the parent's log does not verify: no run comes from it
+            print(f"vibecheck: {exc}", file=sys.stderr)
+            return 8
         except FileNotFoundError as exc:
             print(f"vibecheck: {exc}", file=sys.stderr)
             return 6
@@ -1537,9 +1568,17 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
             at = _step_at(args.at, writer, countersigner=z3, decided_at=lambda: anchored_decision_time(
                 args.root, writer, record, args.gate_record_id, allow_test_keys=args.allow_test_keys))
             if args.action == "verify":
+                from .runs.regression import pin_plan, plan_to_pin
                 verify = verify_g0b if args.gate_name == "G0b" else verify_g0a
+                # #372: a regression run's log pins the plan of its draft after G0a (E-GATE-ORDER); a plan that is not
+                # the one the run was made from refuses G0a before anything is written
+                draft_plan = plan_to_pin(record, args.plans_dir) if args.gate_name == "G0a" else None
                 gate_rec = verify(args.root, writer, record, gate_record_id=args.gate_record_id, opened_at=at, at=at,
                                   countersigner=z3, allow_test_keys=args.allow_test_keys)
+                if draft_plan is not None and gate_rec["outcome"] == "VERIFIED":
+                    write_text_atomic(args.out, json.dumps(gate_rec, ensure_ascii=False, indent=2) + "\n")
+                    write_run(args.run_path, record)              # G0a is decided, whatever Z3 says of the plan next
+                    pin_plan(writer, record, draft_plan, at=at, countersigner=z3)
             else:
                 approvers = []
                 for spec in args.approver:

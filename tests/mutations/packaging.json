@@ -109,8 +109,8 @@
   {
    "name": "R9: the CLI drops --config-dir",
    "file": "src/vibecheck/__main__.py",
-   "old": "                          config_dir=args.config_dir)",
-   "new": "                          )",
+   "old": "                                  plan=args.plan, config_dir=args.config_dir)",
+   "new": "                                  plan=args.plan)",
    "k": "cli_passes_the_configuration_directory"
   },
   {
