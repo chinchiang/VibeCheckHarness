@@ -57,7 +57,8 @@ A finding of the white-box phase, confirmed by a test of the same run (`docs/07`
 white-box phase (the tests hand one to W1: no scanner runs there) is a cluster, the cluster a seed threat, and the read above a testcase with that cluster as its `source_cluster_id`. The commands,
 in their order: `gate approve --gate G2`, `run seed-threats`, `gate approve` for G3 and G4, `run plan-job`, `run execute-job`,
 `run adjudicate --cluster … --verdict … --seed-threats …`, `run report`. On the vulnerable app the cluster is
-`CONFIRMED_EXECUTABLE` in the report of a `COMPLETED` run, on the fixed one `UNCORROBORATED`
+`CONFIRMED_EXECUTABLE` in the report of a `COMPLETED` run (which also leaves the draft of a regression run, `FD-001`, in
+`commander-plan.<run>-cmd5.example.json`: #372), on the fixed one `UNCORROBORATED`
 (`tests/test_issue_363_b6_white_box.py`; sent by Playwright: `tests/test_issue_363_playwright_run.py`).
 
 Ownership proof (`docs/08 §8.3`): with `INVOICES_WELL_KNOWN_DIR` set, the app serves the file `vibecheck-<engagement id>.txt` of

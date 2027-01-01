@@ -15,8 +15,11 @@ gate record the one the log pins.
 A white-box cluster of the run (#363) is reported with its latest verdict, whether a test ran on it (B5's version), no
 test did (W3's) or G2 rejected it (the version of that): it is not made again, it is the one its W3 version names.
 
+A cluster a test proved gets a regression draft (#372; docs/03 §4, CMD-5): a fixed rule writes the plan that holds the
+drafts, no Commander does. The plan is pinned as every plan of a run is, with the anchor of the run's end.
+
 Not here: a white-box cluster reviewers found (one with member findings or votes), the narrative a person reads (Markdown, HTML, Reporter),
-feedback drafts, the comparison with a baseline run. limitations.md says so in every report.
+follow-up drafts, the comparison with a baseline run. limitations.md says so in every report.
 """
 
 from __future__ import annotations
@@ -52,7 +55,9 @@ This report is the deterministic part of B6 (docs/02): the report manifest, the 
 matrix, and SARIF 2.1.0.
 
 - It has no narrative written for a person (Markdown or HTML) and no Reporter text.
-- It has no feedback drafts (regression or follow-up runs).
+- Its feedback drafts are regression drafts only, made by a fixed rule and no Commander: one for each cluster whose
+  latest verdict is CONFIRMED_EXECUTABLE, naming the testcases that proved it. A cluster confirmed without a test that
+  proved it has none, and there are no follow-up drafts. A draft starts nothing: a person starts the run.
 - It is not compared with a baseline run: `absent_fingerprints` is empty and no cluster has a baseline state.
 - A white-box cluster is reported when it is a tool-only one: one that reviewers found is not reported here.
 """
@@ -154,6 +159,77 @@ def _ref(root: Path, path: Path, run_id: str) -> str:
         return f"reports/{run_id}/{path.name}"
 
 
+def plan_path(out_dir: Path, run_id: str) -> Path:
+    """Where the CMD-5 plan of a run is: next to its report manifest, under a name the reference implementation reads."""
+    return out_dir / f"commander-plan.{run_id}-cmd5.example.json"
+
+
+def regression_plan(run_id: str, heads: dict[str, dict[str, Any]], results: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
+    """The CMD-5 plan of a run, by a fixed rule (#372): a regression draft for each cluster whose latest verdict is
+    CONFIRMED_EXECUTABLE, with the testcases of the results that proved it (E_proof; what R14 asks a regression run to
+    pass, docs/05). None when no cluster is one: a run without a proof has no plan.
+
+    `heads`: the latest verdict of each cluster; `results`: the results of the run."""
+    by_ref = {content_hash(r): r for r in results}
+    drafts: list[dict[str, Any]] = []
+    targets: set[str] = set()
+    for cid in sorted(heads):
+        head = heads[cid]
+        if head.get("status") != "CONFIRMED_EXECUTABLE":
+            continue
+        proofs = [by_ref[x["result_ref"]] for x in (head.get("test_evidence") or {}).get("results") or []
+                  if x.get("class") == "E_proof" and x.get("result_ref") in by_ref]
+        tests = sorted({str(r["testcase_id"]) for r in proofs})
+        if not tests:
+            continue
+        targets.update(str(t) for r in proofs for t in r.get("target_ids") or [])
+        drafts.append({"draft_id": f"FD-{len(drafts) + 1:03d}", "run_kind": "regression", "cluster_ids": [cid], "testcase_ids": tests,
+                       "reason": f"{cid} is CONFIRMED_EXECUTABLE: once it is fixed, {', '.join(tests)} run again and pass"})
+    if not drafts:
+        return None
+    plan = {"plan_id": f"plan-{run_id}-cmd5", "decision_node": "CMD-5", "round": 1, "slices": [], "extra_dispatch": [],
+            "taxonomies": [], "testcase_ids": sorted({t for d in drafts for t in d["testcase_ids"]}), "target_ids": sorted(targets),
+            "budget_tokens": 0,
+            "rationale": "a fixed rule, no Commander: a regression draft for each cluster a test proved (CONFIRMED_EXECUTABLE), "
+                         "with the testcases that proved it",
+            "followup_drafts": drafts}
+    validate_record("commander-plan", plan)
+    return plan
+
+
+def _drafts_in_log(events: Sequence[dict[str, Any]], out_dir: Path, run_id: str) -> dict[str, Any] | None:
+    """The CMD-5 plan the log of a run pins, read from its file; None when the log pins none."""
+    stored = [e for e in events if e["event_type"] == "artifact_stored" and e.get("node") == "CMD-5"
+              and e["payload"].get("artifact") == "commander-plan"]
+    if not stored:
+        return None
+    kept = plan_path(out_dir, run_id)
+    plan = json.loads(kept.read_text(encoding="utf-8")) if kept.is_file() else None
+    if plan is None or content_hash(plan) != stored[-1]["payload"].get("sha256"):
+        raise ValueError(f"run {run_id} has its CMD-5 plan {stored[-1]['payload'].get('plan_id')} in the log, and {kept} is not "
+                         "the plan it pins")
+    return plan
+
+
+def _pin_plan(writer: AuditWriter, run_id: str, plan: dict[str, Any], at: str, countersigner: AnchorCountersigner,
+              verified_tail: str | None) -> dict[str, Any]:
+    """The CMD-5 plan is pinned (artifact_stored) with an anchor of its own. Held again, it returns the anchor it wrote."""
+    stored = PendingEvent("artifact_stored", at, RUN_CONTROLLER, "CMD-5", "Z1", f"{run_id}:CMD-5:artifact_stored:{plan['plan_id']}",
+                          {"artifact": "commander-plan", "plan_id": plan["plan_id"], "sha256": content_hash(plan)})
+    return writer.anchor_after([stored], ts=at, node="CMD-5", zone="Z1", reason="cmd5_plan", countersigner=countersigner,
+                               verified_tail=verified_tail)
+
+
+def _note_drafts(record: dict[str, Any], plan: dict[str, Any] | None) -> list[str]:
+    """The record names the plan and its drafts, once. Returns the drafts."""
+    if plan is None:
+        return []
+    drafts = [str(d["draft_id"]) for d in plan["followup_drafts"]]
+    record["plan_ids"] = list(dict.fromkeys([*(record.get("plan_ids") or []), plan["plan_id"]]))
+    record["followup_drafts"] = list(dict.fromkeys([*(record.get("followup_drafts") or []), *drafts]))
+    return drafts
+
+
 def publish_b6_report(root: Path, writer: AuditWriter, record: dict[str, Any], *, report_id: str, at: str,
                       countersigner: AnchorCountersigner, results: Sequence[str], testcases: Sequence[str], threats: Sequence[str],
                       clusters: Sequence[str], verdicts: Sequence[str], out_dir: Path, report_dir: Path,
@@ -162,7 +238,8 @@ def publish_b6_report(root: Path, writer: AuditWriter, record: dict[str, Any], *
     `inventory`: files, as paths under `root`. The manifest goes to `out_dir` (report-manifest.<run>.example.json), the
     JSON report, the SARIF and limitations.md to `report_dir`.
 
-    Returns {"report_id", "status", "manifest", "gaps_added", "already"}. `already`: the log has the report and the
+    Returns {"report_id", "status", "manifest", "gaps_added", "already", "followup_drafts"}. `followup_drafts`: the
+    regression drafts of the run (regression_plan), whose plan is next to the manifest. `already`: the log has the report and the
     record named it before this call; a report the log has and the record does not is named again, and nothing is
     written to the log. Refused (ValueError), before anything is written: the run is not RUNNING, waits at a gate or has
     a job that may still leave a result; a document given is not the one the run's records pin; a cluster with results
@@ -178,12 +255,17 @@ def publish_b6_report(root: Path, writer: AuditWriter, record: dict[str, Any], *
         if kept is None or content_hash(kept) != pinned.get("report_manifest_sha256"):
             raise ValueError(f"run {rid} has its report {pinned.get('report_id')} in the log, and {target} is not the manifest "
                              "it pins: a run has one report")
+        drafted = _drafts_in_log(log.events, out_dir, rid)
+        if drafted is not None:
+            note_anchor(record, _pin_plan(writer, rid, drafted, at, countersigner, log.tail))
         if record.get("report_manifest_ref") == pinned["report_manifest_sha256"] and record.get("status") in TERMINAL_STATES:
-            return {"report_id": kept["report_id"], "status": record["status"], "manifest": str(target), "gaps_added": [], "already": True}
+            return {"report_id": kept["report_id"], "status": record["status"], "manifest": str(target), "gaps_added": [], "already": True,
+                    "followup_drafts": _note_drafts(record, drafted)}
         ended = next(e["payload"]["to"] for e in reversed(log.events) if e["event_type"] == "run_status_changed")
         note_anchor(record, writer.anchor_after([], ts=at, node="END", zone="Z1", reason="run_end", countersigner=countersigner))
         record.update(gaps=kept["gaps"], report_manifest_ref=pinned["report_manifest_sha256"], status=ended, current_node=None)
-        return {"report_id": kept["report_id"], "status": ended, "manifest": str(target), "gaps_added": [], "already": False}
+        return {"report_id": kept["report_id"], "status": ended, "manifest": str(target), "gaps_added": [], "already": False,
+                "followup_drafts": _note_drafts(record, drafted)}
     if record.get("status") != "RUNNING":
         raise ValueError(f"run {rid} is {record.get('status')}: the report ends a run that is RUNNING")
     if any(g.get("gate_record_id") is None for g in record.get("gate_records") or []):
@@ -353,6 +435,36 @@ def publish_b6_report(root: Path, writer: AuditWriter, record: dict[str, Any], *
     report.update(report_id=report_id, generated_at=at, metrics=metrics, untested=gaps, build_unverified_targets=unverified)
     sarif = render_b6_sarif(run_record=record, clusters=ordered, verdicts=list(judged.values()))
     files = {"blackbox.json": _json(report), "blackbox.sarif": _json(sarif), "limitations.md": LIMITATIONS}
+    # CMD-5, by a fixed rule (#372): the plan with the drafts of the regression runs is pinned with an anchor of its own,
+    # before the report. The manifest pins the log as it is before report_published (E-DERIVED), so the two are two steps;
+    # a call that stopped between them finds the plan in the log and goes on.
+    plan = regression_plan(rid, heads, all_results)
+    plan_file = plan_path(out_dir, rid)
+    pinned_plan = _drafts_in_log(log.events, out_dir, rid)
+    if pinned_plan is not None and pinned_plan != plan:
+        raise ValueError(f"run {rid} has its CMD-5 plan {pinned_plan['plan_id']} in the log, and the proofs of the run now give "
+                         "another: a verdict or a result changed since")
+    if plan is not None:
+        cap = ((record.get("budgets") or {}).get("run_total") or {}).get("max_input_tokens")
+        if cap is None:
+            raise ValueError(f"run {rid} cannot keep its CMD-5 plan {plan['plan_id']}: it has no budget of the whole run "
+                             "(budgets.run_total.max_input_tokens)")
+        if pinned_plan is None:
+            write_text_atomic(plan_file, _json(plan))
+        try:
+            # a plan the log has (the step was cut before the record was saved) comes back with the anchor it got
+            note_anchor(record, _pin_plan(writer, rid, plan, at, countersigner, log.tail))
+        except BaseException:
+            try:
+                kept_plan = any(e["event_type"] == "artifact_stored" and e.get("node") == "CMD-5" for e in writer.events())
+            except Exception:
+                kept_plan = True                   # a log that cannot be read says nothing: the file stays
+            if not kept_plan:
+                plan_file.unlink(missing_ok=True)
+            raise
+        if pinned_plan is None:
+            log = _read_log(root, writer, record, allow_test_keys)
+    _note_drafts(record, plan)
     artifacts: list[dict[str, str]] = [
         {"kind": "blackbox_report", "ref": _ref(root, report_dir / "blackbox.json", rid), "sha256": sha256_ref(files["blackbox.json"].encode("utf-8"))},
         {"kind": "sarif", "ref": _ref(root, report_dir / "blackbox.sarif", rid), "sha256": sha256_ref(files["blackbox.sarif"].encode("utf-8"))},
@@ -365,6 +477,8 @@ def publish_b6_report(root: Path, writer: AuditWriter, record: dict[str, Any], *
         # the manifest's audit_log entry pins `report_published.prev_hash` (expectations.py)
         {"kind": "audit_log", "ref": _ref(root, writer.path, rid), "sha256": log.tail},
     ]
+    artifacts.extend({"kind": "followup_draft", "ref": str(d["draft_id"]), "sha256": content_hash(plan)}
+                     for d in (plan or {}).get("followup_drafts") or [])
     manifest: dict[str, Any] = {
         "report_id": report_id, "run_id": rid, "generated_at": at, "advisory": record.get("run_kind") == "lane_a",
         "artifacts": artifacts,
@@ -384,7 +498,7 @@ def publish_b6_report(root: Path, writer: AuditWriter, record: dict[str, Any], *
     for name, text in files.items():
         write_text_atomic(report_dir / name, text)
     write_text_atomic(target, _json(manifest))
-    events = [PendingEvent("report_published", at, RUN_CONTROLLER, "B6", "Z1", f"{rid}:B6:report_published:{report_id}",
+    events = [              PendingEvent("report_published", at, RUN_CONTROLLER, "B6", "Z1", f"{rid}:B6:report_published:{report_id}",
                            {"report_id": report_id, "report_manifest_sha256": manifest_sha}),
               PendingEvent("run_status_changed", at, RUN_CONTROLLER, "END", "Z1", f"{rid}:END:run_status_changed:1",
                            {"from": record["status"], "to": terminal})]
@@ -404,4 +518,5 @@ def publish_b6_report(root: Path, writer: AuditWriter, record: dict[str, Any], *
         raise
     note_anchor(record, anchor)
     record.update(gaps=gaps, report_manifest_ref=manifest_sha, status=terminal, current_node=None)
-    return {"report_id": report_id, "status": terminal, "manifest": str(target), "gaps_added": added, "already": False}
+    return {"report_id": report_id, "status": terminal, "manifest": str(target), "gaps_added": added, "already": False,
+            "followup_drafts": _note_drafts(record, plan)}

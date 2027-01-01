@@ -791,7 +791,13 @@ class AnchorCountersigner(Protocol):
         - `--report-dir`：`blackbox.json`（含追溯矩陣：威脅 → 需求 → 測試案例 → 結果 → 裁決）、`blackbox.sarif`（SARIF 2.1.0）、`limitations.md`。
       - **寫入順序**：先寫檔案，再把 `report_published`（節點 B6）、`run_status_changed`（節點 END）與 `run_end` 錨點一次寫進稽核紀錄（全有或全無，§11.19），最後才更新 run 紀錄（`report_manifest_ref`、狀態、`current_node: null`、`gaps`）。這一步失敗時，稽核紀錄裡沒有這份報告才刪掉剛寫的清單檔；三行已經寫進去的話清單檔保留（它無法重建），下一次執行補記 run 紀錄。
       - **重跑**：稽核紀錄已有報告而 run 紀錄已記下 → 什麼都不寫，回報 `already: true`；稽核紀錄有而 run 紀錄沒有（上一次在兩者之間中斷）→ 補記 run 紀錄，不再寫稽核紀錄。清單檔與 `report_published` 釘住的 hash 不同 → 拒絕。
-      - **限制**：沒有人讀的敘事（Markdown／HTML、Reporter）、沒有回饋任務草稿、不與基準 run 比較（`absent_fingerprints` 為空）；`STOPPED` 的 run 要先 resume 才能出報告；`report show／export／publish` 讀的是另一種存放格式（run 目錄的 `clusters.json`／`verdicts.json`），還不能讀這份報告。
+      - **regression 草稿**（2027-01-01，#372 第二部分；`runs.b6.regression_plan`）：最新裁決是 `CONFIRMED_EXECUTABLE` 的叢集各有一筆 `regression` 草稿（`FD-001` 起，依叢集 ID 排序），`testcase_ids` 是裁決中 `E_proof` 結果的測試案例。草稿放在一份 CMD-5 計畫（`--out-dir` 的 `commander-plan.<run>-cmd5.example.json`，`plan_id` 為 `plan-<run>-cmd5`，`budget_tokens` 0）。規則固定、由程式碼執行，不呼叫 Commander（03 §4）。
+          - 順序：計畫先以 `artifact_stored`（節點 CMD-5）釘住並自成一個錨點（`cmd5_plan`），之後才是報告的三行。報告清單釘的是 `report_published` 之前的稽核紀錄（`E-DERIVED`），所以兩者不能同一批寫入。
+          - run 紀錄的 `plan_ids`、`followup_drafts` 記下計畫與草稿；報告清單的 `followup_draft` 項目以計畫的 hash 釘住每筆草稿；指令輸出的 `followup_drafts` 列出草稿 ID。
+          - 沒有這種叢集的 run 不寫計畫，行為與之前相同。確認但沒有測試證明的叢集（`CONFIRMED_CORROBORATED`）沒有草稿：沒有可重跑的測試案例。
+          - 草稿寫下之後不再規劃 job（`run plan-job` 拒絕，結束碼 3）：計畫是依當時的證明釘住的，只釘一次；之後再多出證明，報告會因計畫不同而永遠被拒絕（PR 374 審查發現）。
+          - 中斷與重跑：Z3 不簽計畫的錨點 → 不留計畫檔；計畫已在稽核紀錄而 run 紀錄沒記到 → 重跑時沿用並補記（含它的錨點）；計畫檔與稽核紀錄釘住的不同、或重算出的計畫與釘住的不同 → 拒絕。
+      - **限制**：沒有人讀的敘事（Markdown／HTML、Reporter）、沒有 `followup` 草稿（只有上面的 regression 草稿，草稿要由人啟動）、不與基準 run 比較（`absent_fingerprints` 為空）；`STOPPED` 的 run 要先 resume 才能出報告；`report show／export／publish` 讀的是另一種存放格式（run 目錄的 `clusters.json`／`verdicts.json`），還不能讀這份報告。
       - **每個 run 一把鎖**（`runs.manifest.run_to_write`）：`run plan-job`、`execute-job`、`seed-threats`、`adjudicate`、`report`、`ownership-check`、`restore-drill`、`claim`、`unsuspend`、`expire` 與 `gate verify`／`approve` 從讀取 run 紀錄到寫回為止都持有 `<run>.lock`；拿不到時立刻以結束碼 7 拒絕，不排隊。`run abort` 不取這把鎖，不會被執行中的 job 擋住。這是檔案鎖，只在同一台主機上有效；docs/03 §5.8 的 PostgreSQL advisory lock 用在圖的執行。
       - **限制**：`INTERRUPTED` 的 S2 即使已還原，run 進入終止狀態後驗證器仍報 `E-RUN-S2`（它要求 `RESTORED` 或 `RESTORE_FAILED`，兩者都要有測試結果）。B5 填入解讀後要一併更新 `result_ref` 與 `testresults`。whoami 見 §11.8；`STOPPED` 見 #307。
 - **尚未做**：`STOPPED` 的 resume（需要 ROE 的 `test_lead`；逐步指令目前不會產生 `STOPPED`）；圖的 W 與 B 階段節點（`B0_ownership_verify` 起）；`E-SEED-SIDE-EFFECT`（#236）；GateRecord 的允許工具清單欄位。

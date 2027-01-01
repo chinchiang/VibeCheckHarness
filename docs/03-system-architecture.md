@@ -195,6 +195,7 @@ LangGraph 的 supervisor 模式（「以其他 agent 為工具的 agent」[V][E:
 | CMD-5 | B5 之後 | 追加測試、後續 run 草稿（`followup`／`regression`） | 同上；後續 run 只是草稿，要由人啟動 | 修復 ≤2 次；仍不合規 → 不建立草稿，B6 列出建議 |
 
 - 每個 CMD 節點的輸出都先以 schema 驗證，再經 Policy Engine 檢查；兩者任一失敗就要求修復（至多 2 次），之後改用上表最右欄**由程式碼決定的保底計畫**（CMD-1 寫稽核事件 `coverage_floor_applied`，其他節點寫 `policy_decision`）[H]。
+- **CMD-5 在目前的執行期由固定規則產生，不呼叫 Commander**（2027-01-01，#372）：`run report` 對每個最新裁決為 `CONFIRMED_EXECUTABLE` 的叢集寫一筆 `regression` 草稿，測試案例是證明缺陷的那幾個（[08 §2.3](08-implementation-spec.md)）。計畫照樣以 schema 驗證、以 `artifact_stored` 釘住；沒有 LLM 輸出，所以沒有修復與保底。`followup` 草稿與追加測試仍待 Commander [H]。
 - **CMD-2 的輪數上限由 validator 檢查**：計畫帶 `round`（1 或 2），超過 `max_extra_dispatch_rounds`（2）→ `E-PLAN-ROUNDS`；RunState 的 `cmd2_rounds` 只是執行中的計數（§5.1）[H]。
 
 **覆蓋下限**：「每個切片 × 每個必要面向」的最小計畫由程式碼從 W0 inventory 產生。必要面向由 W0 的確定性特徵決定：`authz`、`authn_session`、`injection`、`data_access`、`secrets_config`、`business_logic` 一律必要；其他面向依 inventory 的 `features[]`、LLM 整合與公開前綴的環境變數加入（規則見 [02 W2](02-methodology.md#w2-多家族獨立審查)）[H]。Commander **只能加，不能減**：它的計畫必須是覆蓋下限計畫的**超集合**，每個切片都要包含全部必要面向，否則 → `E-PLAN-FACETS`（覆蓋下限計畫本身也受同一檢查）。v0.4 起 CMD-1 計畫還必須涵蓋 run 的每個切片（`E-PLAN-COVERAGE`），且每個切片的 reviewer 至少來自 min(2, 合格 reviewer 家族數) 個家族（`E-PLAN-FAMILIES`）；否則 Commander 可以漏掉切片或只派一個家族，讓多家族審查名存實亡。任何降權或略過都要記錄並出現在報告中。這也防止受測 repo 內容透過 Commander 讓覆蓋縮水。

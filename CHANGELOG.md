@@ -6,6 +6,18 @@
 
 
 
+## 執行期：`run report` 寫出 regression 草稿（2027-01-01，#372 第二部分）
+
+- **問題**：證明了缺陷的 run 結束時沒有任何草稿，之後的 regression run 無從開始（`E-RUN-FOLLOWUP` 要求引用 parent run 的草稿）。
+- **變更**（`src/vibecheck/runs/b6.py`；決定：2026-12-31、2027-01-01）：
+    - 固定規則、不呼叫 Commander：最新裁決是 `CONFIRMED_EXECUTABLE` 的叢集各一筆 `regression` 草稿，`testcase_ids` 是裁決中 `E_proof` 結果的測試案例。確認但沒有測試證明的叢集沒有草稿。
+    - 草稿寫在一份 CMD-5 計畫（`commander-plan.<run>-cmd5.example.json`），以 `artifact_stored` 釘住、自成一個錨點（`cmd5_plan`），在報告的三行之前。
+    - run 紀錄記下 `plan_ids` 與 `followup_drafts`；報告清單加 `followup_draft` 項目；`run report` 的輸出加 `followup_drafts`；`limitations.md` 改寫。
+    - 沒有這種叢集的 run 不寫計畫，行為不變。
+    - 草稿寫下之後 `run plan-job` 拒絕再規劃 job：計畫只釘一次，之後多出的證明會讓報告永遠被拒絕（PR 374 審查發現）。
+    - 文件：docs/03 §4、docs/08 §2.3、範例 README。
+- **不變**：驗證器、schema、裁決規則。草稿不會啟動任何 run。
+
 ## 驗證器：follow-up／regression run 可以帶入 tool-only 叢集（2026-12-31，#372 第一部分）
 
 - **問題**：`origin: tool_only` 的叢集不論是否帶入，都要有本 run 的工具結果（`tool_report_refs`，`E-CLUSTER-ORIGIN`）。regression run 在修正後的 commit 上，工具不會再回報，所以工具發現的問題無法帶入，也就永遠不會是 `FIXED`。帶入的 white_box 叢集自 v0.7 起不需要自己的成員，tool_only 沒有對應的規則。

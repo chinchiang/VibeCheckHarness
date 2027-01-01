@@ -12,7 +12,7 @@ from s2chain import INVENTORY, THREAT_S0
 from test_issue_310_job_proxy import pytestmark  # noqa: F401 -- the mark skips this file without a proxy
 from test_issue_314_http_executor import CASE, CASE_PATH
 from test_issue_360_b5_adjudicate import RESULT
-from test_issue_362_b6_report import REPORT_ID, THE_END, docs_of, manifest_of, report, reports, state
+from test_issue_362_b6_report import REPORT_ID, THE_END, THE_PLAN, docs_of, manifest_of, report, reports, state
 from test_issue_363_b5_white_source import adjudicate, ran
 from test_issue_363_seed_threats import HIGH, MEDIUM, errors, got, log_args, put
 
@@ -41,8 +41,11 @@ def mvp1_x1(tmp_path, monkeypatch, capfd, mode, status, outcome):
     assert report(run, log_args(run)) == 0, capfd.readouterr().err
     assert json.loads(capfd.readouterr().out)["status"] == "COMPLETED"
     # the invariants of this run have no W4 testcase: each is on the untested list as a manual one, which ends no run with gaps
+    # #372: a finding a test proved has a regression draft, whose plan is pinned before the end
+    plan = THE_PLAN if status == "CONFIRMED_EXECUTABLE" else []
     assert (run.record["status"], {g["kind"] for g in run.record["gaps"]}, [e["event_type"] for e in run.events()[lines:]]) == (
-        "COMPLETED", {"manual"}, THE_END)
+        "COMPLETED", {"manual"}, [*plan, *THE_END])
+    assert run.record["followup_drafts"] == (["FD-001"] if plan else [])
     assert [g["ref"] for g in run.record["gaps"]] == [m.partition("=")[0] for m in run.manual]
     manifest = manifest_of(run)
     assert counts(run) == {status: 1} and manifest["report_only_clusters"] == []
