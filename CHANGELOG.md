@@ -14,6 +14,7 @@
     - 草稿寫在一份 CMD-5 計畫（`commander-plan.<run>-cmd5.example.json`），以 `artifact_stored` 釘住、自成一個錨點（`cmd5_plan`），在報告的三行之前。
     - run 紀錄記下 `plan_ids` 與 `followup_drafts`；報告清單加 `followup_draft` 項目；`run report` 的輸出加 `followup_drafts`；`limitations.md` 改寫。
     - 沒有這種叢集的 run 不寫計畫，行為不變。
+    - 草稿寫下之後 `run plan-job` 拒絕再規劃 job：計畫只釘一次，之後多出的證明會讓報告永遠被拒絕（PR 374 審查發現）。
     - 文件：docs/03 §4、docs/08 §2.3、範例 README。
 - **不變**：驗證器、schema、裁決規則。草稿不會啟動任何 run。
 

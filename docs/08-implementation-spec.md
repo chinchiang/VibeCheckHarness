@@ -795,6 +795,7 @@ class AnchorCountersigner(Protocol):
           - 順序：計畫先以 `artifact_stored`（節點 CMD-5）釘住並自成一個錨點（`cmd5_plan`），之後才是報告的三行。報告清單釘的是 `report_published` 之前的稽核紀錄（`E-DERIVED`），所以兩者不能同一批寫入。
           - run 紀錄的 `plan_ids`、`followup_drafts` 記下計畫與草稿；報告清單的 `followup_draft` 項目以計畫的 hash 釘住每筆草稿；指令輸出的 `followup_drafts` 列出草稿 ID。
           - 沒有這種叢集的 run 不寫計畫，行為與之前相同。確認但沒有測試證明的叢集（`CONFIRMED_CORROBORATED`）沒有草稿：沒有可重跑的測試案例。
+          - 草稿寫下之後不再規劃 job（`run plan-job` 拒絕，結束碼 3）：計畫是依當時的證明釘住的，只釘一次；之後再多出證明，報告會因計畫不同而永遠被拒絕（PR 374 審查發現）。
           - 中斷與重跑：Z3 不簽計畫的錨點 → 不留計畫檔；計畫已在稽核紀錄而 run 紀錄沒記到 → 重跑時沿用並補記（含它的錨點）；計畫檔與稽核紀錄釘住的不同、或重算出的計畫與釘住的不同 → 拒絕。
       - **限制**：沒有人讀的敘事（Markdown／HTML、Reporter）、沒有 `followup` 草稿（只有上面的 regression 草稿，草稿要由人啟動）、不與基準 run 比較（`absent_fingerprints` 為空）；`STOPPED` 的 run 要先 resume 才能出報告；`report show／export／publish` 讀的是另一種存放格式（run 目錄的 `clusters.json`／`verdicts.json`），還不能讀這份報告。
       - **每個 run 一把鎖**（`runs.manifest.run_to_write`）：`run plan-job`、`execute-job`、`seed-threats`、`adjudicate`、`report`、`ownership-check`、`restore-drill`、`claim`、`unsuspend`、`expire` 與 `gate verify`／`approve` 從讀取 run 紀錄到寫回為止都持有 `<run>.lock`；拿不到時立刻以結束碼 7 拒絕，不排隊。`run abort` 不取這把鎖，不會被執行中的 job 擋住。這是檔案鎖，只在同一台主機上有效；docs/03 §5.8 的 PostgreSQL advisory lock 用在圖的執行。

@@ -105,6 +105,13 @@
    "old": "reason=\"cmd5_plan\"",
    "new": "reason=\"run_end\"",
    "k": "z3_does_not_countersign or regression_draft"
+  },
+  {
+   "name": "a job is planned after the drafts are written",
+   "file": "src/vibecheck/runs/jobs.py",
+   "old": "    if record.get(\"followup_drafts\"):\n",
+   "new": "    if False:\n",
+   "k": "no_job_is_planned_once"
   }
  ]
 }

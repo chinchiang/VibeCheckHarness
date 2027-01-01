@@ -10,7 +10,7 @@ import json
 from test_gate_timing_check import MON, t
 from test_issue_310_job_proxy import pytestmark  # noqa: F401 -- the mark skips this file without a proxy
 from test_issue_314_http_executor import CASE
-from test_issue_360_b5_adjudicate import codes, rewritten
+from test_issue_360_b5_adjudicate import codes, plan, rewritten
 from test_issue_362_b6_report import THE_END, THE_PLAN, manifest_of, report, reported, state
 
 from vibecheck.keys.canonical import content_hash
@@ -195,3 +195,25 @@ def test_a_plan_that_is_pinned_is_named_by_the_record_though_the_run_did_not_end
         assert report(run, log) == 9
     assert (run.record["status"], run.record["plan_ids"], run.record["followup_drafts"]) == ("RUNNING", [PLAN_ID], ["FD-001"])
     assert run.record["audit_anchors"][-1]["seq"] == run.writer.events()[-1]["seq"] and codes(run) == []
+
+
+def test_no_job_is_planned_once_the_drafts_are_written(tmp_path, monkeypatch, capfd):
+    """Review of PR 374: the plan was pinned and the run did not end; a job after it could prove more, and then every
+    report was refused ("the proofs of the run now give another"): the run could never end."""
+    from vibecheck.audit import AuditWriter, Z3Unavailable
+
+    run, log = reported(tmp_path, monkeypatch, capfd)
+    write = AuditWriter.anchor_after
+
+    def down(self, events, **kw):
+        if kw["reason"] == "cmd5_plan":
+            return write(self, events, **kw)
+        raise Z3Unavailable("Z3 is not there")
+    with monkeypatch.context() as m:
+        m.setattr(AuditWriter, "anchor_after", down)
+        assert report(run, log) == 9
+    capfd.readouterr()
+    jobs = copy.deepcopy(run.record["jobs"])
+    assert plan(run, "job-http-002") == 3
+    assert "has its regression drafts ['FD-001']" in capfd.readouterr().err and run.record["jobs"] == jobs
+    assert report(run, log) == 0 and run.record["status"] == "COMPLETED" and codes(run) == []

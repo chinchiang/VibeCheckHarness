@@ -52,7 +52,7 @@ def approved_testcase(root: Path, record: dict[str, Any], testcase: str) -> dict
 def plan_job(root: Path, record: dict[str, Any], *, job_id: str, testcase: str, target_id: str,
              inventory: str | None = None) -> dict[str, Any]:
     """Plan `job_id` on the testcase file `testcase` (a path under `root`) against `target_id`, in the run record, and
-    return the job. Refused (ValueError) when the run is not RUNNING or WAITING_GATE, the job exists, the testcase is
+    return the job. Refused (ValueError) when the run is not RUNNING or WAITING_GATE, has its regression drafts (#372), the job exists, the testcase is
     not one the run's G4 approves now or has changed since (its approval hash, artifact_hashes), the target is not one of its targets, B3 refuses the testcase, or the class the
     testcase claims is not the one B3 computes (E-RUN-JOB). B3 reads the ROE the run's G0b verified (roe_ref), the
     run's tools.yaml, the seed manifest G0b pinned and, given, the W0 inventory `inventory` (a path under `root`), which
@@ -62,6 +62,11 @@ def plan_job(root: Path, record: dict[str, Any], *, job_id: str, testcase: str, 
     rid = record["run_id"]
     if record.get("status") not in PLANNABLE_STATES:
         raise ValueError(f"run {rid} is {record.get('status')}: a job is planned while the run is RUNNING or WAITING_GATE")
+    if record.get("followup_drafts"):
+        # #372 (review of PR 374): the plan with the drafts is pinned from the proofs the run had, once. A job after it
+        # could prove more, and the report, which takes the pinned plan or none, could never end the run
+        raise ValueError(f"run {rid} has its regression drafts {record['followup_drafts']} (CMD-5 comes after every job): "
+                         "no job is planned afterwards, `run report` ends the run")
     jobs = record.setdefault("jobs", {})
     if job_id in jobs:
         raise ValueError(f"job {job_id} is planned already in run {rid} (E-RUN-JOB)")
