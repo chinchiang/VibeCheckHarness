@@ -24,6 +24,7 @@ B6_AT = t(MON, "21:55:00")
 REPORT_ID = "RPT-2026-12-21-001"
 SECOND_JOB = "job-http-002"
 THE_END = ["report_published", "run_status_changed", "audit_anchor"]
+THE_PLAN = ["artifact_stored", "audit_anchor"]          # #372: what a run with a proof writes before its end
 
 
 def docs_of(run):
@@ -91,7 +92,7 @@ def test_a_black_box_run_ends_with_its_report(tmp_path, monkeypatch, capfd, mode
     out = json.loads(capfd.readouterr().out)
     manifest = manifest_of(run)
     assert out == {"report_id": REPORT_ID, "status": "COMPLETED", "manifest": str(b6.manifest_path(run.examples, run.record["run_id"])),
-                   "gaps_added": [], "already": False}
+                   "gaps_added": [], "already": False, "followup_drafts": ["FD-001"] if status else []}
     assert (run.record["status"], run.record["current_node"], run.record["gaps"]) == ("COMPLETED", None, [])
     assert run.record["report_manifest_ref"] == content_hash(manifest)
     assert manifest["metrics"]["control_pass_rate"] == 1.0 and manifest["metrics"]["results_total"] == 1
@@ -106,9 +107,11 @@ def test_the_end_of_the_run_is_three_lines_written_together(tmp_path, monkeypatc
     before = run.writer.events()
     assert report(run, log) == 0
     events = run.writer.events()
-    published, changed, anchor = events[len(before):]
+    # the run has a proof: the plan of its regression drafts is pinned first, with an anchor of its own (#372)
+    *plan, published, changed, anchor = events[len(before):]
     manifest = manifest_of(run)
-    assert [e["event_type"] for e in events[len(before):]] == THE_END
+    assert [e["event_type"] for e in events[len(before):]] == [*THE_PLAN, *THE_END]
+    assert [(e["node"], e["payload"].get("reason")) for e in plan] == [("CMD-5", None), ("CMD-5", "cmd5_plan")]
     assert (published["node"], published["payload"]) == ("B6", {"report_id": REPORT_ID, "report_manifest_sha256": content_hash(manifest)})
     assert (changed["node"], changed["payload"]) == ("END", {"from": "RUNNING", "to": "COMPLETED"})
     assert anchor["payload"]["reason"] == "run_end"
@@ -439,7 +442,7 @@ def test_a_second_time_writes_nothing(tmp_path, monkeypatch, capfd):
     before = state(run), manifest_of(run)
     capfd.readouterr()
     assert report(run, log, report_id="RPT-another", at=t(MON, "22:10:00")) == 0
-    assert json.loads(capfd.readouterr().out) == {"report_id": REPORT_ID, "status": "COMPLETED", "already": True, "gaps_added": [],
+    assert json.loads(capfd.readouterr().out) == {"report_id": REPORT_ID, "status": "COMPLETED", "already": True, "gaps_added": [], "followup_drafts": ["FD-001"],
                                                   "manifest": str(b6.manifest_path(run.examples, run.record["run_id"]))}
     assert (state(run), manifest_of(run)) == before and codes(run) == []
 
@@ -475,15 +478,19 @@ def test_a_run_end_z3_does_not_countersign_leaves_no_report(tmp_path, monkeypatc
 
     run, log = reported(tmp_path, monkeypatch, capfd)
     before = state(run)
+    write = AuditWriter.anchor_after
 
     def down(self, events, **kw):
+        if kw["reason"] == "cmd5_plan":            # #372: the plan of the drafts is a step of its own, before the end
+            return write(self, events, **kw)
         assert [e.event_type for e in events] == THE_END[:2] and kw["reason"] == "run_end" and kw["verified_tail"] == self.tail_hash()
         raise Z3Unavailable("Z3 is not there")
     with monkeypatch.context() as m:
         m.setattr(AuditWriter, "anchor_after", down)
         assert report(run, log) == 9
     assert "Z3 is not there" in capfd.readouterr().err
-    assert state(run)[:7] == before[:7] and codes(run) == []
+    now = state(run)
+    assert (now[0], now[1:5], now[5], now[6]) == (before[0] + len(THE_PLAN), before[1:5], before[5] + 1, before[6]) and codes(run) == []
     assert report(run, log) == 0 and run.record["status"] == "COMPLETED" and codes(run) == []
 
 
@@ -496,7 +503,9 @@ def test_a_report_the_log_has_keeps_its_manifest_whatever_stopped_the_step(tmp_p
     write = AuditWriter.anchor_after
 
     def cut(self, events, **kw):
-        write(self, events, **kw)
+        done = write(self, events, **kw)
+        if kw["reason"] == "cmd5_plan":
+            return done
         raise OSError("the disk is gone")
     with monkeypatch.context() as m:
         m.setattr(AuditWriter, "anchor_after", cut)

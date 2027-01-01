@@ -1,0 +1,110 @@
+{
+ "tests": "tests/test_issue_372_regression_drafts.py",
+ "mutations": [
+  {
+   "name": "a cluster confirmed without a proof gets a draft",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if head.get(\"status\") != \"CONFIRMED_EXECUTABLE\":\n            continue\n        proofs",
+   "new": "        if head.get(\"status\") not in (\"CONFIRMED_EXECUTABLE\", \"CONFIRMED_CORROBORATED\"):\n            continue\n        proofs",
+   "k": "in_the_order_of_the_clusters"
+  },
+  {
+   "name": "a cluster people dispute gets a draft",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if head.get(\"status\") != \"CONFIRMED_EXECUTABLE\":\n            continue\n        proofs",
+   "new": "        if head.get(\"status\") is None:\n            continue\n        proofs",
+   "k": "in_the_order_of_the_clusters"
+  },
+  {
+   "name": "every result of the verdict is a testcase of the draft",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "                  if x.get(\"class\") == \"E_proof\" and x.get(\"result_ref\") in by_ref]",
+   "new": "                  if x.get(\"result_ref\") in by_ref]",
+   "k": "in_the_order_of_the_clusters"
+  },
+  {
+   "name": "a draft with nothing to run again",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if not tests:\n            continue\n",
+   "new": "",
+   "k": "in_the_order_of_the_clusters"
+  },
+  {
+   "name": "the drafts are numbered as the verdicts come",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    for cid in sorted(heads):\n        head = heads[cid]\n        if head.get(\"status\") != \"CONFIRMED_EXECUTABLE\"",
+   "new": "    for cid in heads:\n        head = heads[cid]\n        if head.get(\"status\") != \"CONFIRMED_EXECUTABLE\"",
+   "k": "in_the_order_of_the_clusters"
+  },
+  {
+   "name": "a follow-up draft",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "\"run_kind\": \"regression\"",
+   "new": "\"run_kind\": \"followup\"",
+   "k": "regression_draft or order_of_the_clusters"
+  },
+  {
+   "name": "a plan with no draft is written",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    if not drafts:\n        return None\n",
+   "new": "",
+   "k": "proved_nothing or order_of_the_clusters"
+  },
+  {
+   "name": "a pinned plan is not named while the run has not ended",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    _note_drafts(record, plan)\n    artifacts: list",
+   "new": "    artifacts: list",
+   "k": "though_the_run_did_not_end"
+  },
+  {
+   "name": "the manifest does not pin the drafts",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    artifacts.extend({\"kind\": \"followup_draft\"",
+   "new": "    [].extend({\"kind\": \"followup_draft\"",
+   "k": "has_a_regression_draft"
+  },
+  {
+   "name": "a plan Z3 did not sign stays",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "            if not kept_plan:\n                plan_file.unlink(missing_ok=True)",
+   "new": "            if not kept_plan:\n                pass",
+   "k": "z3_does_not_countersign"
+  },
+  {
+   "name": "a plan the log has is written over",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    if pinned_plan is not None and pinned_plan != plan:",
+   "new": "    if False:",
+   "k": "kept_and_the_report_goes_on"
+  },
+  {
+   "name": "a plan file that is not the pinned one is taken",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "    if plan is None or content_hash(plan) != stored[-1][\"payload\"].get(\"sha256\"):",
+   "new": "    if plan is None:",
+   "k": "changed_after_the_report"
+  },
+  {
+   "name": "a record that lost the report loses its drafts",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        return {\"report_id\": kept[\"report_id\"], \"status\": ended, \"manifest\": str(target), \"gaps_added\": [], \"already\": False,\n                \"followup_drafts\": _note_drafts(record, drafted)}",
+   "new": "        return {\"report_id\": kept[\"report_id\"], \"status\": ended, \"manifest\": str(target), \"gaps_added\": [], \"already\": False,\n                \"followup_drafts\": []}",
+   "k": "gets_its_drafts_back"
+  },
+  {
+   "name": "the anchor of the plan is not noted again",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "        if drafted is not None:\n            note_anchor(record, _pin_plan(writer, rid, drafted, at, countersigner, log.tail))",
+   "new": "        if drafted is not None:\n            pass",
+   "k": "gets_its_drafts_back"
+  },
+  {
+   "name": "the plan's anchor is the end's",
+   "file": "src/vibecheck/runs/b6.py",
+   "old": "reason=\"cmd5_plan\"",
+   "new": "reason=\"run_end\"",
+   "k": "z3_does_not_countersign or regression_draft"
+  }
+ ]
+}
