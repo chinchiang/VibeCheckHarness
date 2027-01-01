@@ -105,7 +105,7 @@ entries:
     alg: ed25519
     fingerprint: "ed25519:SHA256:h/t5VqgBjtTvjfNBWFT8yNazYL2YS3zYhzKfZE3OOb4"
     not_before: "2026-01-01T00:00:00+08:00"
-    not_after: "2026-12-31T23:59:59+08:00"
+    not_after: "2027-12-31T23:59:59+08:00"
     revoked_at: null
     revocation_reason: null
 
@@ -113,4 +113,4 @@ signatures:
   - signer: org_root
     key_fingerprint: "ed25519:SHA256:BapVgk4zzu3O27bFRo4KQPgpimca+HewBXfVD+sMLeQ"
     alg: ed25519
-    value: "C38TmXJUrkfhPNYcLJfy6kzC+lDG00EWGQ5qvd0T0zLB/NijR7t6rzUESP6m1EplMJdeRxT4Zn74mz7gKQMyDQ=="
+    value: "bKZYqTRDW2TOeSktN62BMeRJxhbDk9HgSeb3Nsa16vvJGgIVt4PBIu82msorE80enU03q3jm8UUbk68UqbixCQ=="

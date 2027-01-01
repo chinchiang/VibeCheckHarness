@@ -18,7 +18,7 @@
   "resume_deadline": null,
   "data_class": "C",
   "toolkit_config_ref": "sha256:143294486e4cf2129db888a3f04c565b4f2bedcbc281fd82a1aa034c4ead0a66",
-  "key_registry_ref": "sha256:662ddb7e4279a3fd4408359f96b554dd35bf91f29442645ce9587963477c4c94",
+  "key_registry_ref": "sha256:6655ae60dc620aeb7647602c383b706553e0562ccc9a1b5e9448375554d021d2",
   "engagement_ref": "sha256:dfdf02853400922b37d34f4513215f0056265397c1cab0b3fb12d2208878275a",
   "config_refs": {
     "models": {

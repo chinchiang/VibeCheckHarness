@@ -18,7 +18,7 @@
         "black_box",
         "tool_only"
       ],
-      "description": "white_box＝由 W2 發現項叢集化；black_box＝B5 由沒有 source_cluster_id 的威脅之測試結果建立（成員可為空，E-CLUSTER-ORIGIN）；tool_only＝v0.5（BL-13）W3 只由 W1 工具結果建立（沒有 LLM 成員；tool_report_refs 至少一筆且能解析，位置取自這些工具結果）"
+      "description": "white_box＝由 W2 發現項叢集化；black_box＝B5 由沒有 source_cluster_id 的威脅之測試結果建立（成員可為空，E-CLUSTER-ORIGIN）；tool_only＝v0.5（BL-13）W3 只由 W1 工具結果建立（沒有 LLM 成員；tool_report_refs 至少一筆且能解析，位置取自這些工具結果；帶入的叢集（carried_from）沒有自己的 tool_report_refs，#372）"
     },
     "threat_id": {
       "anyOf": [
@@ -218,7 +218,7 @@
         "$ref": "common.schema.json#/$defs/sha256"
       },
       "uniqueItems": true,
-      "description": "v0.5（BL-13）：引發 tool_only 叢集的 W1 工具結果（SARIF ref，解析規則同 sarif_refs，E-SARIF-REF）。它們是「回報」不是佐證：不計入 tool_corroboration、tool_signal、independent_sources；sarif_refs 只能放其他工具在同一位置的結果。非 tool_only 叢集為空陣列"
+      "description": "v0.5（BL-13）：引發 tool_only 叢集的 W1 工具結果（SARIF ref，解析規則同 sarif_refs，E-SARIF-REF）。它們是「回報」不是佐證：不計入 tool_corroboration、tool_signal、independent_sources；sarif_refs 只能放其他工具在同一位置的結果。非 tool_only 叢集、以及帶入的 tool_only 叢集（carried_from，E-CLUSTER-CARRY）為空陣列"
     },
     "linked_cluster_ids": {
       "type": "array",

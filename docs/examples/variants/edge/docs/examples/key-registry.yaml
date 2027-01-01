@@ -100,11 +100,11 @@
   "alg": "ed25519"
   "fingerprint": "ed25519:SHA256:h/t5VqgBjtTvjfNBWFT8yNazYL2YS3zYhzKfZE3OOb4"
   "not_before": "2026-01-01T00:00:00+08:00"
-  "not_after": "2026-12-31T23:59:59+08:00"
+  "not_after": "2027-12-31T23:59:59+08:00"
   "revoked_at": null
   "revocation_reason": null
 "signatures":
 - "signer": "org_root"
   "key_fingerprint": "ed25519:SHA256:BapVgk4zzu3O27bFRo4KQPgpimca+HewBXfVD+sMLeQ"
   "alg": "ed25519"
-  "value": "HkHJNOmeKGW3PjsJqlTkr02PXu1xmNb1Yl323+uAgjRgIifr9U2+gCdoXVX5aK/b81GWonzpPpKR6zWihYQyDw=="
+  "value": "pAg/6H18hk5nz91CndSpXtur8kySnPP5orXdGMYi0aF/9LRVYpAwcN26HOkMTufE4ZMVJmNFYxpn8VYS92OtCQ=="

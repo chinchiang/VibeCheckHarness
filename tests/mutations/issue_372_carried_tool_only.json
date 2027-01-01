@@ -1,0 +1,54 @@
+{
+ "tests": "tests/test_issue_372_carried_tool_only.py",
+ "mutations": [
+  {
+   "name": "a carried tool_only cluster needs a report of its own run",
+   "file": "tools/vchlib/checks_trace.py",
+   "old": "        if isinstance(k.get(\"carried_from\"), dict):\n            # #372:",
+   "new": "        if False:\n            # #372:",
+   "k": "has_no_report_of_its_own or report_of_the_source"
+  },
+  {
+   "name": "a carried tool_only cluster may keep the report of its source",
+   "file": "tools/vchlib/checks_trace.py",
+   "old": "            R.check(not k.get(\"tool_report_refs\"), \"E-CLUSTER-CARRY\", w,",
+   "new": "            R.check(True, \"E-CLUSTER-CARRY\", w,",
+   "k": "report_of_the_source"
+  },
+  {
+   "name": "a tool_only cluster that is not carried needs no report",
+   "file": "tools/vchlib/checks_trace.py",
+   "old": "            R.check(bool(reports), \"E-CLUSTER-ORIGIN\", w,",
+   "new": "            R.check(True, \"E-CLUSTER-ORIGIN\", w,",
+   "k": "not_carried_still_needs"
+  },
+  {
+   "name": "a carried cluster may have another origin than its source",
+   "file": "tools/vchlib/checks_trace.py",
+   "old": "        R.check(src is None or k.get(\"origin\") == src.data.get(\"origin\"), \"E-CLUSTER-CARRY\", w,",
+   "new": "        R.check(True, \"E-CLUSTER-CARRY\", w,",
+   "k": "keeps_the_origin"
+  },
+  {
+   "name": "the tool that reported the source corroborates a carried cluster",
+   "file": "tools/vchlib/checks_trace.py",
+   "old": "            reporters = _source_reporters(c, k)\n",
+   "new": "            reporters = set()\n",
+   "k": "does_not_corroborate"
+  },
+  {
+   "name": "the tool that found a confirmed defect may not say it is still there",
+   "file": "tools/vchlib/checks_trace.py",
+   "old": ") not in adj.CONFIRMED:",
+   "new": ") is not Ellipsis:",
+   "k": "what_still_fires"
+  },
+  {
+   "name": "only the cluster next up the chain is asked for its reporter",
+   "file": "tools/vchlib/checks_trace.py",
+   "old": "        if tools:\n            return tools\n    return set()",
+   "new": "        return tools\n    return set()",
+   "k": "carried_twice"
+  }
+ ]
+}

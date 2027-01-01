@@ -6,6 +6,23 @@
 
 
 
+## 驗證器：follow-up／regression run 可以帶入 tool-only 叢集（2026-12-31，#372 第一部分）
+
+- **問題**：`origin: tool_only` 的叢集不論是否帶入，都要有本 run 的工具結果（`tool_report_refs`，`E-CLUSTER-ORIGIN`）。regression run 在修正後的 commit 上，工具不會再回報，所以工具發現的問題無法帶入，也就永遠不會是 `FIXED`。帶入的 white_box 叢集自 v0.7 起不需要自己的成員，tool_only 沒有對應的規則。
+- **變更**（決定：2026-12-31；`tools/vchlib/checks_trace.py`）：
+    - 帶入的 tool_only 叢集不需要 `tool_report_refs`，而且必須是空的（`E-CLUSTER-CARRY`）：它的回報是來源叢集的。本 run 的工具在同一位置仍回報時記在 `sarif_refs`（05 決定表第 15 列）。
+    - 帶入的叢集 `origin` 必須與來源相同（`E-CLUSTER-CARRY`）。
+    - 來源的回報工具仍是帶入叢集的回報工具（沿 `carried_from` 找到第一個有 `tool_report_refs` 的叢集）：來源的最新裁決不是 `CONFIRMED_*` 時，該工具在本 run 的結果不能放進 `sarif_refs`（`E-CLUSTER-ORIGIN`）。否則同一個掃描工具再跑一次就成了自己的佐證（PR 373 審查發現）。來源已確認時可以放：那是第 15 列的輸入。
+    - 沒有帶入的 tool_only 叢集規則不變。
+    - docs/02 §1.6、docs/schemas（`cluster.schema.json` 的說明、README 錯誤碼表）。
+- **不變**：裁決規則與 `rule_version` 沒有改；執行期程式沒有改。
+
+## 範例：Z3 測試金鑰的有效期延到與其他金鑰相同（2026-12-31）
+
+- **問題**：範例金鑰登錄簿中 `z3-executor`（TEST ONLY）的 `not_after` 是 2026-12-31 23:59:59 +08:00，比其他金鑰早一年。以實際時間讓 Z3 簽錨點的測試（以指令走流程的那些，40 個）從那一刻起在任何 commit 上都失敗（`E-AUDIT-ANCHOR-SIG`：signature time outside key validity）。
+- **變更**：`not_after` 改為 2027-12-31 23:59:59 +08:00；範例與變體以 `tools/sign_examples.py`、`tools/build_variants.py` 重新簽署。新增 `tests/test_example_keys_validity.py`：使用中的金鑰同一天到期。
+- **限制**：這只把到期日往後移一年。以實際時間簽章的測試在 2027-12-31 之後會再失敗，需要另外處理（測試固定時鐘，或金鑰不設這麼近的到期日）。
+
 ## 路線圖：MVP1-X1 改為描述行為，並以 `playwright:api` 驗證（2026-12-31，#363 第四部分）
 
 - **問題**：MVP1-X1 指名範例檔的 TC-012-01，執行期的 run 不會產生這個測試案例；MVP1-X5 說範例 A 用 `playwright:api`，但端到端測試只用 `http:request`。
