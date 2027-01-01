@@ -7,12 +7,13 @@ rule, error code or message changed. checks.GROUPS still lists the group in the 
 """
 from __future__ import annotations
 
+from . import adjudicate as adj
 from . import derive, evidence, facets, safety
 from .bundle import Doc
 from .checks_runs import baseline_checks, plan_checks
 from .context import Ctx
 from .report import Report, doc_guard
-from .verdict import PRE_G3_PHASES, _resolving_event, derived_no_eligible_verifier, g2_latest, sarif_ref_problem, verdict_heads
+from .verdict import PRE_G3_PHASES, _resolving_event, carried_status, derived_no_eligible_verifier, g2_latest, sarif_ref_problem, verdict_heads
 from .w0_text import PUBLIC_ENV_PREFIXES
 
 
@@ -60,6 +61,11 @@ def cluster_origin(R: Report, c: Ctx, d: Doc):
         # the reporting result is the report, not corroboration (docs/08 §11.2): only another tool's result at the same
         # location may sit in sarif_refs and count as a signal
         reporters = {_tool_of(c, k, r) for r in reports}
+        if isinstance(k.get("carried_from"), dict) and carried_status(c, k, c.runs.get(k.get("run_id")) or {}) not in adj.CONFIRMED:
+            # #372 (review of PR 373): the tool that reported the source is still the reporter. Without this a scanner
+            # run again corroborated its own finding (tool_signal, an independent source, row 10 for a calibrated rule).
+            # A confirmed source is the other case: what still fires there is the input of row 15, not of R2
+            reporters = _source_reporters(c, k)
         same = [r for r in k.get("sarif_refs") or [] if r in (k.get("tool_report_refs") or []) or _tool_of(c, k, r) in reporters]
         R.check(not same, "E-CLUSTER-ORIGIN", w,
                 f"sarif_refs {same} come from the tool that reported the cluster ({sorted(map(str, reporters))}); a report is not its own corroboration")
@@ -723,6 +729,23 @@ def pipeline_checks(R: Report, c: Ctx):
                 if t.data.get("run_id") == rid:
                     R.check(("testresult", t.data.get("result_id")) in listed, "E-PIPELINE", rw,
                             f"artifacts must list testresult {t.data.get('result_id')}")
+
+
+def _source_reporters(c: Ctx, cluster: dict) -> set:
+    """The tools that reported the cluster a carried tool_only cluster stands for: the first cluster up its carried_from
+    chain that has tool_report_refs, resolved in that cluster's own run."""
+    seen: set = set()
+    while isinstance(cluster.get("carried_from"), dict) and id(cluster) not in seen:
+        seen.add(id(cluster))
+        cf = cluster["carried_from"]
+        src = c.ix.first("cluster", cluster_id=cf.get("cluster_id"), run_id=cf.get("run_id"))
+        if src is None:
+            return set()
+        cluster = src.data
+        tools = {_tool_of(c, cluster, r) for r in cluster.get("tool_report_refs") or []} - {None}
+        if tools:
+            return tools
+    return set()
 
 
 def _tool_of(c: Ctx, cluster: dict, ref) -> str | None:

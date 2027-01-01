@@ -8,7 +8,10 @@ report of its own."""
 import copy
 
 import build_variants
-from conftest import doc
+import pytest
+from conftest import ROOT, doc
+from vchlib import checks_trace, seal
+from vchlib.bundle import load_variant
 from vchlib.checks import run_all
 
 SOURCE, CARRIED = "cluster.k-016.example.json", "docs/schemas/examples/cluster.followup.k-316.example.json"
@@ -59,3 +62,41 @@ def test_a_carried_tool_only_cluster_has_no_members_either(b):
     carry(b, member_finding_ids=["F-017"])
     codes = {code for code, _ in said(b)}
     assert {"E-CLUSTER-ORIGIN", "E-CLUSTER-CARRY"} <= codes
+
+
+@pytest.fixture
+def again(keys):
+    """The regression run, where the tool that reported K-016 reports the same once more, and K-316 lists that result."""
+    b = load_variant(ROOT, "regression").clone()
+    ref = doc(b, SOURCE).data["tool_report_refs"][0]
+    first, second = (next(e for e in doc(b, f"audit-event.{run}.example.jsonl").data if e["event_type"] == "tool_invocation_end")
+                     for run in ("run-2026-09-23-001", "run-2026-10-07-001"))
+    assert first["payload"]["adapter"] == second["payload"]["adapter"] and ref in first["payload_refs"]
+    second["payload_refs"] = [ref]
+    second["payload"]["sarif_results"] = [copy.deepcopy(next(r for r in first["payload"]["sarif_results"] if r["ref"] == ref))]
+    carry(b, sarif_refs=[ref], baseline_state="unchanged")
+    seal.reseal(b, keys)
+    return b
+
+
+def test_the_tool_that_reported_the_source_does_not_corroborate_what_it_reported(again):
+    """Review of PR 373: the report of K-016 (UNCORROBORATED) was a tool signal and an independent source of K-316."""
+    found = said(again)
+    assert [code for code, _ in found] == ["E-CLUSTER-ORIGIN"], found
+    assert "come from the tool that reported the cluster (['opengrep'])" in found[0][1]
+
+
+def test_what_still_fires_at_a_confirmed_defect_is_what_contradicts_its_fix(again, monkeypatch):
+    """Row 15 of docs/05: the source is confirmed, and the tool that found it is the one that says it is still there."""
+    monkeypatch.setattr(checks_trace, "carried_status", lambda *a: "CONFIRMED_CORROBORATED")
+    assert said(again) == []
+
+
+def test_the_reporter_of_a_cluster_carried_twice_is_the_first_one(again):
+    """K-316 stands for K-416, which stands for K-016 and has no report either."""
+    source = doc(again, SOURCE).data
+    build_variants.add(again, "docs/schemas/examples/cluster.middle.example.json", "cluster", {
+        **copy.deepcopy(doc(again, CARRIED).data), "cluster_id": "K-416", "run_id": "run-middle", "sarif_refs": []})
+    doc(again, CARRIED).data["carried_from"] = {"run_id": "run-middle", "cluster_id": "K-416", "fingerprint": source["fingerprint"]}
+    found = said(again)
+    assert any(code == "E-CLUSTER-ORIGIN" and "(['opengrep'])" in msg for code, msg in found), found

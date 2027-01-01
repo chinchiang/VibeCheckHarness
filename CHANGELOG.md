@@ -12,6 +12,7 @@
 - **變更**（決定：2026-12-31；`tools/vchlib/checks_trace.py`）：
     - 帶入的 tool_only 叢集不需要 `tool_report_refs`，而且必須是空的（`E-CLUSTER-CARRY`）：它的回報是來源叢集的。本 run 的工具在同一位置仍回報時記在 `sarif_refs`（05 決定表第 15 列）。
     - 帶入的叢集 `origin` 必須與來源相同（`E-CLUSTER-CARRY`）。
+    - 來源的回報工具仍是帶入叢集的回報工具（沿 `carried_from` 找到第一個有 `tool_report_refs` 的叢集）：來源的最新裁決不是 `CONFIRMED_*` 時，該工具在本 run 的結果不能放進 `sarif_refs`（`E-CLUSTER-ORIGIN`）。否則同一個掃描工具再跑一次就成了自己的佐證（PR 373 審查發現）。來源已確認時可以放：那是第 15 列的輸入。
     - 沒有帶入的 tool_only 叢集規則不變。
     - docs/02 §1.6、docs/schemas（`cluster.schema.json` 的說明、README 錯誤碼表）。
 - **不變**：裁決規則與 `rule_version` 沒有改；執行期程式沒有改。

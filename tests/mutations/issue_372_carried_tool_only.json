@@ -28,6 +28,27 @@
    "old": "        R.check(src is None or k.get(\"origin\") == src.data.get(\"origin\"), \"E-CLUSTER-CARRY\", w,",
    "new": "        R.check(True, \"E-CLUSTER-CARRY\", w,",
    "k": "keeps_the_origin"
+  },
+  {
+   "name": "the tool that reported the source corroborates a carried cluster",
+   "file": "tools/vchlib/checks_trace.py",
+   "old": "            reporters = _source_reporters(c, k)\n",
+   "new": "            reporters = set()\n",
+   "k": "does_not_corroborate"
+  },
+  {
+   "name": "the tool that found a confirmed defect may not say it is still there",
+   "file": "tools/vchlib/checks_trace.py",
+   "old": ") not in adj.CONFIRMED:",
+   "new": ") is not Ellipsis:",
+   "k": "what_still_fires"
+  },
+  {
+   "name": "only the cluster next up the chain is asked for its reporter",
+   "file": "tools/vchlib/checks_trace.py",
+   "old": "        if tools:\n            return tools\n    return set()",
+   "new": "        return tools\n    return set()",
+   "k": "carried_twice"
   }
  ]
 }
