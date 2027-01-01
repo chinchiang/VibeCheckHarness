@@ -47,8 +47,16 @@ def cluster_origin(R: Report, c: Ctx, d: Doc):
         R.check(all(isinstance(loc.get(x), str) for x in ("file", "symbol")), "E-CLUSTER-ORIGIN", w,
                 "tool_only cluster needs canonical_location file and symbol (from its tool results)")
         reports = [r for r in k.get("tool_report_refs") or [] if sarif_ref_problem(c, k, r) is None]
-        R.check(bool(reports), "E-CLUSTER-ORIGIN", w,
-                "tool_only cluster needs at least one tool_report_refs entry that resolves to a W1 tool result (E-SARIF-REF)")
+        if isinstance(k.get("carried_from"), dict):
+            # #372: the report of a carried cluster is its source's, as its members are (E-CLUSTER-CARRY). A regression run
+            # is on the commit with the fix: the tool reports nothing there, and no tool-only finding could be carried or
+            # FIXED. What a tool of this run still reports at the place sits in sarif_refs, whichever tool (docs/05 row 15)
+            R.check(not k.get("tool_report_refs"), "E-CLUSTER-CARRY", w,
+                    f"a carried tool_only cluster has no tool_report_refs of its own (got {k.get('tool_report_refs')}): its report "
+                    "is the source cluster's, and what a tool of this run reports at the same place is in sarif_refs")
+        else:
+            R.check(bool(reports), "E-CLUSTER-ORIGIN", w,
+                    "tool_only cluster needs at least one tool_report_refs entry that resolves to a W1 tool result (E-SARIF-REF)")
         # the reporting result is the report, not corroboration (docs/08 §11.2): only another tool's result at the same
         # location may sit in sarif_refs and count as a signal
         reporters = {_tool_of(c, k, r) for r in reports}
@@ -76,6 +84,9 @@ def cluster_origin(R: Report, c: Ctx, d: Doc):
         R.check(src is None or (k.get("cwe_bucket") == src.data.get("cwe_bucket") and k.get("families") == src.data.get("families")
                                 and k.get("lineages") == src.data.get("lineages")), "E-CLUSTER-CARRY", w,
                 "a carried cluster keeps the source's bucket, families and lineages")
+        # #372: and its origin: a tool-only finding carried as a white_box cluster would be judged by another row
+        R.check(src is None or k.get("origin") == src.data.get("origin"), "E-CLUSTER-CARRY", w,
+                f"a carried cluster keeps the source's origin ({src.data.get('origin') if src else None}), got {k.get('origin')!r}")
         # v0.7 (review r9 members): a carried cluster skips the evidence binding (its evidence is the source's), so it has
         # no member findings of its own; v0.6 let findings be attached to it unchecked and counted their families
         R.check(not k.get("member_finding_ids"), "E-CLUSTER-CARRY", w,
