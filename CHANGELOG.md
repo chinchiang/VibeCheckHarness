@@ -6,6 +6,18 @@
 
 
 
+## 執行期：regression run 的帶入叢集與裁決（2027-01-02，#372 第四部分 c）
+
+- **問題**：regression run 的 `run adjudicate` 替同一個威脅做一個全新的黑箱叢集，指紋與 parent 的相同，驗證器回 `E-CLUSTER-CARRY` 與 `E-CLUSTER-BASELINE`；測試通過也只得到 `UNCORROBORATED`，沒有 `FIXED`。
+- **試跑的結論**：黑箱叢集只在執行測試之後才存在（`E-VERDICT-PHASE`），所以不在 W3 寫第一版；帶入叢集由 B5 直接做出來，第一版就依結果裁決。G3 之後的 W0、所有權檢查、G4、`run plan-job`、`run execute-job` 不需修改。
+- **變更**（`src/vibecheck/runs/b5.py`、`__main__.py`）：
+    - `vibecheck run adjudicate` 新增 `--parent-run`、`--parent-audit-log`、`--plans-dir`、`--parent-cluster`、`--parent-verdict`（regression run 必給，其他 run 給了就拒絕）。
+    - 與 parent 的叢集指紋相同的黑箱叢集帶 `carried_from`，`baseline_state` 為 `unchanged`（parent 沒有的是 `new`）。
+    - 裁決帶入 parent 的狀態：草稿的測試全部合格通過 → `FIXED`（R14）；再次證明 → `CONFIRMED_EXECUTABLE`；其他 → 沿用 parent 的狀態（R16）。
+    - parent 的檔案只讀不寫，且不照單全收：裁決要是 parent 稽核紀錄已定錨的那一份，叢集要是該裁決所指的那一份，計畫要是本 run 由它產生的那一份。
+- **驗證**：`tests/test_issue_372_regression_b5.py`（24 項；變更前 23 項失敗）：修正後的範例 app → `FIXED`、未修正 → 仍 `CONFIRMED_EXECUTABLE`，兩者驗證器皆無錯誤；突變清單 `tests/mutations/issue_372_regression_b5.json`。
+- **尚未實作**：沒有測試結果的帶入叢集、白箱來源、regression run 的報告。
+
 ## 執行期：regression run 的 G3 沿用 parent 的核准（2027-01-02，#372 第四部分 b）
 
 - **問題**：G3 把每個威脅的 `carried_from` 固定寫成 null，regression run 的威脅只能重新審。

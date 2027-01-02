@@ -8,8 +8,11 @@ it reuses of the parent: its invariants (E-W4-COVERAGE) and that plan, each by i
 never written. The run's log pins the plan as well (E-AUDIT-ARTIFACT), after its G0a (E-GATE-ORDER): `gate verify`
 does it, with the plan the record reuses and no other.
 
-Not here yet (docs/08 section 2.3): the G1 and G3 of the regression run, which carry the parent's decisions item by item
-(carried_from), its carried clusters, and their verdicts (R14, R15, R16)."""
+The fourth part (c): the B5 of a regression run reads the clusters of its parent and the latest verdict of each
+(runs.b5 parent_clusters), for the cluster of a threat the parent has already is carried from it (runs.b5).
+
+Not here yet (docs/08 section 2.3): a carried cluster no test ran on, one with a white-box source (R15), the report of
+a regression run."""
 from __future__ import annotations
 
 import json

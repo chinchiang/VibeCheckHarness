@@ -23,10 +23,10 @@ import json
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from ..aggregator import RULE_VERSION, Inputs, adjudicate
-from ..aggregator.adjudicate import EVIDENCE_ORDER, Outcome, strongest, trace_statuses
+from ..aggregator.adjudicate import CONFIRMED, EVIDENCE_ORDER, Outcome, strongest, trace_statuses
 from ..aggregator.rules import cluster_fingerprint, rubric_severity
 from ..audit import AnchorCountersigner, AuditWriter, PendingEvent
 from ..audit.trust import VerifiedLog
@@ -143,10 +143,15 @@ def request_under_test(testcase: dict[str, Any]) -> dict[str, Any]:
 
 
 def black_box_cluster(record: dict[str, Any], threat: dict[str, Any], testcases: Sequence[dict[str, Any]], *,
-                      inventory: dict[str, Any] | None, invariants: dict[str, Any] | None) -> dict[str, Any]:
+                      inventory: dict[str, Any] | None, invariants: dict[str, Any] | None,
+                      parent: dict[str, Carried] | None = None) -> dict[str, Any]:
     """The cluster of a threat without a source cluster (docs/05 section 4.1): its location is the test request of the
     threat's first testcase that ran (request_under_test), its bucket the one of the first CWE the threat's crosswalk names (`other` when it
-    names none), its severity the rubric's (docs/08 section 11.17)."""
+    names none), its severity the rubric's (docs/08 section 11.17).
+
+    `parent` (a regression run, #372): the clusters of its parent by fingerprint. The one with this cluster's
+    fingerprint is the same defect, so this cluster is carried from it (carried_from, E-CLUSTER-CARRY), and
+    baseline_state says whether the parent, the run's baseline, had it."""
     first = request_under_test(min(testcases, key=lambda tc: str(tc["testcase_id"])))
     cwes = [str(x["target_id"]) for x in threat.get("crosswalk") or [] if isinstance(x, dict) and x.get("target_scheme") == "cwe"]
     cluster: dict[str, Any] = {
@@ -172,6 +177,16 @@ def black_box_cluster(record: dict[str, Any], threat: dict[str, Any], testcases:
     }
     cluster["fingerprint"] = cluster_fingerprint(cluster)
     cluster["severity"] = rubric_severity(cluster, inventory=inventory, merged_dfd=None, invariants=invariants)
+    if parent is not None:
+        had = parent.get(cluster["fingerprint"])
+        cluster["baseline_state"] = "new" if had is None else "unchanged"       # neither has member evidence that could differ
+        if had is not None:
+            source = had.cluster
+            if source["origin"] != "black_box" or source["cwe_bucket"] != cluster["cwe_bucket"]:
+                raise ValueError(f"the cluster of threat {threat['threat_id']} is where cluster {source['cluster_id']} of run "
+                                 f"{source['run_id']} is ({source['origin']}, {source['cwe_bucket']}), which is no black-box cluster "
+                                 f"of the bucket {cluster['cwe_bucket']}: only a black-box cluster is carried here yet (E-CLUSTER-CARRY)")
+            cluster["carried_from"] = {"run_id": source["run_id"], "cluster_id": source["cluster_id"], "fingerprint": source["fingerprint"]}
     validate_record("cluster", cluster)
     return cluster
 
@@ -191,22 +206,35 @@ def _trace(out: Outcome, sources: int, origin: str) -> list[str]:
 def b5_verdict(cluster: dict[str, Any], judged: Sequence[tuple[dict[str, Any], dict[str, Any], str, str]], *, lane_a: bool,
                llm_threat: bool, no_eligible_verifier: bool, calibration_version: int | None, theta_confirm: float | None,
                theta_reject: float | None, before: dict[str, Any] | None = None, g2_decision_ref: str | None = None,
-               weightless: bool = True) -> dict[str, Any]:
+               weightless: bool = True, carried: Carried | None = None) -> dict[str, Any]:
     """The B5 verdict of a cluster over all of its results: the first one of a black-box cluster, or, with `before`, the
     version after `before` of a white-box tool-only cluster (`g2_decision_ref`: the latest G2 that decided it). `judged`:
     (result, its testcase, evidence class, reason) in the order the results ran. The fields are those
     tools/vchlib/verdict.py derives for the version: such a cluster has no members or votes, and a tool-only report is
     no signal, so its only signal is a FAIL that is not proof (E_fail_u). `weightless`: every eligible verifier of the
-    cluster's bucket weighs 0 on both sides (read for a white-box cluster only: votes never decide a black-box one)."""
+    cluster's bucket weighs 0 on both sides (read for a white-box cluster only: votes never decide a black-box one).
+
+    `carried` (a regression run, #372): the cluster of the parent this one is carried from. What its parent confirmed is
+    FIXED once every testcase of its draft ran here and each of their results is a qualified PASS, and no result is a
+    FAIL (R14, verdict.regression_fixed); it stays what the parent said otherwise (R16)."""
     if not judged:
         raise ValueError(f"cluster {cluster['cluster_id']} has no result to adjudicate")
     classes = [cls for _, _, cls, _ in judged]
     refs = [content_hash(result) for result, _, _, _ in judged]
     fail_u = sorted(ref for ref, cls in zip(refs, classes, strict=True) if cls == "E_fail_u")
     diversity_degraded = not lane_a and not no_eligible_verifier         # no vote of any of the eligible verifiers
+    fixed = False
+    if carried is not None and carried.head["status"] in CONFIRMED:
+        by_case: dict[str, list[tuple[dict[str, Any], str]]] = {}
+        for result, _, cls, _ in judged:
+            by_case.setdefault(str(result["testcase_id"]), []).append((result, cls))
+        fixed = bool(carried.required) and not {"E_proof", "E_fail_u"} & set(classes) and all(
+            by_case.get(tc) and all(cls == "E_pass" and result["positive_control"]["value"] is True for result, cls in by_case[tc])
+            for tc in carried.required)
     out = adjudicate(Inputs(
         lane_a=lane_a, evidence=set(classes), fail_u_independent=bool(fail_u), theta_confirm=theta_confirm, theta_reject=theta_reject,
         diversity_degraded=diversity_degraded, phase="B5", prev_status=before["status"] if before else None,
+        regression_fixed=fixed, carried_status=carried.head["status"] if carried else None,
         high_severity=cluster["severity"] in HIGH_SEVERITIES or cluster["cwe_bucket"] == UNCERTAIN_BUCKET))
     proof = None
     if strongest(classes) == "E_proof":
@@ -254,6 +282,83 @@ def b5_verdict(cluster: dict[str, Any], judged: Sequence[tuple[dict[str, Any], d
     }
     validate_record("verdict", verdict)
     return verdict
+
+
+# ------------------------------------------------------------------ the clusters of the parent of a regression run
+
+class Carried(NamedTuple):
+    """A cluster of the parent run, as a regression run carries it."""
+    cluster: dict[str, Any]
+    head: dict[str, Any]                 # its latest verdict
+    required: frozenset[str]             # the testcases that pass again before it is FIXED (R14): those of its draft
+
+
+def parent_clusters(root: Path, record: dict[str, Any], *, parent: dict[str, Any] | None, parent_log: Path | None,
+                    plans_dir: Path | None, clusters: Sequence[str], verdicts: Sequence[str],
+                    allow_test_keys: bool = False) -> dict[str, Carried]:
+    """fingerprint -> the cluster of the parent run with it, for the B5 of the regression run `record`; {} for a run of
+    another kind, which is given none of this. `parent`: the parent's run record; `parent_log`: its audit log;
+    `plans_dir`: where its plan is; `clusters`, `verdicts`: every cluster of the parent and the latest verdict of each,
+    as paths under `root`. Nothing is taken from a file as it is: a verdict is the one an anchored verdict_changed of
+    the parent's log pins, a cluster the one its verdict names (cluster_sha256), the plan the one the run was made from.
+
+    Refused (ValueError; IntegrityError when the parent's log does not verify): the parent is another run than the
+    record's; the clusters are not all of the parent's, or the verdicts not the latest of each; one changed; a cluster
+    the parent confirmed that no draft of the plan names (one the parent carried itself: its proof is further back)."""
+    from .regression import plan_to_pin             # regression reads the report's module, which reads this one
+    from .seeds import _anchored
+
+    rid = record["run_id"]
+    if record.get("run_kind") != "regression":
+        if parent is not None or parent_log is not None or plans_dir is not None or clusters or verdicts:
+            raise ValueError(f"the parent's run record, log, plan, clusters and verdicts are for the B5 of a regression run; run {rid} "
+                             f"is a {record.get('run_kind')} run")
+        return {}
+    if parent is None or parent_log is None or plans_dir is None:
+        raise ValueError(f"run {rid} is a regression run: its B5 needs the run record, the audit log and the plan of its parent "
+                         f"{record['parent_run_id']}, for a cluster the parent has already is carried from it")
+    pid = parent["run_id"]
+    if pid != record["parent_run_id"]:
+        raise ValueError(f"run {pid} is not the parent of run {rid} ({record['parent_run_id']})")
+    plan = plan_to_pin(record, plans_dir)
+    assert plan is not None
+    writer = AuditWriter(parent_log, run_id=pid, engagement_id=parent["engagement_id"], data_class=parent["data_class"])
+    log = _read_log(root, writer, parent, allow_test_keys)
+    by_id: dict[str, dict[str, Any]] = {}
+    for rel in clusters:
+        doc = _doc(root, rel, "cluster")
+        validate_record("cluster", doc)
+        by_id[doc["cluster_id"]] = doc
+    if sorted(by_id) != sorted(parent.get("cluster_ids") or []) or len(by_id) != len(clusters):
+        raise ValueError(f"the parent's clusters given are {sorted(by_id)}, run {pid} has {sorted(parent.get('cluster_ids') or [])}: "
+                         "give every one, and no other")
+    heads = {cid: max((v for v in parent.get("verdicts") or [] if _is_version_of(v, cid)), key=_number, default=None) for cid in by_id}
+    given: dict[str, dict[str, Any]] = {}
+    for rel in verdicts:
+        doc = _doc(root, rel, "verdict")
+        validate_record("verdict", doc)
+        given[doc["verdict_id"]] = doc
+    if sorted(given) != sorted(v for v in heads.values() if v is not None) or len(given) != len(verdicts):
+        raise ValueError(f"the parent's verdicts given are {sorted(given)}, the latest of each cluster of run {pid} are "
+                         f"{sorted(v for v in heads.values() if v is not None)}: give those, and no other")
+    pinned = {e["payload"].get("verdict_id"): e["payload"].get("verdict_sha256") for e in _anchored(log)
+              if e["event_type"] == "verdict_changed"}
+    drafts = {cid: d for d in plan["followup_drafts"] if d["run_kind"] == "regression" for cid in d["cluster_ids"]}
+    out: dict[str, Carried] = {}
+    for cid, vid in heads.items():
+        if vid is None:
+            continue                                            # a cluster without a verdict stands for nothing yet
+        cluster, head = by_id[cid], given[vid]
+        if pinned.get(vid) != content_hash(head):
+            raise ValueError(f"verdict {vid} is not the one an anchored verdict_changed of run {pid} pins: it changed")
+        if head["cluster_id"] != cid or head["cluster_sha256"] != content_hash(cluster):
+            raise ValueError(f"cluster {cid} is not the one its verdict {vid} was made of (cluster_sha256): it changed")
+        draft = drafts.get(cid)
+        if draft is None and head["status"] in CONFIRMED:
+            raise ValueError(f"run {pid} confirmed cluster {cid} ({head['status']}) and no draft of its plan {plan['plan_id']} names "
+                             "it: the tests that proved it are not of that run, which is not read here yet")
+        out[cluster["fingerprint"]] = Carried(cluster, head, frozenset(draft["testcase_ids"]) if draft else frozenset())
+    return out
 
 
 # ------------------------------------------------------------------ a white-box cluster a test was run on
@@ -322,12 +427,19 @@ def white_source(root: Path, writer: AuditWriter, log: VerifiedLog, record: dict
 def adjudicate_b5(root: Path, writer: AuditWriter, record: dict[str, Any], *, results: Sequence[str], testcases: Sequence[str],
                   threats: Sequence[str], out_dir: Path, at: str, countersigner: AnchorCountersigner, inventory: str | None = None,
                   clusters: Sequence[str] = (), verdicts: Sequence[str] = (), seed_threats: str | None = None,
+                  parent: dict[str, Any] | None = None, parent_log: Path | None = None, plans_dir: Path | None = None,
+                  parent_clusters_given: Sequence[str] = (), parent_verdicts: Sequence[str] = (),
                   allow_test_keys: bool = False) -> dict[str, Any]:
     """Make the black-box cluster and the B5 verdict of every threat of the run whose jobs are over, and the next verdict
     version of every white-box cluster a test was run on; write them to `out_dir` (cluster.<id>.example.json,
     verdict.<id>.example.json), log each verdict with an anchor of its own, and name them in `record`. `results`,
     `testcases`, `threats`, `inventory`: files, as paths under `root`. `clusters`, `verdicts`, `seed_threats`: the
     white-box clusters that got a result, every verdict version of each, and the run's seed threats (#363).
+
+    A regression run (#372) is given its parent as well: `parent` (its run record), `parent_log`, `plans_dir` (where its
+    plan is), `parent_clusters_given` and `parent_verdicts` (every cluster of the parent, the latest verdict of each;
+    regression.parent_clusters). The cluster of a threat the parent has a cluster of is carried from it, and its verdict
+    is FIXED (R14), what the test proves again, or what the parent said (R16).
 
     Returns {"verdicts": those written now, "already": the verdict ids of clusters adjudicated before, "waiting":
     {cluster id: the jobs that may still leave a result on it}}. Refused (ValueError), before anything is written: the
@@ -340,6 +452,9 @@ def adjudicate_b5(root: Path, writer: AuditWriter, record: dict[str, Any], *, re
         raise ValueError(f"run {rid} is {record.get('status')}: B5 adjudicates while the run is one of {list(ADJUDICABLE_STATES)}")
     log = _read_log(root, writer, record, allow_test_keys)
     _refuse_other_run(writer, log, record)
+    of_parent = parent_clusters(root, record, parent=parent, parent_log=parent_log, plans_dir=plans_dir,
+                                clusters=parent_clusters_given, verdicts=parent_verdicts, allow_test_keys=allow_test_keys)
+    regression = record.get("run_kind") == "regression"
     cases, modeled = _by_id(root, testcases, "testcase", "testcase_id"), _by_id(root, threats, "threat", "threat_id")
     given: dict[str, dict[str, Any]] = {}
     for rel in results:
@@ -428,6 +543,9 @@ def adjudicate_b5(root: Path, writer: AuditWriter, record: dict[str, Any], *, re
     eligible = _eligible_verifiers(agents, models, engagement, record.get("data_class"))
     no_eligible = not eligible
 
+    if regression and sourced:
+        raise ValueError(f"the results of run {rid} on the cluster(s) {sorted(sourced)} are of tests with a source cluster: a "
+                         "regression run carries a black-box cluster only yet (#372)")
     white = white_source(root, writer, log, record, sorted(sourced), threat_by_cluster, clusters=clusters, verdicts=verdicts,
                          seed_threats=seed_threats)
     made: list[tuple[dict[str, Any], dict[str, Any]]] = []
@@ -439,10 +557,12 @@ def adjudicate_b5(root: Path, writer: AuditWriter, record: dict[str, Any], *, re
             cluster, before, g2_ref = white[cid]
         else:
             cluster = black_box_cluster(record, threat_by_cluster[cid], [tc for _, tc, _, _ in judged], inventory=inv,
-                                        invariants=invariants if isinstance(invariants, dict) else None)
+                                        invariants=invariants if isinstance(invariants, dict) else None,
+                                        parent=of_parent if regression else None)
         theta_confirm, theta_reject = _thresholds(calibration, cluster["cwe_bucket"], record.get("calibration_version"))
         verdict = b5_verdict(cluster, judged, lane_a=record.get("run_kind") == "lane_a", no_eligible_verifier=no_eligible,
                              llm_threat=_llm_threat(threat_by_cluster[cid]), before=before, g2_decision_ref=g2_ref,
+                             carried=of_parent.get(cluster["fingerprint"]) if cluster["carried_from"] else None,
                              weightless=all(_weight(calibration, models, record, key, cluster["cwe_bucket"],
                                                     record.get("calibration_version"), stance) == 0.0
                                             for key in eligible for stance in ("SUPPORT", "REFUTE")),
