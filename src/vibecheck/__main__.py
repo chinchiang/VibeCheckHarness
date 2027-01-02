@@ -458,6 +458,8 @@ def main(argv: list[str] | None = None) -> int:
     g_app.add_argument("--gate-record-id", required=True)
     g_app.add_argument("--approver", action="append", required=True, help="person_id:role:key_pem (repeatable)")
     g_app.add_argument("--decisions", type=Path, default=None, help="optional decisions.yaml/json file (BL-84; G1, G3, G4)")
+    g_app.add_argument("--carry-from", type=Path, default=None,
+                       help="G1 of a regression run: the G1 gate record of its parent, whose approvals are carried (#372)")
     g_app.add_argument("--out", type=Path, required=True, help="output path for the gate-record JSON")
     g_app.add_argument("--at", help="ISO 8601 timestamp (default: now)")
     g_app.add_argument("--allow-test-keys", action="store_true")
@@ -1594,10 +1596,17 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
                     if not args.invariants:
                         parser.error("--invariants is required when --gate=G1")
                     dec_doc = yamlstrict.load(args.decisions.read_text(encoding="utf-8")) if args.decisions is not None else None
+                    source = None
+                    if args.carry_from is not None:
+                        from .models import validate_record
+                        source = json.loads(args.carry_from.read_text(encoding="utf-8"))
+                        validate_record("gate-record", source)
                     gate_rec = decide_g1(args.root, writer, record, invariants=args.invariants, approvers=approvers,
                                          gate_record_id=args.gate_record_id, opened_at=at, at=at, countersigner=z3,
-                                         allow_test_keys=args.allow_test_keys, decisions_doc=dec_doc)
+                                         allow_test_keys=args.allow_test_keys, decisions_doc=dec_doc, carry_from=source)
                 else:
+                    if args.carry_from is not None:
+                        parser.error("--carry-from is for --gate G1")
                     if (args.gate_name in ("G2", "G3", "G4")) != bool(args.items):
                         parser.error("--item is required when --gate is G2, G3 or G4, and is for those gates only")
                     dec_doc = yamlstrict.load(args.decisions.read_text(encoding="utf-8")) if args.decisions is not None else None
