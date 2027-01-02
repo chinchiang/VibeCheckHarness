@@ -105,6 +105,20 @@
    "old": "                    if args.carry_from is not None:\n                        parser.error(\"--carry-from is for --gate G1\")",
    "new": "                    if False:\n                        parser.error(\"--carry-from is for --gate G1\")",
    "k": "carry_from_is_for_g1"
+  },
+  {
+   "name": "an earlier G1 record of the parent is carried",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if signoff.get(\"gate_record_id\") != source.get(\"gate_record_id\") or signoff.get(\"status\") != \"ACCEPTED\":",
+   "new": "    if signoff.get(\"status\") != \"ACCEPTED\":",
+   "k": "signed_the_invariants_off_last"
+  },
+  {
+   "name": "invariants that were not signed off as accepted are carried",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "!= source.get(\"gate_record_id\") or signoff.get(\"status\") != \"ACCEPTED\":",
+   "new": "!= source.get(\"gate_record_id\"):",
+   "k": "signed_the_invariants_off_last"
   }
  ]
 }

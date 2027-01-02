@@ -823,6 +823,12 @@ def _carried_rows(root: Path, record: dict[str, Any], doc: dict[str, Any], invar
                          f"invariants of its parent {pid!r}")
     if content_hash(doc) not in (record.get("reuse") or []):
         raise ValueError(f"{invariants} is not the invariants run {rid} was made from (reuse[]): they were written to since")
+    # the parent's last G1 is the one its invariants name: an earlier record of it approved what a later one may have
+    # turned down, with the same item hashes (they leave the signoffs out) (review of PR 376)
+    signoff = doc.get("signoff") or {}
+    if signoff.get("gate_record_id") != source.get("gate_record_id") or signoff.get("status") != "ACCEPTED":
+        raise ValueError(f"{invariants} was signed off by {signoff.get('gate_record_id')} as {signoff.get('status')}: run {rid} "
+                         f"carries the record that accepted them last, and {source.get('gate_record_id')} is not that one")
     registry = _load(root, record, "key-registry.yaml")
     # as the reference validator reads it (carried_decisions): signed, every signature by one of the record's approvers, by
     # that person's key, valid at the time of the record, in the role the approver decided in

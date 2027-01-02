@@ -16,6 +16,7 @@ from test_issue_372_regression_start import NEW, claimed, ended, files, g0a, lin
 
 from vibecheck import __main__ as cli
 from vibecheck.keys import crypto
+from vibecheck.keys.canonical import content_hash
 
 G1_AT = t(MON, "22:20:00")
 
@@ -135,6 +136,21 @@ def test_only_the_g1_record_of_the_parent_is_carried(tmp_path, monkeypatch, capf
             source=run.examples / "gate-record.gr-g0a-newg0b.example.json")
     refused(run, capfd, "GR-G1-newg0b is the G1 record of run 'run-2026-01-01-other'",
             source=resigned(run, lambda record: record.update(run_id="run-2026-01-01-other")))
+
+
+def test_only_the_record_that_signed_the_invariants_off_last_is_carried(tmp_path, monkeypatch, capfd):
+    """An earlier G1 record of the parent accepted, with the same item hashes, what a later one may have turned down."""
+    run = after_g0a(tmp_path, monkeypatch, capfd)
+    refused(run, capfd, f"{INVARIANTS} was signed off by GR-G1-newg0b as ACCEPTED: run {NEW} carries the record that accepted "
+                        "them last, and GR-G1-earlier is not that one",
+            source=resigned(run, lambda record: record.update(gate_record_id="GR-G1-earlier")))
+    # signed off, and not as accepted: the file the run was made from (reuse[]), so that nothing else refuses it
+    invariants_changed(run, lambda doc: doc["signoff"].update(status="REJECTED"))
+    out = new_files(run)[0]
+    new = json.loads(out.read_text(encoding="utf-8"))
+    new["reuse"][0] = content_hash(json.loads((run.root / INVARIANTS).read_text(encoding="utf-8")))
+    out.write_text(json.dumps(new), encoding="utf-8")
+    refused(run, capfd, f"{INVARIANTS} was signed off by GR-G1-newg0b as REJECTED")
 
 
 def test_a_source_record_that_does_not_verify_is_not_carried(tmp_path, monkeypatch, capfd):
