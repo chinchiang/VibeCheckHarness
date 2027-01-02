@@ -290,3 +290,33 @@ def test_a_start_z3_did_not_sign_is_held_again(tmp_path, monkeypatch, capfd):
     assert start(run) == 0, capfd.readouterr().err
     assert [e["event_type"] for e in lines(run)] == ["run_created", "audit_anchor"]
     assert len(json.loads(out.read_text(encoding="utf-8"))["audit_anchors"]) == 1
+
+
+# ------------------------------------------------------------------ review of PR 375: the times
+
+def test_no_run_starts_before_its_parent_has_ended(tmp_path, monkeypatch, capfd):
+    """It was made (exit 0), and E-RUN-BASELINE was said of it for good: run_created pins the baseline."""
+    run = ended(tmp_path, monkeypatch, capfd)
+    ended_at = json.loads(run.log.read_text(encoding="utf-8").splitlines()[-1])["ts"]
+    for at in (t(MON, "20:00:00"), ended_at):
+        refused(run, capfd, f"a regression run starts after its parent has ended: run {run.record['run_id']} ended at {ended_at}", at=at)
+    assert start(run) == 0, capfd.readouterr().err
+    assert sorted({code for code, _, _ in semantic_errors(run.root)}) == ["E-AUDIT-ARTIFACT"]     # until G0a, and no E-RUN-BASELINE
+
+
+@pytest.mark.parametrize("clock, waited", [("22:11:00.250000", [0.75]), ("22:11:01", []), ("22:10:00", []), ("23:00:00", [])])
+def test_the_log_of_the_run_is_not_ahead_of_the_clock_after_g0a(tmp_path, monkeypatch, capfd, clock, waited):
+    """The plan is pinned the second after G0a. Decided now, the log's last line was a second ahead of the clock, and the
+    next step of the run was refused (E-AUDIT-TS): that second is waited for. A time given with --at is not waited for."""
+    from datetime import datetime
+
+    from vibecheck.runs import regression
+
+    run = ended(tmp_path, monkeypatch, capfd)
+    assert start(run) == 0, capfd.readouterr().err
+    claimed(run)
+    slept = []
+    monkeypatch.setattr(regression, "_now", lambda: datetime.fromisoformat(t(MON, "22:11:00").replace("22:11:00", clock)))
+    monkeypatch.setattr(regression.time, "sleep", slept.append)
+    assert g0a(run) == 0, capfd.readouterr().err
+    assert slept == waited and lines(run)[-1]["ts"] == t(MON, "22:11:01")

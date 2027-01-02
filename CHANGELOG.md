@@ -11,7 +11,8 @@
 - **問題**：run 紀錄建立時 parent 與基準固定是空的，而 `run_created` 釘住基準，事後補不上（`E-RUN-COMMIT`、`E-RUN-FOLLOWUP`），所以第二部分寫出的草稿無法啟動任何 run。
 - **變更**（`src/vibecheck/runs/regression.py`、`runs/manifest.py`、`__main__.py`；決定：2027-01-01，G1 改為逐項沿用）：
     - `vibecheck run init --kind regression --parent-run … --parent-audit-log … --plans-dir … --draft FD-001`：新 run 的紀錄帶著 parent、基準（= parent）、草稿所在的計畫、`reuse[]`（parent 的不變量與該計畫的 hash）。parent 的檔案只讀不寫。
-    - 拒絕且不寫任何檔案：parent 未 `COMPLETED`、稽核紀錄不是以報告與 `run_end` 錨點結尾、沒有該草稿或不是 regression 草稿、計畫檔與釘住的不同、engagement 不同、沒有整體預算。
+    - 拒絕且不寫任何檔案：parent 未 `COMPLETED`、稽核紀錄不是以報告與 `run_end` 錨點結尾、沒有該草稿或不是 regression 草稿、計畫檔與釘住的不同、engagement 不同、沒有整體預算、起始時間不晚於 parent 的結束（PR 375 審查發現）。
+    - 計畫釘在 G0a 的下一秒；G0a 是現在決定的話先等過這一秒，下一步才不會因時間倒退被拒絕（PR 375 審查發現）。
     - `vibecheck gate verify --gate G0a --plans-dir …`：regression run 的 G0a `VERIFIED` 後，在它的稽核紀錄釘住同一份計畫（驗證器要求在 G0a 之後，`E-GATE-ORDER`）；計畫檔不是建立時那一份就拒絕。
     - `initial`／`lane_a` 的 run 不能有 parent、基準、草稿計畫或 `reuse`；`vibecheck run start --kind regression` 因此被拒絕（之前寫出沒有 parent 的 regression run）。
 - **與先前決定不同**：不為新 run 另寫不變量草稿（驗證器一個資料夾只認一份 `invariants.yaml`）；G1 將逐項沿用 parent 的核准（下一階段）。

@@ -738,7 +738,7 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
                 from .models import validate_record
                 parent_record = dict(jsonstrict.loads(args.parent_run.read_text(encoding="utf-8")))
                 validate_record("run", parent_record)
-                record = regression_run(
+                record, parent_ended = regression_run(
                     args.root, run_id=args.run_id, repo_commit=args.repo_commit, trigger=args.trigger, plan=args.plan,
                     config_dir=args.config_dir, parent=parent_record, parent_log=args.parent_audit_log,
                     plans_dir=args.plans_dir, draft_id=args.draft, allow_test_keys=args.allow_test_keys)
@@ -770,6 +770,9 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
                               file=sys.stderr)
                     init_cs = LocalCountersigner(args.anchor_state, z3_key)
                 at = _step_at(args.at, writer, countersigner=init_cs)   # #266: a step Z3 signed is held again at its time
+                if args.run_kind == "regression":
+                    from .runs.regression import started_after
+                    started_after(at, parent_ended, record["parent_run_id"])
                 start_audit_log(writer, record, at=at, countersigner=init_cs,
                                 allow_test_keys=args.allow_test_keys)
             write_run(args.out, record)

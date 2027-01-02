@@ -13,7 +13,8 @@ Not here yet (docs/08 section 2.3): the G1 and G3 of the regression run, which c
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -26,8 +27,9 @@ from .manifest import init_run, note_anchor
 
 def regression_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, plan: str, config_dir: str,
                    parent: dict[str, Any], parent_log: Path, plans_dir: Path, draft_id: str,
-                   allow_test_keys: bool = False) -> dict[str, Any]:
-    """The run record of the regression run `run_id` of the draft `draft_id` of the run `parent` (its record).
+                   allow_test_keys: bool = False) -> tuple[dict[str, Any], str]:
+    """The run record of the regression run `run_id` of the draft `draft_id` of the run `parent` (its record), and the
+    time of the last line of the parent's log: the new run starts after it (started_after).
     `parent_log` is the parent's audit log and `plans_dir` the directory its report wrote the plan to.
 
     Refused (ValueError; IntegrityError when the parent's log does not verify), with nothing written: the parent did
@@ -67,7 +69,20 @@ def regression_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, p
     if cap is None or held["budget_tokens"] > cap:
         raise ValueError(f"the plan {held['plan_id']} asks for {held['budget_tokens']} tokens and the run's total is {cap} "
                          "(budgets.run_total.max_input_tokens of the engagement, E-PLAN-BUDGET)")
-    return record
+    return record, str(last["ts"])
+
+
+def started_after(at: str, parent_ended: str, parent_run_id: str) -> None:
+    """ValueError unless `at`, the time the regression run starts at, is after the last line of its parent's log. The
+    baseline of a run started earlier than it (E-RUN-BASELINE), and run_created pins the baseline: a run made with an
+    earlier time could never be valid (review of PR 375)."""
+    if datetime.fromisoformat(at) <= datetime.fromisoformat(parent_ended):
+        raise ValueError(f"a regression run starts after its parent has ended: run {parent_run_id} ended at {parent_ended}, "
+                         f"and this run would start at {at}")
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 def plan_to_pin(record: dict[str, Any], plans_dir: Path | None) -> dict[str, Any] | None:
@@ -90,6 +105,10 @@ def pin_plan(writer: AuditWriter, record: dict[str, Any], plan: dict[str, Any], 
              countersigner: AnchorCountersigner) -> None:
     """The run's log pins the plan of its draft, with an anchor of its own; held again, nothing is written twice. `at`
     is the time G0a was decided at: the plan is pinned the second after, for what follows G0a is later than it
-    (E-GATE-ORDER reads the times)."""
-    after = (datetime.fromisoformat(at) + timedelta(seconds=1)).isoformat()
-    note_anchor(record, _pin_plan(writer, record["run_id"], plan, after, countersigner, None))
+    (E-GATE-ORDER reads the times). When that second has not passed yet (G0a was decided now), it is waited for: a log
+    whose last line is ahead of the clock refuses the next step of the run (E-AUDIT-TS; review of PR 375)."""
+    pinned_at = datetime.fromisoformat(at) + timedelta(seconds=1)
+    ahead = (pinned_at - _now()).total_seconds()
+    if 0 < ahead <= 1:
+        time.sleep(ahead)
+    note_anchor(record, _pin_plan(writer, record["run_id"], plan, pinned_at.isoformat(), countersigner, None))

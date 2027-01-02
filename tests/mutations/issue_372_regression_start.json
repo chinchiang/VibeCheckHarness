@@ -2,6 +2,13 @@
  "tests": "tests/test_issue_372_regression_start.py",
  "mutations": [
   {
+   "name": "the record does not name the plan's anchor",
+   "file": "src/vibecheck/runs/regression.py",
+   "old": "    note_anchor(record, _pin_plan(writer, record[\"run_id\"], plan, pinned_at.isoformat(), countersigner, None))",
+   "new": "    _pin_plan(writer, record[\"run_id\"], plan, pinned_at.isoformat(), countersigner, None)",
+   "k": "made_with_its_parent"
+  },
+  {
    "name": "a regression run of a run that did not end",
    "file": "src/vibecheck/runs/regression.py",
    "old": "    if parent.get(\"status\") != \"COMPLETED\":",
@@ -114,13 +121,6 @@
    "k": "made_with_its_parent"
   },
   {
-   "name": "the record does not name the plan's anchor",
-   "file": "src/vibecheck/runs/regression.py",
-   "old": "    note_anchor(record, _pin_plan(writer, record[\"run_id\"], plan, after, countersigner, None))",
-   "new": "    _pin_plan(writer, record[\"run_id\"], plan, after, countersigner, None)",
-   "k": "made_with_its_parent"
-  },
-  {
    "name": "an initial run with a parent",
    "file": "src/vibecheck/runs/manifest.py",
    "old": "    if run_kind not in (\"followup\", \"regression\") and (parent_run_id is not None or baseline_run_id is not None or plan_ids or reuse):",
@@ -189,6 +189,34 @@
    "old": "        except IntegrityError as exc:       # the parent's log does not verify: no run comes from it\n            print(f\"vibecheck: {exc}\", file=sys.stderr)\n            return 8",
    "new": "        except IntegrityError as exc:       # the parent's log does not verify: no run comes from it\n            print(f\"vibecheck: {exc}\", file=sys.stderr)\n            return 3",
    "k": "draft_the_parent_has_not"
+  },
+  {
+   "name": "a run that starts when its parent ended",
+   "file": "src/vibecheck/runs/regression.py",
+   "old": "    if datetime.fromisoformat(at) <= datetime.fromisoformat(parent_ended):",
+   "new": "    if datetime.fromisoformat(at) < datetime.fromisoformat(parent_ended):",
+   "k": "starts_before_its_parent"
+  },
+  {
+   "name": "the start of the run is not compared with its parent",
+   "file": "src/vibecheck/__main__.py",
+   "old": "                    started_after(at, parent_ended, record[\"parent_run_id\"])\n",
+   "new": "                    pass\n",
+   "k": "starts_before_its_parent"
+  },
+  {
+   "name": "the second after G0a is not waited for",
+   "file": "src/vibecheck/runs/regression.py",
+   "old": "    if 0 < ahead <= 1:",
+   "new": "    if False:",
+   "k": "not_ahead_of_the_clock"
+  },
+  {
+   "name": "a time far ahead is waited for",
+   "file": "src/vibecheck/runs/regression.py",
+   "old": "    if 0 < ahead <= 1:",
+   "new": "    if 0 < ahead:",
+   "k": "not_ahead_of_the_clock"
   }
  ]
 }
