@@ -197,8 +197,8 @@ def test_carry_from_is_for_g1(tmp_path, monkeypatch, capfd):
     run = after_g0a(tmp_path, monkeypatch, capfd)
     out, log = new_files(run)
     with pytest.raises(SystemExit):
-        cli.main(["gate", "approve", "--gate", "G3", "--root", str(run.root), "--run", str(out), "--audit-log", str(log),
-                  "--z3-key", str(Z3_KEY), "--anchor-state", str(z3(run.root)._path), "--gate-record-id", "GR-G3-reg",
+        cli.main(["gate", "approve", "--gate", "G4", "--root", str(run.root), "--run", str(out), "--audit-log", str(log),
+                  "--z3-key", str(Z3_KEY), "--anchor-state", str(z3(run.root)._path), "--gate-record-id", "GR-G4-reg",
                   "--approver", f"frank:app_owner:{KEYS / 'frank.TEST_ONLY.pem'}", "--out", str(run.root / "g3.json"),
-                  "--at", G1_AT, "--allow-test-keys", "--item", "THR-001", "--carry-from", str(source_path(run))])
-    assert "--carry-from is for --gate G1" in capfd.readouterr().err
+                  "--at", G1_AT, "--allow-test-keys", "--item", "TC-001", "--carry-from", str(source_path(run))])
+    assert "--carry-from is for --gate G1 and --gate G3" in capfd.readouterr().err

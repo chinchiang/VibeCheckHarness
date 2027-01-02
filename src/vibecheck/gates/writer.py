@@ -805,19 +805,48 @@ def refuse_unauthorised_approvers(root: Path, record: dict[str, Any], gate: str,
         raise ValueError(f"{gate} cannot be decided by these approvers: " + "; ".join(problems))
 
 
+def carried_source(root: Path, record: dict[str, Any], source: dict[str, Any], gate: str) -> None:
+    """ValueError unless `source` is a `gate` (G1, G3) record of the parent of the regression run `record` that verifies:
+    what the reference validator asks of the source of a carried decision (E-GATE-CARRY, carried_decisions), found before
+    anything is written (#372, the fourth part)."""
+    rid, pid = record["run_id"], record.get("parent_run_id")
+    if record.get("run_kind") != "regression":
+        raise ValueError(f"run {rid} is a {record.get('run_kind')} run: only a regression run carries the {gate} of its parent")
+    if source.get("gate") != gate or source.get("run_id") != pid or source.get("engagement_id") != record["engagement_id"]:
+        raise ValueError(f"{source.get('gate_record_id')} is the {source.get('gate')} record of run {source.get('run_id')!r}: "
+                         f"run {rid} carries the {gate} record of its parent {pid!r}")
+    registry = _load(root, record, "key-registry.yaml")
+    # signed, every signature by one of the record's approvers, by that person's key, valid at the time of the record, in
+    # the role the approver decided in
+    payload, signed_at = signing_payload(source), parse_dt(source["timestamp"])
+    roles = {(a.get("person_id"), a.get("key_fingerprint")): a.get("role") for a in source.get("approvers") or []}
+    signatures = source.get("signatures") or []
+    if not signatures or not all((sig.get("signer"), sig.get("key_fingerprint")) in roles and signature_ok(
+            registry, payload, sig, signed_at, roles[(sig.get("signer"), sig.get("key_fingerprint"))]) for sig in signatures):
+        raise ValueError(f"the source record {source.get('gate_record_id')} does not verify (a signature that is missing, "
+                         "invalid or revoked, or a role lost): nothing is carried from it (E-GATE-CARRY)")
+
+
+def carried_row(record: dict[str, Any], source: dict[str, Any], iid: str, sha: str, what: str) -> dict[str, Any]:
+    """The decision that carries the accept `source` gave the item `iid`, whose approval hash is `sha` now. ValueError
+    when it is not what the source accepted: a regression run re-runs what proved a defect on requirements and threats
+    that did not change, and a changed one is reviewed in a run of its own, not half carried here."""
+    accepted = {row["item_id"]: row["item_sha256"] for row in source.get("decisions") or [] if row.get("decision") == "accept"}
+    if accepted.get(iid) != sha:
+        raise ValueError(f"{iid} is not what {source['gate_record_id']} accepted (it changed since, or was not accepted): "
+                         f"a regression run carries every {what} as its parent approved it; review the change in "
+                         "a run of its own")
+    return {"item_id": iid, "item_sha256": sha, "decision": "accept", "risk_override": None, "note": None,
+            "carried_from": {"run_id": record["parent_run_id"], "gate_record_id": source["gate_record_id"], "item_sha256": sha}}
+
+
 def _carried_rows(root: Path, record: dict[str, Any], doc: dict[str, Any], invariants: str,
                   source: dict[str, Any]) -> list[dict[str, Any]]:
     """The decisions of the G1 of the regression run `record` that carries the G1 record `source` of its parent, on the
     parent's invariants `doc` (#372, the fourth part). ValueError, before anything is written, when the reference
-    validator would refuse the carry afterwards (E-GATE-CARRY) or an item is not what the parent approved: a regression
-    run re-runs what proved a defect on requirements that did not change, and a changed one is reviewed in a run of its
-    own, not half carried here."""
+    validator would refuse the carry afterwards (E-GATE-CARRY) or an item is not what the parent approved."""
     rid, pid = record["run_id"], record.get("parent_run_id")
-    if record.get("run_kind") != "regression":
-        raise ValueError(f"run {rid} is a {record.get('run_kind')} run: only a regression run carries the G1 of its parent")
-    if source.get("gate") != "G1" or source.get("run_id") != pid or source.get("engagement_id") != record["engagement_id"]:
-        raise ValueError(f"{source.get('gate_record_id')} is the {source.get('gate')} record of run {source.get('run_id')!r}: "
-                         f"run {rid} carries the G1 record of its parent {pid!r}")
+    carried_source(root, record, source, "G1")
     if doc.get("run_id") != pid:
         raise ValueError(f"{invariants} was drafted for run {doc.get('run_id')!r}: run {rid} carries the approvals of the "
                          f"invariants of its parent {pid!r}")
@@ -829,26 +858,8 @@ def _carried_rows(root: Path, record: dict[str, Any], doc: dict[str, Any], invar
     if signoff.get("gate_record_id") != source.get("gate_record_id") or signoff.get("status") != "ACCEPTED":
         raise ValueError(f"{invariants} was signed off by {signoff.get('gate_record_id')} as {signoff.get('status')}: run {rid} "
                          f"carries the record that accepted them last, and {source.get('gate_record_id')} is not that one")
-    registry = _load(root, record, "key-registry.yaml")
-    # as the reference validator reads it (carried_decisions): signed, every signature by one of the record's approvers, by
-    # that person's key, valid at the time of the record, in the role the approver decided in
-    payload, signed_at = signing_payload(source), parse_dt(source["timestamp"])
-    roles = {(a.get("person_id"), a.get("key_fingerprint")): a.get("role") for a in source.get("approvers") or []}
-    signatures = source.get("signatures") or []
-    if not signatures or not all((sig.get("signer"), sig.get("key_fingerprint")) in roles and signature_ok(
-            registry, payload, sig, signed_at, roles[(sig.get("signer"), sig.get("key_fingerprint"))]) for sig in signatures):
-        raise ValueError(f"the source record {source.get('gate_record_id')} does not verify (a signature that is missing, "
-                         "invalid or revoked, or a role lost): nothing is carried from it (E-GATE-CARRY)")
-    accepted = {row["item_id"]: row["item_sha256"] for row in source.get("decisions") or [] if row.get("decision") == "accept"}
-    rows = []
-    for item in doc.get("invariants") or []:
-        iid, sha = item["requirement_id"], approval_hash(item)
-        if accepted.get(iid) != sha:
-            raise ValueError(f"{iid} is not what {source['gate_record_id']} accepted (it changed since, or was not accepted): "
-                             "a regression run carries every requirement as its parent approved it; review the change in "
-                             "a run of its own")
-        rows.append({"item_id": iid, "item_sha256": sha, "decision": "accept", "risk_override": None, "note": None,
-                     "carried_from": {"run_id": pid, "gate_record_id": source["gate_record_id"], "item_sha256": sha}})
+    rows = [carried_row(record, source, item["requirement_id"], approval_hash(item), "requirement")
+            for item in doc.get("invariants") or []]
     if not rows:
         raise ValueError(f"{invariants} has no invariants to carry")
     return rows

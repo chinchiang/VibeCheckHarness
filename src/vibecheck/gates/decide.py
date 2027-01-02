@@ -18,7 +18,7 @@ from ..runs.atomic import write_text_atomic
 from .decisions import validate_decisions
 from .writer import (GATE_SERVICE, Approver, _decide, _initiator, _job_problems, _local_key, _opening_key,
                      _opening_problems, _refuse_test_keys, g4_threat_problems, g5_g4_problems, g5_job_problems, note_g4_decision,
-                     note_g5_decision, opening_payload, recorded_opening, refuse_unauthorised_approvers)
+                     note_g5_decision, opening_payload, recorded_opening, refuse_unauthorised_approvers, carried_row, carried_source)
 
 _GATE_ARTIFACT_KIND: dict[str, str] = {
     "G2": "disputed_clusters",
@@ -81,6 +81,35 @@ def note_g3_reviews(root: Path, items: Sequence[str], decided_items: list[tuple[
         else:
             text = yaml.safe_dump(threat, allow_unicode=True, sort_keys=False)
         write_text_atomic(_inside(root, rel, "threat file"), text)
+
+
+def carried_g3_rows(root: Path, record: dict[str, Any], decided_items: list[tuple[str, str, dict[str, Any]]],
+                    source: dict[str, Any], parent: dict[str, Any]) -> list[dict[str, Any]]:
+    """The decisions of the G3 of the regression run `record` that carries, for the threats `decided_items`, the G3 record
+    `source` of its parent, whose run record is `parent` (#372, the fourth part b). ValueError, before anything is
+    written, when the reference validator would refuse the carry afterwards (E-GATE-CARRY: the source, and the same ROE
+    in both runs) or a threat is not what the parent accepted last."""
+    rid, pid = record["run_id"], record.get("parent_run_id")
+    carried_source(root, record, source, "G3")
+    sid = source["gate_record_id"]
+    if parent.get("run_id") != pid:
+        raise ValueError(f"the run record given is the one of run {parent.get('run_id')!r}: the parent of run {rid} is {pid!r}")
+    if not any(g["gate"] == "G3" and g["gate_record_id"] == sid and g["outcome"] != "EXPIRED" for g in parent.get("gate_records") or []):
+        raise ValueError(f"{sid} is not a G3 record run {pid} holds (or it expired): nothing is carried from it")
+    g0b = [g for g in parent.get("gate_records") or [] if g["gate"] == "G0b"]
+    if not g0b or g0b[-1]["outcome"] != "VERIFIED" or not record.get("roe_ref") or parent.get("roe_ref") != record["roe_ref"]:
+        raise ValueError(f"a G3 approval carries only under the same ROE: the last G0b of run {pid} verified "
+                         f"{parent.get('roe_ref')}, the one of run {rid} {record.get('roe_ref')} (E-GATE-CARRY)")
+    rows = []
+    for iid, sha, doc in decided_items:
+        # the parent's last G3 on a threat is the one its file names: an earlier record may have accepted what a later
+        # one turned down, with the same item hash (review is outside it)
+        review = doc.get("review") or {}
+        if review.get("gate_record_id") != sid or review.get("status") != "ACCEPTED":
+            raise ValueError(f"{iid} was reviewed last by {review.get('gate_record_id')} as {review.get('status')}: run {rid} "
+                             f"carries the record that accepted it last, and {sid} is not that one")
+        rows.append(carried_row(record, source, iid, sha, "threat"))
+    return rows
 
 
 def item_decisions(gate: str, gate_record_id: str, run_id: str, items: list[tuple[str, str]], outcome: str,
@@ -168,6 +197,8 @@ def decide_gate(
     g4_gate_record_id: str | None = None,
     items: Sequence[str] = (),
     decisions_doc: dict[str, Any] | None = None,
+    carry_from: dict[str, Any] | None = None,
+    parent: dict[str, Any] | None = None,
     allow_test_keys: bool = False,
 ) -> dict[str, Any]:
     """Open and Ed25519-sign a G2/G3/G4/G5 GateRecord, pin it in the audit log, and return the record (Phase 3B H-1b).
@@ -175,7 +206,10 @@ def decide_gate(
     G2, G3 and G4 decide the cluster / threat / testcase files `items` one by one (#295, #363), as `decisions_doc` says or
     all with the outcome; a G4 then updates the run record's testcase_ids and approved_testcase_ids. A G2 decides
     white-box clusters of the run, before G0b; with assurance_profile lite every decision is needs_info. A G5 decides one S2 job the run
-    record holds AWAITING_G5 (runs.jobs.plan_job), and the job then carries its G5 (E-G5-JOB, checks_runs.s2_not_run)."""
+    record holds AWAITING_G5 (runs.jobs.plan_job), and the job then carries its G5 (E-G5-JOB, checks_runs.s2_not_run).
+
+    With `carry_from`, the G3 record of the parent of a regression run, and `parent`, the run record of that run (#372):
+    every threat carries the accept that record gave it (carried_g3_rows)."""
     if gate not in _GATE_ARTIFACT_KIND:
         raise ValueError(f"decide_gate supports {sorted(_GATE_ARTIFACT_KIND)}, got {gate!r} (use decide_g1 for G1)")
     _refuse_test_keys(allow_test_keys, **_local_key(countersigner), **{f"approver {a.person_id}": a.key for a in approvers})
@@ -187,6 +221,9 @@ def decide_gate(
             raise ValueError("G5 requires at least 2 distinct approvers (dual-approval SoD)")
         if not job_id or not g4_gate_record_id:
             raise ValueError("G5 requires --job-id and --g4-gate-record-id")
+    if carry_from is not None and (gate != "G3" or parent is None or decisions_doc is not None or outcome != "APPROVED"):
+        raise ValueError("a G3 carries the approvals of the parent run (with the run record of that run), and decides "
+                         "nothing anew: it takes no decisions file and no other outcome than APPROVED")
     if (items or decisions_doc is not None) and gate not in _GATE_ITEMS:
         raise ValueError(f"{gate} decides no items one by one: items and a decisions file are for G3 and G4")
     rid = record["run_id"]
@@ -209,8 +246,11 @@ def decide_gate(
     # what is approved, as the validator derives it (derive.gate_artifact, item_hash), worked out before anything is
     # written: G3 / G4 the set digest of their items, G5 its job and the testcase G4 approved for it (#295)
     if gate in _GATE_ITEMS:
-        outcome, rows = item_decisions(gate, gate_record_id, rid, [(i, sha) for i, sha, _ in decided_items], outcome,
-                                       decisions_doc)
+        if carry_from is not None and parent is not None:
+            rows = carried_g3_rows(root, record, decided_items, carry_from, parent)
+        else:
+            outcome, rows = item_decisions(gate, gate_record_id, rid, [(i, sha) for i, sha, _ in decided_items], outcome,
+                                           decisions_doc)
         subject_sha = set_digest([{"id": r["item_id"], "sha256": r["item_sha256"]} for r in rows])
     else:
         tcid = record["jobs"][job_id]["testcase_id"]

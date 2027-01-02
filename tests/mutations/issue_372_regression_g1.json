@@ -4,14 +4,14 @@
   {
    "name": "any run carries the G1 of its parent",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    if record.get(\"run_kind\") != \"regression\":\n        raise ValueError(f\"run {rid} is a",
-   "new": "    if False:\n        raise ValueError(f\"run {rid} is a",
+   "old": "    if record.get(\"run_kind\") != \"regression\":\n        raise ValueError(f\"run {rid} is a {record.get('run_kind')} run: only a regression run carries the {gate}",
+   "new": "    if False:\n        raise ValueError(f\"run {rid} is a {record.get('run_kind')} run: only a regression run carries the {gate}",
    "k": "only_a_regression_run"
   },
   {
    "name": "a record of another gate is carried",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "    if source.get(\"gate\") != \"G1\" or source.get(\"run_id\") != pid",
+   "old": "    if source.get(\"gate\") != gate or source.get(\"run_id\") != pid",
    "new": "    if source.get(\"run_id\") != pid",
    "k": "only_the_g1_record"
   },
@@ -60,15 +60,15 @@
   {
    "name": "a requirement that changed is carried",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "        if accepted.get(iid) != sha:",
-   "new": "        if iid not in accepted:",
+   "old": "    if accepted.get(iid) != sha:",
+   "new": "    if iid not in accepted:",
    "k": "did_not_accept"
   },
   {
    "name": "the decisions do not name what they carry",
    "file": "src/vibecheck/gates/writer.py",
-   "old": "                     \"carried_from\": {\"run_id\": pid, \"gate_record_id\": source[\"gate_record_id\"], \"item_sha256\": sha}})",
-   "new": "                     \"carried_from\": None})",
+   "old": "            \"carried_from\": {\"run_id\": record[\"parent_run_id\"], \"gate_record_id\": source[\"gate_record_id\"], \"item_sha256\": sha}}",
+   "new": "            \"carried_from\": None}",
    "k": "carries_the_approvals"
   },
   {
@@ -102,8 +102,8 @@
   {
    "name": "--carry-from on another gate",
    "file": "src/vibecheck/__main__.py",
-   "old": "                    if args.carry_from is not None:\n                        parser.error(\"--carry-from is for --gate G1\")",
-   "new": "                    if False:\n                        parser.error(\"--carry-from is for --gate G1\")",
+   "old": "                    if args.carry_from is not None and args.gate_name != \"G3\":\n                        parser.error(\"--carry-from is for",
+   "new": "                    if False:\n                        parser.error(\"--carry-from is for",
    "k": "carry_from_is_for_g1"
   },
   {
