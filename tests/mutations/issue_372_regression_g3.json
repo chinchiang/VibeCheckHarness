@@ -1,0 +1,117 @@
+{
+ "tests": "tests/test_issue_372_regression_g3.py",
+ "mutations": [
+  {
+   "name": "a G3 carried with a decisions file",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "    if carry_from is not None and (gate != \"G3\" or parent is None or decisions_doc is not None or outcome != \"APPROVED\"):",
+   "new": "    if carry_from is not None and (gate != \"G3\" or parent is None or outcome != \"APPROVED\"):",
+   "k": "no_decisions_file"
+  },
+  {
+   "name": "the G3 does not carry",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "        if carry_from is not None and parent is not None:\n            rows = carried_g3_rows",
+   "new": "        if False:\n            rows = carried_g3_rows",
+   "k": "carries_the_accepts"
+  },
+  {
+   "name": "the source of a G3 is not checked",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "    carried_source(root, record, source, \"G3\")\n",
+   "new": "    pass\n",
+   "k": "regression_g3"
+  },
+  {
+   "name": "a G1 record is carried as a G3",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "    carried_source(root, record, source, \"G3\")\n",
+   "new": "    carried_source(root, record, source, source.get(\"gate\"))\n",
+   "k": "only_the_g3_record"
+  },
+  {
+   "name": "the run record of another run",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "    if parent.get(\"run_id\") != pid:",
+   "new": "    if False:",
+   "k": "the_one_of_the_parent"
+  },
+  {
+   "name": "a G3 record the parent does not hold",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "    if not any(g[\"gate\"] == \"G3\" and g[\"gate_record_id\"] == sid and g[\"outcome\"] != \"EXPIRED\"",
+   "new": "    if not any(g[\"gate\"] == \"G3\" and g[\"outcome\"] != \"EXPIRED\"",
+   "k": "the_parent_holds"
+  },
+  {
+   "name": "a G3 record of the parent that expired",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "g[\"gate_record_id\"] == sid and g[\"outcome\"] != \"EXPIRED\" for g in",
+   "new": "g[\"gate_record_id\"] == sid for g in",
+   "k": "the_parent_holds"
+  },
+  {
+   "name": "a G3 carried under another ROE",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": " or parent.get(\"roe_ref\") != record[\"roe_ref\"]:",
+   "new": ":",
+   "k": "the_same_roe"
+  },
+  {
+   "name": "a G3 carried from a run whose last G0b failed",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "    if not g0b or g0b[-1][\"outcome\"] != \"VERIFIED\" or not record.get(\"roe_ref\")",
+   "new": "    if not g0b or not record.get(\"roe_ref\")",
+   "k": "the_same_roe"
+  },
+  {
+   "name": "a threat another record reviewed last",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "        if review.get(\"gate_record_id\") != sid or review.get(\"status\") != \"ACCEPTED\":",
+   "new": "        if review.get(\"status\") != \"ACCEPTED\":",
+   "k": "reviewed_a_threat_last"
+  },
+  {
+   "name": "a threat whose last review is not an accept",
+   "file": "src/vibecheck/gates/decide.py",
+   "old": "        if review.get(\"gate_record_id\") != sid or review.get(\"status\") != \"ACCEPTED\":",
+   "new": "        if review.get(\"gate_record_id\") != sid:",
+   "k": "reviewed_a_threat_last"
+  },
+  {
+   "name": "a threat the parent did not accept is carried",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "for row in source.get(\"decisions\") or [] if row.get(\"decision\") == \"accept\"}",
+   "new": "for row in source.get(\"decisions\") or []}",
+   "k": "did_not_accept"
+  },
+  {
+   "name": "the signatures of the source record are not checked",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if not signatures or not all((sig.get(\"signer\"), sig.get(\"key_fingerprint\")) in roles and signature_ok(",
+   "new": "    if not signatures or not all((sig.get(\"signer\"), sig.get(\"key_fingerprint\")) in roles or signature_ok(",
+   "k": "does_not_verify"
+  },
+  {
+   "name": "the command does not carry a G3",
+   "file": "src/vibecheck/__main__.py",
+   "old": "allow_test_keys=args.allow_test_keys, carry_from=source,\n                        parent=parent_run,",
+   "new": "allow_test_keys=args.allow_test_keys, carry_from=None,\n                        parent=parent_run,",
+   "k": "carries_the_accepts"
+  },
+  {
+   "name": "--carry-from without --parent-run",
+   "file": "src/vibecheck/__main__.py",
+   "old": "                    if (args.carry_from is not None) != (args.parent_run is not None):",
+   "new": "                    if False:",
+   "k": "together"
+  },
+  {
+   "name": "--parent-run on a G1",
+   "file": "src/vibecheck/__main__.py",
+   "old": "                    if args.parent_run is not None:\n                        parser.error(\"--parent-run is for",
+   "new": "                    if False:\n                        parser.error(\"--parent-run is for",
+   "k": "parent_run_is_not_for_g1"
+  }
+ ]
+}

@@ -459,7 +459,10 @@ def main(argv: list[str] | None = None) -> int:
     g_app.add_argument("--approver", action="append", required=True, help="person_id:role:key_pem (repeatable)")
     g_app.add_argument("--decisions", type=Path, default=None, help="optional decisions.yaml/json file (BL-84; G1, G3, G4)")
     g_app.add_argument("--carry-from", type=Path, default=None,
-                       help="G1 of a regression run: the G1 gate record of its parent, whose approvals are carried (#372)")
+                       help="G1 or G3 of a regression run: the gate record of that gate of its parent, whose approvals "
+                            "are carried (#372)")
+    g_app.add_argument("--parent-run", type=Path, default=None,
+                       help="G3 with --carry-from: the run record of the parent run (its ROE and its G3 records)")
     g_app.add_argument("--out", type=Path, required=True, help="output path for the gate-record JSON")
     g_app.add_argument("--at", help="ISO 8601 timestamp (default: now)")
     g_app.add_argument("--allow-test-keys", action="store_true")
@@ -1592,21 +1595,28 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
                         parser.error("--approver must be person_id:role:key_pem")
                     ak, _ = load_key(Path(parts[2]), parser)
                     approvers.append(Approver(parts[0], parts[1], ak))
+                from .models import validate_record
+                source, parent_run = None, None
+                if args.carry_from is not None:
+                    source = json.loads(args.carry_from.read_text(encoding="utf-8"))
+                    validate_record("gate-record", source)
                 if args.gate_name == "G1":
                     if not args.invariants:
                         parser.error("--invariants is required when --gate=G1")
                     dec_doc = yamlstrict.load(args.decisions.read_text(encoding="utf-8")) if args.decisions is not None else None
-                    source = None
-                    if args.carry_from is not None:
-                        from .models import validate_record
-                        source = json.loads(args.carry_from.read_text(encoding="utf-8"))
-                        validate_record("gate-record", source)
+                    if args.parent_run is not None:
+                        parser.error("--parent-run is for --gate G3 with --carry-from")
                     gate_rec = decide_g1(args.root, writer, record, invariants=args.invariants, approvers=approvers,
                                          gate_record_id=args.gate_record_id, opened_at=at, at=at, countersigner=z3,
                                          allow_test_keys=args.allow_test_keys, decisions_doc=dec_doc, carry_from=source)
                 else:
-                    if args.carry_from is not None:
-                        parser.error("--carry-from is for --gate G1")
+                    if args.carry_from is not None and args.gate_name != "G3":
+                        parser.error("--carry-from is for --gate G1 and --gate G3")
+                    if (args.carry_from is not None) != (args.parent_run is not None):
+                        parser.error("a G3 that carries takes --carry-from and --parent-run together")
+                    if args.parent_run is not None:
+                        parent_run = json.loads(args.parent_run.read_text(encoding="utf-8"))
+                        validate_record("run", parent_run)
                     if (args.gate_name in ("G2", "G3", "G4")) != bool(args.items):
                         parser.error("--item is required when --gate is G2, G3 or G4, and is for those gates only")
                     dec_doc = yamlstrict.load(args.decisions.read_text(encoding="utf-8")) if args.decisions is not None else None
@@ -1614,7 +1624,8 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
                         args.root, writer, record, gate=args.gate_name, approvers=approvers,
                         gate_record_id=args.gate_record_id, opened_at=at, at=at, countersigner=z3,
                         job_id=args.job_id, g4_gate_record_id=args.g4_gate_record_id, items=args.items,
-                        decisions_doc=dec_doc, allow_test_keys=args.allow_test_keys,
+                        decisions_doc=dec_doc, allow_test_keys=args.allow_test_keys, carry_from=source,
+                        parent=parent_run,
                     )
             write_text_atomic(args.out, json.dumps(gate_rec, ensure_ascii=False, indent=2) + "\n")
             write_run(args.run_path, record)

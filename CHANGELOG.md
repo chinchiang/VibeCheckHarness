@@ -6,6 +6,16 @@
 
 
 
+## 執行期：regression run 的 G3 沿用 parent 的核准（2027-01-02，#372 第四部分 b）
+
+- **問題**：G3 把每個威脅的 `carried_from` 固定寫成 null，regression run 的威脅只能重新審。
+- **變更**（`src/vibecheck/gates/decide.py`、`gates/writer.py`、`__main__.py`）：
+    - `vibecheck gate approve --gate G3 --carry-from <parent 的 G3 gate record> --parent-run <parent 的 run 紀錄> --item …`：每個指定的威脅 `accept` 並帶 `carried_from`（`E-GATE-CARRY`）；威脅檔不變。G0b 不需修改。
+    - 拒絕且不寫入：不是 regression run、來源不是 parent 持有的 G3 紀錄（或已過期、簽章驗不過）、兩個 run 的 ROE 不同、威脅檔的 `review` 不是指向來源且 `ACCEPTED`、任一項不是來源 `accept` 的同一個 hash、同時給 `--decisions`。
+    - G1 與 G3 共用來源檢查（`carried_source`、`carried_row`）。
+- **驗證**：`tests/test_issue_372_regression_g3.py`（15 項；變更前全部失敗）；突變清單 `tests/mutations/issue_372_regression_g3.json`。
+- **尚未實作**：帶入叢集與第一版裁決（第四部分 c）。
+
 ## 執行期：regression run 的 G1 沿用 parent 的核准（2027-01-02，#372 第四部分 a）
 
 - **問題**：regression run 在 G0a 之後就走不下去。`gate approve --gate G1` 拒絕 parent 的不變量檔（「was drafted for run」）；自己另寫一份又通不過驗證器（一個資料夾一份 `invariants.yaml`，屬於 parent）。
