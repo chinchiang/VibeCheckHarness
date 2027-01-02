@@ -247,6 +247,14 @@ def main(argv: list[str] | None = None) -> int:
                             "once for every version of each")
     adjudicate.add_argument("--seed-threats", default=None, help="the seed threats run seed-threats wrote, a path relative to "
                             "--root (with --cluster)")
+    adjudicate.add_argument("--parent-run", type=Path, default=None, help="a regression run: the run record of its parent; the "
+                            "cluster of a threat the parent has a cluster of is carried from it (#372)")
+    adjudicate.add_argument("--parent-audit-log", type=Path, default=None, help="a regression run: the audit log of its parent")
+    adjudicate.add_argument("--plans-dir", type=Path, default=None, help="a regression run: the directory of the plan of its parent")
+    adjudicate.add_argument("--parent-cluster", dest="parent_clusters", action="append", default=[], help="a regression run: a "
+                            "cluster of its parent, a path relative to --root; once for every one")
+    adjudicate.add_argument("--parent-verdict", dest="parent_verdicts", action="append", default=[], help="a regression run: the "
+                            "latest verdict of a cluster of its parent; once for each")
     adjudicate.add_argument("--out-dir", type=Path, required=True, help="where cluster.<id>.example.json and "
                             "verdict.<id>.example.json are written")
     adjudicate.add_argument("--allow-test-keys", action="store_true")
@@ -1061,7 +1069,7 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
 
         from .audit import AnchorRejected, AuditConflict, AuditUnavailable, AuditWriter, LocalCountersigner, Z3Unavailable
         from .errors import IntegrityError
-        from .models import RecordInvalid
+        from .models import RecordInvalid, validate_record
         from .runs.b5 import adjudicate_b5
         from .runs.manifest import run_to_write, write_run
 
@@ -1070,11 +1078,17 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser, held: c
             record = held.enter_context(run_to_write(args.run_path))
             writer = AuditWriter(args.audit_log, run_id=record["run_id"], engagement_id=record["engagement_id"],
                                  data_class=record["data_class"])
+            parent_record = None
+            if args.parent_run is not None:
+                parent_record = json.loads(args.parent_run.read_text(encoding="utf-8"))
+                validate_record("run", parent_record)
             try:
                 done = adjudicate_b5(
                     args.root, writer, record, results=args.results, testcases=args.testcases, threats=args.threats,
                     inventory=args.inventory, out_dir=args.out_dir, at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                     clusters=args.clusters, verdicts=args.verdicts, seed_threats=args.seed_threats,
+                    parent=parent_record, parent_log=args.parent_audit_log, plans_dir=args.plans_dir,
+                    parent_clusters_given=args.parent_clusters, parent_verdicts=args.parent_verdicts,
                     countersigner=LocalCountersigner(args.anchor_state, z3_key), allow_test_keys=args.allow_test_keys)
             finally:                    # a verdict whose line is in the log is named by the record, whatever stopped the next one
                 write_run(args.run_path, record)

@@ -1,0 +1,166 @@
+{
+ "tests": "tests/test_issue_372_regression_b5.py",
+ "mutations": [
+  {
+   "name": "a cluster the parent has is called new",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        cluster[\"baseline_state\"] = \"new\" if had is None else \"unchanged\"",
+   "new": "        cluster[\"baseline_state\"] = \"unchanged\" if had is None else \"new\"",
+   "k": "parent_does_not_have_is_new"
+  },
+  {
+   "name": "a white-box cluster of the parent is carried",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "            if source[\"origin\"] != \"black_box\" or source[\"cwe_bucket\"] != cluster[\"cwe_bucket\"]:",
+   "new": "            if source[\"cwe_bucket\"] != cluster[\"cwe_bucket\"]:",
+   "k": "only_a_black_box_cluster"
+  },
+  {
+   "name": "a cluster of another bucket is carried",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "            if source[\"origin\"] != \"black_box\" or source[\"cwe_bucket\"] != cluster[\"cwe_bucket\"]:",
+   "new": "            if source[\"origin\"] != \"black_box\":",
+   "k": "only_a_black_box_cluster"
+  },
+  {
+   "name": "carried_from names the parent run as the cluster",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "            cluster[\"carried_from\"] = {\"run_id\": source[\"run_id\"], \"cluster_id\": source[\"cluster_id\"], \"fingerprint\": source[\"fingerprint\"]}",
+   "new": "            cluster[\"carried_from\"] = {\"run_id\": source[\"run_id\"], \"cluster_id\": source[\"run_id\"], \"fingerprint\": source[\"fingerprint\"]}",
+   "k": "parent_does_not_have_is_new"
+  },
+  {
+   "name": "a PASS fixes what the parent did not confirm",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "    if carried is not None and carried.head[\"status\"] in CONFIRMED:",
+   "new": "    if carried is not None:",
+   "k": "verdict_of_a_carried_cluster"
+  },
+  {
+   "name": "fixed without a testcase that must pass",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        fixed = bool(carried.required) and not {\"E_proof\", \"E_fail_u\"} & set(classes) and all(",
+   "new": "        fixed = not {\"E_proof\", \"E_fail_u\"} & set(classes) and all(",
+   "k": "verdict_of_a_carried_cluster"
+  },
+  {
+   "name": "fixed although another test of the cluster failed",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        fixed = bool(carried.required) and not {\"E_proof\", \"E_fail_u\"} & set(classes) and all(",
+   "new": "        fixed = bool(carried.required) and all(",
+   "k": "verdict_of_a_carried_cluster"
+  },
+  {
+   "name": "fixed by a PASS without a positive control",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "            by_case.get(tc) and all(cls == \"E_pass\" and result[\"positive_control\"][\"value\"] is True for result, cls in by_case[tc])",
+   "new": "            by_case.get(tc) and all(cls == \"E_pass\" for result, cls in by_case[tc])",
+   "k": "verdict_of_a_carried_cluster"
+  },
+  {
+   "name": "fixed although a required test did not pass",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "            by_case.get(tc) and all(cls == \"E_pass\" and result[\"positive_control\"][\"value\"] is True for result, cls in by_case[tc])",
+   "new": "            by_case.get(tc) and all(result[\"positive_control\"][\"value\"] is True for result, cls in by_case[tc])",
+   "k": "verdict_of_a_carried_cluster"
+  },
+  {
+   "name": "what the parent confirmed is not kept",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        regression_fixed=fixed, carried_status=carried.head[\"status\"] if carried else None,",
+   "new": "        regression_fixed=fixed, carried_status=None,",
+   "k": "verdict_of_a_carried_cluster"
+  },
+  {
+   "name": "the verdict of a carried cluster does not read its source",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "                             carried=of_parent.get(cluster[\"fingerprint\"]) if cluster[\"carried_from\"] else None,",
+   "new": "                             carried=None,",
+   "k": "carried_from_its_parent"
+  },
+  {
+   "name": "the cluster of a regression run is not carried",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "                                        parent=of_parent if regression else None)",
+   "new": "                                        parent=None)",
+   "k": "carried_from_its_parent"
+  },
+  {
+   "name": "another run is taken for the parent",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "    if pid != record[\"parent_run_id\"]:\n        raise ValueError(f\"run {pid} is not the parent of run {rid} ({record['parent_run_id']})\")",
+   "new": "    if False:\n        raise ValueError(f\"run {pid} is not the parent of run {rid} ({record['parent_run_id']})\")",
+   "k": "parent_given_is_the_parent"
+  },
+  {
+   "name": "a cluster of the parent given twice",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "    if sorted(by_id) != sorted(parent.get(\"cluster_ids\") or []) or len(by_id) != len(clusters):",
+   "new": "    if sorted(by_id) != sorted(parent.get(\"cluster_ids\") or []):",
+   "k": "every_cluster_of_the_parent"
+  },
+  {
+   "name": "not every cluster of the parent is given",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "    if sorted(by_id) != sorted(parent.get(\"cluster_ids\") or []) or len(by_id) != len(clusters):",
+   "new": "    if len(by_id) != len(clusters):",
+   "k": "every_cluster_of_the_parent"
+  },
+  {
+   "name": "a verdict of the parent given twice",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "    if sorted(given) != sorted(v for v in heads.values() if v is not None) or len(given) != len(verdicts):",
+   "new": "    if sorted(given) != sorted(v for v in heads.values() if v is not None):",
+   "k": "every_cluster_of_the_parent"
+  },
+  {
+   "name": "a verdict that is not the latest of its cluster",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "    if sorted(given) != sorted(v for v in heads.values() if v is not None) or len(given) != len(verdicts):",
+   "new": "    if len(given) != len(verdicts):",
+   "k": "every_cluster_of_the_parent"
+  },
+  {
+   "name": "a verdict the parent's log does not pin",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        if pinned.get(vid) != content_hash(head):",
+   "new": "        if False:",
+   "k": "verdict_of_the_parent_that_changed"
+  },
+  {
+   "name": "a cluster its verdict was not made of",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        if head[\"cluster_id\"] != cid or head[\"cluster_sha256\"] != content_hash(cluster):",
+   "new": "        if head[\"cluster_id\"] != cid:",
+   "k": "cluster_of_the_parent_that_changed"
+  },
+  {
+   "name": "a confirmed cluster without a draft is carried",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        if draft is None and head[\"status\"] in CONFIRMED:",
+   "new": "        if False:",
+   "k": "without_a_draft"
+  },
+  {
+   "name": "a run of another kind is given verdicts of a parent",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "        if parent is not None or parent_log is not None or plans_dir is not None or clusters or verdicts:",
+   "new": "        if parent is not None or parent_log is not None or plans_dir is not None or clusters:",
+   "k": "another_kind"
+  },
+  {
+   "name": "a regression run without the plan of its parent",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "    if parent is None or parent_log is None or plans_dir is None:",
+   "new": "    if parent is None or parent_log is None:",
+   "k": "without_its_parent"
+  },
+  {
+   "name": "a regression run without the log of its parent",
+   "file": "src/vibecheck/runs/b5.py",
+   "old": "    if parent is None or parent_log is None or plans_dir is None:",
+   "new": "    if parent is None or plans_dir is None:",
+   "k": "without_its_parent"
+  }
+ ]
+}
