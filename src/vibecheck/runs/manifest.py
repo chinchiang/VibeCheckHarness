@@ -10,7 +10,7 @@ before it is written.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -73,10 +73,13 @@ def _phase_budget(caps: dict[str, Any]) -> dict[str, Any]:
 
 
 def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, plan: str, config_dir: str = CONFIG_DIR,
-             run_kind: str = "initial", pr_origin: str | None = None) -> dict[str, Any]:
+             run_kind: str = "initial", pr_origin: str | None = None, parent_run_id: str | None = None,
+             baseline_run_id: str | None = None, plan_ids: Sequence[str] = (), reuse: Sequence[str] = ()) -> dict[str, Any]:
     """The run record of a new run of the engagement whose configuration is in `config_dir` under `root`: an initial
     Lane B run unless `run_kind` says otherwise. A Lane A run declares where its pull request comes from (`pr_origin`,
-    E-RUN-LANE-A), has no G1 and no B stage; no other run kind has a `pr_origin`."""
+    E-RUN-LANE-A), has no G1 and no B stage; no other run kind has a `pr_origin`. A regression run (#372) is made with
+    its parent, its baseline (run_created pins it, E-RUN-COMMIT), the plan with the draft it comes from and what it
+    reuses of its parent (runs.regression); no initial or Lane A run has any of them (E-RUN-FOLLOWUP, E-RUN-BASELINE)."""
     if plan not in PLANS:
         raise ValueError(f"plan must be one of {PLANS}")
     if run_kind not in RUN_KINDS:
@@ -86,6 +89,12 @@ def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, plan: s
         raise ValueError(f"a lane_a run needs pr_origin, one of {PR_ORIGINS}, and has no B stage")
     if not lane_a and pr_origin is not None:
         raise ValueError("pr_origin is for a lane_a run only")
+    if run_kind == "regression" and (parent_run_id is None or baseline_run_id is None or not plan_ids):
+        raise ValueError("a regression run is made with its parent, its baseline and the plan of the draft it comes from")
+    if run_kind not in ("followup", "regression") and (parent_run_id is not None or baseline_run_id is not None or plan_ids or reuse):
+        raise ValueError(f"a {run_kind} run has no parent, baseline, plan of a draft or reuse")
+    if run_id in (parent_run_id, baseline_run_id):
+        raise ValueError(f"run {run_id} is not its own parent or baseline")
     engagement = _load(root, "engagement.yaml", config_dir)
     toolkit = _load(root, "toolkit.yaml", config_dir)
     calibration = _load(root, "calibration.yaml", config_dir)
@@ -107,8 +116,8 @@ def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, plan: s
         "run_id": run_id,
         "engagement_id": engagement["engagement_id"],
         "run_kind": run_kind,
-        "parent_run_id": None,
-        "baseline_run_id": None,
+        "parent_run_id": parent_run_id,
+        "baseline_run_id": baseline_run_id,
         "trigger": trigger,
         "run_owner": engagement["run_owner"],
         "initiators": [],            # claim_run adds each person, with an initiator_claim signed by that person (E-RUN-CLAIM)
@@ -140,6 +149,7 @@ def init_run(root: Path, *, run_id: str, repo_commit: str, trigger: str, plan: s
     record["pr_origin"] = pr_origin
     record.update({key: [] for key in _EMPTY_LISTS})
     record.update({key: 0 for key in _ZERO_COUNTERS})
+    record["plan_ids"], record["reuse"] = list(plan_ids), list(reuse)
     validate_record("run", record)
     return record
 
