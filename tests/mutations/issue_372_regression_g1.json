@@ -1,0 +1,110 @@
+{
+ "tests": "tests/test_issue_372_regression_g1.py",
+ "mutations": [
+  {
+   "name": "any run carries the G1 of its parent",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if record.get(\"run_kind\") != \"regression\":\n        raise ValueError(f\"run {rid} is a",
+   "new": "    if False:\n        raise ValueError(f\"run {rid} is a",
+   "k": "only_a_regression_run"
+  },
+  {
+   "name": "a record of another gate is carried",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if source.get(\"gate\") != \"G1\" or source.get(\"run_id\") != pid",
+   "new": "    if source.get(\"run_id\") != pid",
+   "k": "only_the_g1_record"
+  },
+  {
+   "name": "the G1 record of another run is carried",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "or source.get(\"run_id\") != pid or source.get(\"engagement_id\")",
+   "new": "or source.get(\"engagement_id\")",
+   "k": "only_the_g1_record"
+  },
+  {
+   "name": "the invariants of another run are carried",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if doc.get(\"run_id\") != pid:",
+   "new": "    if False:",
+   "k": "invariants_of_another_run"
+  },
+  {
+   "name": "invariants written to since are carried",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if content_hash(doc) not in (record.get(\"reuse\") or []):",
+   "new": "    if False:",
+   "k": "written_to_since"
+  },
+  {
+   "name": "the signatures of the source record are not checked",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "    if not signatures or not all((sig.get(\"signer\"), sig.get(\"key_fingerprint\")) in roles and signature_ok(",
+   "new": "    if not signatures or not all((sig.get(\"signer\"), sig.get(\"key_fingerprint\")) in roles or signature_ok(",
+   "k": "does_not_verify"
+  },
+  {
+   "name": "a signature of the source by someone who did not approve it",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "            registry, payload, sig, signed_at, roles[(sig.get(\"signer\"), sig.get(\"key_fingerprint\"))]) for sig in signatures):",
+   "new": "            registry, payload, sig, signed_at, roles.get((sig.get(\"signer\"), sig.get(\"key_fingerprint\")))) for sig in signatures if (sig.get(\"signer\"), sig.get(\"key_fingerprint\")) in roles):",
+   "k": "does_not_verify"
+  },
+  {
+   "name": "a requirement the parent did not accept is carried",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "for row in source.get(\"decisions\") or [] if row.get(\"decision\") == \"accept\"}",
+   "new": "for row in source.get(\"decisions\") or []}",
+   "k": "did_not_accept"
+  },
+  {
+   "name": "a requirement that changed is carried",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if accepted.get(iid) != sha:",
+   "new": "        if iid not in accepted:",
+   "k": "did_not_accept"
+  },
+  {
+   "name": "the decisions do not name what they carry",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "                     \"carried_from\": {\"run_id\": pid, \"gate_record_id\": source[\"gate_record_id\"], \"item_sha256\": sha}})",
+   "new": "                     \"carried_from\": None})",
+   "k": "carries_the_approvals"
+  },
+  {
+   "name": "the carried G1 writes the invariants of the parent",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        record[\"config_refs\"][\"invariants\"] = {\"path\": invariants, \"sha256\": content_hash(doc)}\n        return gate_record\n",
+   "new": "        record[\"config_refs\"][\"invariants\"] = {\"path\": invariants, \"sha256\": content_hash(doc)}\n",
+   "k": "carries_the_approvals"
+  },
+  {
+   "name": "the run does not pin the invariants it reads",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        record[\"config_refs\"][\"invariants\"] = {\"path\": invariants, \"sha256\": content_hash(doc)}\n        return gate_record\n",
+   "new": "        return gate_record\n",
+   "k": "carries_the_approvals"
+  },
+  {
+   "name": "a carried G1 with a decisions file",
+   "file": "src/vibecheck/gates/writer.py",
+   "old": "        if decisions_doc is not None:\n            raise ValueError(\"a G1 that carries",
+   "new": "        if False:\n            raise ValueError(\"a G1 that carries",
+   "k": "no_decisions_file"
+  },
+  {
+   "name": "the command does not carry",
+   "file": "src/vibecheck/__main__.py",
+   "old": "allow_test_keys=args.allow_test_keys, decisions_doc=dec_doc, carry_from=source)",
+   "new": "allow_test_keys=args.allow_test_keys, decisions_doc=dec_doc, carry_from=None)",
+   "k": "regression_g1"
+  },
+  {
+   "name": "--carry-from on another gate",
+   "file": "src/vibecheck/__main__.py",
+   "old": "                    if args.carry_from is not None:\n                        parser.error(\"--carry-from is for --gate G1\")",
+   "new": "                    if False:\n                        parser.error(\"--carry-from is for --gate G1\")",
+   "k": "carry_from_is_for_g1"
+  }
+ ]
+}

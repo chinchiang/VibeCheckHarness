@@ -805,12 +805,59 @@ def refuse_unauthorised_approvers(root: Path, record: dict[str, Any], gate: str,
         raise ValueError(f"{gate} cannot be decided by these approvers: " + "; ".join(problems))
 
 
+def _carried_rows(root: Path, record: dict[str, Any], doc: dict[str, Any], invariants: str,
+                  source: dict[str, Any]) -> list[dict[str, Any]]:
+    """The decisions of the G1 of the regression run `record` that carries the G1 record `source` of its parent, on the
+    parent's invariants `doc` (#372, the fourth part). ValueError, before anything is written, when the reference
+    validator would refuse the carry afterwards (E-GATE-CARRY) or an item is not what the parent approved: a regression
+    run re-runs what proved a defect on requirements that did not change, and a changed one is reviewed in a run of its
+    own, not half carried here."""
+    rid, pid = record["run_id"], record.get("parent_run_id")
+    if record.get("run_kind") != "regression":
+        raise ValueError(f"run {rid} is a {record.get('run_kind')} run: only a regression run carries the G1 of its parent")
+    if source.get("gate") != "G1" or source.get("run_id") != pid or source.get("engagement_id") != record["engagement_id"]:
+        raise ValueError(f"{source.get('gate_record_id')} is the {source.get('gate')} record of run {source.get('run_id')!r}: "
+                         f"run {rid} carries the G1 record of its parent {pid!r}")
+    if doc.get("run_id") != pid:
+        raise ValueError(f"{invariants} was drafted for run {doc.get('run_id')!r}: run {rid} carries the approvals of the "
+                         f"invariants of its parent {pid!r}")
+    if content_hash(doc) not in (record.get("reuse") or []):
+        raise ValueError(f"{invariants} is not the invariants run {rid} was made from (reuse[]): they were written to since")
+    registry = _load(root, record, "key-registry.yaml")
+    # as the reference validator reads it (carried_decisions): signed, every signature by one of the record's approvers, by
+    # that person's key, valid at the time of the record, in the role the approver decided in
+    payload, signed_at = signing_payload(source), parse_dt(source["timestamp"])
+    roles = {(a.get("person_id"), a.get("key_fingerprint")): a.get("role") for a in source.get("approvers") or []}
+    signatures = source.get("signatures") or []
+    if not signatures or not all((sig.get("signer"), sig.get("key_fingerprint")) in roles and signature_ok(
+            registry, payload, sig, signed_at, roles[(sig.get("signer"), sig.get("key_fingerprint"))]) for sig in signatures):
+        raise ValueError(f"the source record {source.get('gate_record_id')} does not verify (a signature that is missing, "
+                         "invalid or revoked, or a role lost): nothing is carried from it (E-GATE-CARRY)")
+    accepted = {row["item_id"]: row["item_sha256"] for row in source.get("decisions") or [] if row.get("decision") == "accept"}
+    rows = []
+    for item in doc.get("invariants") or []:
+        iid, sha = item["requirement_id"], approval_hash(item)
+        if accepted.get(iid) != sha:
+            raise ValueError(f"{iid} is not what {source['gate_record_id']} accepted (it changed since, or was not accepted): "
+                             "a regression run carries every requirement as its parent approved it; review the change in "
+                             "a run of its own")
+        rows.append({"item_id": iid, "item_sha256": sha, "decision": "accept", "risk_override": None, "note": None,
+                     "carried_from": {"run_id": pid, "gate_record_id": source["gate_record_id"], "item_sha256": sha}})
+    if not rows:
+        raise ValueError(f"{invariants} has no invariants to carry")
+    return rows
+
+
 def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invariants: str, approvers: list[Approver],
               gate_record_id: str, opened_at: str, at: str, countersigner: AnchorCountersigner,
-              decisions_doc: dict[str, Any] | None = None,
+              decisions_doc: dict[str, Any] | None = None, carry_from: dict[str, Any] | None = None,
               allow_test_keys: bool = False) -> dict[str, Any]:
     """Open G1 on the invariants at `invariants` (a path under `root`), record every item as accepted (or per
-    `decisions_doc`, BL-84), have each approver sign the record, log the decision and return the gate record."""
+    `decisions_doc`, BL-84), have each approver sign the record, log the decision and return the gate record.
+
+    With `carry_from`, the G1 record of the parent of a regression run (#372): every item carries the approval that
+    record gave it (decisions[].carried_from, E-GATE-CARRY), and the invariants, which are the parent's, are not
+    written: see _carried_rows."""
     _refuse_test_keys(allow_test_keys, **_local_key(countersigner), **{f"the key of approver {a.person_id}": a.key for a in approvers})
     if not approvers:
         raise ValueError("decide_g1 needs at least one approver")
@@ -824,7 +871,12 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
         # the file is rewritten with the signoffs, and the run record pins `invariants` as a path under the root
         raise ValueError(f"{invariants!r} is not a path inside {root}")
     doc = yamlstrict.load(path.read_text(encoding="utf-8"))
-    if doc.get("run_id") != rid:
+    carried = None
+    if carry_from is not None:
+        if decisions_doc is not None:
+            raise ValueError("a G1 that carries the approvals of the parent run decides nothing anew: it takes no decisions file")
+        carried = _carried_rows(root, record, doc, invariants, carry_from)
+    elif doc.get("run_id") != rid:
         raise ValueError(f"{invariants} was drafted for run {doc.get('run_id')!r}, not {rid!r}")
     items = doc.get("invariants") or []
     dec_by_id: dict[str, dict[str, Any]] = {}
@@ -859,6 +911,8 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
             "note": spec["note"] if spec else None,
             "carried_from": spec["carried_from"] if spec else None,
         })
+    if carried is not None:
+        decision_rows = carried
     gate_record: dict[str, Any] = {
         "gate_record_id": gate_record_id, "gate": "G1", "engagement_id": record["engagement_id"], "run_id": rid,
         "round": 1, "artifact": {"kind": "invariants", "sha256": invariants_approval_hash(doc)}, "job_id": None,
@@ -871,6 +925,13 @@ def decide_g1(root: Path, writer: AuditWriter, record: dict[str, Any], *, invari
     }
     gate_record["signatures"] = [crypto.sign_document(gate_record, a.person_id, a.key) for a in approvers]
     validate_record("gate-record", gate_record)
+    if carried is not None:
+        # the invariants are the parent's: its file, with the signoffs of its G1, stays as it is. The run pins it as the
+        # file it reads (config_refs) and has no invariants_ref of its own (one invariants.yaml a folder, owned by the
+        # run it names; reuse[] holds its hash)
+        _decide(writer, record, gate_record, node="G1", at=at, countersigner=countersigner)
+        record["config_refs"]["invariants"] = {"path": invariants, "sha256": content_hash(doc)}
+        return gate_record
     signoff_map = {"accept": "ACCEPTED", "reject": "REJECTED", "needs_info": "NEEDS_INFO"}
     for item, row in zip(items, decision_rows):
         item["signoff"] = {"gate": "G1", "gate_record_id": gate_record_id, "status": signoff_map[row["decision"]]}

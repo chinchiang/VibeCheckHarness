@@ -99,7 +99,8 @@ def test_mitmproxy_has_its_own_environment_and_its_job_cannot_skip(lh):
                   "tests/test_issue_360_b5_adjudicate.py", "tests/test_issue_361_replay.py",
                  "tests/test_issue_362_b6_report.py", "tests/test_issue_363_seed_threats.py",
                   "tests/test_issue_363_b5_white_source.py", "tests/test_issue_363_b6_white_box.py",
-                  "tests/test_issue_372_regression_drafts.py", "tests/test_issue_372_regression_start.py"):
+                  "tests/test_issue_372_regression_drafts.py", "tests/test_issue_372_regression_start.py",
+                  "tests/test_issue_372_regression_g1.py"):
         assert any("pytest" in str(s.get("run")) and tests in s["run"] for s in jobs["scope-proxy"]["steps"])
     for job in (jobs["scope-proxy"], jobs["mutations"], *workflow("mutations.yml")["jobs"].values()):
         steps = [str(s.get("run", "")) for s in job["steps"]]

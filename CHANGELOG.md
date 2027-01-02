@@ -6,6 +6,16 @@
 
 
 
+## 執行期：regression run 的 G1 沿用 parent 的核准（2027-01-02，#372 第四部分 a）
+
+- **問題**：regression run 在 G0a 之後就走不下去。`gate approve --gate G1` 拒絕 parent 的不變量檔（「was drafted for run」）；自己另寫一份又通不過驗證器（一個資料夾一份 `invariants.yaml`，屬於 parent）。
+- **變更**（`src/vibecheck/gates/writer.py`、`__main__.py`；決定：2027-01-02，有項目變動就整道門拒絕）：
+    - `vibecheck gate approve --gate G1 --carry-from <parent 的 G1 gate record>`：每一項 `accept` 並帶 `carried_from`（`E-GATE-CARRY`），紀錄由本 run 的核准人簽。
+    - 不變量檔逐位元不變；run 紀錄的 `config_refs.invariants` 指向它，`invariants_ref` 維持 null。
+    - 拒絕且不寫入：不是 regression run、來源不是 parent 的 G1 紀錄、不變量檔被改寫過（hash 不在 `reuse[]`）或不是 parent 的、來源紀錄簽章驗不過、任一項不是來源 `accept` 的同一個 hash、同時給 `--decisions`。
+- **驗證**：`tests/test_issue_372_regression_g1.py`（11 項；變更前 10 項失敗，另 1 項是原有的拒絕）；突變清單 `tests/mutations/issue_372_regression_g1.json`。
+- **尚未實作**：G3 沿用（第四部分 b）、帶入叢集與第一版裁決（第四部分 c）。
+
 ## 執行期：由草稿開始 regression run（2027-01-01，#372 第三部分）
 
 - **問題**：run 紀錄建立時 parent 與基準固定是空的，而 `run_created` 釘住基準，事後補不上（`E-RUN-COMMIT`、`E-RUN-FOLLOWUP`），所以第二部分寫出的草稿無法啟動任何 run。
